@@ -195,6 +195,10 @@ static void mmu_fixture_init(void) {
     mmu_kernel_stack_enter_owner(&upper_owner, (void (*)(void))0x86000);
   mmu_kernel_stack_complete_owner(&upper_owner);
   assert(upper_owner.stack_phase == MMU_STACK_HIGH);
+  // Model the subsequent validated foreground registration. Console/EL0
+  // remains low-linked and must preserve its high caller's saved state.
+  upper_owner.foreground_start = MMU_TTBR1_BASE + 0x86000;
+  upper_owner.foreground_end = upper_owner.foreground_start + 256;
   mmu_high_hw_unlock(0x340); // Model GIC/UART setup and normal IRQ unmasking.
 }
 

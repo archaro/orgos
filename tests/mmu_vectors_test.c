@@ -146,10 +146,12 @@ const mmu_address_space_t *mmu_context_address_space(unsigned int id) {
   return id < 2 ? &spaces[id + 2] : NULL;
 }
 
+static vaddr_t interrupted_high;
 static void deliver_irq(unsigned int path, uint32_t source) {
   exception_frame_t frame = {.vector = path ? 9 : 5,
     .spsr = path ? 0xa0000340 : 0x60000345,
-    .elr = path ? layout.el0_text.start : 0x84040,
+    .elr = path ? layout.el0_text.start :
+        interrupted_high ? interrupted_high : 0x84040,
     .sp = path ? EL0_STACK_TOP - 32 : hw.sp - 64,
     .sp_el0 = path ? EL0_STACK_TOP - 32 : hw.sp_el0};
   for (unsigned int i = 0; i < 31; i++) frame.x[i] = 0x987654320000ULL + i;
@@ -234,6 +236,21 @@ static void permanent_vectors(void) {
   assert(!mmu_vectors_install(&control, &vectors, &report));
   assert(vector_count == 0);
   hw.vbar = MMU_TTBR1_BASE + vectors.vectors;
+  control.foreground_start = MMU_TTBR1_BASE + 0x86000;
+  control.foreground_end = control.foreground_start + 256;
+  assert(mmu_vectors_irq_arm_owner(&control));
+  deliver_irq(0, GIC_IRQ_UART0); // A low-service IRQ cannot displace high proof.
+  interrupted_high = control.foreground_start + 16;
+  deliver_irq(0, GIC_IRQ_UART0);
+  assert(mmu_vectors_irq_read_owner(&control, &irq));
+  assert(irq.paths[0].verified && irq.paths[2].verified);
+  assert(irq.paths[2].frame.elr == interrupted_high);
+  assert(irq.paths[2].interrupted_physical ==
+         interrupted_high - MMU_TTBR1_BASE);
+  assert(irq.paths[2].frame.sp > MMU_TTBR1_BASE);
+  assert(!mmu_kernel_pc_valid(&control, control.foreground_end));
+  assert(!mmu_kernel_pc_valid(&control, MMU_TTBR1_BASE + 0x87000));
+  interrupted_high = 0;
   puts("Permanent vectors, TTBR0 switching and simulated EL1/EL0 IRQs: PASS");
 }
 

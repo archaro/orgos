@@ -55,10 +55,17 @@ LDFLAGS := -T link.ld
 all: $(TARGET)
 
 $(TARGET): $(ELF) tools/check_c_island.py tools/check_fixed_image.py \
-           tests/fixed_image_audit_test.py
+           tests/fixed_image_audit_test.py tools/check_runtime.py \
+           tests/runtime_audit_test.py
 	python3 tools/check_c_island.py "$(CROSS)" $(ELF) $(OBJ_DIR)/mmu_c_island.o
 	python3 tools/check_fixed_image.py "$(CROSS)" $(ELF) \
 		$(OBJ_DIR)/mmu_fixed_component.o
+	python3 tools/check_runtime.py "$(CROSS)" $(ELF) \
+		$(OBJ_DIR)/kernel_foreground.o $(OBJ_DIR)/kernel_runtime_entry.S.o \
+		$(OBJ_DIR)/kernel_runtime_services.o
+	python3 tests/runtime_audit_test.py "$(CROSS)" $(ELF) \
+		$(OBJ_DIR)/kernel_foreground.o $(OBJ_DIR)/kernel_runtime_entry.S.o \
+		$(OBJ_DIR)/kernel_runtime_services.o
 	$(OBJCOPY) -O binary $< $@
 	python3 tools/check_fixed_image.py "$(CROSS)" $(ELF) \
 		$(OBJ_DIR)/mmu_fixed_component.o $@
@@ -69,6 +76,7 @@ $(ELF): $(OBJS) link.ld
 	$(LD) $(LDFLAGS) $(OBJS) -o $@
 
 # Keep this diagnostic inspectable without changing global code generation.
+$(OBJ_DIR)/kernel_foreground.o: CFLAGS += -fno-optimize-sibling-calls -fno-jump-tables
 $(OBJ_DIR)/mmu_fixed_component.o: CFLAGS += -fno-optimize-sibling-calls -fno-jump-tables
 $(OBJ_DIR)/mmu_c_island.o: CFLAGS += -fno-optimize-sibling-calls -fno-jump-tables
 
@@ -85,6 +93,16 @@ clean:
 	rm -rf $(OBJ_DIR) $(TARGET)
 
 check: | $(OBJ_DIR)
+	$(HOSTCC) $(HOSTCFLAGS) -fno-pie -no-pie -iquote $(SRC_DIR) \
+		tests/kernel_runtime_test.c $(SRC_DIR)/kernel_runtime.c \
+		$(SRC_DIR)/mmu_high_test.c $(SRC_DIR)/mmu_activation.c \
+		$(SRC_DIR)/mmu_tables.c $(SRC_DIR)/mmu_boot.c \
+		-o $(OBJ_DIR)/kernel_runtime_test
+	$(OBJ_DIR)/kernel_runtime_test
+	$(HOSTCC) $(HOSTCFLAGS) -iquote $(SRC_DIR) \
+		tests/kernel_foreground_test.c $(SRC_DIR)/kernel_foreground.c \
+		$(SRC_DIR)/kernel_runtime_services.c -o $(OBJ_DIR)/kernel_foreground_test
+	$(OBJ_DIR)/kernel_foreground_test
 	$(HOSTCC) $(HOSTCFLAGS) -iquote $(SRC_DIR) \
 		tests/mmu_fixed_test.c $(SRC_DIR)/mmu_fixed.c \
 		$(SRC_DIR)/mmu_c_test.c $(SRC_DIR)/mmu_high_test.c \

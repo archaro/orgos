@@ -46,6 +46,8 @@ typedef enum {
 typedef struct {
   bool admitted, busy, persistent, vectors_high;
   mmu_stack_phase_t stack_phase;
+  // Published once by the validated permanent foreground handoff.
+  vaddr_t foreground_start, foreground_end;
   mmu_vector_code_t vectors;
   uint64_t live_sctlr, live_vbar;
   const mmu_address_space_t *kernel;
@@ -73,6 +75,7 @@ bool mmu_high_enable(mmu_high_test_control_t *control);
 bool mmu_high_persistent_matches(const mmu_high_test_control_t *control,
     const mmu_high_hw_state_t *state);
 // Stack bounds follow one explicit boot phase, never a permissive union.
+bool mmu_kernel_pc_valid(const mmu_high_test_control_t *owner, vaddr_t pc);
 bool mmu_el1_stack_contains(const mmu_high_test_control_t *owner, vaddr_t sp);
 paddr_t mmu_el1_stack_physical(const mmu_high_test_control_t *owner,
     vaddr_t address);

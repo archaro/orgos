@@ -1,5 +1,16 @@
 # Exception stacks after H2.6f5
 
+H2.6f8 runs the foreground C loop high with normal IRQ delivery enabled.
+Mixed execution admits interrupted high kernel PCs only inside the
+validated foreground interval, while services and C handlers remain low.
+The one-shot IRQ recorder keeps an additional high-foreground record,
+separate from earlier low-service observations. Foreground inspection
+checks interrupted PC translation and the unchanged frame for common
+ERET. No frame layout, fault authorization or dispatcher is broadened.
+EL0 returns still use the explicit low ERET bridge; low console adapters
+preserve their high caller LR on the permanent high stack. See the
+[foreground runtime contract](higher-half-kernel.md) for evidence and tests.
+
 H2.6f7 adds a fixed high-linked component, entered through the existing
 masked low BLR bridge. Its own code/data VMAs are high and physical load
 addresses are explicit. This changes neither the exception frame nor

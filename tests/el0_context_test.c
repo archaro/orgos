@@ -150,6 +150,9 @@ uint64_t el0_context_switch(void) {
   };
   for (unsigned int i = 0; i < 31U; i++)
     kernel.x[i] = 0xfedcba9800000000ULL + i;
+  // A trusted caller register may contain a high foreground continuation.
+  // The explicit ERET kernel target itself remains the low assembly bridge.
+  kernel.x[30] = MMU_TTBR1_BASE + 0x86040;
   exception_frame_t frame = *el0_context_enter(&kernel);
   assert(ctx->info.state == EL0_CONTEXT_RUNNING && el0_context_owns_stack(id));
   for (unsigned int other = 0; other < EL0_CONTEXT_COUNT; other++) {

@@ -23,7 +23,7 @@ A largely complete MIDI API is found in `src/midi.h`. Building a MIDI applicatio
 into the kernel should just be a matter of including that file in the new
 application source, and modifying `main.c` appropriately.
 
-- [Fixed higher-half linking, C execution, vectors and stack](docs/higher-half-kernel.md)
+- [Higher-half foreground runtime, linking, vectors and stack](docs/higher-half-kernel.md)
 - [Address-space machinery and MMU validation](docs/address-spaces.md)
 - [Recoverable exceptions and EL1 trap test](docs/exceptions.md)
 - [First EL0 program and privilege-fault test](docs/el0-testing.md)
@@ -43,7 +43,8 @@ make check
 make
 ```
 
-`make` audits C instructions/relocations, fixed VMA/LMA layout and raw
+`make` audits C instructions/relocations, foreground service boundaries,
+fixed VMA/LMA layout and raw
 physical image bytes before accepting `kernel8.img`. The default cross-toolchain prefix is
 `aarch64-linux-gnu-`; `CROSS`, `HOSTCC` and `HOSTCFLAGS` can be overridden. See
 the testing guide for what these checks establish and what still needs

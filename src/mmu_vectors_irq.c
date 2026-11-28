@@ -7,26 +7,30 @@
 // IRQ entry publishes at most one acknowledged observation per path.
 static struct {
   mmu_high_test_control_t *owner;
-  bool armed[2];
-  mmu_vector_irq_record_t records[2];
+  bool armed[3];
+  mmu_vector_irq_record_t records[3];
 } diagnostic;
 
 void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
   unsigned int path = frame->vector == 5U ? 0U : 1U;
+  if (!path && diagnostic.armed[2] &&
+      frame->elr >= diagnostic.owner->foreground_start &&
+      frame->elr < diagnostic.owner->foreground_end)
+    path = 2;
   if (!diagnostic.armed[path]) {
     irq_dispatch(frame);
     return;
   }
   mmu_high_test_control_t *c = diagnostic.owner;
   if ((frame->vector != 5U && frame->vector != 9U) ||
-      (frame->spsr & 0x3fU) != (path ? 0U : 5U) ||
-      pc != MMU_TTBR1_BASE + c->vectors.irq_sites[path])
+      (frame->spsr & 0x3fU) != (path == 1 ? 0U : 5U) ||
+      pc != MMU_TTBR1_BASE + c->vectors.irq_sites[path == 1 ? 1 : 0])
     exception_panic(frame->vector, frame->esr, frame->elr,
                      frame->far, frame->spsr);
   mmu_vector_irq_record_t *r = &diagnostic.records[path];
   r->frame = *frame;
   r->pc = pc; // Executing assembly's ADR, not a value inferred from VBAR.
-  r->expected_pc = MMU_TTBR1_BASE + c->vectors.irq_sites[path];
+  r->expected_pc = MMU_TTBR1_BASE + c->vectors.irq_sites[path == 1 ? 1 : 0];
   mmu_high_hw_read(&r->state);
   if (r->state.vbar != c->live_vbar || r->state.ttbr1 != c->root ||
       r->state.tcr != MMU_TCR_DUAL_4K ||
@@ -64,6 +68,7 @@ bool mmu_vectors_irq_arm_owner(mmu_high_test_control_t *c) {
     diagnostic.owner = c;
     memset(diagnostic.records, 0, sizeof(diagnostic.records));
     diagnostic.armed[0] = diagnostic.armed[1] = true;
+    diagnostic.armed[2] = c->foreground_end > c->foreground_start;
   }
   mmu_high_hw_unlock(daif);
   return valid;
@@ -92,38 +97,47 @@ bool mmu_vectors_irq_read_owner(mmu_high_test_control_t *c,
   result->valid = mmu_vectors_validate(c, &state);
   if (result->valid && diagnostic.owner == c) {
     memcpy(result->paths, diagnostic.records, sizeof(result->paths));
-    for (unsigned int i = 0; i < 2; i++) {
+    for (unsigned int i = 0; i < 3; i++) {
       mmu_vector_irq_record_t *r = &result->paths[i];
       if (!r->observed)
         continue;
       const mmu_high_hw_state_t *s = &r->state;
-      mmu_translation_t mapping, handler_stack;
+      mmu_translation_t mapping, handler_stack, interrupted;
       r->verified = r->handler_completed &&
-          r->frame.vector == (i ? 9U : 5U) &&
-          (r->frame.spsr & 0x3fU) == (i ? 0U : 5U) &&
+          r->frame.vector == (i == 1 ? 9U : 5U) &&
+          (r->frame.spsr & 0x3fU) == (i == 1 ? 0U : 5U) &&
           !(r->frame.elr & 3U) && !(r->frame.sp & 15U) &&
           r->frame.sp_el0 == s->sp_el0 &&
-          (i ? r->frame.sp == r->frame.sp_el0 &&
+          (i == 1 ? r->frame.sp == r->frame.sp_el0 &&
              r->frame.sp >= EL0_STACK_VA && r->frame.sp <= EL0_STACK_TOP &&
              r->frame.elr >= c->layout.el0_text.start &&
              r->frame.elr < c->layout.el0_text.end :
            mmu_el1_stack_contains(c, r->frame.sp) &&
-             r->frame.elr >= c->layout.text.start &&
-             r->frame.elr < c->layout.text.end) &&
-          r->pc == MMU_TTBR1_BASE + c->vectors.irq_sites[i] &&
+             mmu_kernel_pc_valid(c, r->frame.elr)) &&
+          (i != 2 || (r->frame.elr >= c->foreground_start &&
+                       r->frame.elr < c->foreground_end)) &&
+          r->pc == MMU_TTBR1_BASE + c->vectors.irq_sites[i == 1 ? 1 : 0] &&
           r->count_after == r->count_before + 1U &&
           (r->source == GIC_IRQ_UART0 || r->source == GIC_IRQ_PCIE_MSI) &&
           s->vbar == c->live_vbar && s->ttbr1 == c->root &&
           s->tcr == MMU_TCR_DUAL_4K && s->mair == state.mair &&
           s->sctlr == state.sctlr && root_valid(c, s->ttbr0) &&
+          (i == 1 || r->frame.elr < MMU_TTBR1_BASE ||
+           s->ttbr0 == c->kernel_root) &&
           s->pc >= c->layout.text.start && s->pc < c->layout.text.end &&
           s->current_el == 4U && s->spsel == 1U && !(s->sp & 15U) &&
           mmu_el1_stack_contains(c, s->sp) &&
           mmu_high_hw_translate(r->pc, false, &mapping) && !mapping.fault &&
-          mapping.physical_address == c->vectors.irq_sites[i] &&
+          mapping.physical_address == c->vectors.irq_sites[i == 1 ? 1 : 0] &&
+          mmu_high_hw_translate(r->frame.elr, false, &interrupted) &&
+          !interrupted.fault && interrupted.physical_address ==
+              (r->frame.elr >= MMU_TTBR1_BASE ?
+               r->frame.elr - MMU_TTBR1_BASE : r->frame.elr) &&
           mmu_high_hw_translate(s->sp - 16U, true, &handler_stack) &&
           !handler_stack.fault && handler_stack.physical_address ==
               mmu_el1_stack_physical(c, s->sp - 16U);
+      if (r->verified)
+        r->interrupted_physical = interrupted.physical_address;
       if (r->verified)
         r->physical = mapping.physical_address;
       if (r->verified)

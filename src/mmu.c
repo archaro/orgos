@@ -9,6 +9,7 @@
 #include "mmu_kernel_stack.h"
 #include "mmu_c_test.h"
 #include "mmu_fixed.h"
+#include "kernel_runtime.h"
 #include "irq.h"
 #include "mmu_activation.h"
 #include "cache.h"
@@ -509,4 +510,11 @@ bool mmu_fixed_test(mmu_fixed_result_t *result) {
       (const volatile uint64_t *)(uintptr_t)mmu_fixed_link_layout.ro_load.start,
       (volatile mmu_c_storage_t *)(uintptr_t)mmu_fixed_link_layout.rw_load.start,
       result);
+}
+
+void kernel_runtime_enter(void) {
+  extern const runtime_manifest_t kernel_runtime_manifest;
+  kernel_runtime_enter_owner(&high_experiment, &kernel_runtime_manifest,
+                             (const kernel_services_t *)(uintptr_t)
+                                 kernel_runtime_manifest.services_lma);
 }

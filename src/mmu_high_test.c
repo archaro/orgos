@@ -126,6 +126,17 @@ static bool translation(vaddr_t va, paddr_t pa, bool write, bool denied) {
        !result.fault && result.physical_address == pa);
 }
 
+bool mmu_kernel_pc_valid(const mmu_high_test_control_t *c, vaddr_t pc) {
+  if (!c || (pc & 3U)) return false;
+  if (pc >= c->layout.text.start && pc < c->layout.text.end) return true;
+  return c->stack_phase == MMU_STACK_HIGH &&
+      c->foreground_start >= MMU_TTBR1_BASE + c->layout.text.start &&
+      c->foreground_end <= MMU_TTBR1_BASE + c->layout.text.end &&
+      c->foreground_end > c->foreground_start &&
+      c->foreground_end - c->foreground_start <= 2048U &&
+      pc >= c->foreground_start && pc < c->foreground_end;
+}
+
 bool mmu_el1_stack_contains(const mmu_high_test_control_t *c, vaddr_t sp) {
   if (!c || (c->stack_phase != MMU_STACK_BOOT_LOW &&
              c->stack_phase != MMU_STACK_HIGH))
@@ -150,8 +161,8 @@ static bool anchors_valid(const mmu_high_test_control_t *c,
   }
   return s->mair == MMU_MAIR_DEVICE_NC_WB &&
       (s->sctlr & required) == required && s->current_el == 4U &&
-      s->spsel == 1U && s->pc >= c->layout.text.start &&
-      s->pc < c->layout.text.end && mmu_el1_stack_contains(c, s->sp) &&
+      s->spsel == 1U && mmu_kernel_pc_valid(c, s->pc) &&
+      mmu_el1_stack_contains(c, s->sp) &&
       !(vectors & 2047U) && vectors >= c->layout.text.start &&
       vectors <= c->layout.text.end - 2048U;
 }

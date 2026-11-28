@@ -62,9 +62,16 @@ SECTIONS
     __fixed_text_start = .;
     KEEP(*(.fixed.text))
     __fixed_code_end = .;
+    . = ALIGN(16);
+    __runtime_start = .;
+    KEEP(*(.foreground.entry))
+    KEEP(*(.foreground.text))
+    __runtime_end = .;
     . = ALIGN(4096);
     __fixed_text_end = .;
   } :fixed_text
+  __runtime_lma = LOADADDR(.fixed_text) +
+                  (__runtime_start - ADDR(.fixed_text));
   __text_end = LOADADDR(.fixed_text) + SIZEOF(.fixed_text);
   . = __text_end;
 
@@ -88,9 +95,12 @@ SECTIONS
   {
     __fixed_ro_start = .;
     KEEP(*(.fixed.rodata))
+    KEEP(*(.foreground.services))
     . = ALIGN(4096);
     __fixed_ro_end = .;
   } :fixed_ro
+  __runtime_services_lma = LOADADDR(.fixed_ro) +
+                          (kernel_runtime_services - ADDR(.fixed_ro));
   __rodata_end = LOADADDR(.fixed_ro) + SIZEOF(.fixed_ro);
   . = __rodata_end;
 
@@ -172,6 +182,9 @@ SECTIONS
          ADDR(.fixed_ro) == MMU_FIXED_BASE + LOADADDR(.fixed_ro) &&
          ADDR(.fixed_data) == MMU_FIXED_BASE + LOADADDR(.fixed_data),
          "Fixed VMA/LMA offset mismatch")
+  ASSERT(__runtime_end > __runtime_start &&
+         __runtime_end - __runtime_start <= 2048,
+         "Foreground component exceeds bounded region")
   ASSERT(__kernel_end <= 0x200000, "Kernel exceeds initial L3 mapping")
 
   /DISCARD/ :

@@ -68,6 +68,11 @@ bool mmu_vectors_test(mmu_vectors_result_t *r) {
     .esr = 0x56000021};
   return true;
 }
+bool kernel_runtime_report(runtime_report_t *r) {
+  *r = (runtime_report_t){.active = true, .verified = true,
+    .services_verified = true};
+  return true;
+}
 static unsigned int fixed_requests;
 bool mmu_fixed_test(mmu_fixed_result_t *r) {
   fixed_requests++;
@@ -371,6 +376,14 @@ int main(void) {
   assert(strstr(output, "Code physical LMA"));
   assert(strstr(output, "Internal calls and linked data: OK"));
   assert(fixed_requests == 1 && code_requests == 1);
+  written = 0;
+  cmd_kmap("runtime");
+  assert(strstr(output, "Higher-half foreground runtime: ACTIVE / VERIFIED"));
+  assert(strstr(output, "Low-service calls/returns: VERIFIED"));
+  assert(strstr(output, "High foreground IRQ: NOT OBSERVED"));
+  written = 0;
+  cmd_kmap("runtime extra");
+  assert(strstr(output, "Usage: kmap runtime"));
   puts("Higher-half geometry, policy and active/inactive inspection: PASS");
   return 0;
 }

@@ -8,6 +8,7 @@
 #include "mmu_kernel_stack.h"
 #include "mmu_c_test.h"
 #include "mmu_fixed.h"
+#include "kernel_runtime.h"
 
 extern char __text_start[], __rodata_start[], __data_start[], __bss_start[];
 extern char __stack_bottom[], exception_vectors[];
@@ -154,9 +155,9 @@ static void show_irq_vectors(void) {
     return;
   }
   console_puts("Higher-half IRQ observations (armed hardware entry)\n");
-  for (unsigned int i = 0; i < 2; i++) {
+  for (unsigned int i = 0; i < 3; i++) {
     const mmu_vector_irq_record_t *p = &r.paths[i];
-    console_printf("  %s IRQ: %s\n", i ? "EL0" : "EL1h", !p->observed ?
+    console_printf("  %s IRQ: %s\n", i == 2 ? "High foreground" : i == 1 ? "EL0" : "EL1h", !p->observed ?
         "NOT OBSERVED" : p->verified ? "PASS" : "FAIL");
     if (!p->observed)
       continue;
@@ -167,6 +168,7 @@ static void show_irq_vectors(void) {
         (unsigned long long)p->frame.vector, p->source);
     hex_value("Interrupted SPSR", p->frame.spsr);
     hex_value("Interrupted PC", p->frame.elr);
+    hex_value("Interrupted code hardware PA", p->interrupted_physical);
     hex_value("Interrupted SP", p->frame.sp);
     hex_value("Actual handler SP", p->state.sp);
     hex_value("Handler stack PA (SP-16)", p->handler_stack_physical);
@@ -307,7 +309,47 @@ static void run_fixed_test(void) {
   hex_value("Final DAIF", e->final_daif);
 }
 
+static void inspect_runtime(void) {
+  runtime_report_t r;
+  bool pass = kernel_runtime_report(&r);
+  console_printf("Higher-half foreground runtime: %s\n",
+      !r.active ? "INACTIVE" : pass ? "ACTIVE / VERIFIED" : "UNVERIFIED");
+  if (!r.active) return;
+  hex_value("Linked entry VMA", r.manifest.entry);
+  hex_value("Registered high region end", r.manifest.end);
+  hex_value("Foreground physical LMA", r.manifest.code_lma);
+  hex_value("Observed high entry PC", r.observed_entry);
+  hex_value("Verified entry hardware PA", r.observed_pa);
+  hex_value("Observed entry SP", r.entry_sp);
+  hex_value("Observed foreground C PC", r.observed_foreground);
+  hex_value("Verified foreground hardware PA", r.foreground_pa);
+  hex_value("Current EL1 stack", r.live.sp);
+  hex_value("TTBR0_EL1", r.live.ttbr0);
+  hex_value("TTBR1_EL1", r.live.ttbr1);
+  hex_value("VBAR_EL1", r.live.vbar);
+  hex_value("Normal DAIF", r.daif);
+  const char *names[] = {"USB", "MIDI", "Console", "Idle delay"};
+  for (unsigned int i = 0; i < 4; i++) {
+    console_printf("  %s low service\n", names[i]);
+    hex_value("Observed low adapter PC", r.evidence.low_pc[i]);
+    hex_value("Observed caller LR", r.evidence.caller[i]);
+    hex_value("Observed high return PC", r.evidence.high[i].pc);
+    hex_value("Observed high return SP", r.evidence.high[i].sp);
+    console_printf("  Calls/completions: %llu / %llu\n",
+        (unsigned long long)r.evidence.entered[i],
+        (unsigned long long)r.evidence.completed[i]);
+  }
+  console_printf("  Low-service calls/returns: %s\n",
+      r.services_verified ? "VERIFIED" : "PENDING / INVALID");
+  show_irq_vectors();
+}
+
 void cmd_kmap(const char *args) {
+  if (console_arg_word(&args, "runtime")) {
+    if (console_arg_end(args)) inspect_runtime();
+    else console_puts("Usage: kmap runtime\n");
+    return;
+  }
   if (console_arg_word(&args, "fixed")) {
     if (console_arg_word(&args, "test") && console_arg_end(args))
       run_fixed_test();
@@ -346,7 +388,7 @@ void cmd_kmap(const char *args) {
       else
         console_puts("Usage: kmap vectors irq [arm]\n");
     } else
-      console_puts("Usage: kmap [fixed test | code test | test | "
+      console_puts("Usage: kmap [runtime | fixed test | code test | test | "
                    "stack [test] | vectors [test | irq [arm]]]\n");
     return;
   }
@@ -354,12 +396,12 @@ void cmd_kmap(const char *args) {
     if (console_arg_end(args))
       run_high_test();
     else
-      console_puts("Usage: kmap [fixed test | code test | test | "
+      console_puts("Usage: kmap [runtime | fixed test | code test | test | "
                    "stack [test] | vectors [test | irq [arm]]]\n");
     return;
   }
   if (!console_arg_end(args)) {
-    console_puts("Usage: kmap [fixed test | code test | test | "
+    console_puts("Usage: kmap [runtime | fixed test | code test | test | "
                    "stack [test] | vectors [test | irq [arm]]]\n");
     return;
   }

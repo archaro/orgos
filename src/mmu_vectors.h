@@ -33,7 +33,7 @@ bool mmu_vectors_inspect(mmu_vectors_result_t *result);
 typedef struct {
   bool observed, verified, handler_completed;
   vaddr_t pc, expected_pc;
-  paddr_t physical, handler_stack_physical;
+  paddr_t physical, handler_stack_physical, interrupted_physical;
   uint32_t source;
   uint64_t count_before, count_after;
   exception_frame_t frame;
@@ -41,7 +41,7 @@ typedef struct {
 } mmu_vector_irq_record_t;
 typedef struct {
   bool valid;
-  mmu_vector_irq_record_t paths[2];
+  mmu_vector_irq_record_t paths[3]; // EL1, EL0, registered high-foreground EL1.
 } mmu_vector_irq_result_t;
 void exception_irq_entry(exception_frame_t *frame, vaddr_t observed_pc);
 bool mmu_vectors_irq_arm_owner(mmu_high_test_control_t *owner);

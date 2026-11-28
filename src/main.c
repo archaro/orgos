@@ -10,6 +10,7 @@
 #include "irq.h"
 #include "mmu.h"
 #include "mmu_kernel_stack.h"
+#include "kernel_runtime.h"
 #include "page.h"
 #include "pcie.h"
 #include "xhci.h"
@@ -449,17 +450,7 @@ static void kernel_main_high(void) {
   // USB failure is non-fatal. The console remains
   // available even if xHCI cannot start.
   console_start();
-  // Foreground event loop for USB and console input.
-  for (;;) {
-    // Service USB events and active transfers.
-    usb_service();
-    // Run bounded MIDI verification before processing the next command.
-    console_midi_service();
-    // Process at most one available console character.
-    bool console_work = console_poll();
-    // Limit idle polling when the console has no input.
-    if (!console_work)
-      timer_delay_ms(1U);
-  }
+  // One-way code transition after all existing device initialization.
+  // SP remains high and unchanged; no initialization frame is resumed.
+  kernel_runtime_enter();
 }
-
