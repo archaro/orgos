@@ -7,6 +7,7 @@
 #include "mmu_vectors.h"
 #include "mmu_kernel_stack.h"
 #include "mmu_c_test.h"
+#include "mmu_fixed.h"
 
 extern char __text_start[], __rodata_start[], __data_start[], __bss_start[];
 extern char __stack_bottom[], exception_vectors[];
@@ -259,7 +260,61 @@ static void run_c_test(void) {
   hex_value("Final DAIF", r.final_daif);
 }
 
+static void run_fixed_test(void) {
+  mmu_fixed_result_t r;
+  bool pass = mmu_fixed_test(&r);
+  mmu_c_result_t *e = &r.execution;
+  console_printf("Fixed high-linked C test: %s\n", pass ? "PASS" : "FAIL");
+  console_printf("  Status: %s\n", e->status);
+  if (r.layout_verified) {
+    hex_value("Linked high entry VMA", r.layout.virtual.entry);
+    hex_value("Linked code VMA", r.layout.virtual.start);
+    hex_value("Code physical LMA", r.layout.text_load.start);
+    hex_value("RO linked VMA", r.layout.virtual.ro);
+    hex_value("RO physical LMA", r.layout.ro_load.start);
+    hex_value("RW linked VMA", r.layout.virtual.rw);
+    hex_value("RW physical LMA", r.layout.rw_load.start);
+  }
+  if (e->executed) {
+    const char *names[] = {"Outer", "Middle", "Leaf"};
+    for (unsigned int i = 0; i < 3; i++) {
+      console_printf("  %s fixed-linked C function\n", names[i]);
+      hex_value("Observed PC", e->evidence.pc[i]);
+      hex_value("Expected code PA", e->expected_code_pa[i]);
+      hex_value("Verified hardware code PA", e->code_pa[i]);
+      hex_value("Observed SP", e->evidence.sp[i]);
+      hex_value("Verified hardware SP PA", e->stack_pa[i]);
+      hex_value("Observed automatic object", e->evidence.local[i]);
+      hex_value("Verified hardware object PA", e->local_pa[i]);
+    }
+    hex_value("Middle observed caller LR", e->evidence.caller[0]);
+    hex_value("Leaf observed caller LR", e->evidence.caller[1]);
+    hex_value("Observed RO read address", e->evidence.ro_address);
+    hex_value("Verified hardware RO PA", e->ro_pa);
+    hex_value("Observed RW write address", e->evidence.rw_address);
+    hex_value("Verified hardware RW PA", e->rw_pa);
+    hex_value("Observed low return", e->call.low_return);
+    console_printf("  Calculation: %llu (expected 42)\n",
+        (unsigned long long)e->call.result);
+  }
+  console_printf("  Internal calls and linked data: %s\n",
+      e->chain_verified && e->data_verified ? "OK" : "FAIL");
+  console_printf("  AAPCS64 registers/SP and NZCV: %s\n",
+      e->registers_preserved ? "PRESERVED" : "NOT VERIFIED");
+  console_printf("  Translation registers/high VBAR: %s\n",
+      e->preserved ? "PRESERVED" : "NOT VERIFIED");
+  hex_value("Original DAIF", e->original_daif);
+  hex_value("Final DAIF", e->final_daif);
+}
+
 void cmd_kmap(const char *args) {
+  if (console_arg_word(&args, "fixed")) {
+    if (console_arg_word(&args, "test") && console_arg_end(args))
+      run_fixed_test();
+    else
+      console_puts("Usage: kmap fixed test\n");
+    return;
+  }
   if (console_arg_word(&args, "code")) {
     if (console_arg_word(&args, "test") && console_arg_end(args))
       run_c_test();
@@ -291,21 +346,21 @@ void cmd_kmap(const char *args) {
       else
         console_puts("Usage: kmap vectors irq [arm]\n");
     } else
-      console_puts("Usage: kmap [code test | test | stack [test] | "
-                   "vectors [test | irq [arm]]]\n");
+      console_puts("Usage: kmap [fixed test | code test | test | "
+                   "stack [test] | vectors [test | irq [arm]]]\n");
     return;
   }
   if (console_arg_word(&args, "test")) {
     if (console_arg_end(args))
       run_high_test();
     else
-      console_puts("Usage: kmap [code test | test | stack [test] | "
-                   "vectors [test | irq [arm]]]\n");
+      console_puts("Usage: kmap [fixed test | code test | test | "
+                   "stack [test] | vectors [test | irq [arm]]]\n");
     return;
   }
   if (!console_arg_end(args)) {
-    console_puts("Usage: kmap [code test | test | stack [test] | "
-                   "vectors [test | irq [arm]]]\n");
+    console_puts("Usage: kmap [fixed test | code test | test | "
+                   "stack [test] | vectors [test | irq [arm]]]\n");
     return;
   }
   const mmu_address_space_t *space = mmu_high_address_space();

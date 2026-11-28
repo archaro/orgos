@@ -8,6 +8,7 @@
 #include "mmu_vectors.h"
 #include "mmu_kernel_stack.h"
 #include "mmu_c_test.h"
+#include "mmu_fixed.h"
 #include "irq.h"
 #include "mmu_activation.h"
 #include "cache.h"
@@ -500,4 +501,12 @@ bool mmu_c_test(mmu_c_result_t *result) {
     .ro = (uintptr_t)c_inputs, .rw = (uintptr_t)&c_output
   };
   return mmu_c_run(&high_experiment, &code, c_inputs, &c_output, result);
+}
+
+bool mmu_fixed_test(mmu_fixed_result_t *result) {
+  extern const mmu_fixed_layout_t mmu_fixed_link_layout;
+  return mmu_fixed_run(&high_experiment, &mmu_fixed_link_layout,
+      (const volatile uint64_t *)(uintptr_t)mmu_fixed_link_layout.ro_load.start,
+      (volatile mmu_c_storage_t *)(uintptr_t)mmu_fixed_link_layout.rw_load.start,
+      result);
 }

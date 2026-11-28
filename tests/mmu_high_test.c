@@ -68,6 +68,16 @@ bool mmu_vectors_test(mmu_vectors_result_t *r) {
     .esr = 0x56000021};
   return true;
 }
+static unsigned int fixed_requests;
+bool mmu_fixed_test(mmu_fixed_result_t *r) {
+  fixed_requests++;
+  *r = (mmu_fixed_result_t){.layout_verified = true,
+    .execution = {.status = "PASS", .passed = true, .executed = true,
+      .chain_verified = true, .data_verified = true,
+      .registers_preserved = true, .preserved = true,
+      .call = {.result = 42}}};
+  return true;
+}
 static unsigned int code_requests;
 bool mmu_c_test(mmu_c_result_t *r) {
   code_requests++;
@@ -348,6 +358,19 @@ int main(void) {
   assert(strstr(output, "Internal call chain: OK"));
   assert(strstr(output, "Translation registers/high VBAR: PRESERVED"));
   assert(code_requests == 1);
+  written = 0;
+  cmd_kmap("fixed test extra");
+  assert(strstr(output, "Usage: kmap fixed test") && !fixed_requests);
+  written = 0;
+  cmd_kmap("fixed");
+  assert(strstr(output, "Usage: kmap fixed test") && !fixed_requests);
+  written = 0;
+  cmd_kmap("fixed test");
+  assert(strstr(output, "Fixed high-linked C test: PASS"));
+  assert(strstr(output, "Linked high entry VMA"));
+  assert(strstr(output, "Code physical LMA"));
+  assert(strstr(output, "Internal calls and linked data: OK"));
+  assert(fixed_requests == 1 && code_requests == 1);
   puts("Higher-half geometry, policy and active/inactive inspection: PASS");
   return 0;
 }

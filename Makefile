@@ -50,17 +50,26 @@ ASFLAGS := \
 LDFLAGS := -T link.ld
 
 .PHONY: all clean check
+.DELETE_ON_ERROR:
 
 all: $(TARGET)
 
-$(TARGET): $(ELF) tools/check_c_island.py
+$(TARGET): $(ELF) tools/check_c_island.py tools/check_fixed_image.py \
+           tests/fixed_image_audit_test.py
 	python3 tools/check_c_island.py "$(CROSS)" $(ELF) $(OBJ_DIR)/mmu_c_island.o
+	python3 tools/check_fixed_image.py "$(CROSS)" $(ELF) \
+		$(OBJ_DIR)/mmu_fixed_component.o
 	$(OBJCOPY) -O binary $< $@
+	python3 tools/check_fixed_image.py "$(CROSS)" $(ELF) \
+		$(OBJ_DIR)/mmu_fixed_component.o $@
+	python3 tests/fixed_image_audit_test.py "$(CROSS)" $(ELF) \
+		$(OBJ_DIR)/mmu_fixed_component.o $@
 
 $(ELF): $(OBJS) link.ld
 	$(LD) $(LDFLAGS) $(OBJS) -o $@
 
 # Keep this diagnostic inspectable without changing global code generation.
+$(OBJ_DIR)/mmu_fixed_component.o: CFLAGS += -fno-optimize-sibling-calls -fno-jump-tables
 $(OBJ_DIR)/mmu_c_island.o: CFLAGS += -fno-optimize-sibling-calls -fno-jump-tables
 
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.c | $(OBJ_DIR)
@@ -76,6 +85,16 @@ clean:
 	rm -rf $(OBJ_DIR) $(TARGET)
 
 check: | $(OBJ_DIR)
+	$(HOSTCC) $(HOSTCFLAGS) -iquote $(SRC_DIR) \
+		tests/mmu_fixed_test.c $(SRC_DIR)/mmu_fixed.c \
+		$(SRC_DIR)/mmu_c_test.c $(SRC_DIR)/mmu_high_test.c \
+		$(SRC_DIR)/mmu_activation.c $(SRC_DIR)/mmu_tables.c \
+		$(SRC_DIR)/mmu_boot.c -o $(OBJ_DIR)/mmu_fixed_test
+	$(OBJ_DIR)/mmu_fixed_test
+	$(HOSTCC) $(HOSTCFLAGS) -fno-optimize-sibling-calls -iquote $(SRC_DIR) \
+		tests/mmu_fixed_component_test.c $(SRC_DIR)/mmu_fixed_component.c \
+		-o $(OBJ_DIR)/mmu_fixed_component_test
+	$(OBJ_DIR)/mmu_fixed_component_test
 	$(HOSTCC) $(HOSTCFLAGS) -iquote $(SRC_DIR) \
 		tests/mmu_c_test.c $(SRC_DIR)/mmu_c_test.c \
 		$(SRC_DIR)/mmu_high_test.c $(SRC_DIR)/mmu_activation.c \

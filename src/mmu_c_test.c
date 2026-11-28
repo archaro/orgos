@@ -46,14 +46,15 @@ static bool extent(const mmu_high_test_control_t *c, vaddr_t base,
   return true;
 }
 static bool manifest(const mmu_high_test_control_t *c,
-                     const mmu_c_manifest_t *m) {
+                     const mmu_c_manifest_t *m, bool fixed) {
+  mmu_boot_range_t writable = fixed ? c->layout.data : c->layout.bss;
   if (!m || (m->start | m->end | m->entry | m->low_return) & 3U ||
       m->end <= m->start || m->end - m->start > 2048U ||
       !within(m->start, c->layout.text.start, c->layout.text.end,
                  m->end - m->start) ||
       !within(m->low_return, c->layout.text.start, c->layout.text.end, 4) ||
       !within(m->ro, c->layout.rodata.start, c->layout.rodata.end, 24) ||
-      !within(m->rw, c->layout.bss.start, c->layout.bss.end,
+      !within(m->rw, writable.start, writable.end,
                  sizeof(mmu_c_storage_t)) || (m->ro | m->rw) & 7U ||
       m->entry != m->function[0].start)
     return false;
@@ -115,9 +116,9 @@ static bool observations(const mmu_high_test_control_t *c,
   r->chain_verified = true;
   return true;
 }
-bool mmu_c_run(mmu_high_test_control_t *c, const mmu_c_manifest_t *m,
+static bool run(mmu_high_test_control_t *c, const mmu_c_manifest_t *m,
     const volatile uint64_t ro[3], volatile mmu_c_storage_t *rw,
-    mmu_c_result_t *r) {
+    mmu_c_result_t *r, bool fixed) {
   if (!r) return false;
   *r = (mmu_c_result_t){.status = "Precondition rejected"};
   if (!c || !ro || !rw || c->busy) return false;
@@ -130,7 +131,7 @@ bool mmu_c_run(mmu_high_test_control_t *c, const mmu_c_manifest_t *m,
       !translated(r->before.sp - 16U,
                      r->before.sp - 16U - MMU_TTBR1_BASE, true, false) ||
       r->before.sp <= MMU_TTBR1_BASE + c->layout.stack.start + 1024U ||
-      !manifest(c, m))
+      !manifest(c, m, fixed))
     goto done;
   r->high_entry = MMU_TTBR1_BASE + m->entry;
   r->high_ro = MMU_TTBR1_BASE + m->ro;
@@ -185,4 +186,15 @@ done:
   }
   r->masks_restored = true;
   return r->passed;
+}
+
+bool mmu_c_run(mmu_high_test_control_t *c, const mmu_c_manifest_t *m,
+    const volatile uint64_t ro[3], volatile mmu_c_storage_t *rw,
+    mmu_c_result_t *r) {
+  return run(c, m, ro, rw, r, false);
+}
+bool mmu_c_run_fixed(mmu_high_test_control_t *c, const mmu_c_manifest_t *m,
+    const volatile uint64_t ro[3], volatile mmu_c_storage_t *rw,
+    mmu_c_result_t *r) {
+  return run(c, m, ro, rw, r, true);
 }

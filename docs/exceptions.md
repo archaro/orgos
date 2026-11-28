@@ -1,5 +1,12 @@
 # Exception stacks after H2.6f5
 
+H2.6f7 adds a fixed high-linked component, entered through the existing
+masked low BLR bridge. Its own code/data VMAs are high and physical load
+addresses are explicit. This changes neither the exception frame nor
+fault authorization, permanent vectors, kernel stack or TTBR0 switching.
+Unexpected faults remain fatal. See the
+[fixed-link contract](higher-half-kernel.md).
+
 H2.6f6 adds `kmap code test`, a masked, bounded high-C execution island.
 It neither deliberately traps nor changes the exception contract, vectors
 or stack. Its compiler-generated C frames use the permanent high stack;
