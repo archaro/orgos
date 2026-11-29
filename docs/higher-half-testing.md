@@ -32,7 +32,10 @@ The following checks have been run on a physical Raspberry Pi 4b (8GB):
   by this record; no skipped test or failure is inferred from that gap.
 - Targeted real high-address DMA integrity transfers, using direct
   `dma_alloc_at()` buffers and an independent USB fixture, were not part
-  of this acceptance procedure. That fixture/path remains deferred.
+  of this acceptance procedure. H2.7.1 fixture validation is now
+  user-verified; the H2.7.2 direct-buffer pathway is implemented with
+  [a separate acceptance procedure](dma-usb-diagnostics.md). Its physical
+  acceptance and high-address integrity results remain outstanding.
   Passing ownership/cache/translation diagnostics and ordinary USB-MIDI
   traffic does not establish that separate result. The software DMA
   allocation ceiling remains 3 GiB.
@@ -255,4 +258,5 @@ boot and core acceptance sequence at least three times.
 
 Record observed PASS/FAIL and any unobserved EL0 IRQ separately. The
 existing software DMA ceiling remains 3 GiB; targeted high-address DMA
-integrity and the independent direct-buffer fixture remain deferred.
+integrity remains deferred. The user-verified fixture and implemented
+direct-buffer mechanism have a [separate procedure](dma-usb-diagnostics.md).

@@ -8,6 +8,7 @@
 #include "pcie.h"
 #include "xhci.h"
 #include "xhci_transfer.h"
+#include "xhci_dma_diag.h"
 #include "usb.h"
 #include "usb_hub.h"
 #include "usb_enumerate.h"
@@ -1773,6 +1774,8 @@ static bool usb_service_housekeeping(void) {
   // Finalise nonblocking Bulk OUT transfers whose
   // completion events have reached their waiters.
   xhci_bulk_out_async_service();
+
+  xhci_dma_diag_service();
 
   // Reconcile completed MIDI transmissions and
   // submit the next eligible output batch.

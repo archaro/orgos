@@ -109,6 +109,13 @@ uncertain/failed endpoint is not automatically restored for further sending.
 The synchronous diagnostic wrapper uses this asynchronous implementation and its
 completion semantics. None of these controller calls is part of `midi.h`.
 
+The privileged [exact-address DMA diagnostic](dma-usb-diagnostics.md)
+requires a fresh generation without production service ownership. It
+blocks ordinary bulk submission/rearming while it owns the device, then
+uses full generation retirement and re-enumeration for restoration. It
+shares the existing rings, waiters, cache maintenance and cleanup paths;
+no DMA allocation is exposed through the application interface.
+
 ## Packet codec, receiver and per-cable parsing
 
 [`usb_midi.c`](../src/usb_midi.c) decodes a four-byte USB-MIDI event packet into

@@ -98,7 +98,7 @@ static const console_command_t commands[] = {
   { "cache", cmd_cache, "Display CPU cache configuration" },
   { "pci", cmd_pci, "Inspect PCIe controller and DMA configuration" },
   { "page", cmd_page, "Inspect physical page statistics and run tests" },
-  { "dma", cmd_dma, "Run DMA ownership and cache tests" },
+  { "dma", cmd_dma, "DMA tests and direct USB transfers" },
   { "usb", cmd_usb, "Inspect and test USB controller and MIDI transport" },
   { "midi", console_midi_command, "Decode, receive and monitor MIDI" },
   { NULL, NULL, NULL }

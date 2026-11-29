@@ -315,6 +315,10 @@ static void cmd_dma_edge_test(void) {
 }
 
 void cmd_dma(const char *args) {
+  if (console_arg_word(&args, "usb")) {
+    cmd_dma_usb(args);
+    return;
+  }
   if (console_arg_command(&args, "cache")) {
     cmd_dma_cache_test();
     return;
@@ -327,6 +331,6 @@ void cmd_dma(const char *args) {
     cmd_dma_edge_test();
     return;
   }
-  console_puts("Usage: dma [owner | cache | edge]\n");
+  console_puts("Usage: dma [owner | cache | edge | usb ...]\n");
 }
 

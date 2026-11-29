@@ -16,3 +16,5 @@ void cmd_el0ctx(const char *args);
 void cmd_kmap(const char *args);
 void cmd_irq(const char *args);
 void cmd_svc(const char *args);
+
+void cmd_dma_usb(const char *args);

@@ -145,6 +145,8 @@ bool usb_enumeration_recovery_begin_generation( uint32_t generation);
 void usb_device_port_changed(uint8_t port, uint16_t status, uint16_t change);
 // Teardown operations selected by the lifecycle
 // executor's retained device incarnation.
+// Retire only the generation currently held by the DMA diagnostic.
+bool usb_device_quiesce_dma_diagnostic(uint32_t generation);
 bool usb_device_finalize_disconnect_generation(
     uint32_t generation, uint8_t slot_id);
 bool usb_enumeration_rearm_generation(uint32_t generation);

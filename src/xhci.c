@@ -10,6 +10,7 @@
 #include "xhci.h"
 #include "xhci_transfer.h"
 #include "dma.h"
+#include "xhci_dma_diag.h"
 #include "string.h"
 
 // Private controller allocation layouts; no external DMA ownership API.
@@ -216,6 +217,8 @@ typedef struct {
   unsigned int bulk_in_cycle;
   bool bulk_in_ready;
   bool bulk_in_wrap_pending;
+  uint32_t diagnostic_generation;
+  uint32_t diagnostic_length;
   dma_buffer_t interrupt_ring;
   dma_buffer_t interrupt_buffer;
   uint8_t interrupt_dci;
@@ -3101,6 +3104,15 @@ xhci_bulk_config_result_t xhci_downstream_bulk_configure(
   return XHCI_BULK_CONFIG_OK;
 }
 
+static xhci_dma_diag_info_t dma_diagnostic;
+static uint64_t dma_diagnostic_started;
+#define XHCI_DMA_DIAG_IN_TIMEOUT_US 10000000ULL
+
+bool xhci_dma_diag_owned(uint8_t slot_id) {
+  xhci_device_t *device = xhci_downstream_by_slot(slot_id);
+  return device && device->diagnostic_generation != 0U;
+}
+
 static bool xhci_bulk_out_publish(xhci_device_t *device,
     unsigned int index, size_t line) {
 
@@ -3165,11 +3177,13 @@ xhci_bulk_out_result_t xhci_downstream_bulk_out(uint8_t slot_id,
   }
 }
 
-xhci_bulk_out_result_t xhci_bulk_out_async_start(
-    uint8_t slot_id, const uint8_t *data, uint32_t length) {
+static xhci_bulk_out_result_t xhci_bulk_out_start(
+    uint8_t slot_id, const uint8_t *data, uint32_t length, bool diagnostic) {
 
   xhci_device_t *device = xhci_downstream_by_slot(slot_id);
-  if (!device || !data || device->lifecycle.quiesced ||
+  if (!device || !data ||
+      (device->diagnostic_generation != 0U && !diagnostic) ||
+      device->lifecycle.quiesced ||
       !device->bulk_out_ready || device->bulk_out_active ||
       device->bulk_out_failed ||
       device->bulk_out_async.state != XHCI_BULK_OUT_ASYNC_IDLE ||
@@ -3198,9 +3212,11 @@ xhci_bulk_out_result_t xhci_bulk_out_async_start(
   if (!buffer->pages && !dma_alloc(64U, 64U, buffer))
     return XHCI_BULK_OUT_ALLOCATION_FAILED;
 
-  uint8_t *bytes = buffer->virtual;
-  for (uint32_t i = 0U; i < length; i++)
-    bytes[i] = data[i];
+  if (!diagnostic) {
+    uint8_t *bytes = buffer->virtual;
+    for (uint32_t i = 0U; i < length; i++)
+      bytes[i] = data[i];
+  }
 
   if (!dma_begin_device(buffer, DMA_TO_DEVICE))
     return XHCI_BULK_OUT_DMA_FAILED;
@@ -3265,6 +3281,11 @@ xhci_bulk_out_result_t xhci_bulk_out_async_start(
       4U * device->slot_id, XHCI_BULK_OUT_DCI);
 
   return XHCI_BULK_OUT_OK;
+}
+
+xhci_bulk_out_result_t xhci_bulk_out_async_start(
+    uint8_t slot_id, const uint8_t *data, uint32_t length) {
+  return xhci_bulk_out_start(slot_id, data, length, false);
 }
 
 static bool xhci_bulk_out_owner_valid(const xhci_device_t *device) {
@@ -3483,7 +3504,7 @@ bool xhci_bulk_out_async_reap(uint8_t slot_id,
   *info = (xhci_bulk_out_async_info_t){0};
 
   xhci_device_t *device = xhci_downstream_by_slot(slot_id);
-  if (!device)
+  if (!device || device->diagnostic_generation != 0U)
     return false;
 
   xhci_bulk_out_async_state_t state = device->bulk_out_async.state;
@@ -3577,7 +3598,8 @@ static xhci_bulk_in_arm_result_t xhci_bulk_in_arm_one(
   xhci_trb_t *ring = device->bulk_in_ring.virtual;
   xhci_trb_t *trb = &ring[index];
   trb->parameter = buffer->bus;
-  trb->status = XHCI_BULK_IN_MAX_DATA;
+  trb->status = device->diagnostic_generation ?
+      device->diagnostic_length : XHCI_BULK_IN_MAX_DATA;
   trb->control = (1U << XHCI_TRB_TYPE_SHIFT) | XHCI_TRB_IOC | cycle;
 
   uint64_t trb_address = device->bulk_in_ring.bus +
@@ -3600,7 +3622,7 @@ static xhci_bulk_in_arm_result_t xhci_bulk_in_arm_one(
 
   receiver->info = (xhci_bulk_in_info_t){
     .transfer_trb = trb_address,
-    .requested = XHCI_BULK_IN_MAX_DATA,
+    .requested = trb->status,
     .slot_id = device->slot_id,
     .endpoint_id = XHCI_BULK_IN_DCI
   };
@@ -3613,6 +3635,49 @@ static xhci_bulk_in_arm_result_t xhci_bulk_in_arm_one(
       4U * device->slot_id, XHCI_BULK_IN_DCI);
 
   return XHCI_BULK_IN_ARM_OK;
+}
+
+static bool xhci_bulk_in_completion_valid(const xhci_event_t *event,
+    uint64_t transfer_trb, uint32_t requested) {
+  uint32_t residual = event->status & 0x00ffffffU;
+  return requested != 0U && requested <= XHCI_BULK_IN_MAX_DATA &&
+      event->parameter == transfer_trb && residual <= requested &&
+      ((event->completion_code == XHCI_COMPLETION_SUCCESS && !residual) ||
+       event->completion_code == XHCI_COMPLETION_SHORT_PACKET);
+}
+
+// Pure completion checks: no dispatcher, cache or device ownership changes.
+bool xhci_dma_diag_selftest(void) {
+  const uint64_t trb = 0x12345678000ULL;
+  const struct {
+    uint64_t event_trb;
+    uint32_t requested;
+    uint32_t residual;
+    uint8_t code;
+    bool valid;
+  } cases[] = {
+    {trb, 64U, 0U, XHCI_COMPLETION_SUCCESS, true},
+    {trb, 4U, 0U, XHCI_COMPLETION_SUCCESS, true},
+    {trb, 64U, 60U, XHCI_COMPLETION_SHORT_PACKET, true},
+    {trb, 64U, 64U, XHCI_COMPLETION_SHORT_PACKET, true},
+    {trb, 4U, 5U, XHCI_COMPLETION_SHORT_PACKET, false},
+    {trb, 64U, 1U, XHCI_COMPLETION_SUCCESS, false},
+    {trb, 0U, 0U, XHCI_COMPLETION_SUCCESS, false},
+    {trb, 65U, 0U, XHCI_COMPLETION_SUCCESS, false},
+    {trb & 0xffffffffU, 64U, 0U, XHCI_COMPLETION_SUCCESS, false},
+    {trb + 16U, 64U, 0U, XHCI_COMPLETION_SUCCESS, false},
+    {trb, 64U, 0U, XHCI_COMPLETION_STOPPED, false}
+  };
+  for (unsigned int i = 0U; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    xhci_event_t event = {
+      .parameter = cases[i].event_trb, .status = cases[i].residual,
+      .completion_code = cases[i].code
+    };
+    if (xhci_bulk_in_completion_valid(&event, trb, cases[i].requested) !=
+        cases[i].valid)
+      return false;
+  }
+  return true;
 }
 
 static xhci_bulk_in_state_t xhci_downstream_bulk_in_status(
@@ -3639,18 +3704,15 @@ static xhci_bulk_in_state_t xhci_downstream_bulk_in_status(
       // represent the number of bytes not received.
       uint32_t residual = event.status & 0x00ffffffU;
       receiver->info.residual = residual;
-      bool successful = event.completion_code == XHCI_COMPLETION_SUCCESS ||
-          event.completion_code == XHCI_COMPLETION_SHORT_PACKET;
-      if (!successful || residual > XHCI_BULK_IN_MAX_DATA ||
-          (event.completion_code == XHCI_COMPLETION_SUCCESS &&
-           residual != 0U)) {
+      if (!xhci_bulk_in_completion_valid(&event,
+              receiver->info.transfer_trb, receiver->info.requested)) {
         receiver->state = XHCI_BULK_IN_FAILED;
       } else {
         dma_buffer_t *buffer = &device->bulk_in_buffer;
         if (!dma_end_device(buffer)) {
           receiver->state = XHCI_BULK_IN_FAILED;
         } else {
-          uint32_t received = XHCI_BULK_IN_MAX_DATA - residual;
+          uint32_t received = receiver->info.requested - residual;
           const uint8_t *bytes = buffer->virtual;
           for (uint32_t i = 0U; i < received; i++)
             receiver->info.data[i] = bytes[i];
@@ -3720,7 +3782,7 @@ xhci_bulk_in_quiesced_reconcile_device(xhci_device_t *device) {
 
 static xhci_bulk_in_arm_result_t xhci_bulk_in_stream_start_device(
     xhci_device_t *device) {
-  if (!device)
+  if (!device || device->diagnostic_generation != 0U)
     return XHCI_BULK_IN_ARM_NOT_READY;
 
   xhci_bulk_in_receiver_t *receiver = &device->receiver;
@@ -3740,7 +3802,7 @@ static xhci_bulk_in_arm_result_t xhci_bulk_in_stream_start_device(
 }
 
 static void xhci_bulk_in_stream_service_device(xhci_device_t *device) {
-  if (!device)
+  if (!device || device->diagnostic_generation != 0U)
     return;
 
   xhci_bulk_in_receiver_t *receiver = &device->receiver;
@@ -3828,7 +3890,7 @@ static bool xhci_bulk_in_stream_get_stats_device( xhci_device_t *device,
 
 static bool xhci_bulk_in_stream_read_device(xhci_device_t *device,
     xhci_bulk_in_info_t *result) {
-  if (!device || !result)
+  if (!device || !result || device->diagnostic_generation != 0U)
     return false;
 
   xhci_bulk_in_receiver_t *receiver = &device->receiver;
@@ -3893,6 +3955,173 @@ static xhci_bulk_in_retire_result_t xhci_bulk_in_stream_retire_device(
   // Preserve the last transfer information and
   // statistics until downstream recycling.
   return XHCI_BULK_IN_RETIRE_OK;
+}
+
+// One bounded direct transfer. No endpoint restart is offered: the USB
+// lifecycle must retire this generation before ordinary service resumes.
+bool xhci_dma_diag_start(uint8_t slot_id, uint32_t generation,
+    paddr_t physical, bool input, const uint8_t *data, uint32_t length) {
+  xhci_device_t *device = xhci_downstream_by_slot(slot_id);
+  if (!device || !generation || !length || length > 64U ||
+      (!input && !data) ||
+      (dma_diagnostic.generation && !dma_diagnostic.reclaimed) ||
+      device->diagnostic_generation || device->lifecycle.quiesced ||
+      !device->addressed || !device->bulk_in_ready ||
+      !device->bulk_out_ready || device->ep0_active || device->ep0_failed ||
+      device->bulk_out_active || device->bulk_out_failed ||
+      device->bulk_out_async.state != XHCI_BULK_OUT_ASYNC_IDLE ||
+      device->receiver.started || device->receiver.waiter ||
+      device->receiver.queue_count ||
+      device->receiver.state != XHCI_BULK_IN_IDLE ||
+      !controller_running || !controller_verified || command_outstanding ||
+      command_ring_failed || dispatch_fault != XHCI_DISPATCH_NONE)
+    return false;
+
+  for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
+    if (event_waiters[i].active && event_waiters[i].slot_id == slot_id)
+      return false;
+  }
+
+  dma_buffer_t *buffer = input ?
+      &device->bulk_in_buffer : &device->bulk_out_buffer;
+  if (buffer->pages && buffer->owner != DMA_OWNER_CPU)
+    return false;
+
+  // Enumeration may have sent the startup EOX through the ordinary OUT
+  // buffer. It is CPU-owned and has no waiter or service owner here.
+  if (buffer->pages && !dma_free(buffer))
+    return false;
+  if (!dma_alloc_at(physical, length, PAGE_SIZE, buffer))
+    return false;
+  device->diagnostic_generation = generation;
+  device->diagnostic_length = length;
+  dma_diagnostic = (xhci_dma_diag_info_t){
+    .generation = generation, .slot_id = slot_id, .input = input,
+    .state = XHCI_DMA_DIAG_ALLOCATED, .requested = length,
+    .requested_pa = physical, .physical = buffer->physical,
+    .virtual_address = (uintptr_t)buffer->virtual, .bus = buffer->bus,
+    .extent = (uint64_t)buffer->pages * PAGE_SIZE, .cpu_owned = true
+  };
+
+  uint8_t *bytes = buffer->virtual;
+  for (uint64_t i = 0U; i < dma_diagnostic.extent; i++)
+    bytes[i] = (uint8_t)(0xa5U ^ i ^ (i >> 8));
+  if (!input) {
+    for (uint32_t i = 0U; i < length; i++)
+      bytes[i] = data[i];
+  }
+
+  dma_diagnostic_started = timer_now_us();
+  if (input) {
+    xhci_bulk_in_arm_result_t result = xhci_bulk_in_arm_one(device);
+    dma_diagnostic.submit_result = result;
+    dma_diagnostic.submitted = result == XHCI_BULK_IN_ARM_OK;
+    // Even failed publication retains this allocation for slot cleanup.
+    device->receiver.started = true;
+    if (!dma_diagnostic.submitted) {
+      device->receiver.state = XHCI_BULK_IN_FAILED;
+      device->receiver.failed = true;
+    }
+    dma_diagnostic.transfer_trb = device->receiver.info.transfer_trb;
+    if (dma_diagnostic.submitted) {
+      xhci_trb_t *ring = device->bulk_in_ring.virtual;
+      dma_diagnostic.programmed_bus =
+          ring[device->bulk_in_index].parameter;
+    }
+  } else {
+    xhci_bulk_out_result_t result =
+        xhci_bulk_out_start(slot_id, data, length, true);
+    dma_diagnostic.submit_result = result;
+    dma_diagnostic.submitted = result == XHCI_BULK_OUT_OK;
+    dma_diagnostic.transfer_trb =
+        device->bulk_out_async.transfer.transfer_trb;
+    if (dma_diagnostic.submitted) {
+      xhci_trb_t *ring = device->bulk_out_ring.virtual;
+      dma_diagnostic.programmed_bus =
+          ring[device->bulk_out_index].parameter;
+    }
+  }
+  dma_diagnostic.cpu_owned = buffer->owner == DMA_OWNER_CPU;
+  dma_diagnostic.state = dma_diagnostic.submitted ?
+      XHCI_DMA_DIAG_PENDING : XHCI_DMA_DIAG_FAILED;
+  // Allocation/session established; inspect submission separately.
+  return true;
+}
+
+void xhci_dma_diag_service(void) {
+  if (!dma_diagnostic.generation || dma_diagnostic.reclaimed)
+    return;
+  xhci_device_t *device =
+      xhci_downstream_by_slot(dma_diagnostic.slot_id);
+  if (!device || device->diagnostic_generation != dma_diagnostic.generation)
+    return; // Never attach retained state to a replacement slot.
+
+  dma_buffer_t *buffer = dma_diagnostic.input ?
+      &device->bulk_in_buffer : &device->bulk_out_buffer;
+  if (dma_diagnostic.submitted && dma_diagnostic.input) {
+    xhci_bulk_in_info_t info = device->receiver.info;
+    xhci_bulk_in_state_t state = device->receiver.state;
+    // Quiesced completion/stop belongs to the existing lifecycle executor.
+    if (!device->lifecycle.quiesced)
+      state = xhci_downstream_bulk_in_status(device, &info);
+    dma_diagnostic.completion_code = info.completion_code;
+    dma_diagnostic.event_trb = info.event_parameter;
+    dma_diagnostic.event_status = info.event_status;
+    dma_diagnostic.residual = info.residual;
+    dma_diagnostic.received = info.received;
+    if (state == XHCI_BULK_IN_COMPLETE)
+      dma_diagnostic.state = XHCI_DMA_DIAG_COMPLETE;
+    else if (state == XHCI_BULK_IN_FAILED)
+      dma_diagnostic.state = xhci_stopped_code(info.completion_code) ?
+          XHCI_DMA_DIAG_CANCELLED :
+          (info.completion_code ? XHCI_DMA_DIAG_FAILED :
+           XHCI_DMA_DIAG_UNCERTAIN);
+    else if (state == XHCI_BULK_IN_PENDING &&
+        timer_now_us() - dma_diagnostic_started >=
+            XHCI_DMA_DIAG_IN_TIMEOUT_US) {
+      dma_diagnostic.timed_out = true;
+      dma_diagnostic.state = XHCI_DMA_DIAG_UNCERTAIN;
+      // Keep the waiter pending: a late completion or verified Stop
+      // Endpoint still resolves this exact TD. No timeout-based release.
+    }
+  } else if (dma_diagnostic.submitted) {
+    xhci_bulk_out_async_info_t *async = &device->bulk_out_async;
+    dma_diagnostic.completion_code = async->transfer.completion_code;
+    dma_diagnostic.event_trb = async->transfer.event_parameter;
+    dma_diagnostic.event_status = async->transfer.event_status;
+    dma_diagnostic.residual = async->transfer.event_status & 0x00ffffffU;
+    if (async->state == XHCI_BULK_OUT_ASYNC_COMPLETE)
+      dma_diagnostic.state = XHCI_DMA_DIAG_COMPLETE;
+    else if (async->state == XHCI_BULK_OUT_ASYNC_FAILED)
+      dma_diagnostic.state = async->result == XHCI_BULK_OUT_CANCELLED ?
+          XHCI_DMA_DIAG_CANCELLED : XHCI_DMA_DIAG_FAILED;
+    else if (async->state == XHCI_BULK_OUT_ASYNC_UNCERTAIN) {
+      dma_diagnostic.timed_out = async->result == XHCI_BULK_OUT_TIMEOUT;
+      dma_diagnostic.state = XHCI_DMA_DIAG_UNCERTAIN;
+    }
+  }
+  dma_diagnostic.cpu_owned = buffer->owner == DMA_OWNER_CPU;
+  if (dma_diagnostic.input && dma_diagnostic.cpu_owned &&
+      dma_diagnostic.state == XHCI_DMA_DIAG_COMPLETE &&
+      !dma_diagnostic.sentinel_checked) {
+    const uint8_t *bytes = buffer->virtual;
+    for (uint32_t i = 0U; i < dma_diagnostic.received; i++)
+      dma_diagnostic.data[i] = bytes[i];
+    for (uint64_t i = dma_diagnostic.received;
+        i < dma_diagnostic.extent; i++) {
+      if (bytes[i] != (uint8_t)(0xa5U ^ i ^ (i >> 8)))
+        dma_diagnostic.sentinel_mismatches++;
+    }
+    dma_diagnostic.sentinel_checked = true;
+  }
+}
+
+bool xhci_dma_diag_get(xhci_dma_diag_info_t *info) {
+  if (!info || !dma_diagnostic.generation)
+    return false;
+  xhci_dma_diag_service();
+  *info = dma_diagnostic;
+  return true;
 }
 
 // Public Bulk IN operations resolve downstream
@@ -5547,13 +5776,24 @@ xhci_cleanup_result_t xhci_downstream_cleanup(
 
   info->slot_id = device->slot_id;
 
-  // Keep the DMA descriptors intact
-  // until each allocation is released.
+  xhci_dma_diag_service();
+
+  // Keep the DMA descriptors intact until each allocation is released.
   if (!xhci_release_buffer(&device->bulk_in_buffer, info))
     return XHCI_CLEANUP_DMA_FAILED;
+  if (device->diagnostic_generation == dma_diagnostic.generation &&
+      device->diagnostic_generation && dma_diagnostic.input) {
+    dma_diagnostic.reclaimed = true;
+    dma_diagnostic.cpu_owned = true;
+  }
 
   if (!xhci_release_buffer(&device->bulk_out_buffer, info))
     return XHCI_CLEANUP_DMA_FAILED;
+  if (device->diagnostic_generation == dma_diagnostic.generation &&
+      device->diagnostic_generation && !dma_diagnostic.input) {
+    dma_diagnostic.reclaimed = true;
+    dma_diagnostic.cpu_owned = true;
+  }
 
   if (!xhci_release_buffer(&device->control_buffer, info))
     return XHCI_CLEANUP_DMA_FAILED;

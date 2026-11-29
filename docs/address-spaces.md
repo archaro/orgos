@@ -78,8 +78,10 @@ Only the CPU VA is used for memset and cache maintenance; hardware
 receives the translated bus address. Ownership, rounded extents,
 quarantine, timeouts and release rules remain unchanged. The software
 allocation ceiling is 3 GiB. Targeted real high-address DMA integrity
-validation requires a separate direct-buffer transfer path and fixture;
-ordinary USB traffic and ownership/cache diagnostics do not establish it.
+validation uses the opt-in [direct-buffer diagnostic](dma-usb-diagnostics.md)
+and the user-verified H2.7.1 fixture. The pathway is implemented; physical
+acceptance and systematic high-address testing remain outstanding. Ordinary
+USB traffic and ownership/cache diagnostics do not establish integrity.
 
 See [Pi tests](higher-half-testing.md),
 [context ownership](el0-contexts.md) and the implementation in

@@ -88,3 +88,36 @@ static inline bool console_arg_generation(const char *args,
   *generation = (uint32_t)value;
   return true;
 }
+
+// One hexadecimal token, optionally prefixed 0x, with full-width overflow
+// checking. Like console_arg_uint(), commit only after a complete token.
+static inline bool console_arg_hex64(const char **input, uint64_t *value) {
+  const char *p = *input;
+  uint64_t result = 0U;
+  bool found = false;
+  while (*p == ' ' || *p == '\t')
+    p++;
+  if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X'))
+    p += 2;
+  for (;;) {
+    unsigned int digit;
+    if (*p >= '0' && *p <= '9')
+      digit = (unsigned int)(*p - '0');
+    else if (*p >= 'a' && *p <= 'f')
+      digit = (unsigned int)(*p - 'a') + 10U;
+    else if (*p >= 'A' && *p <= 'F')
+      digit = (unsigned int)(*p - 'A') + 10U;
+    else
+      break;
+    if (result > (UINT64_MAX - digit) / 16U)
+      return false;
+    result = result * 16U + digit;
+    found = true;
+    p++;
+  }
+  if (!found || (*p && *p != ' ' && *p != '\t'))
+    return false;
+  *value = result;
+  *input = p;
+  return true;
+}

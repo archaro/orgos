@@ -7,6 +7,7 @@
 #include "usb_enumerate.h"
 #include "usb_midi.h"
 #include "xhci_transfer.h"
+#include "xhci_dma_diag.h"
 #include "timer.h"
 
 _Static_assert(MIDI_OUTPUT_QUEUE_CAPACITY >= MIDI_OUTPUT_BATCH_PACKETS,
@@ -139,7 +140,8 @@ bool midi_output_start_generation(uint32_t generation) {
     if (!usb_get_device_at(i, &device) || device.generation != generation)
       continue;
 
-    if (device.state != USB_DEVICE_ACTIVE || device.slot_id == 0U)
+    if (device.state != USB_DEVICE_ACTIVE || device.slot_id == 0U ||
+        xhci_dma_diag_owned(device.slot_id))
       return false;
 
     usb_device_t by_slot = {0};

@@ -386,10 +386,12 @@ implemented.
 Actual hardware DMA integrity at representative high physical addresses
 remains unverified.
 
-A proposed diagnostic harness requires direct-buffer xHCI transfers and an
-independently verifiable USB test fixture.
-
-The fixture work is deferred pending additional hardware.
+H2.7.1 fixture validation is user-verified with the Pi/U2MIDI Pro and
+Ubuntu under WSL2/U6MIDI Pro, including ordinary MIDI and SysEx in both
+directions. H2.7.2 implements a controlled exact-address direct-buffer
+xHCI diagnostic, with [Pi acceptance instructions](dma-usb-diagnostics.md).
+Physical acceptance of that pathway remains outstanding. The systematic
+high-address DMA integrity matrix remains deferred to H2.7.3 onwards.
 
 ### SuperSpeed USB topology
 

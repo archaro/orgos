@@ -75,7 +75,7 @@ fdt [memory | dma]
 physmem
 page [test | runtest]
 cache
-dma [owner | cache | edge]
+dma [owner | cache | edge | usb ...]
 ```
 
 `memory` performs firmware mailbox queries for board, UART clock and ARM
@@ -99,6 +99,11 @@ The DMA tests remain distinct: `owner` checks ownership/direction/release,
 and `edge` checks short/non-cache-line-sized allocations, padding and
 repeated ownership cycles. They do not
 perform independently verified device DMA or high-address integrity tests.
+
+The opt-in `dma usb` family provides one exact-address direct Bulk IN or
+OUT transfer, status with submitted TRB addresses, and generation
+retirement. See [syntax, ownership and Pi acceptance](dma-usb-diagnostics.md).
+Ordinary MIDI clients never receive DMA allocations.
 
 ## PCIe and MSI
 

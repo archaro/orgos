@@ -12,6 +12,14 @@ a separate count/result for every verifier or target-only fault-injection
 command described below, and does not establish a fresh hardware run after
 subsequent source cleanup.
 
+H2.7.1 is separately user-verified using OrgOS/Pi 4B/U2MIDI Pro and
+Ubuntu under WSL2/U6MIDI Pro with unprivileged `amidi` and physical MIDI
+connections in both directions. Ordinary MIDI/SysEx passed. Startup
+corruption and the F7 workaround were observed separately. This does not
+validate selected physical DMA addresses. The implemented H2.7.2
+[direct-buffer diagnostic and acceptance procedure](dma-usb-diagnostics.md)
+are separate from the production-path tests below.
+
 ## Build
 
 Run `make` from the repository root to produce `kernel8.img`, using the

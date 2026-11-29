@@ -9,6 +9,7 @@
 #include "usb_midi_quirks.h"
 #include "xhci.h"
 #include "xhci_transfer.h"
+#include "xhci_dma_diag.h"
 
 #define USB_DESC_DEVICE 0x01U
 #define USB_DESC_CONFIGURATION 0x02U
@@ -952,6 +953,22 @@ void usb_device_port_changed(uint8_t port, uint16_t status, uint16_t change) {
     return;
 
   record->device.state = USB_DEVICE_DISCONNECTING;
+}
+
+// Explicit diagnostic retirement uses the same binding transition as a
+// physical disconnect. The normal lifecycle owns Stop/Disable/cleanup.
+bool usb_device_quiesce_dma_diagnostic(uint32_t generation) {
+  usb_managed_device_t *record = usb_managed_by_generation(generation);
+  xhci_dma_diag_info_t info = {0};
+  if (!record || !xhci_dma_diag_get(&info) || info.reclaimed ||
+      info.generation != generation ||
+      info.slot_id != record->device.slot_id ||
+      (record->device.state != USB_DEVICE_ACTIVE &&
+       record->device.state != USB_DEVICE_DISCONNECTING) ||
+      !xhci_downstream_quiesce(record->device.slot_id))
+    return false;
+  record->device.state = USB_DEVICE_DISCONNECTING;
+  return true;
 }
 
 bool usb_device_finalize_disconnect_generation(
