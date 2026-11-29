@@ -1,4 +1,7 @@
 // The kernel wrapper and EL0 payload deliberately occupy different pages.
+// High code uses the C ABI: x0 is the return value, x19..x29 and the
+// caller's x30 must survive. EL0 trap tests demand all x0..x30 survive.
+// ERET transfers via ELR/SPSR; the final RET transfers via the saved x30.
 #include "el0_test.h"
 #include "el0_layout.h"
 #include "exceptions.h"
@@ -8,6 +11,9 @@
 .global el0_test_enter
 .type el0_test_enter, %function
 el0_test_enter:
+  // For entry SP=S, the saved continuation K lives at S-304. Replace the
+  // hardware ELR/SPSR snapshot with our own label and live status because
+  // this launcher was called normally, not entered through a vector.
   // Keep a complete EL1 continuation on its private stack. EL0 traps
   // allocate their frames below this; neither stack is switched in C.
   SAVE_FRAME 4
@@ -37,12 +43,17 @@ el0_test_enter:
   eret
 
 // The final SVC replaces its frame with the saved EL1 continuation.
+// Popping the trap frame leaves SP=K and ERET arrives here at EL1h.
+// This checker is also used by el0_context_switch. Its new snapshot is
+// below K, leaving the original trusted register values available above.
+// Result bits: 0..30 GPRs, 31 SP, 32 NZCV, 33 DAIF, 34 SP_EL0.
 .global el0_kernel_context_return
 el0_kernel_context_return:
 el0_test_kernel_resume:
   // Snapshot the resumed kernel GPRs before using scratch registers. The
   // expected continuation is still immediately above this new frame.
   SAVE_FRAME 4
+  // Capture live status: we arrived by ERET, not a new exception.
   mrs x1, nzcv
   mrs x2, daif
   orr x1, x1, x2
@@ -51,6 +62,8 @@ el0_test_kernel_resume:
   mov x1, #0
   add x5, sp, #EXCEPTION_FRAME_SIZE
   mov x4, #1
+// x5 = expected frame K, x1 = register index, x4 = mismatch bit.
+// CSEL picks zero on equality or that bit otherwise; OR accumulates it.
 1:
   ldr x2, [sp, x1, lsl #3]
   ldr x3, [x5, x1, lsl #3]
@@ -63,6 +76,7 @@ el0_test_kernel_resume:
   b.ne 1b
   ldr x1, [sp, #EXCEPTION_FRAME_SP]
   ldr x2, [x5, #EXCEPTION_FRAME_SP]
+  // Expected resumed SP is K, one frame below the original entry SP.
   sub x2, x2, #EXCEPTION_FRAME_SIZE
   cmp x1, x2
   csel x3, xzr, x4, eq
@@ -84,6 +98,9 @@ el0_test_kernel_resume:
   cmp x1, x2
   csel x3, xzr, x4, eq
   orr x0, x0, x3
+  // Drop the checker snapshot first; SP now addresses K. Restore the
+  // original C callee-saved registers/LR and flags, drop K, then RET.
+  // x0 intentionally holds the mismatch mask rather than its old value.
   add sp, sp, #EXCEPTION_FRAME_SIZE
   // Return the diagnostic status using the ordinary C convention.
   ldp x19, x20, [sp, #152]
@@ -111,6 +128,9 @@ el0_test_prepare_stack:
   adr x2, el0_test_stack_instruction
   ldr w2, [x2]
   str w2, [x0]
+  // Clean the data write to the point of unification, wait, invalidate
+  // the instruction alias, wait, then synchronise instruction fetching.
+  // Cache maintenance makes bytes visible; it does not grant execute.
   dc cvau, x0
   dsb ish
   ic ivau, x1
@@ -122,6 +142,8 @@ el0_test_stack_instruction:
 .size el0_test_prepare_stack, . - el0_test_prepare_stack
 
 .section ".el0.text", "ax"
+// MOVZ starts a value; MOVK replaces one 16-bit lane while keeping others.
+// Patterns exercise all 64 bits and identify swapped/truncated registers.
 .macro SEED reg, low
   movz \reg, #\low
   movk \reg, #0x1234, lsl #16
@@ -181,9 +203,13 @@ el0_test_privileged:
   mrs x9, sctlr_el1
 .global el0_test_fault_resume
 el0_test_fault_resume:
+  // C arms a specific sequence of fault sites. The DONE SVCs below also
+  // reject a missing fault; reaching a later stage cannot count as PASS.
   svc #EL0_TEST_MEMORY_BEGIN_SVC
 .global el0_test_memory_begin_resume
 el0_test_memory_begin_resume:
+  // An intentionally unmapped low PA, not the canary's high CPU alias.
+  // Global fault/resume labels form part of C's exact-site whitelist.
   ldr x10, =__kernel_canary_phys
 .global el0_test_kernel_read
 el0_test_kernel_read:
@@ -195,6 +221,7 @@ el0_test_kernel_read_resume:
   svc #EL0_TEST_READ_DONE_SVC
 .global el0_test_read_done_resume
 el0_test_read_done_resume:
+  // Attempt a write to inert data in the shared read-only code page.
   adr x10, el0_test_code_canary
 .global el0_test_code_write
 el0_test_code_write:
@@ -205,6 +232,9 @@ el0_test_code_write_resume:
   svc #EL0_TEST_WRITE_DONE_SVC
 .global el0_test_write_done_resume
 el0_test_write_done_resume:
+  // BR leaves LR unchanged. On an instruction abort ELR is the fetch
+  // target (stack VA), not this branch's address. x12 is a safe fallback
+  // destination for the instruction planted by el0_test_prepare_stack.
   ldr x10, =EL0_STACK_VA
   adr x12, el0_test_exec_resume
   br x10

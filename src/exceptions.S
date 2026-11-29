@@ -1,4 +1,10 @@
 // OrgOS - AArch64 exception vectors, 16 slots of 128 bytes.
+// VBAR_EL1 points to this 2 KiB-aligned table. Hardware chooses a group
+// by origin/stack, then an offset for synchronous, IRQ, FIQ or SError
+// (in that order). Branches leave each slot for an out-of-line handler.
+// ELR_EL1 holds the return PC; SPSR_EL1 holds interrupted PSTATE.
+// Returning handlers must save GPRs before calling C, even caller-saved
+// ones: an exception can interrupt any instruction, not just a C call.
 #include "exceptions.h"
 
 .section ".text.exceptions", "ax"
@@ -8,13 +14,15 @@
 .extern exception_irq_entry
 .global exception_vectors
 
-// Fatal vectors retain the existing diagnostic path.
+// Fatal vectors retain the existing diagnostic path. x0 may be clobbered
+// because these paths never resume. .space pads each slot to 128 bytes.
 .macro PANIC_VECTOR number
   mov x0, #\number
   b exception_entry
   .space 0x80 - 8
 .endm
 
+// B rather than BL preserves the interrupted x30 until SAVE_FRAME.
 .macro RETURN_VECTOR target
   b \target
   .space 0x80 - 4
@@ -37,6 +45,7 @@ exception_vectors:
   RETURN_VECTOR lower_irq_entry
   PANIC_VECTOR 10
   PANIC_VECTOR 11
+  // Lower EL AArch32 is unsupported.
   PANIC_VECTOR 12
   PANIC_VECTOR 13
   PANIC_VECTOR 14
@@ -46,6 +55,8 @@ exception_vectors:
 exception_vector_table_end:
 
 exception_entry:
+  // C arguments: vector, ESR (cause), ELR (PC), FAR (fault VA), SPSR.
+  // A panic is terminal; the WFE loop also guards against a C return.
   mrs x1, esr_el1
   mrs x2, elr_el1
   mrs x3, far_el1
@@ -62,6 +73,7 @@ sync_entry:
 .global exception_sync_observed
 exception_sync_observed:
   // x1 is safe scratch only after the common frame saved every GPR.
+  // ADR supplies the actual executing high PC for the mapping diagnostic.
   adr x1, exception_sync_observed
   bl exception_sync_entry
   b exception_return
@@ -74,6 +86,9 @@ exception_irq_el1_observed:
   bl exception_irq_entry
   b exception_return
 
+// Lower-origin frames use SP_EL0 as the recorded interrupted stack.
+// C may edit the frame only through the explicitly authorised handlers;
+// unrecognised faults take the fatal path rather than reaching ERET.
 lower_sync_entry:
   SAVE_FRAME 8, 1
   bl exception_dispatch
@@ -89,6 +104,13 @@ exception_irq_el0_observed:
 // Recoverable paths restore PC/status from their own frame, not relying
 // on system registers surviving the C handler. Do not unmask in handlers.
 // Assembly-only tail entry: SP points to a complete saved frame.
+// Launchers also branch here with a constructed frame. Never BL here:
+// x30 must come from the frame, not a new call. Restore system registers
+// while x0/x1 are scratch, then reload every GPR and pop exactly 304 bytes.
+// EL1 SP is restored by that balanced pop, not by assigning frame.sp;
+// EL0 SP comes from frame.sp_el0. ESR/FAR are not restored.
+// ERET uses ELR/SPSR to restore PC, mode, flags and masks atomically;
+// RET would use x30 and would not restore interrupted PSTATE.
 .global exception_frame_return
 exception_frame_return:
 exception_return:

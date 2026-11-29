@@ -1,9 +1,13 @@
 // EL1-only diagnostic. Returns a mismatch bitmask (zero means PASS).
 // Bits 0..30: x0..x30, 31: SP, 32: NZCV, 33: DAIF.
+// The C ABI only requires callee-saved registers to survive a function;
+// an exception must preserve even caller-saved registers. Seed all of them,
+// including x30, and keep the real C return address separately on stack.
 #include "exceptions.h"
 .section ".text", "ax"
 // Distinct 64-bit patterns detect truncation as well as swapped slots.
 .macro SEED reg, low
+  // MOVZ clears other lanes; MOVK fills each remaining 16-bit lane.
   movz \reg, #\low
   movk \reg, #0x1234, lsl #16
   movk \reg, #0x5678, lsl #32
@@ -15,6 +19,8 @@
 exception_test:
   // Snapshot area 0..271; caller's callee-saved registers 272..367;
   // original NZCV/DAIF 368..383 and expected SP at 384.
+  // This is private diagnostic scratch, not struct exception_frame.
+  // The final eight bytes are padding: 400 keeps SP 16-byte aligned.
   // Preserve the normal C calling convention.
   sub sp, sp, #400
   stp x19, x20, [sp, #272]
@@ -61,6 +67,8 @@ exception_test:
   SEED x28, 284
   SEED x29, 285
   SEED x30, 286
+  // C accepts only this immediate at this linked site. Hardware saves
+  // the address after SVC in ELR; ERET must resume at the label below.
   svc #EXCEPTION_TEST_SVC
 .global exception_test_resume
 exception_test_resume:
@@ -87,6 +95,9 @@ exception_test_resume:
   mrs x0, daif
   str x0, [sp, #264]
 
+  // x0 accumulates mismatches; x1 indexes slots, x2 is the expected
+  // pattern, x3 the actual value, x4 the corresponding bit. CSEL chooses
+  // zero for a match; comparison flags need not survive this checking.
   mov x0, #0
   mov x1, #0
   movz x2, #0x100
@@ -123,6 +134,9 @@ exception_test_resume:
   csel x3, xzr, x4, eq
   orr x0, x0, x3
 
+  // Restore the original C caller state, not the seeded trap patterns.
+  // DAIF was already restored by ERET and checked above; restore NZCV
+  // after the flag-changing comparisons, then pop the workspace and RET.
   ldr x1, [sp, #368]
   msr nzcv, x1
   ldp x19, x20, [sp, #272]

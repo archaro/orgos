@@ -1,4 +1,27 @@
+/*
+ * Fixed-address image for the Raspberry Pi firmware, loaded at PA 0x80000.
+ *
+ * VMA (virtual memory address): where instructions/data are used at runtime.
+ * LMA (load memory address): where their backing bytes live in physical RAM.
+ * Ordinary kernel VMAs are KERNEL_BASE + LMA. The bootstrap and user program
+ * deliberately keep low VMAs; they have different lifetimes/permissions.
+ *
+ * In SECTIONS, '.' is the VMA location counter. AT(...) supplies the LMA;
+ * ADDR/SIZEOF refer to an output section's VMA/size, LOADADDR to its LMA.
+ * ALIGN(4096) keeps protection boundaries on the MMU's 4 KiB pages. Symbols
+ * assigned with '=' name addresses/numbers; these assignments store no data.
+ *
+ * The firmware loads kernel8.img, not this ELF's headers. GNU objcopy uses
+ * LMAs to put bytes at LMA - 0x80000 in that file, so high VMAs do not create
+ * an enormous gap. The ELF is retained for symbols and automated audits.
+ */
 ENTRY(_start)
+/* Explicit ELF load segments keep code and writable data separate.
+ * FLAGS is PF_R=4, PF_W=2, PF_X=1: 5=RX, 6=RW, 4=R; none is writable+X.
+ * Headers are ordered by VMA: low user code precedes high kernel text here,
+ * even though that kernel text is stored before it in physical RAM.
+ * Page-table AP/PXN/UXN bits impose runtime permissions beyond ELF flags.
+ */
 PHDRS {
   bootstrap PT_LOAD FLAGS(5);
   bootdata PT_LOAD FLAGS(6);
@@ -7,19 +30,32 @@ PHDRS {
   rodata PT_LOAD FLAGS(4);
   data PT_LOAD FLAGS(6);
 }
+/* Start of the 39-bit upper region selected by TCR_EL1/TTBR1_EL1. */
 KERNEL_BASE = 0xffffff8000000000;
 SECTIONS {
+  /* Only assembly needed before translation is linked at the firmware PA.
+   * KEEP retains the entry even if section garbage collection is enabled.
+   * The linker pads this entire output section to exactly one page.
+   */
   . = 0x80000;
   __image_phys_start = .;
   .bootstrap : AT(ADDR(.bootstrap)) ALIGN(4096) {
     KEEP(*(.text.boot))
     . = ALIGN(4096);
   } :bootstrap
+  /* NOLOAD reserves RAM but emits no section payload. boot.S explicitly
+   * clears/fills these fourteen pages; the raw firmware loader does not
+   * provide an ELF loader's BSS-zeroing service.
+   */
   .boot_tables (NOLOAD) : AT(ADDR(.boot_tables)) ALIGN(4096) {
     *(.boot.tables)
     . = ALIGN(4096);
   } :bootdata
   __bootstrap_phys_end = .;
+  /* From here, ordinary references resolve directly to high kernel VAs.
+   * The preceding input .text.boot has already been consumed, so the
+   * .text.* wildcard below does not collect it a second time.
+   */
   . = KERNEL_BASE + __bootstrap_phys_end;
   __kernel_start = .;
   .text ALIGN(4096) : AT(ADDR(.text) - KERNEL_BASE) ALIGN(4096) {
@@ -28,6 +64,10 @@ SECTIONS {
     . = ALIGN(4096);
     __text_end = .;
   } :text
+  /* Place the shared user instructions after kernel text physically, but
+   * give them their genuine low user VMA. EL0 cannot call high kernel C.
+   * Its high RAM alias is protected RO/XN; only a user root executes it.
+   */
   __el0_code_phys = LOADADDR(.text) + SIZEOF(.text);
   .el0_text __el0_code_phys : AT(__el0_code_phys) ALIGN(4096) {
     __el0_text_start = .;
@@ -35,6 +75,9 @@ SECTIONS {
     . = ALIGN(4096);
     __el0_text_end = .;
   } :user
+  /* Resume high VMAs after that one user page. Constants, initialized
+   * pointers, writable globals and zero-initialized globals are all high.
+   */
   . = KERNEL_BASE + __el0_text_end;
   .rodata ALIGN(4096) : AT(ADDR(.rodata) - KERNEL_BASE) ALIGN(4096) {
     __rodata_start = .;
@@ -48,21 +91,39 @@ SECTIONS {
     . = ALIGN(4096);
     __data_end = .;
   } :data
+  /* These bytes occupy physical RAM but are not in kernel8.img. boot.S
+   * zeros __bss_phys_start..end before any C runs. COMMON collects any
+   * tentative definitions emitted by a compiler using that ELF convention.
+   */
   .bss ALIGN(4096) (NOLOAD) : AT(ADDR(.bss) - KERNEL_BASE) ALIGN(4096) {
     __bss_start = .;
     *(.bss .bss.*) *(COMMON)
     . = ALIGN(4096);
     __bss_end = .;
   } :data
+  /* A downward-growing 16 KiB kernel stack. _top is the exclusive upper
+   * bound and initial SP; the bootstrap later uses its high VA permanently.
+   * Reserving a NOLOAD stack does not clear it or create a stack frame.
+   */
   .stack ALIGN(4096) (NOLOAD) : AT(ADDR(.stack) - KERNEL_BASE) ALIGN(4096) {
     __stack_bottom = .; . += 16384; __stack_top = .;
   } :data
+  /* Distinct physical backing pages, excluded from page allocation by the
+   * image reservation. Each context maps its own page at the same user VA.
+   * These symbols are high CPU aliases; C clears a page when starting it.
+   */
   .user_stacks ALIGN(4096) (NOLOAD) :
       AT(ADDR(.user_stacks) - KERNEL_BASE) ALIGN(4096) {
     __el0_stack_bottom = .; . += 4096; __el0_stack_top = .;
     __el0_stack1_bottom = .; . += 4096; __el0_stack1_top = .;
   } :data
   __kernel_end = .;
+  /* Numeric PA contracts for boot, reservations and intentional fault
+   * targets. Subtraction is valid here because these named objects have
+   * the explicit VMA/LMA relation above; it is not a general pointer rule.
+   * The physical image extent includes all NOLOAD storage, not just bytes
+   * present in the raw file. The idle root is a zero page in kernel BSS.
+   */
   __image_phys_end = __kernel_end - KERNEL_BASE;
   __bss_phys_start = __bss_start - KERNEL_BASE;
   __bss_phys_end = __bss_end - KERNEL_BASE;
@@ -71,6 +132,10 @@ SECTIONS {
   __boot_upper_phys = boot_upper;
   __idle_root_phys = kernel_idle_root - KERNEL_BASE;
   __kernel_canary_phys = el0_test_kernel_canary - KERNEL_BASE;
+  /* Fail the link rather than silently outgrowing boot.S's assumptions:
+   * protected per-page image mappings cover only the first 2 MiB, user
+   * code is one page, and VBAR requires sixteen aligned 128-byte slots.
+   */
   ASSERT(_start == 0x80000, "Firmware entry moved")
   ASSERT(SIZEOF(.bootstrap) == 4096, "Bootstrap code exceeds one page")
   ASSERT(__image_phys_end <= 0x200000, "Physical image exceeds initial L3")
@@ -78,5 +143,6 @@ SECTIONS {
   ASSERT((exception_vectors & 2047) == 0, "VBAR alignment")
   ASSERT(exception_vector_table_end - exception_vectors == 2048,
          "Vector slots")
+  /* No runtime unwinder/note consumer is implemented in this raw image. */
   /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }
 }

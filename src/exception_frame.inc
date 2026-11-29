@@ -2,6 +2,15 @@
 // masked exceptions and saved PC/status, but does not save GPRs.
 // The diagnostic launcher also uses this layout for an EL1 continuation;
 // it replaces the saved PC/status with its own resume state.
+// Shared with exceptions.h's struct exception_frame and offset assertions.
+// Layout in bytes (304 total, preserving SP's 16-byte alignment):
+//   0..239 x0..x29, 240 x30, 248 interrupted SP,
+//   256 ELR, 264 SPSR, 272 ESR, 280 FAR, 288 vector, 296 SP_EL0.
+// ESR/FAR and interrupted SP are diagnostic evidence, not return inputs.
+// No FP/SIMD state is saved; kernel C is built with -mgeneral-regs-only.
+// `lower=1` records SP_EL0 as interrupted SP; otherwise it records the
+// EL1 SP before this allocation. All frames themselves live on SP_EL1.
+// On completion x0 = frame pointer (first C argument); x1 is scratch.
 .macro SAVE_FRAME vector, lower=0
   sub sp, sp, #EXCEPTION_FRAME_SIZE
   stp x0, x1, [sp, #0]
@@ -20,6 +29,7 @@
   stp x26, x27, [sp, #208]
   stp x28, x29, [sp, #224]
   str x30, [sp, #EXCEPTION_FRAME_X30]
+  // Only now may x0/x1 be borrowed: their original values are safe.
   mrs x1, sp_el0
 .if \lower
   mov x0, x1

@@ -1,3 +1,6 @@
+// Resume one bounded EL0 context and return to the C caller on yield,
+// exit or an authorised diagnostic fault. C selects/validates the context
+// and translation root; this file handles register/stack mechanics.
 #include "el0_context.h"
 #include "exceptions.h"
 #include "exception_frame.inc"
@@ -6,6 +9,9 @@
 .global el0_context_switch
 .type el0_context_switch, %function
 el0_context_switch:
+  // Let S be entry SP. Keep the trusted kernel continuation at K=S-304.
+  // This is a normal C call, so live ELR/SPSR do not describe its return;
+  // replace them with our high resume label and live NZCV/DAIF | EL1h(5).
   SAVE_FRAME 4
   ldr x0, =el0_kernel_context_return
   str x0, [sp, #EXCEPTION_FRAME_ELR]
@@ -16,10 +22,13 @@ el0_context_switch:
   orr x0, x0, x1
   str x0, [sp, #EXCEPTION_FRAME_SPSR]
   mov x0, sp
+  // x0 = K on entry to C; returned x0 points to the saved user frame.
   bl el0_context_enter
 
   // Protect pending ELR/SPSR against IRQ entry until ERET restores DAIF.
   msr daifset, #0xf
+  // Copy into temporary frame T=K-304; never pop the persistent C-owned
+  // context directly. x1 walks source, x2 destination, x5 counts pairs.
   mov x1, x0
   sub sp, sp, #EXCEPTION_FRAME_SIZE
   mov x2, sp
@@ -35,6 +44,12 @@ el0_context_switch:
 .size el0_context_switch, . - el0_context_switch
 .ltorg
 
+// Everything below executes at EL0, with no kernel C calls. Each context
+// has private backing mapped at the same stack VA. This 304-byte *user*
+// scratch area differs from the exception frame: GPR snapshot 0..247,
+// NZCV 248, SP 256, fault target 264, progress 272, guard 280, variant
+// 288, original x3 pattern 296. See el0_context.h for the shared offsets.
+// C seeds register patterns, x0=0 progress and x1=0 slice count.
 .section ".el0.text", "ax"
 .global el0_context_program
 .type el0_context_program, %function
@@ -46,6 +61,7 @@ el0_context_program:
   b el0_context_step
 
 .global el0_context_fault_program
+// Variant 1 attempts a kernel physical-address read after its first yield.
 el0_context_fault_program:
   sub sp, sp, #EL0_CONTEXT_STACK_BYTES
   stp x0, x2, [sp, #EL0_CONTEXT_PROGRESS_OFFSET]
@@ -56,6 +72,7 @@ el0_context_fault_program:
   b el0_context_step
 
 .global el0_context_stack_fault_program
+// Variant 2 reads the forbidden stack backing address supplied by EL1.
 el0_context_stack_fault_program:
   sub sp, sp, #EL0_CONTEXT_STACK_BYTES
   stp x0, x2, [sp, #EL0_CONTEXT_PROGRESS_OFFSET]
@@ -66,6 +83,9 @@ el0_context_stack_fault_program:
   b el0_context_step
 
 el0_context_step:
+  // Six slices add 7 each, producing 42. Set known N/C flags (0xa...)
+  // and reload x3 before each SVC so C can check the exact saved state.
+  // SVC's saved ELR is the following instruction: the resume label below.
   ldr x0, [sp, #EL0_CONTEXT_PROGRESS_OFFSET]
   add x0, x0, #7
   str x0, [sp, #EL0_CONTEXT_PROGRESS_OFFSET]
@@ -105,6 +125,8 @@ el0_context_program_resume:
   b el0_context_step
 
 el0_context_fault_access:
+  // Named load sites let C match the exact PC, FAR and syndrome. These
+  // are deliberately absent low mappings, not high kernel CPU pointers.
   tbnz x3, #1, el0_context_stack_access
   ldr x3, =__kernel_canary_phys
 .global el0_context_fault_read
@@ -125,6 +147,8 @@ el0_context_stack_read:
   b el0_context_exit
 
 el0_context_exit:
+  // The exit SVC returns to the saved EL1 continuation, never to this EL0
+  // stream. BRK makes an erroneous return fail visibly.
   mov x3, #0xa0000000
   msr nzcv, x3
   ldr x3, [sp, #EL0_CONTEXT_PATTERN_OFFSET]
