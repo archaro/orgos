@@ -13,11 +13,11 @@ static inline void pcie_write32(uintptr_t address, uint32_t value) {
 }
 
 static inline uint16_t pcie_read16(uintptr_t address) {
-  return *(volatile uint16_t *)address;
+  return *(volatile uint16_t *)kernel_device_pointer(address, 2);
 }
 
 static inline void pcie_write16(uintptr_t address, uint16_t value) {
-  *(volatile uint16_t *)address = value;
+  *(volatile uint16_t *)kernel_device_pointer(address, 2) = value;
 }
 
 static inline void pcie_barrier(void) {

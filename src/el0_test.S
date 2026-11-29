@@ -184,8 +184,7 @@ el0_test_fault_resume:
   svc #EL0_TEST_MEMORY_BEGIN_SVC
 .global el0_test_memory_begin_resume
 el0_test_memory_begin_resume:
-  adrp x10, el0_test_kernel_canary
-  add x10, x10, :lo12:el0_test_kernel_canary
+  ldr x10, =__kernel_canary_phys
 .global el0_test_kernel_read
 el0_test_kernel_read:
   ldr x11, [x10]

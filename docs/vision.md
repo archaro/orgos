@@ -243,7 +243,9 @@ system.
 Potential work includes:
 
 - Execution contexts and scheduling.
-- Establish a fixed-address higher-half kernel and a working process/address-space model. Executables may initially use fixed virtual addresses.
+- Extend the fixed-address higher-half kernel and two static EL0 contexts
+  into a working process/address-space model. Executables may initially
+  use fixed virtual addresses.
 - Privilege levels and protected address spaces.
 - IPC and service discovery.
 - Resource handles and capabilities.
@@ -263,9 +265,13 @@ and does not obstruct other development horizons.
 
 OrgOS already includes substantial working infrastructure:
 
-- AArch64 initialization and exception handling.
-- Firmware Device Tree processing.
-- Memory discovery, MMU and page allocation.
+- Core-0 AArch64 bootstrap and fixed higher-half EL1 execution.
+- Permanent high exception vectors and kernel stack.
+- Recoverable diagnostic traps and owned EL0 fault containment.
+- Two static cooperative EL0 contexts with independent user-only TTBR0
+  roots, a shared read-only code page and isolated stack backing.
+- Firmware Device Tree processing and private relocation.
+- Memory discovery, persistent TTBR1 kernel mappings and page allocation.
 - DMA allocation and cache synchronization.
 - BCM2711 PCIe support.
 - VL805 xHCI support.
@@ -275,6 +281,17 @@ OrgOS already includes substantial working infrastructure:
 - Interrupt handling, including MSI.
 - UART diagnostics.
 - Host-side tests.
+
+Kernel code, data, drivers and service implementations execute at EL1 in
+the higher half. The idle lower root is empty. User contexts run only the
+fixed diagnostics; they do not execute the MIDI API or isolated services.
+There is no scheduler, preemption, general executable loader, IPC or
+protected driver/service process yet. C module boundaries and MIDI handle
+checks are useful interfaces, not independently protected services.
+
+The user reports that the higher-half Raspberry Pi acceptance procedure
+completed without error. The [validation record](higher-half-testing.md)
+distinguishes that report, host checks and unverified coverage.
 
 This infrastructure is an asset to preserve, not something to discard simply
 because the final architecture will differ.

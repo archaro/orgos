@@ -9,8 +9,7 @@
 #include "gic.h"
 #include "irq.h"
 #include "mmu.h"
-#include "mmu_kernel_stack.h"
-#include "kernel_runtime.h"
+#include "kernel_status.h"
 #include "page.h"
 #include "pcie.h"
 #include "xhci.h"
@@ -317,8 +316,6 @@ static bool boot_usb_start(void) {
   return true;
 }
 
-__attribute__((noreturn)) static void kernel_main_high(void);
-
 void main(void) {
   uint32_t clock_hz;
   bool clock_ok;
@@ -356,7 +353,7 @@ void main(void) {
     console_puts("UART: firmware clock query failed; using fallback.\n");
 
   // Validate and relocate the firmware-supplied Device Tree before
-  // enabling address translation. Both steps are required by the
+  // replacing the provisional upper map. Both steps are required by the
   // physical-memory inventory built from our kernel-owned FDT copy.
   console_puts("\nFirmware Device Tree... ");
   if (!fdt_init())
@@ -368,8 +365,8 @@ void main(void) {
   // Discover the firmware-reported ARM memory region
   // before constructing the EL1 translation tables.
   // At this point:
-  //   - The MMU is still disabled.
-  //   - Data caches are disabled.
+  //   - The bootstrap upper map and caches are active.
+  //   - TTBR0 is already the empty kernel root.
   //   - UART is available for diagnostics.
   //   - CPU interrupts remain masked.
   uint32_t arm_base = 0U;
@@ -390,8 +387,7 @@ void main(void) {
   // Build our physical-memory inventory before
   // constructing the translation tables.
   // The FDT has already been relocated into
-  // kernel-owned memory, and translation is
-  // still disabled.
+  // kernel-owned high memory under the provisional upper map.
   console_puts("Building physical memory map... ");
   if (!physmem_init())
     boot_halt("physical memory map");
@@ -403,16 +399,7 @@ void main(void) {
   console_puts("Initialising MMU... ");
   if (!memory_ok || !mmu_init(physmem_get_map()))
     boot_halt("memory information or MMU");
-  console_puts("OK (persistent TTBR1/high vectors; kernel executes low).\n");
-
-  // All remaining boot state is in existing static subsystem storage.
-  // This call cannot return; no automatic object or low frame survives.
-  mmu_kernel_stack_enter(kernel_main_high);
-}
-
-static void kernel_main_high(void) {
-  mmu_kernel_stack_complete();
-  console_puts("Permanent high EL1 stack: ACTIVE (same 16 KiB backing).\n");
+  console_puts("OK (high kernel; user-only TTBR0).\n");
 
   // Now we have the physical memory map and the MMU is configured,
   // it is time to initialise the physical page allocator.
@@ -450,7 +437,10 @@ static void kernel_main_high(void) {
   // USB failure is non-fatal. The console remains
   // available even if xHCI cannot start.
   console_start();
-  // One-way code transition after all existing device initialization.
-  // SP remains high and unchanged; no initialization frame is resumed.
-  kernel_runtime_enter();
+  for (;;) {
+    kernel_observe(&kernel_foreground_observation);
+    usb_service();
+    console_midi_service();
+    if (!console_poll()) timer_delay_ms(1U);
+  }
 }

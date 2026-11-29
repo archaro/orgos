@@ -1,4 +1,5 @@
 #include "el0_test.h"
+#include "kernel_address.h"
 #include "el0_context.h"
 #include "mmu.h"
 #include "string.h"
@@ -29,41 +30,13 @@ static enum test_stage stage;
 static exception_frame_t *kernel_context;
 static el0_test_result_t report;
 
-// Verify the original kernel environment before selecting a user root.
-// Its compatibility mappings remain unchanged. The three linker-owned
-// pages must be identity mapped, cacheable, shareable, and have exact AP/XN
-// permissions. Scan the rest of the low region for accidental EL0 access.
+// Validate the final high kernel and both user-only roots before entry.
 bool el0_test_mappings_ready(void) {
-  if (!mmu_enabled())
-    return false;
-
-  uintptr_t code = (uintptr_t)__el0_text_start;
-  uintptr_t stack = (uintptr_t)__el0_stack_bottom;
-  uintptr_t stack1 = (uintptr_t)__el0_stack1_bottom;
-  if (code >= 0x200000U || stack >= 0x200000U || stack1 >= 0x200000U ||
-      (stack1 & 4095U) || stack1 == code || stack1 == stack ||
-      (uintptr_t)__el0_stack1_top - stack1 != 4096U ||
-      (code & 4095U) || (stack & 4095U) || code == stack ||
-      (uintptr_t)__el0_text_end - code != 4096U ||
-      (uintptr_t)__el0_stack_top - stack != 4096U)
-    return false;
-
-  for (uint64_t address = 0; address < 0x200000U; address += 4096U) {
-    mmu_descriptor_info_t info;
-    if (!mmu_inspect(address, &info) || info.kind != MMU_DESC_PAGE ||
-        !info.access_flag || info.physical_address != address)
-      return false;
-    if (address == code || address == stack || address == stack1) {
-      bool text = address == code;
-      if (info.access_permissions != (text ? 3U : 1U) ||
-          !info.pxn || info.uxn != !text || info.attr_index != 2U ||
-          ((info.leaf_descriptor >> 8) & 3U) != 3U)
-        return false;
-    } else if ((info.access_permissions & 1U) || !info.uxn) {
-      return false;
-    }
-  }
-  return true;
+  return mmu_enabled() && mmu_user_mappings_ready();
+}
+static paddr_t backing(const void *p) {
+  paddr_t pa;
+  return kernel_pointer_physical(p,1,&pa) ? pa : UINT64_MAX;
 }
 
 // Called only by the assembly launcher after saving the EL1 continuation.
@@ -97,14 +70,16 @@ static bool svc_at(const exception_frame_t *frame, unsigned int immediate,
 }
 
 // This is a diagnostic whitelist, not a general data-abort recovery path.
-// All targets are in existing L3 pages: require permission fault level 3,
+// Kernel aliases are absent L3 leaves; user code/stack permissions remain
+// separately enforced. Require the exact level-3 status for this target,
 // the lower-EL EC, AArch64 IL, WnR, valid FAR, and no EA/CM/S1PTW.
 // ISV and its optional instruction-syndrome fields are not required.
 static bool memory_fault(exception_frame_t *frame,
     el0_test_memory_fault_t test, vaddr_t site, const char *resume,
     vaddr_t target, bool write, bool execute) {
   uint64_t expected_esr = ((execute ? 0x20ULL : 0x24ULL) << 26) |
-      (1ULL << 25) | (write ? 1ULL << 6 : 0) | 0xfU;
+      (1ULL << 25) | (write ? 1ULL << 6 : 0) |
+      (test == EL0_TEST_KERNEL_READ ? 7U : 0xfU);
   if ((frame->esr & 0xfe0007ffULL) != expected_esr ||
       frame->far != target || frame->elr != site ||
       frame->x[10] != target ||
@@ -159,7 +134,7 @@ bool el0_test_handle_exception(exception_frame_t *frame) {
 
   if (stage == TEST_READ_ARMED && memory_fault(frame, EL0_TEST_KERNEL_READ,
       (uintptr_t)el0_test_kernel_read, el0_test_kernel_read_resume,
-      (uintptr_t)&el0_test_kernel_canary, false, false)) {
+      backing((const void *)&el0_test_kernel_canary), false, false)) {
     stage = TEST_READ_FAULTED;
     return true;
   }
@@ -228,8 +203,8 @@ bool el0_test_run(el0_test_result_t *result) {
       !mmu_activate_address_space(mmu_context_address_space(0)))
     report.mappings = false;
   el0_stack_probe_t probe;
-  if (report.mappings && !el0_stack_probe((uintptr_t)__el0_stack_bottom,
-      (uintptr_t)__el0_stack1_bottom, &probe)) {
+  if (report.mappings && !el0_stack_probe(backing(__el0_stack_bottom),
+      backing(__el0_stack1_bottom), &probe)) {
     if (!mmu_restore_kernel_space())
       exception_panic(4, 0, (uintptr_t)el0_test_run, 0, 5);
     report.mappings = false;
@@ -246,7 +221,8 @@ bool el0_test_run(el0_test_result_t *result) {
     // state is expected to change normally while the test is running.
     report.kernel_memory_unchanged =
         el0_test_kernel_canary == EL0_TEST_KERNEL_CANARY;
-    report.code_unchanged = el0_test_code_canary == EL0_TEST_CODE_CANARY;
+    report.code_unchanged = *(const volatile uint64_t *)kernel_ram_pointer(
+        (uintptr_t)&el0_test_code_canary,8) == EL0_TEST_CODE_CANARY;
   }
   *result = report;
   return report.mappings && report.completed && report.svc_roundtrip &&

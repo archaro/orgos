@@ -13,27 +13,25 @@ cable, nonblocking output queueing, streamed SysEx, device-generation ownership,
 and logical IN/OUT ports with application capability handles.
 
 The current hardware targets the supported CME U[2|6]MIDI Pro descriptor and
-endpoint format; it is not a general-purpose USB compatibility layer. There are a
-few deterministic host tests which exercise most of the critical paths, but
-exhaustive testing with multiple adapters and multiple physical MIDI cables has
-not been undertaken. As Knuth would say, "the code has been proved correct; it has
-not been tested" (at least, not physically).
+endpoint format; it is not a general-purpose USB compatibility layer. Exhaustive
+compatibility with multiple adapters or all physical MIDI cable combinations has
+not been proven.
 
 A largely complete MIDI API is found in `src/midi.h`. Building a MIDI application
 into the kernel should just be a matter of including that file in the new
 application source, and modifying `main.c` appropriately.
 
-- [Higher-half foreground runtime, linking, vectors and stack](docs/higher-half-kernel.md)
-- [Address-space machinery and MMU validation](docs/address-spaces.md)
-- [Recoverable exceptions and EL1 trap test](docs/exceptions.md)
-- [First EL0 program and privilege-fault test](docs/el0-testing.md)
-- [Common virtual stacks and non-identity Pi tests](docs/el0-virtual-stacks.md)
-- [Independent EL0 roots and cross-stack Pi tests](docs/el0-address-spaces.md)
-- [Two explicit EL0 contexts, lifecycle and Pi procedure](docs/el0-two-contexts.md)
-- [Original single-context diagnostic](docs/el0-context.md)
+- [Documentation index and current implementation](docs/README.md)
+- [Project vision and planned work](docs/vision.md)
+- [Fixed higher-half kernel and bootstrap](docs/higher-half-kernel.md)
+- [Memory, address-space and DMA contracts](docs/address-spaces.md)
+- [Exception and IRQ handling](docs/exceptions.md)
+- [Serial EL0 diagnostic](docs/el0-testing.md)
+- [Two independent EL0 contexts](docs/el0-contexts.md)
+- [Kernel validation record and Pi procedure](docs/higher-half-testing.md)
 - [Application MIDI API and GNU17 examples](docs/midi-api.md)
-- [Implemented MIDI architecture and ownership](docs/midi-architecture.md)
-- [Host tests, receive verifier and physical test procedure](docs/midi-testing.md)
+- [MIDI architecture and ownership](docs/midi-architecture.md)
+- [MIDI regression coverage and physical tests](docs/midi-testing.md)
 
 Build the Pi image with an AArch64 GNU toolchain and Python 3 (standard
 library only); run host regressions with a native GNU17 C compiler:
@@ -43,18 +41,25 @@ make check
 make
 ```
 
-`make` audits C instructions/relocations, foreground service boundaries,
-fixed VMA/LMA layout and raw
-physical image bytes before accepting `kernel8.img`. The default cross-toolchain prefix is
-`aarch64-linux-gnu-`; `CROSS`, `HOSTCC` and `HOSTCFLAGS` can be overridden. See
-the testing guide for what these checks establish and what still needs
-hardware.
+`make` audits the complete kernel ELF, one-way bootstrap, high VMA/LMA,
+permissions, initialized pointers and raw physical image bytes before
+accepting `kernel8.img`. Artifact mutation tests check rejection of broken
+layouts. `make audit` repeats those checks. The kernel uses a static large
+code model, with no PIC/PIE or runtime relocation. The default toolchain
+prefix is `aarch64-linux-gnu-`; `CROSS`, `HOSTCC` and `HOSTCFLAGS` can be
+overridden. Native high-symbol simulations require a 64-bit host compiler.
+
+See the [validation record and Pi procedure](docs/higher-half-testing.md)
+for hardware coverage, the unrecorded EL0 IRQ capture outcome and tests
+not covered by that procedure.
+
+DMA ownership/cache diagnostics and ordinary USB transfers do not establish
+targeted high-address DMA integrity.
 
 OrgOS was written with the assistance of Codex.
 
 The Raspberry Pi 4B firmware and Linux DTB are included in `boot/` for
 convenience.  They are not part of OrgOS, but have been used for testing.
-
 
 # License
 

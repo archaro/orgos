@@ -8,6 +8,11 @@ See [architecture](midi-architecture.md) for the implementation and
 
 ## Calling context and storage
 
+This is an in-kernel C interface used by high-linked EL1 foreground code.
+The EL0 diagnostic contexts have no MIDI syscall or IPC binding. Handles
+implement software ownership checks within that privileged environment;
+they are not an isolated service or a hardware protection boundary.
+
 Serialise calls in the foreground context that runs OrgOS's normal USB/MIDI
 service loop. Do not call from interrupts, transport callbacks or concurrently
 from multiple threads/cores. All operations are nonblocking: they do not wait for
@@ -334,7 +339,7 @@ midi_status_t midi_port_send_short(const midi_port_handle_t *handle,
     const midi_short_message_t *message);
 ```
 
-`send_short` is an existing spelling with identical behaviour. Both pointers are
+`send_short` has identical behaviour. Both pointers are
 required and only OUT handles may send. `OK` accepts the whole message;
 `QUEUE_FULL` accepts none of it. Retry the same message after service progress.
 A shared output SysEx claim blocks short output on **all cables of that device**

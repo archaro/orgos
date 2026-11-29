@@ -10,6 +10,11 @@
 #include "../src/page.c"
 #include "dma.h"
 #include "cache.h"
+#include "kernel_address.h"
+#define CPU_OFFSET 0x1000000000ULL
+void *kernel_ram_pointer(paddr_t pa, size_t size) {
+  (void)size; return (void *)(uintptr_t)(pa+CPU_OFFSET);
+}
 #include "../src/dma_io.h"
 
 #define TEST_BYTES (16U * PAGE_SIZE)
@@ -50,7 +55,7 @@ static void *test_zero(void *destination, int value, size_t length) {
   zeros++;
   assert(value == 0 && length != 0 && length % PAGE_SIZE == 0);
   assert(translations > 0U && !translation_failed);
-  paddr_t physical = (uintptr_t)destination;
+  paddr_t physical = (uintptr_t)destination - CPU_OFFSET;
   bool mapped = false;
   for (unsigned int b = 0; b < 4U; b++) {
     if (physical >= bases[b] && physical < bases[b] + TEST_BYTES &&
@@ -142,7 +147,7 @@ static void reset(void) {
   physmem_map_t map = { .bank_count = 4U, .reservation_count = 2U };
   for (unsigned int b = 0; b < 4U; b++) {
     map.banks[b] = (fdt_memory_range_t){bases[b], TEST_BYTES};
-    memset((void *)(uintptr_t)bases[b], 0xa5, TEST_BYTES);
+    memset(kernel_ram_pointer(bases[b],TEST_BYTES), 0xa5, TEST_BYTES);
   }
   map.reservations[0] = (physmem_reservation_t){
     .address = bases[0] + 3U * PAGE_SIZE, .size = PAGE_SIZE
@@ -185,7 +190,7 @@ static void save_state(void) {
   saved.statistics = statistics;
   saved.next_page = next_page;
   for (unsigned int b = 0; b < 4U; b++)
-    memcpy(saved.memory[b], (void *)(uintptr_t)bases[b], TEST_BYTES);
+    memcpy(saved.memory[b], kernel_ram_pointer(bases[b],TEST_BYTES), TEST_BYTES);
 }
 
 static void reject_at(paddr_t physical, uint64_t size, uint64_t alignment) {
@@ -201,7 +206,7 @@ static void reject_at(paddr_t physical, uint64_t size, uint64_t alignment) {
   assert(memcmp(&saved.statistics, &statistics, sizeof(statistics)) == 0);
   assert(saved.next_page == next_page);
   for (unsigned int b = 0; b < 4U; b++)
-    assert(memcmp(saved.memory[b], (void *)(uintptr_t)bases[b],
+    assert(memcmp(saved.memory[b], kernel_ram_pointer(bases[b],TEST_BYTES),
         TEST_BYTES) == 0);
 }
 
@@ -224,10 +229,10 @@ static void test_success(void) {
   for (unsigned int i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
     paddr_t physical = cases[i].physical;
     size_t length = cases[i].pages * PAGE_SIZE;
-    memset((void *)(uintptr_t)physical, 0xa5, length);
+    memset(kernel_ram_pointer(physical,length), 0xa5, length);
     dma_buffer_t buffer;
     assert(dma_alloc_at(physical, cases[i].size, cases[i].alignment, &buffer));
-    assert(buffer.virtual == (void *)(uintptr_t)physical);
+    assert(buffer.virtual == kernel_ram_pointer(physical,length));
     assert(buffer.physical == physical);
     assert(buffer.bus == physical + 0x100000000ULL);
     assert(buffer.size == cases[i].size && buffer.pages == cases[i].pages);
@@ -385,11 +390,11 @@ int main(void) {
   for (unsigned int b = 0; b < 4U; b++) {
     // A hint never replaces an existing mapping. Refuse to dereference unless
     // the OS actually provided storage at the exact identity-map address.
-    void *address = (void *)(uintptr_t)bases[b];
+    void *address = kernel_ram_pointer(bases[b],TEST_BYTES);
     void *mapped = mmap(address, TEST_BYTES, PROT_READ | PROT_WRITE,
         MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (mapped == MAP_FAILED || mapped != address) {
-      fputs("dma_test: cannot map identity-address test storage\n", stderr);
+      fputs("dma_test: cannot map non-identity CPU test storage\n", stderr);
       if (mapped != MAP_FAILED)
         munmap(mapped, TEST_BYTES);
       return 1;
@@ -400,7 +405,7 @@ int main(void) {
   test_ordinary_and_rollback();
   test_ownership();
   for (unsigned int b = 0; b < 4U; b++)
-    assert(munmap((void *)(uintptr_t)bases[b], TEST_BYTES) == 0);
+    assert(munmap(kernel_ram_pointer(bases[b],TEST_BYTES), TEST_BYTES) == 0);
   puts("dma_test: allocation and simulated ownership tests passed");
   return 0;
 }

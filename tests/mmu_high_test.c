@@ -12,7 +12,7 @@
 #define __bss_start high_test_bss_start
 #define __stack_bottom high_test_stack_bottom
 #define exception_vectors high_test_exception_vectors
-#include "../src/console_mmu.c"
+#include "historical/console_mmu.c"
 #undef __text_start
 #undef __rodata_start
 #undef __data_start

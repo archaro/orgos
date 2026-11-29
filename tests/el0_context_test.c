@@ -37,7 +37,9 @@ bool mmu_translate_user(uint64_t va, bool write, mmu_translation_t *out) {
   bool fault = mapping.kind == MMU_DESC_UNMAPPED ||
       !(mapping.access_permissions & 1U) || (write && mapping.read_only);
   *out = (mmu_translation_t){.virtual_address = va,
-    .fault = fault, .fault_status = fault ? 0xf : 0,
+    .fault = fault,
+    .fault_status = fault ?
+        (mapping.kind == MMU_DESC_UNMAPPED ? 7 : 0xf) : 0,
     .physical_address = fault ? 0 : mapping.physical_address};
   if (bad_probe == 1 && stack)
     out->physical_address += 4096;
@@ -46,7 +48,7 @@ bool mmu_translate_user(uint64_t va, bool write, mmu_translation_t *out) {
   if ((bad_probe == 3 && !stack) || (bad_probe == 8 && !stack && write))
     out->fault = false;
   if (bad_probe == 5 && !stack)
-    out->fault_status = 7;
+    out->fault_status = 0xf;
   if (bad_probe == 6 && va == EL0_STACK_TOP - 1)
     out->physical_address--;
   return true;
@@ -141,7 +143,7 @@ uint64_t el0_context_switch(void) {
   el0_slot_t other_before = contexts[1U - id];
   exception_frame_t kernel = {
     .sp = live.sp, .sp_el0 = 0xdeadbeefU,
-    .elr = 0x80004U,
+    .elr = MMU_TTBR1_BASE + 0x90004U,
     // Show that each kernel return restores its own masks while the EL0
     // context retains the masks established on its initial entry.
     .spsr = 0x60000005U | (ctx->info.resumptions ?
@@ -150,9 +152,9 @@ uint64_t el0_context_switch(void) {
   };
   for (unsigned int i = 0; i < 31U; i++)
     kernel.x[i] = 0xfedcba9800000000ULL + i;
-  // A trusted caller register may contain a high foreground continuation.
-  // The explicit ERET kernel target itself remains the low assembly bridge.
-  kernel.x[30] = MMU_TTBR1_BASE + 0x86040;
+  // PC, FP, LR and SP all belong to the high kernel continuation.
+  kernel.x[29] = live.sp - 32;
+  kernel.x[30] = MMU_TTBR1_BASE + 0x96040;
   exception_frame_t frame = *el0_context_enter(&kernel);
   assert(ctx->info.state == EL0_CONTEXT_RUNNING && el0_context_owns_stack(id));
   for (unsigned int other = 0; other < EL0_CONTEXT_COUNT; other++) {
@@ -212,7 +214,7 @@ uint64_t el0_context_switch(void) {
       frame.x[3] = target;
       frame.elr = (alias ? 0x100098U : 0x100090U) +
           fault_pc_delta;
-      frame.esr = 0x9200000fU ^ fault_esr_xor;
+      frame.esr = 0x92000007U ^ fault_esr_xor;
       frame.far = target + fault_far_delta;
       if (fault_reg >= 0)
         frame.x[fault_reg] ^= 1ULL << 48;
@@ -715,7 +717,7 @@ int main(void) {
   el0_context_fault_t retained;
   assert(el0_context_get_fault(0, &retained));
   assert(retained.frame.elr == 0x100090U);
-  assert(retained.frame.esr == 0x9200000fU);
+  assert(retained.frame.esr == 0x92000007U);
   assert(retained.frame.far == (uintptr_t)&el0_test_kernel_canary);
   assert(retained.far_valid);
   assert(el0_context_reset(0));
@@ -826,7 +828,7 @@ int main(void) {
     el0_context_fault_t record;
     assert(el0_context_get_fault(bad, &record));
     assert(record.frame.far == stack_kernel_bottom(good));
-    assert(record.frame.elr == 0x100098U && record.frame.esr == 0x9200000fU);
+    assert(record.frame.elr == 0x100098U && record.frame.esr == 0x92000007U);
     assert(!el0_context_resume(bad));
     command(bad ? "status 1" : "status 0");
     assert(strstr(output, "EL0 cross-stack protection test: PASS"));

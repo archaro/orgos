@@ -1,269 +1,208 @@
-// OrgOS - AArch64 bootstrap
-// This is the first bit of code executed by the Raspberry Pi
-// firmware after kernel8.img has been loaded at 0x80000.
-// Our responsibilities are:
-//   1. Allow only core 0 to continue
-//   2. Determine the current exception level
-//   3. Enter EL1 if we were started at EL2
-//   4. Establish a valid stack
-//   5. Clear the C .bss section
-//   6. Enter main()
-// We do not enable interrupts, virtual memory or caches here.
-// Registers:
-//   x0-x30  : 64-bit general-purpose registers
-//   w0-w30  : lower 32 bits of the corresponding x registers
-//   sp      : current stack pointer
-//   x30     : link register (return address)
-// At this stage we have no C runtime and no exception handlers.
-// A serious error may therefore leave the processor halted silently.
-
-.section ".text.boot"
-
+// Core-0-only physical bootstrap. No ordinary C symbol is called low.
+.section .text.boot, "ax"
 .global _start
 .type _start, %function
-
-// Symbols supplied by the linker script or C code
-.extern main
-.extern __bss_start
-.extern __bss_end
-.extern __stack_top
-.extern exception_vectors
-.extern firmware_fdt_address
-
-// Entry point, as specified by ENTRY(_start) in link.ld.
-// We must not assume that the stack pointer is valid yet.
-// Consequently, the following code uses only CPU registers.
 _start:
-  // On a Raspberry Pi AArch64 firmware boot, x0
-  // conventionally contains the physical address
-  // of the Flattened Device Tree.
-  // Save it before using x0 for core identification
-  // and exception-level initialization.
-  // x19 is a callee-saved register and our bootstrap
-  // does not otherwise use it.
   mov x19, x0
-
-  // Identify the executing core, and suspend the others.
-  // We want exactly one core executing OrgOS for now.
-  // MPIDR_EL1 is the Multiprocessor Affinity Register.
-  // Its low byte (Aff0) identifies the core within our cluster.
   mrs x0, mpidr_el1
   and x0, x0, #0xff
-  cbz x0, check_el
-
-park:
-  // WFE = Wait For Event.
-  // This is a low-power waiting instruction.
-  // It may return when an event occurs, hence the loop.
-  //
-  // Later, when we introduce multicore operation, secondary
-  // cores will need proper startup and per-core stacks.
-  wfe
-  b park
-
-
- // Determine the current exception level.
- // CurrentEL bits [3:2] encode the level:
- //   0x4 = EL1
- //   0x8 = EL2
- //   0xc = EL3
- // Shifting right by two gives the EL number directly.
- // Raspberry Pi firmware will normally start our AArch64
- // kernel at EL2, but we support direct entry at EL1 too.
-check_el:
+  cbnz x0, boot_halt
   mrs x0, CurrentEL
-  lsr x0, x0, #2
-  and x0, x0, #3
-
-  cmp x0, #2
-  b.eq from_el2
-
-  cmp x0, #1
-  b.eq at_el1
-
-  // An unexpected exception level means that our startup
-  // assumptions are wrong. Halt rather than proceeding.
-  // We don't have enough environment loaded to explain
-  // what has gone wrong.
-halt:
+  cmp x0, #8
+  b.eq boot_el2
+  cmp x0, #4
+  b.eq boot_el1
+boot_halt:
   wfe
-  b halt
-
-
- // Switch to EL1
- // OrgOS is an operating-system kernel, so we want EL1.
- // Configure:
- //   HCR_EL2  - environment for execution below EL2
- //   SPSR_EL2 - processor state to restore
- //   ELR_EL2  - address at which EL1 execution begins
- // ERET normally returns from an exception, but it can also
- // be used to establish our initial execution state.
-from_el2:
-
-  // HCR_EL2 - Hypervisor Configuration Register.
-  // Bit 31 (RW) = 1 selects AArch64 execution for EL1.
-  // Setting the remaining configurable bits to zero avoids
-  // enabling hypervisor facilities that OrgOS does not use.
+  b boot_halt
+boot_el2:
   mov x0, #0x80000000
   msr hcr_el2, x0
-
-  // CNTHCTL_EL2 controls lower-level access to the ARM
-  // architectural counter and timer registers.
-  // Bit 0 (EL1PCTEN): allow EL1 physical counter access.
-  // Bit 1 (EL1PCEN) : allow EL1 physical timer access.
-  // Our current BCM2711 system timer is memory-mapped and
-  // does not depend on these settings, but we may use the
-  // architectural timer when implementing interrupts.
   mov x0, #3
   msr cnthctl_el2, x0
-
-  // The architectural virtual counter uses an offset
-  // relative to the physical counter.
-  // Set that offset to zero for a simple initial state.
   msr cntvoff_el2, xzr
-
-  // SCTLR_EL1 - System Control Register for EL1.
-  // Establish the required reserved-one bits and leave:
-  //   M = 0 : MMU disabled
-  //   C = 0 : data cache disabled
-  //   I = 0 : instruction cache disabled
-  // 0x30d00800 is the conventional initial value for
-  // this AArch64 startup configuration.
-  // We will revisit SCTLR_EL1 when we implement the MMU.
+  msr cptr_el2, xzr
   ldr x0, =0x30d00800
   msr sctlr_el1, x0
-
-  // CPTR_EL2 controls trapping of floating-point/SIMD
-  // operations to EL2.
-  // Clear the trap controls. We do not require EL2 to
-  // intercept those instructions.
-  // This does not, by itself, enable FP/SIMD access at EL1:
-  // CPACR_EL1 also controls that.
-  msr cptr_el2, xzr
-
-  // Establish the EL1 stack pointer before entering EL1.
-  // SP_EL1 is a banked register: it holds EL1's own stack.
-  // The linker reserves 16 KiB and supplies __stack_top.
-  // ARM stacks conventionally grow downwards.
-  ldr x0, =__stack_top
-  msr sp_el1, x0
-
-  // SPSR_EL2 - Saved Program Status Register.
-  // Value 0x3c5:
-  //   D = 1 : mask debug exceptions
-  //   A = 1 : mask SError exceptions
-  //   I = 1 : mask IRQ interrupts
-  //   F = 1 : mask FIQ interrupts
-  //   M[3:0] = 0101 : return to EL1h
-  // EL1h means execution at EL1 using SP_EL1.
-  // Interrupts remain masked until we install our
-  // exception vectors and configure the interrupt controller.
   mov x0, #0x3c5
   msr spsr_el2, x0
-
-  // ELR_EL2 - Exception Link Register.
-  // ERET will resume execution at this address, so we
-  // provide the address of our common EL1 entry point.
-  // ADR calculates the address relative to the current PC.
-  adr x0, at_el1
+  adr x0, boot_el1
   msr elr_el2, x0
-
-  // ISB - Instruction Synchronization Barrier.
-  // Ensure preceding system-register changes are visible
-  // to subsequent instruction execution before ERET.
   isb
-
-  // Enter EL1.
-  // The processor restores the state in SPSR_EL2 and
-  // branches to ELR_EL2.
-  // Execution continues at at_el1, no longer at EL2.
   eret
-
-
-// Common EL1 entry point
-// Execution arrives here by one of two routes:
-//   1. Firmware started us at EL1 directly.
-//   2. We entered EL1 using ERET from EL2.
-// Everything below this point executes at EL1.
-at_el1:
-
-  // DAIF contains the four architectural exception masks.
-  // DAIFSet #0xf sets all four masks, disabling:
-  //   D - debug exceptions
-  //   A - SError
-  //   I - IRQ
-  //   F - FIQ
-  // We must not allow ordinary interrupts until VBAR_EL1
-  // points to a valid exception vector table.
+boot_el1:
   msr daifset, #0xf
-
-  // Select SP_EL1 as our active stack pointer.
-  // SPSel = 1 means use SP_EL1 rather than SP_EL0.
   msr spsel, #1
-
-  // The EL1 path may have been entered directly, without
-  // going through our EL2 initialisation.
-  // Initialise the stack here in both cases.
+  mrs x0, sctlr_el1
+  tbnz x0, #0, boot_halt
+  tbnz x0, #2, boot_halt
+  tbnz x0, #12, boot_halt
+  mrs x0, id_aa64mmfr0_el1
+  ubfx x1, x0, #28, #4
+  cbnz x1, boot_halt
+  and x0, x0, #15
+  cbz x0, boot_halt
+  cmp x0, #6
+  b.hi boot_halt
+  ldr x0, =__stack_top_phys
+  mov sp, x0
+  // Clear physical kernel BSS before adopting high pointers.
+  ldr x0, =__bss_phys_start
+  ldr x1, =__bss_phys_end
+1: cmp x0, x1
+  b.hs 2f
+  str xzr, [x0], #8
+  b 1b
+2: ldr x0, =__fdt_pointer_phys
+  str x19, [x0]
+  ldr x0, =boot_tables_start
+  ldr x1, =boot_tables_end
+3: cmp x0, x1
+  b.hs 4f
+  str xzr, [x0], #8
+  b 3b
+4:
+  // Upper: 8 RAM L2s, PCIe L2 and a protected first-2-MiB L3.
+  ldr x0, =boot_upper
+  ldr x1, =boot_ram_l2
+  mov x2, #0
+5: orr x3, x1, #3
+  str x3, [x0, x2, lsl #3]
+  add x1, x1, #4096
+  add x2, x2, #1
+  cmp x2, #8
+  b.lo 5b
+  ldr x1, =boot_pcie_l2
+  orr x1, x1, #3
+  str x1, [x0, #192]
+  ldr x0, =boot_ram_l2
+  mov x1, #0
+  ldr x4, =0x0060000000000709 // WB, AF, inner, PXN/UXN, block
+  mov x2, #4096
+6: orr x3, x1, x4
+  str x3, [x0], #8
+  add x1, x1, #0x200000
+  subs x2, x2, #1
+  b.ne 6b
+  // Overwrite the peripheral hole with Device-nGnRnE/XN blocks.
+  ldr x0, =boot_ram_l2 + 3*4096 + 480*8
+  ldr x1, =0xfc000000
+  ldr x4, =0x0060000000000401
+  mov x2, #32
+7: orr x3, x1, x4
+  str x3, [x0], #8
+  add x1, x1, #0x200000
+  subs x2, x2, #1
+  b.ne 7b
+  ldr x0, =boot_pcie_l2
+  ldr x1, =0x600000000
+  mov x2, #32
+8: orr x3, x1, x4
+  str x3, [x0], #8
+  add x1, x1, #0x200000
+  subs x2, x2, #1
+  b.ne 8b
+  ldr x0, =boot_ram_l2
+  ldr x1, =boot_first_l3
+  orr x1, x1, #3
+  str x1, [x0]
+  ldr x0, =boot_first_l3
+  mov x1, #0
+  ldr x5, =__text_start - 0xffffff8000000000
+  ldr x6, =__text_end - 0xffffff8000000000
+  ldr x7, =__rodata_start - 0xffffff8000000000
+  ldr x8, =__rodata_end - 0xffffff8000000000
+9: ldr x4, =0x006000000000070b // RW/XN normal page
+  cmp x1, #0x80000
+  b.ne 13f
+  ldr x4, =0x006000000000078b
+  b 12f
+13: cmp x1, x5
+  b.lo 10f
+  cmp x1, x6
+  b.hs 10f
+  ldr x4, =0x004000000000078b // Privileged RO executable, UXN
+  b 12f
+10: cmp x1, x7
+  b.lo 11f
+  cmp x1, x8
+  b.hs 11f
+  ldr x4, =0x006000000000078b // Privileged RO/XN
+11:
+12: orr x3, x1, x4
+  str x3, [x0], #8
+  add x1, x1, #4096
+  cmp x1, #0x200000
+  b.lo 9b
+  // Lower bootstrap hierarchy maps only the one executable bootstrap page.
+  ldr x0, =boot_lower
+  ldr x1, =boot_lower_l2
+  orr x1, x1, #3
+  str x1, [x0]
+  ldr x0, =boot_lower_l2
+  ldr x1, =boot_lower_l3
+  orr x1, x1, #3
+  str x1, [x0]
+  ldr x0, =boot_lower_l3
+  ldr x1, =0x004000000008078b
+  str x1, [x0, #1024]
+  ldr x0, =boot_lower
+  msr ttbr0_el1, x0
+  ldr x0, =boot_upper
+  msr ttbr1_el1, x0
+  ldr x0, =0xff4400
+  msr mair_el1, x0
+  ldr x0, =0x00000001b519351c
+  msr tcr_el1, x0
+  dsb sy
+  isb
+  tlbi vmalle1
+  dsb sy
+  isb
+  ic iallu
+  dsb sy
+  isb
+  mrs x0, sctlr_el1
+  ldr x1, =0x81005
+  orr x0, x0, x1
+  msr sctlr_el1, x0
+  isb
   ldr x0, =__stack_top
   mov sp, x0
-
-  // Clear the .bss section.
-  // C requires objects with static storage duration and
-  // no explicit initializer to begin with zero values.
-  // The firmware loads our binary but does not provide a
-  // C runtime to perform that initialization for us.
-  // __bss_start and __bss_end come from link.ld.
-  // Our linker aligns this region to 16 bytes, allowing
-  // us to clear it in 8-byte units.
-  // XZR is the architectural zero register: reading it
-  // produces zero, and writes to it are discarded.
-  ldr x0, =__bss_start
-  ldr x1, =__bss_end
-
-clear_bss:
-  cmp x0, x1
-  b.hs bss_complete
-
-  // Store eight zero bytes at x0, then increment x0 by 8.
-  str xzr, [x0], #8
-  b clear_bss
-
-bss_complete:
-  // Preserve the firmware Device Tree address in
-  // a global variable accessible from C.
-  // This must happen AFTER clearing .bss, because
-  // firmware_fdt_address is stored in that section.
-  ldr x0, =firmware_fdt_address
-  str x19, [x0]
-
-  // Install our EL1 exception vector table.
-  //
-  // VBAR_EL1 is the Vector Base Address Register.
-  // The processor adds a fixed offset to this address
-  // when an exception is taken.
-  //
-  // The base address must be 2048-byte aligned.
-  //
-  // LDR here loads the address of the symbol, not
-  // the contents stored at that address.
   ldr x0, =exception_vectors
   msr vbar_el1, x0
-
-  // Ensure the new vector base is effective before
-  // any subsequent instruction might cause an exception.
+  ldr x2, =__idle_root_phys
+  ldr x16, =kernel_entry
+  mov x29, xzr
+  mov x30, xzr
   isb
-
-  // Branch to main() and put the return address in x30.
-  // From here onward, we execute normal C code using
-  // the stack and initialized static storage.
-  bl main
-
-  // main() is not expected to return.
-  // If it does, park the processor rather than executing
-  // whatever happens to follow in memory.
-kernel_exit:
-  wfe
-  b kernel_exit
-
+  br x16
+.ltorg
 .size _start, . - _start
 
+.section .text.entry, "ax"
+.global kernel_entry
+.type kernel_entry, %function
+kernel_entry:
+  // Already high PC/SP/VBAR. Retire the last bootstrap identity mapping.
+  dsb sy
+  msr ttbr0_el1, x2
+  isb
+  tlbi vmalle1
+  dsb sy
+  isb
+  b main
+.size kernel_entry, . - kernel_entry
+
+.section .boot.tables, "aw", %nobits
+.balign 4096
+boot_tables_start:
+.global boot_upper
+boot_upper: .skip 4096
+boot_ram_l2: .skip 8*4096
+boot_pcie_l2: .skip 4096
+boot_first_l3: .skip 4096
+boot_lower: .skip 4096
+boot_lower_l2: .skip 4096
+boot_lower_l3: .skip 4096
+boot_tables_end:

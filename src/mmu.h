@@ -37,7 +37,7 @@ bool mmu_inspect(uint64_t address, mmu_descriptor_info_t *info);
 
 bool mmu_init(const physmem_map_t *memory);
 
-// Three static identity-mapped environments. Returned objects are borrowed,
+// One empty kernel TTBR0 root and two user-only roots. Objects are borrowed,
 // sealed/active and immutable except for MMU-managed activation state.
 const mmu_address_space_t *mmu_kernel_address_space(void);
 const mmu_address_space_t *mmu_context_address_space(unsigned int id);
@@ -52,3 +52,7 @@ paddr_t mmu_current_root(void);
 // No target load/store and no conversion of the PA result to a pointer.
 bool mmu_translate_user(uint64_t address, bool write,
     mmu_translation_t *result);
+
+const mmu_address_space_t *mmu_high_address_space(void);
+bool mmu_user_mappings_ready(void);
+bool mmu_kernel_valid(void);

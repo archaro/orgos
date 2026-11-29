@@ -4,6 +4,7 @@
 #include <stdbool.h>
 
 #include "fdt.h"
+#include "kernel_address.h"
 
 #define FDT_MAGIC 0xd00dfeedU
 #define FDT_MAX_SIZE (16U * 1024U * 1024U)
@@ -46,17 +47,19 @@ bool fdt_init(void) {
   if (address == 0 || (address & 7U) != 0)
     return false;
 
-  // The current kernel is booted into low RAM.
+  // The firmware supplies a physical address in low RAM.
   // Reject addresses in the BCM2711 peripheral
   // region or beyond the CPU's known physical
   // address capabilities.
   // The firmware pointer is trusted as a boot
   // input; without a memory map we cannot yet
   // prove every nonzero physical address is RAM.
-  if (address >= 0xfc000000ULL)
+  if (address > 0xfc000000ULL - FDT_HEADER_SIZE)
     return false;
 
-  const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)address;
+  const volatile uint8_t *p = kernel_ram_pointer(address, FDT_HEADER_SIZE);
+
+  if (!p) return false;
 
   if (read_be32(p + 0) != FDT_MAGIC)
     return false;
@@ -494,12 +497,13 @@ bool fdt_get_memory_map(fdt_memory_map_t *map) {
 
   // We only parse OrgOS's private FDT copy.
   // The storage is part of the kernel's .bss,
-  // so it is accessible both before enabling
-  // translation and afterward.
+  // so it remains accessible through the high RAM mapping.
   if (!fdt_relocated)
     return false;
 
-  const volatile uint8_t *blob = (const volatile uint8_t *)(uintptr_t) current_fdt.address;
+  const volatile uint8_t *blob = kernel_ram_pointer(
+      current_fdt.address, current_fdt.total_size);
+  if (!blob) return false;
   const volatile uint8_t *structure = blob + current_fdt.structure_offset;
   const volatile uint8_t *strings = blob + current_fdt.strings_offset;
 
@@ -539,7 +543,9 @@ bool fdt_relocate(void) {
     return false;
 
   uint64_t source_address = current_fdt.address;
-  uint64_t destination_address = (uint64_t)(uintptr_t)fdt_storage;
+  paddr_t destination_address;
+  if (!kernel_pointer_physical(fdt_storage, sizeof(fdt_storage),
+                               &destination_address)) return false;
   uint64_t length = current_fdt.total_size;
 
   // Refuse overlapping source and destination ranges.
@@ -549,11 +555,12 @@ bool fdt_relocate(void) {
     return false;
 
   const volatile uint8_t *source =
-      (const volatile uint8_t *)(uintptr_t)source_address;
+      (const volatile uint8_t *)kernel_ram_pointer(source_address, length);
+
+  if (!source) return false;
 
   // Copy bytes explicitly.
-  // This code works before or after enabling the MMU,
-  // provided both addresses are mapped.
+  // The destination is high-linked; the source uses a checked RAM alias.
   for (uint32_t i = 0; i < current_fdt.total_size; i++)
     fdt_storage[i] = source[i];
 
@@ -628,7 +635,8 @@ bool fdt_get_pcie_dma(fdt_pcie_dma_t *result) {
 
   *result = (fdt_pcie_dma_t){0};
   const volatile uint8_t *blob =
-      (const volatile uint8_t *)(uintptr_t)current_fdt.address;
+      kernel_ram_pointer(current_fdt.address, current_fdt.total_size);
+  if (!blob) return false;
   const volatile uint8_t *structure = blob + current_fdt.structure_offset;
   const volatile uint8_t *strings = blob + current_fdt.strings_offset;
 

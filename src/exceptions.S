@@ -8,14 +8,6 @@
 .extern exception_irq_entry
 .global exception_vectors
 
-// The frame stubs may run at either alias. Calls into ordinary C always
-// use linker-resolved LOW addresses from immutable nearby literals. A BL
-// would retain the high offset and enter C with unintended high pointers.
-.macro LOW_CALL target
-  ldr x16, =\target
-  blr x16
-.endm
-
 // Fatal vectors retain the existing diagnostic path.
 .macro PANIC_VECTOR number
   mov x0, #\number
@@ -58,7 +50,7 @@ exception_entry:
   mrs x2, elr_el1
   mrs x3, far_el1
   mrs x4, spsr_el1
-  LOW_CALL exception_panic
+  bl exception_panic
 1:
   wfe
   b 1b
@@ -71,7 +63,7 @@ sync_entry:
 exception_sync_observed:
   // x1 is safe scratch only after the common frame saved every GPR.
   adr x1, exception_sync_observed
-  LOW_CALL exception_sync_entry
+  bl exception_sync_entry
   b exception_return
 
 irq_entry:
@@ -79,12 +71,12 @@ irq_entry:
 .global exception_irq_el1_observed
 exception_irq_el1_observed:
   adr x1, exception_irq_el1_observed
-  LOW_CALL exception_irq_entry
+  bl exception_irq_entry
   b exception_return
 
 lower_sync_entry:
   SAVE_FRAME 8, 1
-  LOW_CALL exception_dispatch
+  bl exception_dispatch
   b exception_return
 
 lower_irq_entry:
@@ -92,7 +84,7 @@ lower_irq_entry:
 .global exception_irq_el0_observed
 exception_irq_el0_observed:
   adr x1, exception_irq_el0_observed
-  LOW_CALL exception_irq_entry
+  bl exception_irq_entry
 
 // Recoverable paths restore PC/status from their own frame, not relying
 // on system registers surviving the C handler. Do not unmask in handlers.
@@ -124,8 +116,7 @@ exception_return:
   add sp, sp, #EXCEPTION_FRAME_SIZE
   eret
 
-// Literal pool contains absolute LOW C targets, accessed PC-relatively
-// at either alias. Keep it inside the validated RO/RX assembly extent.
+// All handler calls resolve to ordinary high-linked C symbols.
 .balign 8
 .ltorg
 .global exception_vector_code_end

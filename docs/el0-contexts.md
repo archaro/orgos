@@ -1,0 +1,92 @@
+# Two static EL0 contexts
+
+OrgOS provides exactly two contexts, IDs 0 and 1. A foreground console
+command explicitly resumes one bounded slice. The fixed program yields
+five times and exits on resumption six with result 42. There is no
+scheduler, preemption, dynamic loading or allocation of contexts.
+
+Each context owns its full saved exception frame, lifecycle, counters,
+result and fault record. States are EMPTY, READY, RUNNING, YIELDED,
+EXITED and FAULTED. Start accepts EMPTY or EXITED; resume accepts READY
+or YIELDED. FAULTED requires reset. Reset clears only the selected slot.
+Mutation during an active transition is rejected.
+
+Each context owns an independent user-only TTBR0 root. Both share the
+low RO executable code page and use stack VA `0x800000000..0x800001000`,
+backed by different reserved physical pages. Kernel accesses use high
+backing pointers. User physical aliases of either stack are absent.
+TTBR1 owns the entire privileged kernel; the idle TTBR0 root is empty.
+
+On entry the kernel saves a high EL1 continuation on its permanent high
+stack. A yield, exit or owned fault saves user state, restores idle
+TTBR0 and returns through that trusted high frame. Transient ownership
+pointers expire before the switch returns. USB/MIDI continue in the
+foreground between resume commands; they are not serviced inside EL0.
+
+`el0ctx start ID fault`, `cross` and `alias` select contained negative
+variants. They yield once with result 7, then fault on their second
+resume. The respective targets are kernel data, the peer physical stack
+and the context's own physical stack alias. All are absent lower L3
+leaves and require a read translation fault, ESR `0x92000007`, with
+exact test PC and FAR verification. Faults terminate the context rather
+than skipping an arbitrary instruction. The peer remains usable.
+
+## Command interface
+
+```text
+el0ctx start [0|1] [fault|cross|alias]
+el0ctx resume [0|1]
+el0ctx status [0|1]
+el0ctx reset [0|1]
+```
+
+Mutation commands without an ID select context 0. Bare `el0ctx` or
+`el0ctx status` reports both contexts. `start` selects the normal program
+unless a negative variant is specified; it prepares state without running
+user instructions. Invalid IDs and mutation during a switch are rejected.
+`resume` runs exactly one slice. `reset` discards only that context's saved
+state and fault record. Starting clears its reserved backing page; a yield,
+exit or fault leaves backing available for inspection until reuse.
+
+## Mapping and stack validation
+
+Each user root has five reserved table pages: a root and two L2/L3 pairs
+for the shared code and common stack regions. The idle root is a separate
+empty page. CPU access to table storage uses high pointers; descriptors
+and TTBR values contain physical addresses. No user root maps privileged
+kernel RAM or Device windows in its lower region.
+
+The stack occupies `0x800000000..0x800001000` (top exclusive). Entry probes
+require hardware EL0 read/write translation to the owner's backing,
+RW/XN attributes and absent own/peer physical aliases. Absent alias probes
+require fault status 7. User SP cannot identify the owner because both
+contexts use the same VA; context identity and the selected root do so.
+Kernel inspection uses a trusted high backing pointer, never saved user SP.
+
+## Ownership and fault handling
+
+`active` identifies the context executing a slice. `kernel_return` borrows
+that switch's trusted frame on the high EL1 stack. Neither is persistent
+user state; both expire before the switch returns. Saved kernel PC, FP,
+LR, SP and mode are restored from trusted EL1 storage.
+
+Yield and exit SVCs require their fixed diagnostic convention and a linked
+program return site. An owned lower synchronous fault terminates the
+running context and retains its entire frame, including raw ESR/FAR.
+Unowned exceptions, EL1 faults and SError remain fatal. Fault-address
+validity is reported separately; an unavailable FAR is not invented.
+The diagnostic fault variants additionally check their exact instruction,
+status and target before reporting PASS. These checks do not authorize
+resuming the faulting user instruction.
+
+This mechanism is separate from the serial `el0` test, which uses context
+0's stack only while it is unowned. A ready, yielded or faulted context
+must be reset before that stack is available to `el0`.
+
+See [Pi commands and results](higher-half-testing.md),
+[address contracts](address-spaces.md),
+[the serial EL0 test](el0-testing.md) and
+[exception ownership](exceptions.md). The implementation is in
+[`el0_context.c`](../src/el0_context.c),
+[`el0_context.S`](../src/el0_context.S) and
+[`el0_stack.c`](../src/el0_stack.c).

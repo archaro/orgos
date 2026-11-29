@@ -6,6 +6,7 @@
 #include "mmio.h"
 #include "cache.h"
 #include "mailbox.h"
+#include "kernel_address.h"
 
 #define MAILBOX_BASE    (MMIO_BASE + 0x0000b880UL)
 
@@ -99,7 +100,10 @@ static mailbox_result_t mailbox_call(
   if (mailbox_poisoned)
     return MAILBOX_RESULT_UNAVAILABLE;
 
-  uintptr_t address = (uintptr_t)message;
+  paddr_t address;
+  if (!kernel_pointer_physical((const void *)(uintptr_t)message,
+                               sizeof(message), &address))
+    return MAILBOX_RESULT_UNAVAILABLE;
   if ((address & 0x0fU) || address > UINT32_MAX)
     return MAILBOX_RESULT_UNAVAILABLE;
 

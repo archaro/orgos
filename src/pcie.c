@@ -25,7 +25,7 @@
 #include "timer.h"
 #include "console.h"
 
-// CPU mappings are identity mappings, including Device memory for PCIe MMIO.
+// Register constants are physical; pcie_io maps Device CPU accesses high.
 #define RC_ADDRESS 0xfd500000UL
 #define XHCI_PCI_ADDRESS 0xc0000000U
 #define XHCI_ARM_ADDRESS 0x600000000ULL

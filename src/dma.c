@@ -3,6 +3,7 @@
 #include <stdbool.h>
 
 #include "dma.h"
+#include "kernel_address.h"
 #include "page.h"
 #include "cache.h"
 #include "pcie.h"
@@ -53,10 +54,8 @@ static bool dma_allocation_geometry(uint64_t size, uint64_t alignment,
 static void dma_initialize(paddr_t physical, uint64_t bus, uint64_t size,
     unsigned int pages, dma_buffer_t *buffer) {
   uint64_t allocated_size = (uint64_t)pages * PAGE_SIZE;
-  // OrgOS currently identity-maps all physical RAM.
-  // This conversion must change if virtual mappings
-  // become independent of physical addresses.
-  void *virtual = (void *)(uintptr_t)physical;
+  // The allocator returns a PA; only the CPU alias is used for stores/cache.
+  void *virtual = kernel_ram_pointer(physical, (size_t)allocated_size);
 
   // Initialise the complete allocation, including
   // the unused portion of its final page.

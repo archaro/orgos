@@ -111,6 +111,12 @@ bool mmu_restore_kernel_space(void) {
 }
 
 bool mmu_enabled(void) { return enabled; }
+// The diagnostic depends on the MMU's whole-policy admission result.
+// Exact descriptor mutations are exercised by kernel_map_test; this
+// boundary injects each existing rejected-admission case.
+bool mmu_user_mappings_ready(void) {
+  return enabled && bad_mapping_address == UINT64_MAX;
+}
 
 bool mmu_inspect(uint64_t address, mmu_descriptor_info_t *info) {
   bool code = address == 0x100000U;
@@ -118,7 +124,7 @@ bool mmu_inspect(uint64_t address, mmu_descriptor_info_t *info) {
       address == 0x101000U || address == 0x102000U;
   *info = (mmu_descriptor_info_t){
     .physical_address = address == EL0_STACK_VA ? 0x101000U : address,
-    .kind = MMU_DESC_PAGE,
+    .kind = (code || stack) ? MMU_DESC_PAGE : MMU_DESC_UNMAPPED,
     .access_flag = true,
     .access_permissions = code ? 3U : stack ? 1U : 0U,
     .pxn = true,
@@ -149,7 +155,7 @@ bool mmu_translate_user(uint64_t va, bool write, mmu_translation_t *out) {
     return false;
   bool stack = va >= EL0_STACK_VA && va < EL0_STACK_TOP;
   *out = (mmu_translation_t){.virtual_address = va, .fault = !stack,
-    .fault_status = stack ? 0 : 0xf,
+    .fault_status = stack ? 0 : 7,
     .physical_address = stack ? 0x101000U + va - EL0_STACK_VA : 0};
   return true;
 }
@@ -187,7 +193,8 @@ static exception_frame_t memory_frame(unsigned int test) {
   exception_frame_t frame = user_frame();
   bool execute = test == EL0_TEST_STACK_EXEC;
   frame.esr = ((execute ? 0x20ULL : 0x24ULL) << 26) | (1ULL << 25) |
-      (test == EL0_TEST_CODE_WRITE ? 1ULL << 6 : 0) | 0xfU;
+      (test == EL0_TEST_CODE_WRITE ? 1ULL << 6 : 0) |
+      (test == EL0_TEST_KERNEL_READ ? 7U : 0xfU);
   frame.far = test == EL0_TEST_KERNEL_READ ?
       (uintptr_t)&el0_test_kernel_canary : test == EL0_TEST_CODE_WRITE ?
       (uintptr_t)&el0_test_code_canary : EL0_STACK_VA;
@@ -273,9 +280,9 @@ uint64_t el0_test_enter(void) {
   enters++;
   // A trusted EL1 continuation, distinct from all EL0 register values.
   exception_frame_t kernel = {
-    .sp = 0x180000U,
+    .sp = MMU_TTBR1_BASE + 0x180000U,
     .sp_el0 = 0xdeadbeefU,
-    .elr = 0x80004U,
+    .elr = MMU_TTBR1_BASE + 0x90004U,
     .spsr = 0x60000345U,
     .esr = 0x9876U,
     .far = 0x1234U,
@@ -283,6 +290,8 @@ uint64_t el0_test_enter(void) {
   };
   for (unsigned int i = 0; i < 31U; i++)
     kernel.x[i] = 0xfedcba9800000000ULL + i;
+  kernel.x[29] = kernel.sp - 32;
+  kernel.x[30] = MMU_TTBR1_BASE + 0x96040;
   el0_test_begin(&kernel);
   el0_test_result_t nested;
   assert(!el0_test_run(&nested));

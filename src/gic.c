@@ -2,6 +2,7 @@
 
 #include "mmio.h"
 #include "gic.h"
+#include "kernel_address.h"
 
 #define GICD_BASE 0xff841000UL
 #define GICC_BASE 0xff842000UL
@@ -24,7 +25,7 @@
 #define GICC_EOIR       (GICC_BASE + 0x010)
 
 static inline void write_byte(uintptr_t address, uint8_t value) {
-  *(volatile uint8_t *)address = value;
+  *(volatile uint8_t *)kernel_device_pointer(address, 1) = value;
 }
 
 void gic_init(void) {
@@ -90,8 +91,10 @@ bool gic_get_pcie_msi_info(gic_pcie_msi_info_t *info) {
   uint32_t offset = 4U * (id / 32U);
   info->enabled = (mmio_read(GICD_ISENABLER + offset) & bit) != 0U;
   info->pending = (mmio_read(GICD_ISPENDR + offset) & bit) != 0U;
-  info->priority = *(volatile uint8_t *)(GICD_IPRIORITYR + id);
-  info->targets = *(volatile uint8_t *)(GICD_ITARGETSR + id);
+  info->priority = *(volatile uint8_t *)
+      kernel_device_pointer(GICD_IPRIORITYR + id, 1);
+  info->targets = *(volatile uint8_t *)
+      kernel_device_pointer(GICD_ITARGETSR + id, 1);
 
   uint32_t shift = (id % 16U) * 2U;
   uint32_t config = mmio_read(GICD_ICFGR + 4U * (id / 16U));

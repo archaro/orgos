@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "console.h"
+#include "kernel_address.h"
 #include "console_args.h"
 #include "console_commands.h"
 #include "fdt.h"
@@ -277,10 +278,10 @@ static void cmd_page_test(void) {
   }
   console_puts("  Allocation and uniqueness : PASS\n");
   // 2. Write a distinctive pattern to each page.
-  // OrgOS currently identity-maps physical RAM.
+  // Access allocated physical pages through their high CPU aliases.
   for (unsigned int i = 0; i < count; i++) {
     volatile uint8_t *memory =
-        (volatile uint8_t *)(uintptr_t)addresses[i];
+        (volatile uint8_t *)kernel_ram_pointer(addresses[i], PAGE_SIZE);
 
     for (unsigned int offset = 0; offset < PAGE_SIZE; offset++)
       memory[offset] = page_test_pattern(i, offset);
@@ -289,7 +290,7 @@ static void cmd_page_test(void) {
   // This detects both corruption and overlapping pages.
   for (unsigned int i = 0; i < count; i++) {
     volatile const uint8_t *memory =
-        (volatile const uint8_t *)(uintptr_t)addresses[i];
+        (volatile const uint8_t *)kernel_ram_pointer(addresses[i], PAGE_SIZE);
     for (unsigned int offset = 0; offset < PAGE_SIZE; offset++) {
       if (memory[offset] != page_test_pattern(i, offset)) {
         console_puts("FAIL: Memory corruption at 0x");
@@ -378,9 +379,9 @@ static void cmd_page_run_test(void) {
     console_puts("  Alignment        : PASS\n");
   }
 
-  // Current OrgOS mappings are identity mappings.
+  // The allocation owns physical pages; CPU stores use the direct map.
   volatile uint8_t *memory =
-      (volatile uint8_t *)(uintptr_t)address;
+      (volatile uint8_t *)kernel_ram_pointer(address, (size_t)count * PAGE_SIZE);
 
   // Write across the entire contiguous allocation.
   for (unsigned int i = 0; i < count * PAGE_SIZE; i++)

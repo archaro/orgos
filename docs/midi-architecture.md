@@ -6,6 +6,15 @@ OrgOS provides a foreground-serviced USB-MIDI 1.0 implementation on Raspberry Pi
 explains the existing layers; it does not specify a future touchscreen,
 configuration-file format, general USB stack or scheduler.
 
+## Execution boundary
+
+All layers below currently execute as high-linked EL1 code through TTBR1.
+Their static state and buffers use high kernel VAs; CPU access to MMIO and
+DMA memory follows the [address contracts](address-spaces.md). Hardware
+descriptors retain physical/device bus addresses, not high CPU pointers.
+Switching a diagnostic EL0 root does not move these services to EL0.
+There are no isolated driver processes or MIDI IPC endpoints.
+
 ## Data flow
 
 MIDI IN:

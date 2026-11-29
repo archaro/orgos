@@ -8,11 +8,9 @@
 #define MMU_BOOT_TABLE_COUNT 11U
 #define MMU_CONTEXT_TABLE_COUNT 13U
 
-typedef struct { vaddr_t start, end; } mmu_boot_range_t;
-typedef struct {
-  mmu_boot_range_t kernel, text, el0_text, rodata, data, bss, stack;
-  mmu_boot_range_t el0_stack[2];
-} mmu_boot_layout_t;
+#include "kernel_layout.h"
+typedef kernel_range_t mmu_boot_range_t;
+typedef kernel_layout_t mmu_boot_layout_t;
 
 // The current identity-map POLICY, using caller-owned inactive storage.
 // Registration order: root, eight RAM L2s, PCIe L2, low-RAM L3. The pure

@@ -4,7 +4,7 @@ static bool user_translation(vaddr_t va, paddr_t pa, bool write,
                              bool denied) {
   mmu_translation_t result;
   return mmu_translate_user(va, write, &result) &&
-      (denied ? result.fault && result.fault_status == 0xfU :
+      (denied ? result.fault && result.fault_status == 7U :
        !result.fault && result.physical_address == pa);
 }
 
@@ -35,10 +35,7 @@ bool el0_stack_probe(paddr_t backing, paddr_t peer, el0_stack_probe_t *probe) {
     return false;
   const paddr_t aliases[] = {backing, peer};
   for (unsigned int i = 0; i < 2U; i++) {
-    if (!mmu_inspect(aliases[i], &info) || info.kind != MMU_DESC_PAGE ||
-        info.physical_address != aliases[i] || info.access_permissions != 0U ||
-        !info.access_flag || !info.pxn || !info.uxn || info.attr_index != 2U ||
-        ((info.leaf_descriptor >> 8) & 3U) != 3U)
+    if (!mmu_inspect(aliases[i], &info) || info.kind != MMU_DESC_UNMAPPED)
       return false;
     for (unsigned int write_access = 0; write_access < 2U; write_access++) {
       if (!user_translation(aliases[i], 0, write_access, true) ||

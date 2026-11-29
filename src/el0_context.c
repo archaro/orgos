@@ -2,6 +2,7 @@
 #include "el0_test.h"
 #include "mmu.h"
 #include "el0_stack.h"
+#include "kernel_address.h"
 #include "string.h"
 
 extern char __el0_stack_bottom[], __el0_stack_top[];
@@ -33,6 +34,14 @@ static uintptr_t stack_kernel_top(unsigned int id) {
 
 static uintptr_t stack_kernel_bottom(unsigned int id) {
   return (uintptr_t)(id == 0U ? __el0_stack_bottom : __el0_stack1_bottom);
+}
+
+static paddr_t physical_pointer(const void *pointer) {
+  paddr_t pa;
+  return kernel_pointer_physical(pointer,1,&pa) ? pa : UINT64_MAX;
+}
+static paddr_t stack_physical(unsigned int id) {
+  return physical_pointer((const void *)stack_kernel_bottom(id));
 }
 
 // Trusted CPU alias into this slot's static backing, never its saved SP.
@@ -79,15 +88,15 @@ static bool start_context(unsigned int id, unsigned int variant) {
   if (variant >= 2U) {
     uint64_t *kernel_frame = (uint64_t *)frame_kernel_base(ctx);
     kernel_frame[EL0_CONTEXT_TARGET_OFFSET / 8] =
-        stack_kernel_bottom(variant == 2U ? 1U - id : id);
+        stack_physical(variant == 2U ? 1U - id : id);
   }
   ctx->saved.spsr = 0xa0000000ULL; // EL0t. DAIF added on first switch.
   ctx->info = (el0_context_info_t){
     .state = EL0_CONTEXT_READY, .stack_ok = true, .fault_test = variant != 0U,
     .cross_stack_test = variant == 2U, .own_alias_test = variant == 3U,
     .virtual_stack = EL0_STACK_VA,
-    // Identity is retained only for this trusted kernel backing alias.
-    .physical_stack = (paddr_t)stack_kernel_bottom(id),
+    // Physical identity is separate from the high CPU backing pointer.
+    .physical_stack = stack_physical(id),
     .address_space_root = space->root_physical
   };
   return true;
@@ -257,15 +266,15 @@ static void check_fault_test(el0_slot_t *ctx,
   // They do not grant authority to resume an instruction after an abort.
   unsigned int id = (unsigned int)(ctx - contexts);
   bool alias = ctx->info.cross_stack_test || ctx->info.own_alias_test;
-  uintptr_t target = alias ? stack_kernel_bottom(
+  uintptr_t target = alias ? stack_physical(
       ctx->info.cross_stack_test ? 1U - id : id) :
-      (uintptr_t)&el0_test_kernel_canary;
+      physical_pointer((const void *)&el0_test_kernel_canary);
   const char *site = alias ?
       el0_context_stack_read : el0_context_fault_read;
   bool expected = ctx->info.fault_test && ctx->info.resumptions == 2U &&
       ctx->info.yields == 1U && ctx->info.result == 7U &&
       ctx->saved.elr == (uintptr_t)site &&
-      (ctx->saved.esr & 0xfe0007ffULL) == 0x9200000fULL &&
+      (ctx->saved.esr & 0xfe0007ffULL) == 0x92000007ULL &&
       fault_far_valid(ctx->saved.esr) &&
       ctx->saved.far == target;
   if (!expected)
@@ -329,7 +338,7 @@ bool el0_context_resume(unsigned int id) {
       !mmu_activate_address_space(ctx->space))
     return false;
   if (!el0_stack_probe(ctx->info.physical_stack,
-                       (paddr_t)stack_kernel_bottom(1U - id),
+                       stack_physical(1U - id),
                        &ctx->info.stack_mapping)) {
     if (!mmu_restore_kernel_space())
       exception_panic(4, 0, ctx->saved.elr, 0, 5);

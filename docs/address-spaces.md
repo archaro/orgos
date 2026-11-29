@@ -1,0 +1,86 @@
+# Address spaces and address contracts
+
+The fixed higher-half [kernel](higher-half-kernel.md) uses TTBR1 for all
+ordinary EL1 memory. TTBR0 selects an empty idle root or one of two
+static user-only roots. Roots are physically distinct, sealed before
+activation and never edited while active. No general process model or
+address-space allocator is introduced.
+
+## Meanings
+
+| Value | Contract |
+| --- | --- |
+| Kernel VA / C pointer | High-linked object or checked high mapping |
+| User VA | Lower address interpreted through the selected user root |
+| `paddr_t` | CPU physical address; allocator, tables and reservations |
+| PCIe/DMA bus address | Device-visible address from PCIe translation |
+
+These meanings are independent even when two numeric values happen to
+match. `kernel_address.c` provides narrow checked conversions:
+
+- RAM: PA below 8 GiB, excluding the peripheral hole
+  `[0xfc000000, 0x100000000)`, maps to kernel base + PA.
+- Device: only `[0xfc000000, 0x100000000)` and the established PCIe
+  `[0x600000000, 0x604000000)` window map through the Device helper.
+- Reverse RAM conversion accepts only the complete, nonempty known
+  direct-map extent. Low, unrelated high, Device and overflowing ranges
+  are rejected. It is not arbitrary subtraction from any high pointer.
+
+Conversions validate representable ranges; they do not prove installed
+RAM or ownership. FDT/physical inventory and allocator policy establish
+those separately. Final upper tables map discovered, 2 MiB-aligned banks
+only, with protected 4 KiB pages in the first 2 MiB. Table CPU pointers
+are distinct from PAs written into descriptors. Runtime registration
+checks bind the two representations exactly.
+
+## Permissions
+
+| Mapping | EL1 | EL0 |
+| --- | --- | --- |
+| High kernel text | RO executable | Denied, UXN |
+| High rodata / bootstrap prefix / user-code alias | RO/XN | Denied |
+| High RAM data, BSS, stack and table storage | RW/XN | Denied |
+| High peripheral and PCIe Device windows | RW/XN | Denied |
+| Idle TTBR0 | Empty | Empty |
+| User TTBR0 code page at its low linked VA | RO/PXN | RO executable |
+| User TTBR0 stack at `0x800000000` | RW/XN | RW/XN |
+
+User code is shared; stack VA is common but resolves to the owner's
+private physical backing. The own and peer physical stack addresses
+are absent from both user roots. Kernel data at its low PA is absent,
+so the diagnostic kernel-data read produces a translation fault. The
+high kernel alias remains privileged. Code writes and stack execution
+produce permission faults. Arbitrary faults are not recoverable.
+
+## Firmware, allocation and DMA
+
+The FDT descriptor records PAs. Firmware input and private-copy parsing
+use explicit high RAM aliases; relocation writes directly to high BSS
+and records its checked PA. Reservations compare physical extents.
+The entire physical image, table pages and reserved stack backing are
+excluded from allocation. Page and contiguous-run diagnostics convert
+allocated PAs into high RAM pointers before accessing their bytes.
+
+Firmware mailbox messages reside in a dedicated aligned high buffer.
+Requests contain its checked 32-bit physical address, while cache
+maintenance operates on the CPU VA. Timeout/poisoning and ownership
+rules are unchanged.
+
+MMIO helpers accept physical register numbers and produce high Device
+pointers. This applies to word accesses, PCI configuration halfwords and
+GIC byte registers. xHCI and PCIe hardware register and bus fields keep
+their established numeric meanings; PCIe hardware windows are unchanged.
+
+DMA allocations retain separate CPU VA, CPU PA and device bus address.
+Only the CPU VA is used for memset and cache maintenance; hardware
+receives the translated bus address. Ownership, rounded extents,
+quarantine, timeouts and release rules remain unchanged. The software
+allocation ceiling is 3 GiB. Targeted real high-address DMA integrity
+validation requires a separate direct-buffer transfer path and fixture;
+ordinary USB traffic and ownership/cache diagnostics do not establish it.
+
+See [Pi tests](higher-half-testing.md),
+[context ownership](el0-contexts.md) and the implementation in
+[`kernel_address.c`](../src/kernel_address.c),
+[`kernel_map.c`](../src/kernel_map.c), [`mmu.c`](../src/mmu.c) and
+[`dma.c`](../src/dma.c).

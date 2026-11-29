@@ -6,6 +6,13 @@ mocks. Physical testing with CME interfaces is a separate activity. A host PASS
 is not a claim that controller DMA, interrupts, cables or a physical multi-cable
 device have been validated.
 
+The user reports completion without error of the current Raspberry Pi
+acceptance procedure, including physical MIDI input/output, USB hotplug
+and service progress between EL0 resumptions. See the
+[kernel validation record](higher-half-testing.md) for its scope and gaps.
+That report does not provide a separate count/result for every MIDI
+verifier or target-only fault-injection command described below.
+
 ## Build and host commands
 
 From the repository root:
@@ -14,6 +21,7 @@ From the repository root:
 make check                 # native host compilation and regression executables
 make                       # AArch64 kernel build; produces kernel8.img
 make kernel8.img           # explicit equivalent image target
+make audit                 # repeat ELF/raw-image and mutation checks
 ```
 
 The default cross prefix is `aarch64-linux-gnu-`; native tests use `cc` with GNU17,
@@ -24,7 +32,9 @@ make HOSTCC=gcc check
 make CROSS=aarch64-linux-gnu- kernel8.img
 ```
 
-`make check` compiles/runs the suites listed below on each invocation. The public
+`make check` compiles/runs the MIDI/USB suites listed below as part of
+the complete host regression suite. The kernel/address-space tests are
+described in the [kernel guide](higher-half-kernel.md#verification). The public
 API compilation test is compile-only. A successful image build establishes that
 the target sources compile/link; it does not execute the kernel or test hardware.
 
@@ -135,8 +145,8 @@ INCOMPLETE; excess/mismatching events yield FAIL. Later input/handle invalidatio
 does not change the frozen result. No receiver can prove that a sender will not
 emit future messages after this boundary.
 
-Manual mode preserves its older exact-count PASS behaviour on status without
-requiring stop, so it does not prove absence of later extras. Manual drain is
+Manual mode reports exact-count PASS on status without requiring stop,
+so it does not prove absence of later extras. Manual drain is
 rejected during running automatic verification. Reset terminates either mode and
 clears verifier state without closing the application's port or draining its
 queues. Stop likewise does not close the port.
@@ -146,10 +156,11 @@ queues. Stop likewise does not close the port.
 Use the supported CME USB-MIDI interface path (the source specifically contains
 CME U2MIDI Pro descriptor/initialisation handling), an external MIDI sender and
 appropriate MIDI cabling. Record actual model(s), firmware, topology, cable
-number, generation and kernel revision with results. This repository does not
-provide an automated physical-results ledger; no new physical PASS is implied by
-these instructions. Multi-cable correctness above is host-tested, not a claim of
-multi-cable physical CME validation.
+number, generation and kernel revision with results. The
+[validation record](higher-half-testing.md) records the user-reported
+acceptance run; the commands below describe how to repeat a detailed receive
+check, not a transcript of a separately measured run. Three-cable correctness
+is host-tested; exhaustive physical multi-cable validation is not recorded.
 
 For a 600-message receive check:
 

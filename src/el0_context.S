@@ -106,8 +106,7 @@ el0_context_program_resume:
 
 el0_context_fault_access:
   tbnz x3, #1, el0_context_stack_access
-  adrp x3, el0_test_kernel_canary
-  add x3, x3, :lo12:el0_test_kernel_canary
+  ldr x3, =__kernel_canary_phys
 .global el0_context_fault_read
 el0_context_fault_read:
   ldr x3, [x3]

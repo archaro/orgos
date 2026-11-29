@@ -9,8 +9,8 @@
 // These enclose kernel code, static data,
 // .bss, our FDT copy, translation tables
 // and the initial 16 KiB stack.
-extern char __kernel_start[];
-extern char __kernel_end[];
+extern char __image_phys_start[];
+extern char __image_phys_end[];
 
 static physmem_map_t physical_memory;
 static bool physical_memory_ready;
@@ -87,8 +87,8 @@ bool physmem_init(void) {
 
   // Reserve our entire kernel image and static
   // storage, including the private FDT buffer.
-  uint64_t kernel_start = (uint64_t)(uintptr_t)__kernel_start;
-  uint64_t kernel_end = (uint64_t)(uintptr_t)__kernel_end;
+  uint64_t kernel_start = (uint64_t)(uintptr_t)__image_phys_start;
+  uint64_t kernel_end = (uint64_t)(uintptr_t)__image_phys_end;
   if (kernel_end <= kernel_start)
     return false;
 
