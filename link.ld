@@ -13,7 +13,7 @@
  *
  * The firmware loads kernel8.img, not this ELF's headers. GNU objcopy uses
  * LMAs to put bytes at LMA - 0x80000 in that file, so high VMAs do not create
- * an enormous gap. The ELF is retained for symbols and automated audits.
+ * an enormous gap. The ELF is retained for symbols, disassembly and debugging.
  */
 ENTRY(_start)
 /* Explicit ELF load segments keep code and writable data separate.

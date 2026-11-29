@@ -113,22 +113,15 @@ See [address contracts](address-spaces.md),
 [EL0 contexts](el0-contexts.md) and
 [Pi acceptance procedure](higher-half-testing.md).
 
-## Verification
+## Build and validation
 
-`make check` runs the existing host suite plus final address, mapping,
-root ownership, distinct CPU/PA DMA and FDT, MMIO, handler, console and
-probe tests. Fixtures exercise current production code; the
-[test inventory](testing.md) describes each distinct contract and mock
-boundary. The production target consists of `src/*.c` and `src/*.S`.
+`make` compiles `src/*.c` and `src/*.S`, links `obj/kernel8.elf` using
+`link.ld`, then converts it to `kernel8.img`. Compiler warnings, C layout
+assertions and linker bounds remain enabled. The linker requires the
+firmware entry at `0x80000`, a one-page bootstrap and user-code page,
+2048-byte-aligned vectors and a physical image ending within 2 MiB.
 
-`make` audits the complete ELF before objcopy, then compares all initialized
-bytes and intentional gaps in the raw image. It checks load segments,
-VMA/LMA, symbols, permissions, stack reservations, vectors, bootstrap
-entry/retirement, direct branch regions, resolved linkage and initialized
-command pointers/canaries. Mutation tests exercise rejection of corrupt
-artifacts. `make audit` reruns these checks on the current artifacts.
-
-Host simulation and image audits establish their stated contracts;
-physical boot, IRQ timing, DMA integrity and USB/MIDI remain Pi tests.
-Completed checks and hardware coverage are recorded in the
-[validation record](higher-half-testing.md).
+The [baseline build guide](testing.md) describes the current commands
+and retained checks. Physical boot, IRQ timing, DMA integrity and USB/MIDI
+behaviour require Pi validation through the [acceptance
+procedure](higher-half-testing.md).

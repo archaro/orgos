@@ -10,7 +10,7 @@
 bool kernel_ram_address(paddr_t pa, uint64_t size, vaddr_t *va);
 bool kernel_device_address(paddr_t pa, uint64_t size, vaddr_t *va);
 bool kernel_physical_address(vaddr_t va, uint64_t size, paddr_t *pa);
-// CPU access boundaries, independently modelled by native driver fixtures.
+// CPU access boundaries: return checked high RAM or Device aliases.
 void *kernel_ram_pointer(paddr_t pa, size_t size);
 void *kernel_device_pointer(paddr_t pa, size_t size);
 bool kernel_pointer_physical(const void *pointer, size_t size, paddr_t *pa);

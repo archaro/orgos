@@ -467,10 +467,10 @@ new handle. Keep servicing while cancellation needs queue space.
 
 ## Implementation references
 
-The declarations are in [`midi.h`](../src/midi.h); application checks, retirement
-and claims are in [`midi_port_io.c`](../src/midi_port_io.c). Tests in
-[`midi_port_io_test.c`](../tests/midi_port_io_test.c) exercise ownership, statuses,
-loss and independent directions. Payload validation is in
-[`usb_midi.c`](../src/usb_midi.c); FIFO and ABORT behaviour are in
-[`midi_input.c`](../src/midi_input.c) and
-[`usb_midi_rx_test.c`](../tests/usb_midi_rx_test.c).
+The declarations are in [`midi.h`](../src/midi.h); application checks,
+retirement and claims are in [`midi_port_io.c`](../src/midi_port_io.c).
+Payload validation is in [`usb_midi.c`](../src/usb_midi.c); FIFO and ABORT
+behaviour are in [`midi_input.c`](../src/midi_input.c), with transport
+receive staging in [`usb_midi_rx.c`](../src/usb_midi_rx.c). The
+[MIDI validation guide](midi-testing.md) describes on-device verification
+and its limits.

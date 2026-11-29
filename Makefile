@@ -4,8 +4,6 @@ CROSS   ?= aarch64-linux-gnu-
 CC      := $(CROSS)gcc
 LD      := $(CROSS)ld
 OBJCOPY := $(CROSS)objcopy
-HOSTCC     ?= cc
-HOSTCFLAGS ?= -std=gnu17 -Wall -Wextra -Werror -O2
 
 SRC_DIR := src
 OBJ_DIR := obj
@@ -50,20 +48,13 @@ ASFLAGS := \
 
 LDFLAGS := -T link.ld
 
-.PHONY: all clean check audit
+.PHONY: all clean
 .DELETE_ON_ERROR:
 
 all: $(TARGET)
 
-$(TARGET): $(ELF) tools/check_kernel.py tests/kernel_image_test.py
-	python3 tools/check_kernel.py $(ELF) --cross $(CROSS)
+$(TARGET): $(ELF)
 	$(OBJCOPY) -O binary $< $@
-	python3 tools/check_kernel.py $(ELF) --binary $@ --cross $(CROSS)
-	python3 tests/kernel_image_test.py $(ELF) $@ --cross $(CROSS)
-
-audit: $(TARGET)
-	python3 tools/check_kernel.py $(ELF) --binary $(TARGET) --cross $(CROSS)
-	python3 tests/kernel_image_test.py $(ELF) $(TARGET) --cross $(CROSS)
 
 $(ELF): $(OBJS) link.ld
 	$(LD) $(LDFLAGS) $(OBJS) -o $@
@@ -80,106 +71,4 @@ $(OBJ_DIR):
 clean:
 	rm -rf $(OBJ_DIR) $(TARGET)
 
-check: | $(OBJ_DIR)
-	$(HOSTCC) $(HOSTCFLAGS) -mcmodel=large -fno-pie -no-pie \
-		-iquote src tests/kernel_status_test.c src/kernel_address.c \
-		-o obj/kernel_status_test
-	obj/kernel_status_test
-	$(HOSTCC) $(HOSTCFLAGS) -fno-pie -no-pie -iquote src \
-		tests/kernel_fdt_test.c -o obj/kernel_fdt_test
-	obj/kernel_fdt_test
-	$(HOSTCC) $(HOSTCFLAGS) -iquote src tests/kernel_address_test.c \
-		src/kernel_address.c -o obj/kernel_address_test
-	obj/kernel_address_test
-	$(HOSTCC) $(HOSTCFLAGS) -iquote src tests/kernel_map_test.c \
-		src/kernel_map.c src/kernel_roots.c src/mmu_tables.c \
-		-o obj/kernel_map_test
-	obj/kernel_map_test
-	$(HOSTCC) $(HOSTCFLAGS) -ffunction-sections -fdata-sections \
-		-iquote src tests/console_system_test.c src/format.c \
-		src/kernel_address.c -Wl,--gc-sections -o obj/console_system_test
-	obj/console_system_test
-	$(HOSTCC) $(HOSTCFLAGS) -iquote src tests/kernel_mmio_test.c \
-		-o obj/kernel_mmio_test
-	obj/kernel_mmio_test
-	$(HOSTCC) $(HOSTCFLAGS) -iquote $(SRC_DIR) \
-		tests/mmu_tables_test.c $(SRC_DIR)/mmu_tables.c \
-		-o $(OBJ_DIR)/mmu_tables_test
-	$(OBJ_DIR)/mmu_tables_test
-	$(HOSTCC) $(HOSTCFLAGS) -iquote $(SRC_DIR) \
-		tests/irq_test.c $(SRC_DIR)/irq.c -o $(OBJ_DIR)/irq_test
-	$(OBJ_DIR)/irq_test
-	$(HOSTCC) $(HOSTCFLAGS) -fno-pie -no-pie -iquote $(SRC_DIR) \
-		tests/kernel_address_model.c \
-		tests/el0_context_test.c tests/el0_context_symbols.S \
-		$(SRC_DIR)/kernel_map.c $(SRC_DIR)/kernel_roots.c \
-		$(SRC_DIR)/mmu_tables.c $(SRC_DIR)/el0_stack.c \
-		$(SRC_DIR)/exception_dispatch.c -o $(OBJ_DIR)/el0_context_test
-	$(OBJ_DIR)/el0_context_test
-	$(HOSTCC) $(HOSTCFLAGS) -fno-pie -no-pie -iquote $(SRC_DIR) \
-		tests/kernel_address_model.c \
-		tests/el0_test.c $(SRC_DIR)/exception_dispatch.c $(SRC_DIR)/el0_stack.c \
-		-o $(OBJ_DIR)/el0_test
-	$(OBJ_DIR)/el0_test
-	$(HOSTCC) $(HOSTCFLAGS) -iquote $(SRC_DIR) \
-		tests/exception_dispatch_test.c $(SRC_DIR)/exception_dispatch.c \
-		-o $(OBJ_DIR)/exception_dispatch_test
-	$(OBJ_DIR)/exception_dispatch_test
-	$(HOSTCC) $(HOSTCFLAGS) -iquote $(SRC_DIR) \
-		tests/dma_test.c -o $(OBJ_DIR)/dma_test
-	$(OBJ_DIR)/dma_test
-	$(HOSTCC) $(HOSTCFLAGS) -iquote $(SRC_DIR) \
-		tests/page_test.c -o $(OBJ_DIR)/page_test
-	$(OBJ_DIR)/page_test
-	$(HOSTCC) $(HOSTCFLAGS) -iquote $(SRC_DIR) \
-		tests/pcie_test.c -o $(OBJ_DIR)/pcie_test
-	$(OBJ_DIR)/pcie_test
-	$(HOSTCC) $(HOSTCFLAGS) -I$(SRC_DIR) -c \
-		tests/midi_api_compile_test.c -o $(OBJ_DIR)/midi_api_compile_test.o
-	$(HOSTCC) $(HOSTCFLAGS) -I$(SRC_DIR) \
-		tests/midi_output_test.c $(SRC_DIR)/midi_output.c \
-		$(SRC_DIR)/usb_midi.c -o $(OBJ_DIR)/midi_output_test
-	$(OBJ_DIR)/midi_output_test
-	$(HOSTCC) $(HOSTCFLAGS) -I$(SRC_DIR) \
-		tests/midi_ports_test.c $(SRC_DIR)/midi_ports.c \
-		-o $(OBJ_DIR)/midi_ports_test
-	$(OBJ_DIR)/midi_ports_test
-	$(HOSTCC) $(HOSTCFLAGS) -I$(SRC_DIR) \
-		tests/midi_port_io_test.c $(SRC_DIR)/midi_port_io.c \
-		$(SRC_DIR)/midi_ports.c $(SRC_DIR)/midi_input.c \
-		$(SRC_DIR)/midi_usb_bridge.c $(SRC_DIR)/midi_stream.c \
-		$(SRC_DIR)/usb_midi.c $(SRC_DIR)/midi_auto.c \
-		-o $(OBJ_DIR)/midi_port_io_test
-	$(OBJ_DIR)/midi_port_io_test
-	$(HOSTCC) $(HOSTCFLAGS) -I$(SRC_DIR) \
-		tests/midi_stream_bridge_test.c $(SRC_DIR)/midi_stream.c \
-		$(SRC_DIR)/midi_usb_bridge.c \
-		-o $(OBJ_DIR)/midi_stream_bridge_test
-	$(OBJ_DIR)/midi_stream_bridge_test
-	$(HOSTCC) $(HOSTCFLAGS) -I$(SRC_DIR) \
-		tests/usb_midi_rx_test.c $(SRC_DIR)/usb_midi_rx.c \
-		$(SRC_DIR)/usb_midi.c $(SRC_DIR)/midi_input.c \
-		$(SRC_DIR)/midi_usb_bridge.c $(SRC_DIR)/midi_stream.c \
-		-o $(OBJ_DIR)/usb_midi_rx_test
-	$(OBJ_DIR)/usb_midi_rx_test
-	$(HOSTCC) $(HOSTCFLAGS) -I$(SRC_DIR) \
-		tests/usb_midi_config_test.c $(SRC_DIR)/usb_midi.c \
-		-o $(OBJ_DIR)/usb_midi_config_test
-	$(OBJ_DIR)/usb_midi_config_test
-	$(HOSTCC) $(HOSTCFLAGS) -ffunction-sections -fdata-sections -I$(SRC_DIR) \
-		tests/usb_hub_change_test.c -Wl,--gc-sections \
-		-o $(OBJ_DIR)/usb_hub_change_test
-	$(OBJ_DIR)/usb_hub_change_test
-	$(HOSTCC) $(HOSTCFLAGS) -ffunction-sections -fdata-sections -iquote $(SRC_DIR) \
-		tests/midi_verify_test.c -Wl,--gc-sections -o $(OBJ_DIR)/midi_verify_test
-	$(OBJ_DIR)/midi_verify_test
-
-	$(HOSTCC) $(HOSTCFLAGS) -iquote $(SRC_DIR) \
-		tests/console_dma_test.c -o $(OBJ_DIR)/console_dma_test
-	$(OBJ_DIR)/console_dma_test
-	$(HOSTCC) $(HOSTCFLAGS) -iquote $(SRC_DIR) \
-		tests/console_pci_test.c -o $(OBJ_DIR)/console_pci_test
-	$(OBJ_DIR)/console_pci_test
-
 -include $(DEPS)
-

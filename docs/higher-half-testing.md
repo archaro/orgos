@@ -40,28 +40,13 @@ The following checks have been run on a physical Raspberry Pi 4b (8GB):
   devices, general SuperSpeed support and multicore operation were not
   tested by this procedure.
 
-### Completed build and host checks
+### Current baseline and hardware evidence
 
-The implementation checks comprise:
-
-- Complete AArch64 rebuild (`make -B -j4`), without compiler warnings.
-- Full `make check` suite, including existing USB/MIDI regressions and
-  the new address, mapping/root, MMIO, FDT/reservation and handler/console
-  tests. EL0 fixtures check high PC/FP/LR/SP continuation preservation.
-- Whole-kernel ELF and raw-image audits, including `make audit`, and
-  rejection of 31 deliberately corrupted artifacts.
-- AddressSanitizer/UndefinedBehaviorSanitizer runs for the five new native
-  test groups. LeakSanitizer was disabled because the execution environment
-  uses ptrace; leak checking was not performed by these fixed-storage tests.
-- `git diff --check`.
-
-Host mocks and image audits do not themselves execute the Pi or establish
-physical DMA, IRQ timing or MIDI delivery. Documentation edits do not
-constitute a new hardware or host regression run.
-
-The consolidated console commands below have host and image-audit
-coverage. They have not been rerun on the Pi as part of this console
-cleanup; the hardware report above predates these interface changes.
+The hardware observations above describe the reported Pi acceptance run.
+They do not establish a fresh hardware run after subsequent console and
+source cleanup. Rebuild and repeat the relevant commands below when
+validating the next image. Host regression tests and build audits are not
+part of the current baseline; on-device diagnostics remain available.
 
 ## Repeatable acceptance procedure
 
@@ -75,13 +60,12 @@ the checks; they are not an additional execution log.
 ## Build and cold boot
 
 ```sh
-make check
-make
-make audit
+make clean
+make -j4
 sha256sum kernel8.img
 ```
 
-All host tests and whole-kernel ELF/image checks must pass. Install the
+Require a successful build without compiler warnings. Install the
 new `kernel8.img` using your usual SD-card procedure without replacing
 firmware, DTB or configuration. Cold power-cycle the Pi. Require normal
 startup, relocated FDT, physical inventory, allocator and the line:

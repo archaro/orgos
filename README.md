@@ -29,27 +29,25 @@ application source, and modifying `main.c` appropriately.
 - [Serial EL0 diagnostic](docs/el0-testing.md)
 - [Two independent EL0 contexts](docs/el0-contexts.md)
 - [Console commands and diagnostic boundaries](docs/console.md)
-- [Test inventory and image-audit tools](docs/testing.md)
+- [Baseline build and validation](docs/testing.md)
 - [Kernel validation record and Pi procedure](docs/higher-half-testing.md)
 - [Application MIDI API and GNU17 examples](docs/midi-api.md)
 - [MIDI architecture and ownership](docs/midi-architecture.md)
-- [MIDI regression coverage and physical tests](docs/midi-testing.md)
+- [MIDI diagnostics and physical tests](docs/midi-testing.md)
 
-Build the Pi image with an AArch64 GNU toolchain and Python 3 (standard
-library only); run host regressions with a native GNU17 C compiler:
+Build the Pi image with GNU Make and an AArch64 GNU toolchain:
 
 ```sh
-make check
 make
 ```
 
-`make` audits the complete kernel ELF, one-way bootstrap, high VMA/LMA,
-permissions, initialized pointers and raw physical image bytes before
-accepting `kernel8.img`. Artifact mutation tests check rejection of broken
-layouts. `make audit` repeats those checks. The kernel uses a static large
-code model, with no PIC/PIE or runtime relocation. The default toolchain
-prefix is `aarch64-linux-gnu-`; `CROSS`, `HOSTCC` and `HOSTCFLAGS` can be
-overridden. Native high-symbol simulations require a 64-bit host compiler.
+The default toolchain prefix is `aarch64-linux-gnu-`; override `CROSS`
+when needed. The build compiles `src/*.c` and `src/*.S`, links
+`obj/kernel8.elf` using `link.ld`, and converts it to `kernel8.img`.
+The kernel uses a static large code model, with no PIC/PIE or runtime
+relocation. Compiler warnings, exception-frame layout assertions and
+linker bounds remain enabled. This baseline has no host regression suite
+or build-audit target. See the [build guide](docs/testing.md).
 
 See the [validation record and Pi procedure](docs/higher-half-testing.md)
 for hardware coverage, the unrecorded EL0 IRQ capture outcome and tests

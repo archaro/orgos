@@ -61,8 +61,6 @@ the user stack. `NOT OBSERVED` is not PASS. EL0 IRQ delivery during the
 very short diagnostic is timing-dependent; no synthetic IRQ is reported
 as physical evidence.
 
-Native tests cover high return frames, malformed sites, changed frames
-or control registers, incorrect translations and unowned user stacks.
 Hardware IRQ/ERET results and any unobserved cases belong to the
 [validation record and cold-boot procedure](higher-half-testing.md).
 

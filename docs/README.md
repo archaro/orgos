@@ -36,23 +36,24 @@ loading remain planned.
 Run from the repository root:
 
 ```sh
-make check
 make
-make audit
 ```
 
-The target build uses the AArch64 GNU toolchain and Python 3's standard
-library. Native tests use a GNU17 C compiler; the high-symbol fixtures
-require a 64-bit host. `Makefile` defines the actual compilation/linkage.
-The image is statically linked, with no PIC/PIE or runtime relocation.
+The target build uses GNU Make and the AArch64 GNU toolchain; `CROSS`
+overrides the default `aarch64-linux-gnu-` prefix. `Makefile` defines the
+compilation/linkage. The image is statically linked, with no PIC/PIE or
+runtime relocation. Host regression tests and image-audit tools are not
+part of this baseline; on-device diagnostics remain available.
 
-- [Native test inventory and image-audit tools](testing.md)
+- [Baseline build and validation](testing.md)
 - [Kernel validation record and repeatable Pi procedure](higher-half-testing.md)
-- [MIDI host coverage, receive verifier and physical procedure](midi-testing.md)
+- [MIDI receive verifier and physical procedure](midi-testing.md)
 
-The user reports successful completion of the Pi acceptance procedure.
-Host simulation, firmware self-tests, actual hardware observations and
-unrecorded timing cases remain distinct in the validation guides.
+The validation guides distinguish the user-reported Pi acceptance run
+from later source changes, synthetic diagnostics and unobserved timing
+cases. Building the current baseline does not establish new hardware
+acceptance.
+
 Targeted high-address DMA integrity, exhaustive multi-device/cable
 compatibility and general SuperSpeed enumeration are not established by
 that acceptance run.

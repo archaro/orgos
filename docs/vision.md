@@ -280,7 +280,7 @@ OrgOS already includes substantial working infrastructure:
 - MIDI parsing, logical ports and ownership.
 - Interrupt handling, including MSI.
 - UART diagnostics.
-- Host-side tests.
+- On-device functional diagnostics and synthetic self-tests.
 
 Kernel code, data, drivers and service implementations execute at EL1 in
 the higher half. The idle lower root is empty. User contexts run only the
@@ -289,9 +289,8 @@ There is no scheduler, preemption, general executable loader, IPC or
 protected driver/service process yet. C module boundaries and MIDI handle
 checks are useful interfaces, not independently protected services.
 
-The user reports that the higher-half Raspberry Pi acceptance procedure
-completed without error. The [validation record](higher-half-testing.md)
-distinguishes that report, host checks and unverified coverage.
+The [validation record](higher-half-testing.md) distinguishes user testing,
+synthetic diagnostics and unverified coverage.
 
 This infrastructure is an asset to preserve, not something to discard simply
 because the final architecture will differ.
@@ -382,7 +381,7 @@ software DMA allocation ceiling.
 Address translation and ordinary USB-MIDI functionality have been tested.
 
 Exact-address page allocation and targeted DMA-buffer allocation have been
-implemented and host-tested.
+implemented.
 
 Actual hardware DMA integrity at representative high physical addresses
 remains unverified.
@@ -482,8 +481,8 @@ When undertaking OrgOS development:
 4. Identify dependencies and possible effects on other horizons.
 5. Prefer compatible changes over disruptive redesign.
 6. Preserve existing functionality and ownership contracts.
-7. Add focused host-side tests where useful.
-8. Distinguish host simulation from physical hardware validation.
+7. Validate changes with the target build and relevant on-device diagnostics.
+8. Distinguish build success and synthetic checks from physical validation.
 9. Explain architectural implications and unresolved risks.
 10. Do not continue into adjacent work without approval.
 11. Do not commit or push unless explicitly instructed.
