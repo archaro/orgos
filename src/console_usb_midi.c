@@ -3,7 +3,6 @@
 #include <stdbool.h>
 #include "console.h"
 #include "console_args.h"
-#include "console_commands.h"
 #include "console_usb_internal.h"
 #include "timer.h"
 #include "page.h"
@@ -297,7 +296,7 @@ void cmd_usb_test_midiasync(const char *args) {
 }
 
 static void cmd_usb_test_midiin_stress(const char *args) {
-  if (console_arg_word(&args, "reset") && console_arg_end(args)) {
+  if (console_arg_command(&args, "reset")) {
     bool reset = usb_midi_in_stress_reset();
     console_printf("USB-MIDI IN stress reset: %s\n",
         reset ? "OK" : "NOT READY");
@@ -319,7 +318,7 @@ static void cmd_usb_test_midiin_stress(const char *args) {
     }
     return;
   }
-  if (console_arg_word(&args, "status") && console_arg_end(args)) {
+  if (console_arg_command(&args, "status")) {
     usb_midi_in_stress_info_t info = {0};
     if (!usb_midi_in_stress_get_info(&info)) {
       console_puts("USB-MIDI IN stress status unavailable.\n");

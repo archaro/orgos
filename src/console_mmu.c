@@ -3,6 +3,8 @@
 #include "console_commands.h"
 #include "kernel_status.h"
 #include "kernel_address.h"
+#include "irq.h"
+#include "uart.h"
 
 extern char __stack_bottom[], __stack_top[];
 
@@ -33,6 +35,7 @@ static void irq_report(void) {
         !r[i].observed ? "NOT OBSERVED" : r[i].verified ? "PASS" : "FAIL");
     if (!r[i].observed)
       continue;
+    console_printf("  Interrupt source: %u\n", r[i].source);
     value("Vector instruction", r[i].entry);
     value("High C handler PC", r[i].handler);
     value("Handler hardware PA", r[i].handler_pa);
@@ -45,18 +48,25 @@ static void irq_report(void) {
   }
 }
 
+static bool idle_kernel(mmu_info_t *info) {
+  mmu_get_info(info);
+  const mmu_address_space_t *idle = mmu_kernel_address_space();
+  return mmu_kernel_valid() && idle && info->ttbr0 == idle->root_physical;
+}
+
 static void inspect(void) {
-  bool valid = mmu_kernel_valid();
+  mmu_info_t i;
+  bool valid = idle_kernel(&i);
+  const mmu_address_space_t *idle = mmu_kernel_address_space();
   console_printf("Higher-half kernel: %s\n",
       valid ? "ACTIVE / VERIFIED" : "INVALID");
-  mmu_info_t i;
-  mmu_get_info(&i);
   kernel_observation_t o;
   kernel_observe(&o);
   translation("Observed kernel C PC", o.pc, false);
   translation("Current EL1 SP", o.sp, true);
   translation("Foreground PC", kernel_foreground_observation.pc, false);
-  value("TTBR0_EL1 (empty kernel root)", i.ttbr0);
+  value("TTBR0_EL1 (current)", i.ttbr0);
+  if (idle) value("Idle TTBR0 root", idle->root_physical);
   value("TTBR1_EL1 (kernel)", i.ttbr1);
   value("TCR_EL1", i.tcr);
   value("MAIR_EL1", i.mair);
@@ -73,7 +83,8 @@ static void execution_test(void) {
   bool pass = kernel_execution_probe(o, &answer);
   console_printf("High kernel execution/stack test: %s\n",
       pass ? "PASS" : "FAIL");
-  value("Result (expected 42)", answer);
+  console_printf("  Calculation result: %llu (expected 42)\n",
+      (unsigned long long)answer);
   for (unsigned int i = 0; i < 3; i++) {
     translation("Observed C PC", o[i].pc, false);
     translation("Observed stack", o[i].sp, true);
@@ -81,52 +92,55 @@ static void execution_test(void) {
 }
 
 void cmd_kmap(const char *args) {
-  if (console_arg_word(&args, "vectors")) {
-    if (console_arg_word(&args, "irq")) {
-      if (console_arg_word(&args, "arm") && console_arg_end(args)) {
-        kernel_irq_arm();
-        console_puts("IRQ observation ARMED.\n");
-      } else if (console_arg_end(args)) {
-        irq_report();
-      } else {
-        console_puts("Usage: kmap vectors irq [arm]\n");
-      }
+  if (console_arg_end(args)) {
+    inspect();
+  } else if (console_arg_command(&args, "test")) {
+    execution_test();
+  } else {
+    console_puts("Usage: kmap [test]\n");
+  }
+}
+
+void cmd_irq(const char *args) {
+  if (console_arg_command(&args, "arm")) {
+    mmu_info_t info;
+    if (!idle_kernel(&info)) {
+      console_puts("IRQ observation refused: INVALID kernel regime.\n");
       return;
     }
-    if (console_arg_word(&args, "test") && console_arg_end(args)) {
-      uint64_t failures = exception_test();
-      kernel_observation_t v, h;
-      bool seen = kernel_sync_read(&v, &h);
-      console_printf("High vector SVC test: %s\n",
-          !failures && seen ? "PASS" : "FAIL");
-      if (seen) {
-        translation("Observed vector PC", v.pc, false);
-        translation("Observed high C handler", h.pc, false);
-        translation("Observed handler SP", h.sp, true);
-        translation("Handler stack word (SP-16)", h.sp-16, true);
-      }
-    } else if (console_arg_end(args)) {
-      inspect();
-    } else {
-      console_puts("Usage: kmap vectors [test | irq [arm]]\n");
-    }
+    kernel_irq_arm();
+    console_puts("IRQ observation ARMED.\n");
     return;
   }
-  if (console_arg_word(&args, "runtime") && console_arg_end(args)) {
-    inspect();
-    irq_report();
+  if (!console_arg_end(args)) {
+    console_puts("Usage: irq [arm]\n");
     return;
   }
-  bool code = console_arg_word(&args, "code") ||
-      console_arg_word(&args, "fixed");
-  if (!code)
-    (void)console_arg_word(&args, "stack");
-  if (console_arg_word(&args, "test") && console_arg_end(args)) {
-    execution_test();
-  } else if (console_arg_end(args) && !code) {
-    inspect();
+  console_printf("Interrupts handled: %llu\nUART RX overruns : %u\n",
+      (unsigned long long)irq_count(), uart_rx_overruns());
+  irq_report();
+}
+
+void cmd_svc(const char *args) {
+  if (!console_arg_end(args)) {
+    console_puts("Usage: svc\n");
+    return;
+  }
+  uint64_t failures = exception_test();
+  kernel_observation_t vector, handler;
+  bool verified = kernel_sync_read(&vector, &handler);
+  if (!failures && verified) {
+    console_puts("EL1 SVC context test: PASS (x0-x30, SP, NZCV, DAIF)\n");
   } else {
-    console_puts("Usage: kmap [runtime | test | code test | fixed test | "
-        "stack [test] | vectors [test | irq [arm]]]\n");
+    console_puts("EL1 SVC context test: FAIL\n");
+    value("Context mismatch mask", failures);
+  }
+  console_printf("  High vector/handler: %s\n",
+      verified ? "VERIFIED" : "NOT VERIFIED");
+  if (verified) {
+    translation("Observed vector PC", vector.pc, false);
+    translation("Observed high C handler", handler.pc, false);
+    translation("Observed handler SP", handler.sp, true);
+    translation("Handler stack word (SP-16)", handler.sp-16, true);
   }
 }

@@ -315,15 +315,15 @@ static void cmd_dma_edge_test(void) {
 }
 
 void cmd_dma(const char *args) {
-  if (console_arg_word(&args, "cache") && console_arg_end(args)) {
+  if (console_arg_command(&args, "cache")) {
     cmd_dma_cache_test();
     return;
   }
-  if (console_arg_word(&args, "owner") && console_arg_end(args)) {
+  if (console_arg_command(&args, "owner")) {
     cmd_dma_owner_test();
     return;
   }
-  if (console_arg_word(&args, "edge") && console_arg_end(args)) {
+  if (console_arg_command(&args, "edge")) {
     cmd_dma_edge_test();
     return;
   }

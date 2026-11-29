@@ -28,6 +28,7 @@ application source, and modifying `main.c` appropriately.
 - [Exception and IRQ handling](docs/exceptions.md)
 - [Serial EL0 diagnostic](docs/el0-testing.md)
 - [Two independent EL0 contexts](docs/el0-contexts.md)
+- [Console commands and diagnostic boundaries](docs/console.md)
 - [Test inventory and image-audit tools](docs/testing.md)
 - [Kernel validation record and Pi procedure](docs/higher-half-testing.md)
 - [Application MIDI API and GNU17 examples](docs/midi-api.md)

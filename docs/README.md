@@ -29,6 +29,8 @@ loading remain planned.
 - [Application MIDI API and examples](midi-api.md)
 - [USB-MIDI architecture, lifecycle and ownership](midi-architecture.md)
 
+- [Console commands and diagnostic boundaries](console.md)
+
 ## Build and verification
 
 Run from the repository root:

@@ -231,6 +231,12 @@ storage limits observable.
 
 ## Foreground service and ownership boundaries
 
+The console owns its diagnostic handles and SysEx sessions in
+[`console_midi_port.c`](../src/console_midi_port.c), alongside the receive
+verifier's pinned handle snapshot. Service inspection/dispatch is separate
+in [`console_midi.c`](../src/console_midi.c); event formatting consumes
+copies and retains no parser or capability ownership.
+
 The main loop in [`main.c`](../src/main.c) calls `usb_service()`, then bounded
 `console_midi_service()`, then `console_poll()`. It currently delays 1 ms on idle
 console iterations. Application calls do not recursively service USB.

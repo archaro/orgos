@@ -46,12 +46,12 @@ recovery.
 
 ## Observations
 
-`svc` checks x0-x30, SP, NZCV and DAIF. `kmap vectors test` additionally
+`svc` checks x0-x30, SP, NZCV and DAIF. The same command also
 reports the actual high vector instruction and C handler PC, with AT
 physical outputs and high stack validation. The vector PC comes from
 its executed ADR; it is not inferred from VBAR.
 
-`kmap vectors irq arm` records at most one acknowledged real EL1h IRQ
+`irq arm` records at most one acknowledged real EL1h IRQ
 and one real EL0 IRQ. Spurious sources leave the observer armed. The
 recorder checks that dispatch preserves the frame and MMU/VBAR state.
 Foreground inspection checks high handler PC/SP translations, known

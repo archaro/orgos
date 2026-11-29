@@ -1,0 +1,246 @@
+# Console diagnostics
+
+The UART console runs in the high EL1 foreground loop. `help` lists the
+command families. Invalid syntax prints usage without performing the
+requested operation. Diagnostic programs are fixed and bounded; these
+commands are not a shell, process loader or general fault-recovery API.
+
+## Implementation boundaries
+
+`console.c` owns UART line editing, output primitives and top-level command
+registration. Memory/firmware, serial EL0, cooperative contexts, kernel
+state, PCIe and DMA handlers live in their respective console modules.
+
+`console_args.h` distinguishes word-prefix parsing for commands with
+arguments from complete-subcommand matching. Complete matches commit the
+input cursor only after validating the end. A malformed suffix cannot
+fall through to another diagnostic or mode change.
+
+MIDI service inspection/dispatch is in `console_midi.c`; logical handles,
+SysEx sessions and the receive verifier share `console_midi_port.c`.
+Copied-event formatting is in `console_midi_format.c`. The private helper
+header is not an application interface. Verifier snapshots remain pinned
+to the original open token, and automatic consumption remains bounded to
+32 events per foreground iteration.
+
+USB family/test routing is in `console_usb.c`, controller/hub inspection
+in `console_usb_diag.c`, and generation-specific enumeration, recovery,
+transfer and lifecycle views in `console_usb_devices.c`. Direct transport
+tests remain in `console_usb_midi.c`. Private USB helper declarations do
+not change subsystem ownership or make recovery unconditional.
+
+## Kernel execution and interrupts
+
+```text
+kmap
+kmap test
+svc
+irq
+irq arm
+uptime
+el0
+el0ctx [start [0|1] [fault|cross|alias] | resume [0|1] |
+        status [0|1] | reset [0|1]]
+```
+
+- `kmap` inspects the high kernel, actual C/foreground PCs, permanent
+  stack and vectors, their physical translations, TTBRs and idle-root
+  ownership. A valid user root left selected is not reported as the idle
+  kernel environment. No mapping is changed by inspection.
+- `kmap test` runs the nested high C/stack probe once, prints decimal
+  result 42 and the three observed PCs/SPs with hardware translations.
+- `svc` performs the exact EL1 trap/context test once and reports both
+  register preservation and verified high vector/C-handler/stack evidence.
+  A zero register mismatch mask alone does not establish the latter.
+- `irq` combines total IRQ/UART-overrun counters with the current one-shot
+  EL1h/EL0 records, interrupt source, high entry/handler/stack addresses,
+  interrupted PC and translated physical backing. `NOT OBSERVED` is not
+  PASS. `irq arm` clears old records and arms capture only in a valid
+  kernel regime. Type a fresh command after arming to generate UART IRQs.
+  This capture does not reconfigure the GIC, PCIe receiver or device.
+- `uptime` reads elapsed system time.
+- `el0` is the serial calculation, privilege and memory-isolation test;
+  `el0ctx` controls two independently owned cooperative contexts. See
+  [EL0 isolation](el0-testing.md) and [contexts](el0-contexts.md).
+
+Use the [Pi procedure](higher-half-testing.md) for exact PASS requirements.
+The command set does not provide temporary low/high execution or stack
+switches. Ordinary C, stack, SVC and IRQ evidence each has one command.
+
+## Memory and address provenance
+
+```text
+memory
+fdt [memory | dma]
+physmem
+page [test | runtest]
+cache
+dma [owner | cache | edge]
+```
+
+`memory` performs firmware mailbox queries for board, UART clock and ARM
+low-memory allocation. Its separately labelled TTBR1 RAM total includes
+all mapped banks. The totals describe different sources/scopes; their
+difference is not classified as an unmapped partial RAM block.
+
+`fdt` reports validated header/copy metadata and labels firmware/copy PAs
+separately from the copy's high kernel VA. `fdt memory` shows raw firmware
+banks/reservations; `fdt dma` shows firmware PCIe DMA properties.
+`physmem` shows the processed physical inventory including kernel/FDT/low
+page reservations. These are different diagnostic views, not allocator
+free lists. `page` reports allocator state and accounting.
+
+`page test` checks individual-page uniqueness, memory patterns and invalid
+releases. `page runtest` checks contiguous runs, alignment and run release.
+Both restore their allocations. `cache` inspects CPU cache geometry.
+
+The DMA tests remain distinct: `owner` checks ownership/direction/release,
+`cache` performs target cache/ownership cycles with CPU pattern checks,
+and `edge` checks short/non-cache-line-sized allocations, padding and
+repeated ownership cycles. They do not
+perform independently verified device DMA or high-address integrity tests.
+
+## PCIe and MSI
+
+```text
+pci
+pci dma [test]
+pci interrupts
+pci msi
+pci msi irq
+pci msi mode [on | off]
+pci msi test
+pci msi repeat-test
+```
+
+`pci` shows bridge/link/endpoint/BAR state. `pci dma` reads the programmed
+inbound aperture; `pci dma test` checks physical-to-bus translation and
+bounds against the configured software state, without a DMA transfer.
+`pci interrupts` inspects endpoint capabilities, `pci msi` the receiver,
+`pci msi irq` its counters/notifications, and `pci msi mode` the live USB
+MSI service and latency/rearm statistics. These views retain different
+provenance: endpoint, receiver, delivered IRQ and foreground consumption.
+
+Normal service uses continuous MSI. Its mode can be explicitly disabled
+for a controlled test; disabling keeps polling available. Both MSI tests
+refuse to alter configuration while continuous mode is enabled or its
+state is unavailable. Unsupported commands also cannot prepare hardware.
+
+`pci msi test` prepares its receiver and GIC route, then tests software
+pending delivery of IRQ 180 with the endpoint disabled. It does not prove
+physical VL805 MSI delivery. `pci msi repeat-test` performs complete
+receiver/route/message setup and two No Op-driven hardware delivery/rearm
+cycles, then verifies disarming. It subsumes a single hardware delivery
+probe and does not require manual preparation commands.
+
+For a controlled diagnostic run:
+
+```text
+pci msi mode off
+pci msi test
+pci msi repeat-test
+pci msi mode on
+pci msi irq
+```
+
+Require the reported PASS and disarmed state before returning to normal
+MSI service. Failed disarming requires investigation; do not treat a
+failure as successful cleanup or automatically re-enable uncertain state.
+
+## USB inspection and lifecycle
+
+```text
+usb
+usb state
+usb events
+usb topology [detail]
+usb devices
+usb hubports
+usb hubirq
+usb changes [status | dump]
+usb resources
+usb transfers <generation>
+usb auto [on | off | status | ports]
+usb enumerate port <1-4>
+usb enumstate record <0-3>
+usb recover [status] <generation>
+usb lifecycle status <generation>
+usb lifecycle port <generation>
+```
+
+The bare command inspects controller capabilities; `state` inspects live
+register/DMA state. `topology` describes root protocol/port layout;
+`devices` reports managed generations and enumeration results. `hubports`
+reads downstream port status. `events`, `hubirq` and `changes` expose
+controller dispatch, hub notifications and retained change history.
+`resources`/`transfers` expose allocation and transfer ownership.
+
+Automatic enumeration is the normal path. `auto` controls/inspects its
+admission policy; manual `enumerate` and `enumstate` retain targeted
+failure diagnosis. `recover` requests the existing gated recovery path,
+not unconditional retry. Lifecycle `status` inspects retained executor
+state, while `port` obtains physical connection/status/ownership evidence.
+The latter can involve USB control I/O, so it is not folded into passive
+status output. Generation, slot and physical connection are not aliases.
+
+## USB transport and synthetic tests
+
+```text
+usb test ep0match
+usb test ep0late
+usb test ep0recovery
+usb test stopout
+usb test faultpaths
+usb test routefault
+usb test disablefault
+usb test noops
+usb test midiout <generation> [cable N]
+usb test midiwrap <generation> [cable N]
+usb test midiasync start <generation> [cable N]
+usb test midiasync [status | reap] <generation>
+usb test midiin [stream | read | status] <generation>
+usb test midiin stress [start <generation> | status | reset]
+```
+
+The EP0/stop/routing/disable/fault-path tests are target synthetic checks;
+PASS does not establish physical transfer. `noops` exercises 600 actual
+command completions/ring progress. Direct MIDI OUT, asynchronous result
+reaping, OUT-ring wrap and IN-ring stress remain transport-level probes;
+a logical MIDI verifier does not establish those ring/ownership checks.
+Physical sends require an external receiver to verify delivery.
+
+These direct tests respect existing generation and queue ownership.
+They may be refused while normal MIDI services own the endpoint. Run
+only as isolated diagnostics using the established ownership lifecycle;
+do not discard an active claim, drain another consumer or release
+uncertain DMA to make a test start. Status remains available where the
+underlying interface permits passive inspection.
+
+## MIDI service and application boundary
+
+```text
+midi auto [on | off | status]
+midi rx status <generation>
+midi input [status <generation> | selftest]
+midi output [status <generation> | losses]
+midi port list
+midi port bind <id> in|out <generation> <cable>
+midi port [status | clear | open | close | read | change] <id>
+midi port write <id> <status-hex> [data-hex ...]
+midi port sysex ...
+midi port verify ...
+```
+
+`rx` inspects transport FIFO/staging, `input` the parsed per-cable queues,
+`output` batching/completion/loss accounting, and `port` the logical
+capability visible to an application. They answer different ownership
+and loss questions. `write` accepts one short message locally; it is not
+external delivery confirmation. The C API's spelling aliases remain
+unchanged; the console uses `write` consistently with SysEx writes.
+
+Bare `midi auto`, `usb auto` and `el0ctx` are status defaults. Explicit
+status spellings are retained for consistent interactive inspection.
+Manual and automatic receive verification remain distinct: a bounded
+manual drain versus continuous foreground consumption. See the
+[MIDI test guide](midi-testing.md) for all verifier syntax and outcomes,
+and the [MIDI API](midi-api.md) for claims, backpressure and loss recovery.

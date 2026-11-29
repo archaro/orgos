@@ -4,20 +4,84 @@
 #include "console_args.h"
 #include "console_commands.h"
 #include "console_usb_internal.h"
-#include "pcie.h"
 #include "xhci.h"
 #include "usb.h"
+
+static void cmd_usb_test(const char *args) {
+  if (console_arg_command(&args, "ep0match")) {
+    cmd_usb_test_ep0match();
+    return;
+  }
+  if (console_arg_command(&args, "ep0late")) {
+    console_printf("EP0 late completion: %s\n",
+        xhci_ep0_late_selftest() ? "PASS" : "FAILED");
+    return;
+  }
+  if (console_arg_command(&args, "ep0recovery")) {
+    console_printf("EP0 recovery classification: %s\n",
+        xhci_ep0_recovery_selftest() ? "PASS" : "FAILED");
+    return;
+  }
+  if (console_arg_command(&args, "stopout")) {
+    console_printf("Bulk OUT stop reconciliation: %s\n",
+        xhci_bulk_out_stop_selftest() ?  "PASS" : "FAILED");
+    return;
+  }
+  if (console_arg_command(&args, "faultpaths")) {
+    console_printf("xHCI cancellation fault paths: %s\n",
+        xhci_cancellation_fault_selftest() ? "PASS" : "FAILED");
+    console_printf("USB lifecycle fault paths: %s\n",
+        usb_lifecycle_fault_selftest() ? "PASS" : "FAILED");
+    return;
+  }
+  if (console_arg_command(&args, "noops")) {
+    cmd_usb_test_noops();
+    return;
+  }
+  if (console_arg_word(&args, "midiout")) {
+    cmd_usb_test_midiout(args);
+    return;
+  }
+  if (console_arg_word(&args, "midiwrap")) {
+    cmd_usb_test_midiwrap(args);
+    return;
+  }
+  if (console_arg_word(&args, "midiin")) {
+    cmd_usb_test_midiin(args);
+    return;
+  }
+  if (console_arg_word(&args, "midiasync")) {
+    cmd_usb_test_midiasync(args);
+    return;
+  }
+  if (console_arg_command(&args, "routefault")) {
+    console_printf("xHCI completion routing: %s\n",
+        xhci_route_fault_selftest() ?  "PASS" : "FAILED");
+    return;
+  }
+  if (console_arg_command(&args, "disablefault")) {
+    console_printf("Disable Slot ownership: %s\n",
+        xhci_disable_fault_selftest() ? "PASS" : "FAILED");
+    console_printf("Lifecycle failure isolation: %s\n",
+        usb_lifecycle_disable_fault_selftest() ? "PASS" : "FAILED");
+    return;
+  }
+  console_puts(
+      "Usage: usb test [ep0match | ep0late | ep0recovery | stopout | "
+      "faultpaths | routefault | disablefault | noops | midiout | "
+      "midiwrap | midiin | midiasync]\n");
+  return;
+}
 
 void cmd_usb(const char *args) {
   // The VL805 is configured at boot. Subcommands inspect
   // controller state and exercise explicit diagnostics.
-  const char *other_args = args;
   if (console_arg_word(&args, "topology")) {
     if (console_arg_end(args)) {
       cmd_usb_topology(false);
       return;
     }
-    if (console_arg_word(&args, "detail") && console_arg_end(args)) {
+    if (console_arg_command(&args, "detail")) {
       cmd_usb_topology(true);
       return;
     }
@@ -57,7 +121,7 @@ void cmd_usb(const char *args) {
         "[status <generation> | port <generation>]\n");
     return;
   }
-  if (console_arg_word(&args, "resources") && console_arg_end(args)) {
+  if (console_arg_command(&args, "resources")) {
     cmd_usb_resources();
     return;
   }
@@ -70,18 +134,18 @@ void cmd_usb(const char *args) {
       cmd_usb_changes();
       return;
     }
-    if (console_arg_word(&args, "status") && console_arg_end(args)) {
+    if (console_arg_command(&args, "status")) {
       cmd_usb_changes();
       return;
     }
-    if (console_arg_word(&args, "dump") && console_arg_end(args)) {
+    if (console_arg_command(&args, "dump")) {
       cmd_usb_changes_dump();
       return;
     }
     console_puts("Usage: usb changes [status | dump]\n");
     return;
   }
-  if (console_arg_word(&args, "devices") && console_arg_end(args)) {
+  if (console_arg_command(&args, "devices")) {
     cmd_usb_devices();
     return;
   }
@@ -93,87 +157,19 @@ void cmd_usb(const char *args) {
     cmd_usb_enumstate(args);
     return;
   }
-  if (console_arg_word(&args, "hubports") && console_arg_end(args)) {
+  if (console_arg_command(&args, "hubports")) {
     cmd_usb_hubports();
     return;
   }
-  if (console_arg_word(&args, "events") && console_arg_end(args)) {
+  if (console_arg_command(&args, "events")) {
     cmd_usb_events();
     return;
   }
-  if (console_arg_word(&other_args, "test")) {
-    if (console_arg_word(&other_args, "ep0match") &&
-        console_arg_end(other_args)) {
-      cmd_usb_test_ep0match();
-      return;
-    }
-    if (console_arg_word(&other_args, "ep0late") &&
-        console_arg_end(other_args)) {
-      console_printf("EP0 late completion: %s\n",
-          xhci_ep0_late_selftest() ? "PASS" : "FAILED");
-      return;
-    }
-    if (console_arg_word(&other_args, "ep0recovery") &&
-        console_arg_end(other_args)) {
-      console_printf("EP0 recovery classification: %s\n",
-          xhci_ep0_recovery_selftest() ? "PASS" : "FAILED");
-      return;
-    }
-    if (console_arg_word(&other_args, "stopout") &&
-        console_arg_end(other_args)) {
-      console_printf("Bulk OUT stop reconciliation: %s\n",
-          xhci_bulk_out_stop_selftest() ?  "PASS" : "FAILED");
-      return;
-    }
-    if (console_arg_word(&other_args, "faultpaths") &&
-        console_arg_end(other_args)) {
-      console_printf("xHCI cancellation fault paths: %s\n",
-          xhci_cancellation_fault_selftest() ? "PASS" : "FAILED");
-      console_printf("USB lifecycle fault paths: %s\n",
-          usb_lifecycle_fault_selftest() ? "PASS" : "FAILED");
-      return;
-    }
-    if (console_arg_word(&other_args, "noops") &&
-        console_arg_end(other_args)) {
-      cmd_usb_test_noops();
-      return;
-    }
-    if (console_arg_word(&other_args, "midiout")) {
-      cmd_usb_test_midiout(other_args);
-      return;
-    }
-    if (console_arg_word(&other_args, "midiwrap")) {
-      cmd_usb_test_midiwrap(other_args);
-      return;
-    }
-    if (console_arg_word(&other_args, "midiin")) {
-      cmd_usb_test_midiin(other_args);
-      return;
-    }
-    if (console_arg_word(&other_args, "midiasync")) {
-      cmd_usb_test_midiasync(other_args);
-      return;
-    }
-    if (console_arg_word(&other_args, "routefault") &&
-        console_arg_end(other_args)) {
-      console_printf("xHCI completion routing: %s\n",
-          xhci_route_fault_selftest() ?  "PASS" : "FAILED");
-      return;
-    }
-    if (console_arg_word(&other_args, "disablefault") &&
-        console_arg_end(other_args)) {
-      console_printf("Disable Slot ownership: %s\n",
-          xhci_disable_fault_selftest() ? "PASS" : "FAILED");
-      console_printf("Lifecycle failure isolation: %s\n",
-          usb_lifecycle_disable_fault_selftest() ? "PASS" : "FAILED");
-      return;
-    }
-    console_puts(
-        "Usage: usb test [ep0match | ep0late | ep0recovery | stopout | faultpaths | routefault | disablefault | "
-	"noops | midiout | midiwrap | midiin | midiasync]\n");
+  if (console_arg_word(&args, "test")) {
+    cmd_usb_test(args);
     return;
   }
-  if (console_arg_word(&args, "state") && console_arg_end(args)) {
+  if (console_arg_command(&args, "state")) {
     cmd_usb_state();
     return;
   }
@@ -185,37 +181,6 @@ void cmd_usb(const char *args) {
     return;
   }
 
-  if (!pcie_xhci_ready()) {
-    console_puts("VL805 PCI resources are not configured.\n");
-    return;
-  }
-
-  xhci_info_t info;
-  if (!xhci_probe(&info)) {
-    console_puts("xHCI capability probe failed.\n");
-    return;
-  }
-  console_puts("\nVL805 xHCI controller:\n");
-  console_puts("  Capability length : ");
-  console_putu32(info.capability_length);
-  console_putc('\n');
-  console_puts("  xHCI version      : 0x");
-  console_puthex(info.version, 4);
-  console_putc('\n');
-  console_puts("  Maximum slots     : ");
-  console_putu32(info.max_slots);
-  console_putc('\n');
-  console_puts("  Maximum interrupters: ");
-  console_putu32(info.max_interrupters);
-  console_putc('\n');
-  console_puts("  Maximum ports     : ");
-  console_putu32(info.max_ports);
-  console_putc('\n');
-  console_puts("  Doorbell offset   : 0x");
-  console_puthex(info.doorbell_offset, 8);
-  console_putc('\n');
-  console_puts("  Runtime offset    : 0x");
-  console_puthex(info.runtime_offset, 8);
-  console_putc('\n');
+  cmd_usb_capabilities();
 }
 

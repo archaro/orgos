@@ -104,7 +104,16 @@ void console_printf(const char *fmt,...) {
   char b[1024]; vsnprintf(b,sizeof(b),fmt,args); va_end(args);
   console_puts(b);
 }
-uint64_t exception_test(void) { return 0; }
+static unsigned int svc_calls;
+static uint64_t svc_failures;
+uint64_t exception_test(void) {
+  svc_calls++;
+  exception_frame_t f={.vector=4,.esr=0x56000021,.spsr=5,
+    .elr=KERNEL_BASE+0x95000,.sp=KERNEL_BASE+0x183000};
+  exception_sync_entry(&f,(uintptr_t)exception_sync_observed);
+  return svc_failures;
+}
+uint32_t uart_rx_overruns(void) { return 0; }
 #include "../src/console_mmu.c"
 static void command(const char *s,const char *expected) {
   memset(output,0,sizeof(output)); used=0;
@@ -174,13 +183,49 @@ int main(void) {
   assert(!kernel_execution_probe(NULL,&result));
   command("", "Higher-half kernel: ACTIVE / VERIFIED");
   command("test", "High kernel execution/stack test: PASS");
-  command("code test", "Result (expected 42): 0x000000000000002A");
-  command("fixed test", "PASS"); command("stack test", "PASS");
-  command("vectors test", "High vector SVC test: PASS");
-  command("vectors irq arm", "IRQ observation ARMED");
-  command("vectors irq", "NOT OBSERVED");
-  command("runtime", "Privileged TTBR0 identity mappings: NONE");
-  command("stack invalid", "Usage:");
+  assert(strstr(output,"Calculation result: 42 (expected 42)"));
+  const char *retired[] = {"runtime", "code test", "fixed test", "stack",
+    "stack test", "vectors", "vectors test", "vectors irq arm"};
+  for (unsigned int i=0;i<sizeof(retired)/sizeof(retired[0]);i++) {
+    unsigned int before=observations;
+    command(retired[i], "Usage: kmap [test]");
+    assert(observations==before && svc_calls==0);
+  }
+  hardware.ttbr0=user[0].root_physical;
+  command("", "Higher-half kernel: INVALID");
+  hardware.ttbr0=idle.root_physical;
+  memset(output,0,sizeof(output)); used=0;
+  cmd_svc("");
+  assert(svc_calls==1 && strstr(output,"EL1 SVC context test: PASS"));
+  assert(strstr(output,"High vector/handler: VERIFIED"));
+  assert(strstr(output,"Observed handler SP"));
+  svc_failures=1;
+  memset(output,0,sizeof(output)); used=0;
+  cmd_svc(""); assert(strstr(output,"EL1 SVC context test: FAIL"));
+  assert(strstr(output,"Context mismatch mask: 0x0000000000000001"));
+  svc_failures=0; bad_translation=true;
+  used=0; memset(output,0,sizeof(output));
+  cmd_svc(""); assert(svc_calls==3 && strstr(output,"context test: FAIL"));
+  assert(strstr(output,"High vector/handler: NOT VERIFIED"));
+  assert(!strstr(output,"Observed high C handler"));
+  bad_translation=false;
+  used=0; memset(output,0,sizeof(output));
+  cmd_svc("extra"); assert(svc_calls==3 && strstr(output,"Usage: svc"));
+  used=0; memset(output,0,sizeof(output));
+  cmd_irq("arm"); assert(strstr(output,"IRQ observation ARMED"));
+  used=0; memset(output,0,sizeof(output));
+  cmd_irq(""); assert(strstr(output,"Interrupts handled:"));
+  assert(strstr(output,"NOT OBSERVED"));
+  assert(strstr(output,"UART RX overruns : 0"));
+  regime=false;
+  used=0; memset(output,0,sizeof(output));
+  cmd_irq("arm"); assert(strstr(output,"IRQ observation refused"));
+  regime=true; hardware.ttbr0=user[0].root_physical;
+  used=0; memset(output,0,sizeof(output));
+  cmd_irq("arm"); assert(strstr(output,"IRQ observation refused"));
+  hardware.ttbr0=idle.root_physical;
+  used=0; memset(output,0,sizeof(output));
+  cmd_irq("arm extra"); assert(strstr(output,"Usage: irq [arm]"));
   assert(flags==0x340);
   puts("High handlers, IRQ rejection, C probe and console dispatch: PASS");
 }

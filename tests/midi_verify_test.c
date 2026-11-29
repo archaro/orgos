@@ -7,7 +7,8 @@
 
 // Reuse the white-box host approach to exercise the actual command parser
 // and service state. Unrelated MIDI diagnostics are discarded by the linker.
-#include "../src/console_midi.c"
+#include "../src/console_midi_port.c"
+#include "../src/console_midi_format.c"
 
 static midi_port_info_t current_port;
 static midi_port_handle_t original;

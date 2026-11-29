@@ -2,6 +2,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "console.h"
+#include "board.h"
+#include "mailbox.h"
 #include "kernel_address.h"
 #include "console_args.h"
 #include "console_commands.h"
@@ -10,8 +12,81 @@
 #include "mmu.h"
 #include "page.h"
 #include "cache.h"
-#include "dma.h"
-#include "pcie.h"
+
+void cmd_memory(const char *args) {
+  if (!console_arg_end(args)) {
+    console_puts("Usage: memory\n");
+    return;
+  }
+  uint32_t base;
+  uint32_t size;
+  uint32_t revision;
+  uint32_t clock_hz;
+
+  console_puts("Firmware mailbox:\n");
+  if (mailbox_get_board_revision(&revision)) {
+    console_puts("  Board revision : 0x");
+    console_puthex(revision, 8);
+    console_putc('\n');
+    if (revision & (1U << 23)) {
+      uint32_t model = (revision >> 4) & 0xffU;
+      uint32_t processor = (revision >> 12) & 0x0fU;
+      uint32_t ram_mib = board_ram_mib(revision);
+      console_puts("  Board model    : ");
+      if (model == 0x11U)
+        console_puts("Raspberry Pi 4 Model B\n");
+      else {
+        console_puts("Type 0x");
+        console_puthex(model, 2);
+        console_putc('\n');
+      }
+      console_puts("  Processor      : ");
+      if (processor == 3U)
+        console_puts("BCM2711\n");
+      else {
+        console_puts("Code ");
+        console_putu32(processor);
+        console_putc('\n');
+      }
+      console_puts("  Installed RAM  : ");
+      if (ram_mib) {
+        console_putu32(ram_mib);
+        console_puts(" MiB\n");
+      } else {
+        console_puts("Unknown\n");
+      }
+    } else {
+      console_puts("  Legacy revision encoding\n");
+    }
+  } else {
+    console_puts("  Board revision query failed.\n");
+  }
+  console_puts("  UART clock     : ");
+  if (mailbox_get_clock_rate(MAILBOX_CLOCK_UART, &clock_hz))
+    console_printf("%u Hz\n", (unsigned int)clock_hz);
+  else
+    console_puts("FAILED\n");
+  console_puts("\nARM low-memory allocation (firmware):\n");
+  if (!mailbox_get_arm_memory(&base, &size)) {
+    console_puts("  Firmware memory query failed.\n");
+    return;
+  }
+  uint64_t end = (uint64_t)base + size;
+  uint64_t mapped = mmu_ram_mapped_bytes();
+  console_puts("  Base address : 0x");
+  console_puthex(base, 8);
+  console_putc('\n');
+  console_puts("  Size         : ");
+  console_putu32(size / (1024U * 1024U));
+  console_puts(" MiB\n");
+  console_puts("  End address  : 0x");
+  console_puthex64(end);
+  console_puts(" (exclusive)\n");
+  console_puts("  TTBR1 RAM (all banks): ");
+  console_putu64(mapped / (1024ULL * 1024ULL));
+  console_puts(" MiB\n");
+
+}
 
 static void cmd_fdt_dma(void) {
   fdt_pcie_dma_t info;
@@ -115,11 +190,11 @@ static void cmd_fdt_memory(void) {
 }
 
 void cmd_fdt(const char *args) {
-  if (console_arg_word(&args, "dma") && console_arg_end(args)) {
+  if (console_arg_command(&args, "dma")) {
     cmd_fdt_dma();
     return;
   }
-  if (console_arg_word(&args, "memory") && console_arg_end(args)) {
+  if (console_arg_command(&args, "memory")) {
     cmd_fdt_memory();
     return;
   }
@@ -131,14 +206,20 @@ void cmd_fdt(const char *args) {
 
   fdt_info_t info;
   console_puts("Firmware Flattened Device Tree:\n");
-  console_puts("  Firmware address : 0x");
+  console_puts("  Firmware PA      : 0x");
   console_puthex64(fdt_original_address());
   console_putc('\n');
 
   if (fdt_get_info(&info)) {
-    console_puts("  OrgOS copy       : 0x");
+    console_puts("  OrgOS copy PA    : 0x");
     console_puthex64(info.address);
     console_putc('\n');
+    vaddr_t va;
+    if (kernel_ram_address(info.address, info.total_size, &va)) {
+      console_puts("  OrgOS copy VA    : 0x");
+      console_puthex64(va);
+      console_putc('\n');
+    }
   } else {
     console_puts("  Status           : Not available or invalid\n");
     return;
@@ -218,7 +299,7 @@ void cmd_physmem(const char *args) {
     console_puthex64(entry->address + entry->size);
     console_puts(" (exclusive)\n");
   }
-  console_puts( "\nStatus: Inventory constructed; allocation not enabled.\n");
+  console_puts("\nStatus: Physical inventory; see page for allocator state.\n");
 }
 
 #define PAGE_TEST_COUNT 32U
@@ -436,11 +517,11 @@ static void cmd_page_run_test(void) {
 }
 
 void cmd_page(const char *args) {
-  if (console_arg_word(&args, "runtest") && console_arg_end(args)) {
+  if (console_arg_command(&args, "runtest")) {
     cmd_page_run_test();
     return;
   }
-  if (console_arg_word(&args, "test") && console_arg_end(args)) {
+  if (console_arg_command(&args, "test")) {
     cmd_page_test();
     return;
   }

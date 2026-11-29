@@ -59,6 +59,10 @@ Host mocks and image audits do not themselves execute the Pi or establish
 physical DMA, IRQ timing or MIDI delivery. Documentation edits do not
 constitute a new hardware or host regression run.
 
+The consolidated console commands below have host and image-audit
+coverage. They have not been rerun on the Pi as part of this console
+cleanup; the hardware report above predates these interface changes.
+
 ## Repeatable acceptance procedure
 
 Use a Pi 4B, the existing supported USB-MIDI adapter/peer and the UART
@@ -97,14 +101,8 @@ Run these at the prompt:
 ```text
 help
 kmap
-kmap runtime
 kmap test
-kmap code test
-kmap fixed test
-kmap stack
-kmap stack test
 svc
-kmap vectors test
 irq
 uptime
 ```
@@ -118,24 +116,22 @@ Expected:
   hardware PA equals VA minus `0xFFFFFF8000000000`. The current SP lies
   within the reserved 16 KiB stack. TTBRs are physical page addresses;
   TTBR0 is the empty idle root, distinct from TTBR1.
-- Each execution/stack command prints
-  `High kernel execution/stack test: PASS`, result
-  `0x000000000000002A`, and three high C PCs/stacks with correct PAs.
-  These spellings now exercise ordinary nested high C calls; none
-  performs the retired low/high code or stack switch.
+- `kmap test` prints
+  `High kernel execution/stack test: PASS`, calculation result 42
+  (expected 42), and three high C PCs/stacks with correct PAs.
+  It exercises ordinary nested high C calls on the permanent high stack.
 - `svc`: `EL1 SVC context test: PASS (x0-x30, SP, NZCV, DAIF)`.
-- `kmap vectors test`: `High vector SVC test: PASS`; actual vector and
-  high C handler PCs and handler SP/SP-16 translate to their expected
-  physical backing.
+  It also prints `High vector/handler: VERIFIED`, actual vector/C handler
+  PCs and handler SP/SP-16 with their hardware physical backing.
 - IRQ counts increase with fresh UART activity, overruns stay zero,
   uptime advances and the prompt continues to work.
 
 To observe a real IRQ, type commands separately after each prompt:
 
 ```text
-kmap vectors irq arm
+irq arm
 uptime
-kmap vectors irq
+irq
 ```
 
 Require `IRQ observation ARMED.`, then `EL1h IRQ: PASS`, high vector,
@@ -172,7 +168,7 @@ respectively.
 
 The kernel-data read produces a translation fault because TTBR0 does not
 map that physical address. Exact site/status/FAR validation
-still gates recovery. Follow both runs with `kmap runtime` and `svc`;
+still gates recovery. Follow both runs with `kmap` and `svc`;
 require the same valid high regime and empty idle lower root.
 
 ## Independent contexts and return continuations
@@ -223,7 +219,7 @@ The faulting context cannot resume; reset reports EMPTY. Complete the
 peer with 42 and zero mismatch masks, then repeat with IDs exchanged.
 No fault may produce an ordinary kernel panic or resume at its bad PC.
 
-Reset both contexts, run `el0`, `svc` and `kmap runtime` again.
+Reset both contexts, run `el0`, `svc` and `kmap` again.
 
 ## Memory, hardware and sustained service
 
@@ -268,7 +264,7 @@ then reopen the established MIDI path and repeat bidirectional traffic.
 Old handles must not attach to the replacement generation.
 
 Run normal foreground USB/MIDI service for at least ten minutes, with
-periodic `kmap runtime`, `irq`, `uptime`, `el0`, page and DMA checks.
+periodic `kmap`, `irq`, `uptime`, `el0`, page and DMA checks.
 Require responsive console, advancing time/counters, no overruns, panic,
 corrupt data, stuck ownership or changed high mappings. Repeat the cold
 boot and core acceptance sequence at least three times.

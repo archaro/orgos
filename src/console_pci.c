@@ -32,7 +32,7 @@ static void cmd_pci_dma_test(void) {
 
   unsigned int passed = 0;
   unsigned int failed = 0;
-  console_puts("PCIe DMA address translation self-test:\n");
+  console_puts("PCIe DMA address translation self-test (no DMA transfer):\n");
   for (unsigned int i = 0;
        i < sizeof(tests) / sizeof(tests[0]); i++) {
     uint64_t result = 0;
@@ -175,53 +175,24 @@ static void cmd_pci_msi_host(void) {
       (info.target_lo & 1U) ? "Yes" : "No");
 }
 
-static void cmd_pci_msi_prepare(void) {
+// Shared setup for complete tests; no standalone partial configuration.
+static bool prepare_msi_receiver(void) {
   pcie_msi_prepare_result_t result = pcie_msi_host_prepare();
+  if (result == PCIE_MSI_PREPARE_OK) return true;
+  const char *reason;
   switch (result) {
-    case PCIE_MSI_PREPARE_OK:
-      console_puts("PCIe MSI receiver prepared.\n");
-      break;
-    case PCIE_MSI_PREPARE_NOT_READY:
-      console_puts("PCIe or DMA subsystem not ready.\n");
-      return;
+    case PCIE_MSI_PREPARE_NOT_READY: reason = "PCIe/DMA not ready"; break;
     case PCIE_MSI_PREPARE_UNSUPPORTED_REVISION:
-      console_puts("Unsupported PCIe controller revision.\n");
-      return;
+      reason = "unsupported controller revision"; break;
     case PCIE_MSI_PREPARE_ENDPOINT_STATE:
-      console_puts("VL805 MSI capability not in a safe state.\n");
-      return;
+      reason = "unsafe endpoint interrupt state"; break;
     case PCIE_MSI_PREPARE_VERIFY_FAILED:
-      console_puts("MSI receiver verification failed.\n");
-      return;
+      reason = "receiver readback mismatch"; break;
+    default: reason = "unknown result"; break;
   }
-  console_puts("All MSI vectors requested masked.\n");
-  console_puts("VL805 MSI remains disabled.\n\n");
-  cmd_pci_msi_host();
-}
-
-static void cmd_pci_msi_route(void) {
-  uint32_t capacity = gic_interrupt_capacity();
-  console_puts("BCM2711 PCIe MSI GIC route:\n");
-  console_printf("  Interrupt ID : %u\n", GIC_IRQ_PCIE_MSI);
-  console_printf("  GIC capacity : %u\n", capacity);
-  if (GIC_IRQ_PCIE_MSI >= capacity) {
-    console_puts("  Result       : Interrupt ID unavailable.\n");
-    return;
-  }
-  bool prepared = gic_prepare_pcie_msi();
-  gic_pcie_msi_info_t info = {0};
-  if (!gic_get_pcie_msi_info(&info)) {
-    console_puts("  Result       : GIC inspection failed.\n");
-    return;
-  }
-  console_printf("  Enabled      : %s\n", info.enabled ? "Yes" : "No");
-  console_printf("  Pending      : %s\n", info.pending ? "Yes" : "No");
-  console_printf("  Trigger      : %s\n",
-      info.edge_triggered ? "Edge" : "Level");
-  console_printf("  Priority     : 0x%02x\n", (unsigned int)info.priority);
-  console_printf("  CPU targets  : 0x%02x\n", (unsigned int)info.targets);
-  console_printf("  Verification : %s\n", prepared ? "PASS" : "FAILED");
-  console_puts("\nGIC interrupt delivery remains disabled.\n");
+  console_printf("MSI receiver preparation failed: %s (%u).\n",
+      reason, (unsigned int)result);
+  return false;
 }
 
 static void cmd_pci_msi_test(void) {
@@ -231,6 +202,7 @@ static void cmd_pci_msi_test(void) {
     console_puts("VL805 interrupt state is unsafe for test.\n");
     return;
   }
+  if (!prepare_msi_receiver()) return;
   pcie_msi_host_info_t host = {0};
   if (!pcie_msi_host_probe(&host) || !(host.target_lo & 1U) ||
       host.interrupt_status != 0U) {
@@ -294,102 +266,6 @@ static void cmd_pci_msi_irq(void) {
   }
 }
 
-static void cmd_pci_msi_program(void) {
-  if (!pcie_xhci_msi_program()) {
-    console_puts("VL805 MSI message configuration failed.\n");
-    return;
-  }
-  pcie_xhci_msi_message_t message = {0};
-  if (!pcie_xhci_msi_get_message(&message)) {
-    console_puts("VL805 MSI message readback failed.\n");
-    return;
-  }
-  console_puts("VL805 MSI message configured:\n");
-  console_printf("  Address low : 0x%08x\n", message.address_lo);
-  console_printf("  Address high: 0x%08x\n", message.address_hi);
-  console_printf("  Data        : 0x%04x\n", (unsigned int)message.data);
-  console_printf("  Control     : 0x%04x\n", (unsigned int)message.control);
-  console_printf("  MSI enabled : %s\n",
-      (message.control & 1U) ? "Yes" : "No");
-  console_puts("\nMSI message verified; delivery remains disabled.\n");
-}
-
-static void cmd_pci_msi_hardware_test(void) {
-  uint32_t irq_before = irq_pcie_msi_count();
-  uint32_t hw_before = irq_pcie_msi_hardware_count();
-  bool armed = false;
-  console_puts("Testing VL805 hardware MSI delivery...\n");
-  // Start from known-disabled GIC and receiver states.
-  if (pcie_msi_host_prepare() != PCIE_MSI_PREPARE_OK ||
-      !gic_prepare_pcie_msi() || !pcie_xhci_msi_program()) {
-    console_puts("MSI preparation failed.\n");
-    return;
-  }
-  // Enable the endpoint while the BCM2711 vector
-  // and GIC route remain disabled.
-  if (!pcie_xhci_msi_set_enabled(true)) {
-    console_puts("Unable to enable VL805 MSI.\n");
-    goto cleanup;
-  }
-  if (!xhci_msi_test_set_enabled(true)) {
-    console_puts("Unable to enable xHCI interrupts.\n");
-    goto cleanup;
-  }
-  if (!pcie_msi_host_unmask_vector0()) {
-    console_puts("Unable to unmask MSI vector zero.\n");
-    goto cleanup;
-  }
-  // Enable GIC delivery last. The handler will
-  // disable it again after the first notification.
-  gic_enable_irq(GIC_IRQ_PCIE_MSI);
-  armed = true;
-  xhci_noop_info_t noop = {0};
-  xhci_noop_result_t result = xhci_noop(&noop);
-  console_printf("  No Op result    : %u\n", (unsigned int)result);
-  console_printf("  Completion code : %u\n",
-      (unsigned int)noop.completion_code);
-  // Allow for xHCI interrupt moderation. A command
-  // completion may be observed before its MSI arrives.
-  uint64_t started = timer_now_us();
-  while (irq_pcie_msi_hardware_count() == hw_before &&
-      timer_now_us() - started < 100000ULL) {
-    timer_delay_ms(1U);
-  }
-cleanup:
-  // Disable the device's interrupt generation
-  // before dismantling the routing configuration.
-  bool xhci_off = xhci_msi_test_set_enabled(false);
-  bool pci_off = pcie_xhci_msi_set_enabled(false);
-  // The IRQ handler may already have disabled the
-  // GIC route and masked the receiver.
-  gic_pcie_msi_test_finish();
-  pcie_msi_host_irq_quiesce();
-  uint32_t irq_after = irq_pcie_msi_count();
-  uint32_t hw_after = irq_pcie_msi_hardware_count();
-  pcie_msi_host_info_t host = {0};
-  gic_pcie_msi_info_t gic = {0};
-  pcie_xhci_interrupt_info_t endpoint = {0};
-  bool inspected = pcie_msi_host_probe(&host) &&
-      gic_get_pcie_msi_info(&gic) && pcie_xhci_get_interrupt_info(&endpoint);
-  console_printf("  IRQ count       : %u -> %u\n", irq_before, irq_after);
-  console_printf("  Hardware IRQs   : %u -> %u\n", hw_before, hw_after);
-  console_printf("  Last MSI status : 0x%08x\n", irq_pcie_msi_last_status());
-  if (inspected) {
-    console_printf("  Host pending    : 0x%08x\n", host.interrupt_status);
-    console_printf("  GIC enabled     : %s\n", gic.enabled ? "Yes" : "No");
-    console_printf("  VL805 MSI       : %s\n",
-        endpoint.msi_enabled ? "Enabled" : "Disabled");
-  }
-  bool delivered = armed && irq_after == irq_before + 1U &&
-      hw_after == hw_before + 1U && irq_pcie_msi_last_status() == 1U;
-  bool disarmed = xhci_off && pci_off && inspected && !gic.enabled &&
-      !endpoint.msi_enabled && host.interrupt_status == 0U;
-  console_printf("  MSI delivery    : %s\n", delivered ? "PASS" : "FAILED");
-  console_printf("  Disarmed        : %s\n", disarmed ? "Yes" : "NO");
-  if (!disarmed)
-    console_puts("WARNING: Interrupt disarming failed.\n");
-}
-
 static void cmd_pci_msi_repeat_test(void) {
   const unsigned int cycles = 2U;
   uint32_t start = irq_pcie_msi_hardware_count();
@@ -398,9 +274,9 @@ static void cmd_pci_msi_repeat_test(void) {
   console_puts("Testing repeated VL805 MSI delivery...\n");
   // Start with both the MSI receiver and GIC route
   // configured but disabled.
-  if (pcie_msi_host_prepare() != PCIE_MSI_PREPARE_OK ||
-      !gic_prepare_pcie_msi() || !pcie_xhci_msi_program()) {
-    console_puts("MSI preparation failed.\n");
+  if (!prepare_msi_receiver()) return;
+  if (!gic_prepare_pcie_msi() || !pcie_xhci_msi_program()) {
+    console_puts("MSI route/message preparation failed.\n");
     return;
   }
   // These two enables remain set across both No Ops.
@@ -487,6 +363,8 @@ cleanup:
   console_printf("  Overall result : %s\n", success ? "PASS" : "FAILED");
   if (!disarmed)
     console_puts("WARNING: Interrupt disarming failed.\n");
+  else
+    console_puts("Continuous MSI remains disabled; use pci msi mode on.\n");
 }
 
 static void cmd_pci_msi_mode_status(void) {
@@ -606,13 +484,13 @@ void cmd_pci(const char *args) {
         cmd_pci_msi_mode_status();
         return;
       }
-      if (console_arg_word(&args, "on") && console_arg_end(args)) {
+      if (console_arg_command(&args, "on")) {
         bool ok = usb_msi_mode_set(true);
         console_puts(ok ? "Continuous MSI enabled.\n" :
             "Unable to enable continuous MSI.\n");
         return;
       }
-      if (console_arg_word(&args, "off") && console_arg_end(args)) {
+      if (console_arg_command(&args, "off")) {
         bool ok = usb_msi_mode_set(false);
         console_puts(ok ? "Continuous MSI disabled.\n" :
             "MSI disable verification failed.\n");
@@ -621,59 +499,37 @@ void cmd_pci(const char *args) {
       console_puts("Usage: pci msi mode [on | off]\n");
       return;
     }
-    // Diagnostics which alter interrupt configuration
-    // must not run during continuous MSI operation.
-    usb_msi_mode_info_t mode = {0};
-    usb_msi_mode_get_info(&mode);
-    // Inspect a copy: the dispatcher below must still consume the command.
-    // Only the complete read-only command may bypass this mutation guard.
-    const char *probe = args;
-    if (mode.enabled && !console_arg_end(args) &&
-        !(console_arg_word(&probe, "irq") && console_arg_end(probe))) {
-      console_puts("Disable continuous MSI mode first.\n");
-      return;
-    }
     if (console_arg_end(args)) {
       cmd_pci_msi_host();
       return;
     }
-    if (console_arg_word(&args, "prepare") &&
-        console_arg_end(args)) {
-      cmd_pci_msi_prepare();
-      return;
-    }
-    if (console_arg_word(&args, "route") &&
-        console_arg_end(args)) {
-      cmd_pci_msi_route();
-      return;
-    }
-    if (console_arg_word(&args, "irq") &&
-        console_arg_end(args)) {
+    const char *probe = args;
+    if (console_arg_command(&probe, "irq")) {
       cmd_pci_msi_irq();
       return;
     }
-    if (console_arg_word(&args, "program") &&
-        console_arg_end(args)) {
-      cmd_pci_msi_program();
+    probe = args;
+    bool software = console_arg_command(&probe, "test");
+    probe = args;
+    bool repeated = console_arg_command(&probe, "repeat-test");
+    if (!software && !repeated) {
+      console_puts("Usage: pci msi [mode [on | off] | irq | test | "
+          "repeat-test]\n");
       return;
     }
-    if (console_arg_word(&args, "test") &&
-        console_arg_end(args)) {
-      cmd_pci_msi_test();
+    // Admit complete commands before checking the mutation guard. Retired
+    // or malformed commands must never prepare hardware, in either mode.
+    usb_msi_mode_info_t mode = {0};
+    if (!usb_msi_mode_get_info(&mode)) {
+      console_puts("MSI mode unavailable; refusing test.\n");
       return;
     }
-    if (console_arg_word(&args, "hardware-test") &&
-        console_arg_end(args)) {
-      cmd_pci_msi_hardware_test();
+    if (mode.enabled) {
+      console_puts("Disable continuous MSI mode first.\n");
       return;
     }
-    if (console_arg_word(&args, "repeat-test") &&
-        console_arg_end(args)) {
-      cmd_pci_msi_repeat_test();
-      return;
-    }
-    console_puts("Usage: pci msi [prepare | route | irq | program | test | "
-        "hardware-test | repeat-test]\n");
+    if (software) cmd_pci_msi_test();
+    else cmd_pci_msi_repeat_test();
     return;
   }
   if (console_arg_word(&args, "interrupts")) {
@@ -685,7 +541,7 @@ void cmd_pci(const char *args) {
     return;
   }
   if (console_arg_word(&args, "dma")) {
-    if (console_arg_word(&args, "test") && console_arg_end(args)) {
+    if (console_arg_command(&args, "test")) {
       cmd_pci_dma_test();
       return;
     }
@@ -697,7 +553,7 @@ void cmd_pci(const char *args) {
     return;
   }
   if (!console_arg_end(args)) {
-    console_puts("Usage: pci [dma [test]]\n");
+    console_puts("Usage: pci [dma [test] | interrupts | msi]\n");
     return;
   }
 

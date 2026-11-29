@@ -31,6 +31,17 @@ static inline bool console_arg_word(const char **input, const char *word) {
   return true;
 }
 
+// Match a complete argument-free subcommand. Commit the cursor only if
+// both the word and the end match, so a rejected suffix cannot become a
+// different command in the next branch of a dispatcher.
+static inline bool console_arg_command(const char **input, const char *word) {
+  const char *next = *input;
+  if (!console_arg_word(&next, word) || !console_arg_end(next))
+    return false;
+  *input = next;
+  return true;
+}
+
 // Parse one unsigned decimal integer, rejecting
 // missing digits, trailing junk and overflow.
 static inline bool console_arg_uint(const char **input, unsigned int *value) {

@@ -101,7 +101,8 @@ physical multi-cable operation. Those require separate target/hardware evidence.
 
 ## Automatic application receive verifier
 
-The diagnostic verifier in [`console_midi.c`](../src/console_midi.c) consumes
+The diagnostic verifier in
+[`console_midi_port.c`](../src/console_midi_port.c) consumes
 through the existing opened logical IN handle and `midi_port_read()`. It does not
 read the USB transport directly or open a replacement generation. The main loop
 calls `console_midi_service()` after USB service and before console polling;

@@ -95,6 +95,10 @@ check: | $(OBJ_DIR)
 		src/kernel_map.c src/kernel_roots.c src/mmu_tables.c \
 		-o obj/kernel_map_test
 	obj/kernel_map_test
+	$(HOSTCC) $(HOSTCFLAGS) -ffunction-sections -fdata-sections \
+		-iquote src tests/console_system_test.c src/format.c \
+		src/kernel_address.c -Wl,--gc-sections -o obj/console_system_test
+	obj/console_system_test
 	$(HOSTCC) $(HOSTCFLAGS) -iquote src tests/kernel_mmio_test.c \
 		-o obj/kernel_mmio_test
 	obj/kernel_mmio_test
