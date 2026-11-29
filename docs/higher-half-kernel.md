@@ -117,9 +117,9 @@ See [address contracts](address-spaces.md),
 
 `make check` runs the existing host suite plus final address, mapping,
 root ownership, distinct CPU/PA DMA and FDT, MMIO, handler, console and
-probe tests. `tests/historical/` contains additional controller regression
-fixtures exercised by `make check`; none of that source is linked into
-the target. The production target consists of `src/*.c` and `src/*.S`.
+probe tests. Fixtures exercise current production code; the
+[test inventory](testing.md) describes each distinct contract and mock
+boundary. The production target consists of `src/*.c` and `src/*.S`.
 
 `make` audits the complete ELF before objcopy, then compares all initialized
 bytes and intentional gaps in the raw image. It checks load segments,

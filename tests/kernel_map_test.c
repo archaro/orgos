@@ -93,16 +93,30 @@ int main(void) {
     assert(d.pxn && d.uxn);
   }
   // Reject malformed physical inventory and registrations before use.
-  physmem_map_t bad_ram=memory;
-  mmu_address_space_t rejected;
-  bad_ram.bank_count=0;
-  assert(!kernel_upper_build(&rejected,refs[3],&bad_ram,&layout));
-  bad_ram=memory; bad_ram.banks[1]=bad_ram.banks[0];
-  assert(!kernel_upper_build(&rejected,refs[3],&bad_ram,&layout));
-  bad_ram=memory; bad_ram.banks[0].size--;
-  assert(!kernel_upper_build(&rejected,refs[3],&bad_ram,&layout));
-  bad_ram=memory; bad_ram.banks[0].size=0x100000000ULL;
-  assert(!kernel_upper_build(&rejected,refs[3],&bad_ram,&layout));
+  const physmem_map_t invalid_ram[] = {
+    {.bank_count=0},
+    {.bank_count=1, .banks={{0,1}}},
+    {.bank_count=1, .banks={{4096,MMU_BLOCK_SIZE}}},
+    {.bank_count=1, .banks={{0,0x100000000ULL}}},
+    {.bank_count=2, .banks={{0,0x4000000},{MMU_BLOCK_SIZE,MMU_BLOCK_SIZE}}},
+    {.bank_count=1, .banks={{8ULL<<30,MMU_BLOCK_SIZE}}},
+    {.bank_count=1, .banks={{0,UINT64_MAX}}},
+    {.bank_count=1, .banks={{MMU_BLOCK_SIZE,MMU_BLOCK_SIZE}}}
+  };
+  static uint64_t snapshot[11][512];
+  memcpy(snapshot,pages[3],sizeof(snapshot));
+  for (unsigned int i=0;i<sizeof(invalid_ram)/sizeof(invalid_ram[0]);i++) {
+    mmu_address_space_t rejected={0};
+    assert(!kernel_upper_build(&rejected,refs[3],&invalid_ram[i],&layout));
+    assert(rejected.state==MMU_SPACE_EMPTY);
+    assert(!memcmp(snapshot,pages[3],sizeof(snapshot)));
+  }
+  paddr_t table_pa=refs[3][10].physical;
+  refs[3][10].physical=0x8000000; // Outside all described RAM banks.
+  mmu_address_space_t rejected={0};
+  assert(!kernel_upper_build(&rejected,refs[3],&memory,&layout));
+  assert(!memcmp(snapshot,pages[3],sizeof(snapshot)));
+  refs[3][10].physical=table_pa;
   kernel_layout_t bad_layout=layout;
   bad_layout.bss.end=bad_layout.bss.start;
   assert(!kernel_user_valid(&spaces[1],&bad_layout,0));

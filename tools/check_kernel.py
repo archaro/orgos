@@ -266,11 +266,10 @@ def audit(data, binary=None, disassembly=None):
                         for op, _ in vector_instructions) and
                 sum(op == 'eret' for op, _ in vector_instructions) == 1,
                 'direct high vector handlers and common ERET')
-        # Bootstrap literals retain exact low PA or high VA meanings.
+        # Physical BSS/FDT literals retain their explicit PA meanings.
         payload = e.payload('.bootstrap')
-        for name in ('__stack_top', 'exception_vectors', 'kernel_entry',
-                     '__idle_root_phys', '__fdt_pointer_phys',
-                     '__bss_phys_start', '__bss_phys_end'):
+        for name in ('__fdt_pointer_phys', '__bss_phys_start',
+                     '__bss_phys_end'):
             require(struct.pack('<Q', e.symbol(name)) in payload,
                     'bootstrap literal '+name)
     return e

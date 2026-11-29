@@ -1,10 +1,7 @@
-// Native service fixtures explicitly model CPU-accessible backing memory.
+// Native EL0 fixtures model their low synthetic symbols as CPU backing.
 // Numeric conversion tests link the real kernel_address.c separately.
 #include "kernel_address.h"
-__attribute__((weak)) void *kernel_ram_pointer(paddr_t pa, size_t size) {
-  (void)size; return (void *)(uintptr_t)pa;
-}
-void *kernel_device_pointer(paddr_t pa, size_t size) {
+void *kernel_ram_pointer(paddr_t pa, size_t size) {
   (void)size; return (void *)(uintptr_t)pa;
 }
 bool kernel_pointer_physical(const void *p, size_t size, paddr_t *pa) {

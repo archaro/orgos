@@ -44,6 +44,7 @@ library. Native tests use a GNU17 C compiler; the high-symbol fixtures
 require a 64-bit host. `Makefile` defines the actual compilation/linkage.
 The image is statically linked, with no PIC/PIE or runtime relocation.
 
+- [Native test inventory and image-audit tools](testing.md)
 - [Kernel validation record and repeatable Pi procedure](higher-half-testing.md)
 - [MIDI host coverage, receive verifier and physical procedure](midi-testing.md)
 

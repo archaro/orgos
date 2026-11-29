@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "mmu_boot.h"
+#include "mmu_tables.h"
 
 #define PAGE MMU_PAGE_SIZE
 #define BLOCK MMU_BLOCK_SIZE
@@ -247,128 +247,86 @@ static void failures_are_atomic(void) {
   assert(info.physical_address == LIMIT - PAGE - 1);
 }
 
-static const mmu_boot_layout_t layout = {
-  .kernel = {0x80000, 0xba000}, .text = {0x80000, 0x90000},
-  .el0_text = {0x90000, 0x91000}, .rodata = {0x91000, 0x98000},
-  .data = {0x98000, 0x99000}, .bss = {0x99000, 0xb4000},
-  .stack = {0xb4000, 0xb8000},
-  .el0_stack = {{0xb8000, 0xb9000}, {0xb9000, 0xba000}}
-};
-
-// Independent reference for the pre-refactor rules in mmu.c at 375862f.
-// Table PA values are supplied rather than cast from host pointers. No
-// production descriptor/map helper is used to construct this oracle.
-static void old_boot(uint64_t out[11][512], const physmem_map_t *memory) {
-  memset(out, 0, 11 * 512 * sizeof(uint64_t));
-  for (unsigned i = 0; i < 8; i++)
-    out[0][i] = refs[i + 1].physical | 3;
-  out[0][24] = refs[9].physical | 3;
-  const uint64_t xn = (1ULL << 53) | (1ULL << 54);
-  const uint64_t ram = 1 | (1 << 10) | (3 << 8) | (2 << 2) | xn;
-  for (unsigned b = 0; b < memory->bank_count; b++) {
-    uint64_t end = memory->banks[b].address + memory->banks[b].size;
-    for (uint64_t p = memory->banks[b].address; p < end; p += BLOCK)
-      out[1 + (p >> 30)][(p >> 21) & 511] = p | ram;
-  }
-  for (uint64_t p = 0xfc000000; p < 0x100000000; p += BLOCK)
-    out[1 + (p >> 30)][(p >> 21) & 511] = p | 1 | (1 << 10) | xn;
-  for (uint64_t p = 0x600000000; p < 0x604000000; p += BLOCK)
-    out[9][(p >> 21) & 511] = p | 1 | (1 << 10) | xn;
-  for (unsigned i = 0; i < 512; i++) {
-    uint64_t p = i * PAGE, d = p | ram | 2;
-    if (p >= layout.text.start && p < layout.text.end)
-      d = (d | (2 << 6)) & ~(1ULL << 53);
-    else if (p >= layout.rodata.start && p < layout.rodata.end)
-      d |= 2 << 6;
-    if (p >= layout.el0_text.start && p < layout.el0_text.end)
-      d = (d | (3 << 6)) & ~(1ULL << 54);
-    else if (p >= layout.el0_stack[0].start && p < layout.el0_stack[1].end)
-      d |= 1 << 6;
-    out[10][i] = d;
-  }
-  out[1][0] = refs[10].physical | 3;
-}
-
-static void boot_policy(void) {
-  const physmem_map_t memories[] = {
-    {.bank_count = 1, .banks = {{0, 0x8000000}}},
-    {.bank_count = 3, .banks = {
-      {0x100000000, 0x100000000}, {0, 0xc0000000}, {0xc0000000, 0x3c000000}
-    }},
-    {.bank_count = 2, .banks = {{0, 0x4000000}, {0x80000000, 0x40000000}}}
+static void upper_geometry(void) {
+  static uint64_t table[4][512] __attribute__((aligned(4096)));
+  static uint64_t snapshot[4][512];
+  mmu_table_ref_t refs[] = {
+    {table[0], 0x180000, 1}, {table[1], 0x181000, 2},
+    {table[2], 0x182000, 2}, {table[3], 0x183000, 3}
   };
-  for (unsigned m = 0; m < sizeof(memories) / sizeof(memories[0]); m++) {
-    registration();
-    mmu_address_space_t space = {0};
-    uint64_t mapped = 0, total = 0;
-    old_boot(snapshot, &memories[m]);
-    assert(mmu_boot_build(&space, refs, &memories[m], &layout, &mapped));
-    assert(memcmp(snapshot, pages, sizeof(pages)) == 0);
-    for (unsigned b = 0; b < memories[m].bank_count; b++)
-      total += memories[m].banks[b].size;
-    assert(mapped == total && space.state == MMU_SPACE_SEALED);
-    assert(space.root_physical == refs[0].physical);
-    assert(space.mair == 0xff4400);
-    assert(space.tcr == (28ULL | (1ULL << 8) | (1ULL << 10) |
-                         (3ULL << 12) | (1ULL << 23) | (1ULL << 32)));
-    mmu_descriptor_info_t info;
-    for (unsigned i = 0; i < 512; i++) {
-      assert(mmu_space_inspect(&space, i * PAGE + 123, &info));
-      assert(info.kind == MMU_DESC_PAGE);
-      assert(info.physical_address == i * PAGE + 123);
-      assert(info.leaf_descriptor == snapshot[10][i]);
-    }
-    for (uint64_t p = BLOCK; p < (8ULL << 30); p += BLOCK) {
-      assert(mmu_space_inspect(&space, p + 123, &info));
-      uint64_t expected = snapshot[1 + (p >> 30)][(p >> 21) & 511];
-      assert(info.kind == (expected ? MMU_DESC_BLOCK : MMU_DESC_UNMAPPED));
-      if (expected) {
-        assert(info.leaf_descriptor == expected);
-        assert(info.physical_address == p + 123);
-      }
-    }
-    assert(mmu_space_inspect(&space, 0x600001234, &info));
-    assert(info.kind == MMU_DESC_BLOCK && info.attr_index == 0);
-    assert(info.physical_address == 0x600001234);
-    assert(mmu_space_inspect(&space, 0x604000000, &info));
-    assert(info.kind == MMU_DESC_UNMAPPED);
-  }
-
-  // Invalid boot descriptions fail before clearing registered storage.
-  const physmem_map_t invalid[] = {
-    {.bank_count = 0}, {.bank_count = 1, .banks = {{0, 1}}},
-    {.bank_count = 1, .banks = {{PAGE, BLOCK}}},
-    {.bank_count = 1, .banks = {{0, 0x100000000}}}, // RAM/MMIO overlap.
-    {.bank_count = 2, .banks = {{0, 0x4000000}, {BLOCK, BLOCK}}},
-    {.bank_count = 1, .banks = {{8ULL << 30, BLOCK}}},
-    {.bank_count = 1, .banks = {{0, UINT64_MAX}}},
-    {.bank_count = 1, .banks = {{BLOCK, BLOCK}}} // Kernel outside RAM.
-  };
-  memcpy(snapshot, pages, sizeof(pages));
-  for (unsigned i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
-    mmu_address_space_t space = {0};
-    uint64_t mapped = 0xdeadbeef;
-    assert(!mmu_boot_build(&space, refs, &invalid[i], &layout, &mapped));
-    assert(mapped == 0xdeadbeef && space.state == MMU_SPACE_EMPTY);
-    unchanged();
-  }
   mmu_address_space_t space = {0};
-  mmu_boot_layout_t bad = layout;
-  bad.el0_text.end += PAGE;
-  uint64_t mapped = 0;
-  assert(!mmu_boot_build(&space, refs, &memories[0], &bad, &mapped));
-  unchanged();
-  refs[10].physical = 0x8000000; // Outside the fixture's RAM.
-  assert(!mmu_boot_build(&space, refs, &memories[0], &layout, &mapped));
-  unchanged();
+  mmu_geometry_t geometry = MMU_GEOMETRY_TTBR1_4K_39BIT;
+  assert(mmu_space_init(&space, geometry, refs, 4, refs[0].physical));
+  assert(space.mair == MMU_MAIR_DEVICE_NC_WB);
+  assert(space.tcr == MMU_TCR_DUAL_4K);
+  assert(((space.tcr >> 16) & 63) == 25);
+  assert(((space.tcr >> 30) & 3) == 2); // TG1 differs from TG0 encoding.
+  assert(((space.tcr >> 28) & 3) == 3);
+  assert(((space.tcr >> 24) & 3) == 1 && ((space.tcr >> 26) & 3) == 1);
+  assert((space.tcr & (1ULL << 23)) == 0); // Upper walks remain enabled.
+  assert((space.tcr & 63) == 28 && ((space.tcr >> 32) & 7) == 1);
+  mmu_mapping_attrs_t attrs = {2, 0, 3, true, true, true};
+  assert(mmu_space_link_table(&space, MMU_TTBR1_BASE, 1, refs[1].physical));
+  vaddr_t last_region = UINT64_MAX - (MMU_L1_SIZE - 1);
+  vaddr_t last_block = UINT64_MAX - (MMU_BLOCK_SIZE - 1);
+  vaddr_t last_page = UINT64_MAX - 4095;
+  assert(mmu_space_link_table(&space, last_region, 1, refs[2].physical));
+  assert(mmu_space_link_table(&space, last_block, 2, refs[3].physical));
+  assert(table[0][0] == (refs[1].physical | 3));
+  assert(table[0][511] == (refs[2].physical | 3));
+  assert(table[2][511] == (refs[3].physical | 3));
+  assert(mmu_space_map(&space, MMU_TTBR1_BASE, 0x4000000, MMU_BLOCK_SIZE,
+                        MMU_DESC_BLOCK, attrs));
+  assert(mmu_space_map(&space, last_page, (1ULL << 36) - 4096,
+                        4096, MMU_DESC_PAGE, attrs));
+  mmu_descriptor_info_t info;
+  assert(mmu_space_inspect(&space, MMU_TTBR1_BASE + 0x123, &info));
+  assert(info.kind == MMU_DESC_BLOCK && info.physical_address == 0x4000123);
+  assert(mmu_space_inspect(&space, UINT64_MAX, &info));
+  assert(info.kind == MMU_DESC_PAGE);
+  assert(info.physical_address == (1ULL << 36) - 1);
+  assert(info.virtual_address == UINT64_MAX);
+  assert(info.pxn && info.uxn && info.access_permissions == 0);
+  assert(mmu_space_inspect(&space, MMU_TTBR1_BASE + MMU_BLOCK_SIZE, &info));
+  assert(info.kind == MMU_DESC_UNMAPPED && info.level == 2);
+  const vaddr_t invalid[] = {0, 1ULL << 36, (1ULL << 39) - 1,
+    MMU_TTBR1_BASE - 1, MMU_TTBR1_BASE ^ (1ULL << 63),
+    MMU_TTBR1_BASE ^ (1ULL << 56)};
+  memcpy(snapshot, table, sizeof(table));
+  for (unsigned int i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+    assert(!mmu_space_inspect(&space, invalid[i], &info));
+    assert(!mmu_space_map(&space, invalid[i], 0, 4096, MMU_DESC_PAGE, attrs));
+    assert(!mmu_space_link_table(&space, invalid[i], 1, refs[1].physical));
+  }
+  assert(!mmu_space_map(&space, last_page, 0, 8192, MMU_DESC_PAGE, attrs));
+  // First free page followed by conflict; preflight must leave both alone.
+  assert(!mmu_space_map(&space, last_page - 4096, 0, 8192,
+                         MMU_DESC_PAGE, attrs));
+  assert(!mmu_space_map(&space, MMU_TTBR1_BASE + 1, 0, 4096,
+                         MMU_DESC_PAGE, attrs));
+  assert(!mmu_space_map(&space, MMU_TTBR1_BASE, 1, MMU_BLOCK_SIZE,
+                         MMU_DESC_BLOCK, attrs));
+  assert(!mmu_space_map(&space, last_page - 4096, 1ULL << 36,
+                         4096, MMU_DESC_PAGE, attrs));
+  assert(memcmp(snapshot, table, sizeof(table)) == 0);
+  assert(mmu_space_seal(&space));
+  assert(!mmu_space_map(&space, last_page - 4096, 0, 4096,
+                         MMU_DESC_PAGE, attrs));
+  assert(memcmp(snapshot, table, sizeof(table)) == 0);
+  mmu_address_space_t empty = {0};
+  geometry.region = (mmu_region_t)9;
+  assert(!mmu_space_init(&empty, geometry, refs, 4, refs[0].physical));
+  geometry = MMU_GEOMETRY_4K_36BIT;
+  geometry.va_bits = 39; // Unsupported lower geometry remains rejected.
+  assert(!mmu_space_init(&empty, geometry, refs, 4, refs[0].physical));
+  assert(memcmp(snapshot, table, sizeof(table)) == 0);
 }
 
 int main(void) {
   descriptors();
   inspection_and_roots();
   failures_are_atomic();
-  boot_policy();
-  puts("mmu_tables_test: PASS "
-       "(descriptors, roots, non-identity, atomicity, boot equivalence)");
+  upper_geometry();
+  puts("MMU descriptors, lower/upper geometry, inspection and atomicity: PASS");
   return 0;
 }

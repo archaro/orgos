@@ -33,8 +33,8 @@ make CROSS=aarch64-linux-gnu- kernel8.img
 ```
 
 `make check` compiles/runs the MIDI/USB suites listed below as part of
-the complete host regression suite. The kernel/address-space tests are
-described in the [kernel guide](higher-half-kernel.md#verification). The public
+the complete host regression suite. The [test inventory](testing.md)
+describes kernel/address-space, IRQ and image-audit coverage. The public
 API compilation test is compile-only. A successful image build establishes that
 the target sources compile/link; it does not execute the kernel or test hardware.
 
