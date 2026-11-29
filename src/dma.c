@@ -104,22 +104,6 @@ bool dma_alloc(uint64_t size, uint64_t alignment, dma_buffer_t *buffer) {
   return true;
 }
 
-// TODO: Stage 9 - High-address PCIe DMA integrity testing.
-//
-// Targeted page allocation and DMA buffer allocation are implemented,
-// but actual DMA integrity above low physical memory is unverified.
-//
-// Build a diagnostic xHCI transfer path which uses dma_alloc_at()
-// buffers directly, without copying payloads into private buffers.
-// Verify both DMA directions at selected physical addresses below
-// the 3 GiB software allocation ceiling.
-//
-// Use an independent USB test fixture (provisionally an RP2040 Pico)
-// with Bulk IN/OUT endpoints and separate UART verification. Test
-// known patterns, cache synchronization, address boundaries, and
-// repeated transfers. Never release buffers with uncertain DMA
-// ownership.
-
 bool dma_alloc_at(paddr_t physical, uint64_t size,
     uint64_t alignment, dma_buffer_t *buffer) {
   if (!buffer)

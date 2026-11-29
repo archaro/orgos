@@ -378,8 +378,6 @@ bool pcie_dma_init(void) {
     console_puts("\nPCIe pre-DMA: Command read failed (BME unknown)\n");
     return false;
   }
-  console_printf("\nPCIe pre-DMA: Command=0x%04x BME=%u\n",
-      (unsigned int)command, (unsigned int)((command >> 2) & 1U));
   if (command & COMMAND_MASTER)
     return false;
 

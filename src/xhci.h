@@ -398,7 +398,6 @@ typedef struct {
 xhci_cleanup_result_t xhci_downstream_cleanup(
     uint8_t slot_id, xhci_cleanup_info_t *info);
 bool xhci_downstream_is_cleaned(uint8_t slot_id);
-bool xhci_downstream_any_owned(void);
 
 typedef enum {
   XHCI_CONNECTION_UNCERTAIN,

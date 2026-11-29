@@ -183,7 +183,8 @@ void gic_pcie_msi_test_finish(void) {
   uint32_t offset = 4U * (id / 32U);
   uint32_t bit = 1U << (id % 32U);
 
-  // Remove the test interrupt from circulation.
+  // Disable and clear the route after each notification. Both normal
+  // MSI service and the software-pending diagnostic explicitly rearm it.
   mmio_write(GICD_ICENABLER + offset, bit);
   mmio_write(GICD_ICPENDR + offset, bit);
 

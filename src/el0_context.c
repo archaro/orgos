@@ -232,6 +232,36 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
   return true;
 }
 
+// Common invariants for both a yielded/finished payload and a deliberate
+// fault. This checks saved state only; it does not authorise recovery.
+static uint64_t check_saved_status(const el0_slot_t *ctx) {
+  uint64_t failures = 0;
+  vaddr_t stack = EL0_STACK_TOP - EL0_CONTEXT_STACK_BYTES;
+  if (ctx->saved.sp != stack || ctx->saved.sp_el0 != stack)
+    failures |= 1ULL << 31;
+  if ((ctx->saved.spsr & 0xf000001fULL) != 0xa0000000ULL)
+    failures |= 1ULL << 32;
+  if ((ctx->saved.spsr & 0x3c0U) != ctx->expected_daif)
+    failures |= 1ULL << 33;
+  return failures;
+}
+
+// Compare the snapshot taken by the first resumed user instructions with
+// the previous yield. Only callers with a known diagnostic stack use this.
+static uint64_t check_resumed_snapshot(const volatile uint64_t *stack,
+    const exception_frame_t *previous) {
+  uint64_t failures = 0;
+  for (unsigned int i = 0; i < 31U; i++) {
+    if (stack[i] != previous->x[i])
+      failures |= 1ULL << i;
+  }
+  if (stack[31] != (previous->spsr & 0xf0000000ULL))
+    failures |= 1ULL << 32;
+  if (stack[32] != previous->sp_el0)
+    failures |= 1ULL << 31;
+  return failures;
+}
+
 static uint64_t check_frame(el0_slot_t *ctx) {
   uint64_t failures = 0;
   for (unsigned int i = 0; i < 31U; i++) {
@@ -240,13 +270,7 @@ static uint64_t check_frame(el0_slot_t *ctx) {
     if (ctx->saved.x[i] != expected)
       failures |= 1ULL << i;
   }
-  vaddr_t stack = EL0_STACK_TOP - EL0_CONTEXT_STACK_BYTES;
-  if (ctx->saved.sp != stack || ctx->saved.sp_el0 != stack)
-    failures |= 1ULL << 31;
-  if ((ctx->saved.spsr & 0xf000001fULL) != 0xa0000000ULL)
-    failures |= 1ULL << 32;
-  if ((ctx->saved.spsr & 0x3c0U) != ctx->expected_daif)
-    failures |= 1ULL << 33;
+  failures |= check_saved_status(ctx);
   const char *pc = ctx->info.state == EL0_CONTEXT_YIELDED ?
       el0_context_program_resume : el0_context_exit_resume;
   if (ctx->saved.elr != (uintptr_t)pc)
@@ -288,25 +312,12 @@ static void check_fault_test(el0_slot_t *ctx,
       failures |= 1ULL << i;
   }
   uintptr_t base = frame_kernel_base(ctx);
-  if (ctx->saved.sp != EL0_STACK_TOP - EL0_CONTEXT_STACK_BYTES ||
-      ctx->saved.sp_el0 != EL0_STACK_TOP - EL0_CONTEXT_STACK_BYTES)
-    failures |= 1ULL << 31;
-  if ((ctx->saved.spsr & 0xf000001fULL) != 0xa0000000ULL)
-    failures |= 1ULL << 32;
-  if ((ctx->saved.spsr & 0x3c0U) != ctx->expected_daif)
-    failures |= 1ULL << 33;
+  failures |= check_saved_status(ctx);
   ctx->info.context_failures |= failures;
   // Read only fixed, kernel-accessible diagnostic storage after confirming
   // the known test site. Never follow pointers from an arbitrary fault.
   const volatile uint64_t *stack = (const volatile uint64_t *)base;
-  for (unsigned int i = 0; i < 31U; i++) {
-    if (stack[i] != previous->x[i])
-      ctx->info.context_failures |= 1ULL << i;
-  }
-  if (stack[31] != (previous->spsr & 0xf0000000ULL))
-    ctx->info.context_failures |= 1ULL << 32;
-  if (stack[32] != previous->sp_el0)
-    ctx->info.context_failures |= 1ULL << 31;
+  ctx->info.context_failures |= check_resumed_snapshot(stack, previous);
   if (stack[EL0_CONTEXT_PROGRESS_OFFSET / 8] != 7U ||
       stack[EL0_CONTEXT_GUARD_OFFSET / 8] != pattern(ctx, 2) ||
       stack[EL0_CONTEXT_PATTERN_OFFSET / 8] != pattern(ctx, 3) ||
@@ -363,16 +374,8 @@ bool el0_context_resume(unsigned int id) {
   ctx->info.context_failures |= check_frame(ctx);
   const volatile uint64_t *stack =
       (const volatile uint64_t *)frame_kernel_base(ctx);
-  if (resuming) {
-    for (unsigned int i = 0; i < 31U; i++) {
-      if (stack[i] != previous.x[i])
-        ctx->info.context_failures |= 1ULL << i;
-    }
-    if (stack[31] != (previous.spsr & 0xf0000000ULL))
-      ctx->info.context_failures |= 1ULL << 32;
-    if (stack[32] != previous.sp_el0)
-      ctx->info.context_failures |= 1ULL << 31;
-  }
+  if (resuming)
+    ctx->info.context_failures |= check_resumed_snapshot(stack, &previous);
   if (stack[EL0_CONTEXT_PROGRESS_OFFSET / 8] != ctx->info.result ||
       stack[EL0_CONTEXT_GUARD_OFFSET / 8] != pattern(ctx, 2) ||
       stack[EL0_CONTEXT_PATTERN_OFFSET / 8] != pattern(ctx, 3))

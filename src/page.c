@@ -177,6 +177,21 @@ static bool address_to_index(paddr_t address, uint64_t *index) {
   return false;
 }
 
+// Commit an already validated free run. All allocation paths share the
+// same bitmap, accounting and next-fit cursor update; no fallible work
+// may follow this ownership change.
+static void allocate_run(uint64_t index, unsigned int count) {
+  for (unsigned int n = 0; n < count; n++) {
+    bitmap_set(unavailable, index + n);
+    bitmap_set(allocated, index + n);
+  }
+  statistics.allocated_pages += count;
+  statistics.free_pages -= count;
+  next_page = index + count;
+  if (next_page >= statistics.total_pages)
+    next_page = 0;
+}
+
 bool page_alloc(paddr_t *address) {
   if (!ready || !address || statistics.free_pages == 0)
     return false;
@@ -198,14 +213,7 @@ bool page_alloc(paddr_t *address) {
     if (!index_to_address(index, &result))
       return false;
 
-    bitmap_set(unavailable, index);
-    bitmap_set(allocated, index);
-    statistics.allocated_pages++;
-    statistics.free_pages--;
-
-    next_page = index + 1;
-    if (next_page == total)
-      next_page = 0;
+    allocate_run(index, 1U);
 
     *address = result;
     return true;
@@ -238,15 +246,7 @@ bool page_claim_run(paddr_t address, unsigned int count) {
     }
 
     // The complete run is free. No failure path remains after this point.
-    for (unsigned int n = 0; n < count; n++) {
-      bitmap_set(unavailable, index + n);
-      bitmap_set(allocated, index + n);
-    }
-    statistics.allocated_pages += count;
-    statistics.free_pages -= count;
-    next_page = index + count;
-    if (next_page >= statistics.total_pages)
-      next_page = 0;
+    allocate_run(index, count);
     return true;
   }
 
@@ -254,27 +254,7 @@ bool page_claim_run(paddr_t address, unsigned int count) {
 }
 
 bool page_free(paddr_t address) {
-  if (!ready)
-    return false;
-
-  uint64_t index;
-  if (!address_to_index(address, &index))
-    return false;
-
-  // Reject reserved pages, pages never allocated,
-  // and pages which have already been released.
-  if (!bitmap_test(allocated, index))
-    return false;
-
-  bitmap_clear(allocated, index);
-  bitmap_clear(unavailable, index);
-  statistics.allocated_pages--;
-  statistics.free_pages++;
-
-  // Prefer recently freed pages for subsequent use.
-  next_page = index;
-
-  return true;
+  return page_free_run(address, 1U);
 }
 
 // Release a contiguous allocation, validating the
@@ -360,18 +340,7 @@ bool page_alloc_run_below(unsigned int count,
       }
 
       if (n == count) {
-        // The complete run is available.
-        for (n = 0; n < count; n++) {
-          bitmap_set(unavailable, index + n);
-          bitmap_set(allocated, index + n);
-        }
-
-        statistics.allocated_pages += count;
-        statistics.free_pages -= count;
-
-        next_page = index + count;
-        if (next_page >= statistics.total_pages)
-          next_page = 0;
+        allocate_run(index, count);
         *address = bank->start + first * PAGE_SIZE;
         return true;
       }

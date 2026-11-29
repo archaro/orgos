@@ -273,10 +273,6 @@ static bool boot_usb_start(void) {
   }
   console_printf("OK (%u ports).\n", (unsigned int)hub.ports);
 
-  console_printf("Hub interrupt endpoint: 0x%02x, MPS %u, interval %u.\n",
-      (unsigned int)hub.interrupt_endpoint, (unsigned int)hub.interrupt_mps,
-      (unsigned int)hub.interrupt_interval);
-
   console_puts("Scanning downstream USB ports... ");
   usb_hub_scan_info_t scan = {0};
   usb_hub_result_t scan_result = usb_hub_scan(&scan);

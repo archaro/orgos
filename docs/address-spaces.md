@@ -63,8 +63,10 @@ allocated PAs into high RAM pointers before accessing their bytes.
 
 Firmware mailbox messages reside in a dedicated aligned high buffer.
 Requests contain its checked 32-bit physical address, while cache
-maintenance operates on the CPU VA. Timeout/poisoning and ownership
-rules are unchanged.
+maintenance operates on the CPU VA. A response timeout or failure to
+reacquire the completed buffer quarantines it for the rest of the boot.
+Every later property query rejects the request before writing any buffer
+bytes, since firmware ownership may still be outstanding.
 
 MMIO helpers accept physical register numbers and produce high Device
 pointers. This applies to word accesses, PCI configuration halfwords and

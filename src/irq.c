@@ -67,8 +67,8 @@ uint32_t irq_dispatch_observed(exception_frame_t *frame) {
         pcie_msi_last_vector_status = pending;
         pcie_msi_hardware_irqs++;
       }
-      // Keep the route disabled until explicitly
-      // prepared again by the foreground console.
+      // Keep the route disabled until the foreground USB service or an
+      // explicit diagnostic prepares it again.
       gic_pcie_msi_test_finish();
       break;
     }

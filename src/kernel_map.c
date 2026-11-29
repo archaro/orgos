@@ -59,16 +59,16 @@ static bool ram_contains(const physmem_map_t *memory, paddr_t start,
   return false;
 }
 
-static bool memory_valid(const physmem_map_t *memory, uint64_t *total) {
+static bool memory_valid(const physmem_map_t *memory) {
   if (!memory || !memory->bank_count ||
       memory->bank_count > FDT_MAX_MEMORY_BANKS)
     return false;
-  *total = 0;
+  uint64_t total = 0;
   for (unsigned int i = 0; i < memory->bank_count; i++) {
     uint64_t start = memory->banks[i].address, size = memory->banks[i].size;
     if (!size || ((start | size) & (MMU_BLOCK_SIZE - 1U)) ||
         start >= RAM_LIMIT || size > RAM_LIMIT - start ||
-        size > UINT64_MAX - *total)
+        size > UINT64_MAX - total)
       return false;
     uint64_t end = start + size;
     if (start < PERIPHERAL_END && end > PERIPHERAL_START)
@@ -78,7 +78,7 @@ static bool memory_valid(const physmem_map_t *memory, uint64_t *total) {
       if (start < other + memory->banks[j].size && other < end)
         return false;
     }
-    *total += size;
+    total += size;
   }
   return true;
 }
@@ -101,13 +101,11 @@ static mmu_mapping_attrs_t page_attrs(vaddr_t address,
   return attrs;
 }
 
-static bool build(mmu_address_space_t *space,
-    const mmu_table_ref_t *tables,
-    const physmem_map_t *memory, const kernel_layout_t *layout,
-    uint64_t *mapped_ram_bytes) {
-  uint64_t total;
-  if (!space || !tables || !mapped_ram_bytes || !layout_valid(layout) ||
-      !memory_valid(memory, &total) ||
+bool kernel_upper_build(mmu_address_space_t *space,
+    const mmu_table_ref_t tables[KERNEL_UPPER_TABLES],
+    const physmem_map_t *memory, const kernel_layout_t *layout) {
+  if (!space || !tables || !layout_valid(layout) ||
+      !memory_valid(memory) ||
       !ram_contains(memory, layout->kernel.start,
                     layout->kernel.end - layout->kernel.start))
     return false;
@@ -164,23 +162,16 @@ static bool build(mmu_address_space_t *space,
     return false;
   if (!mmu_space_seal(space))
     return false;
-  *mapped_ram_bytes = total;
   return true;
 }
 
-bool kernel_upper_build(mmu_address_space_t *space,
-    const mmu_table_ref_t tables[KERNEL_UPPER_TABLES],
-    const physmem_map_t *memory, const kernel_layout_t *layout) {
-  uint64_t bytes;
-  return build(space, tables, memory, layout, &bytes);
-}
-
 bool kernel_user_build(mmu_address_space_t *space,
-    const mmu_table_ref_t tables[5], const kernel_layout_t *layout,
-    unsigned int id) {
-  if (!layout_valid(layout) || id > 1 ||
-      !mmu_space_init(space, MMU_GEOMETRY_4K_36BIT, tables, 5,
-                      tables[0].physical)) return false;
+    const mmu_table_ref_t tables[KERNEL_USER_TABLES],
+    const kernel_layout_t *layout, unsigned int id) {
+  if (!tables || !layout_valid(layout) || id > 1 ||
+      !mmu_space_init(space, MMU_GEOMETRY_4K_36BIT, tables, KERNEL_USER_TABLES,
+                      tables[0].physical))
+    return false;
   mmu_mapping_attrs_t code = ram_attrs(), stack = code;
   code.ap = 3; code.uxn = false;
   stack.ap = 1;
@@ -197,15 +188,16 @@ bool kernel_user_build(mmu_address_space_t *space,
 // Exact lower policy: no privileged identity map, extra leaves or aliases.
 bool kernel_user_valid(const mmu_address_space_t *s,
     const kernel_layout_t *layout, unsigned int id) {
-  if (!s || !layout_valid(layout) || id > 1 || s->table_count != 5 ||
-      !s->tables || s->geometry.region != MMU_REGION_TTBR0 ||
+  if (!s || !layout_valid(layout) || id > 1 ||
+      s->table_count != KERNEL_USER_TABLES || !s->tables ||
+      s->geometry.region != MMU_REGION_TTBR0 ||
       s->geometry.va_bits != 36 || s->geometry.pa_bits != 36 ||
       s->geometry.granule_shift != 12 || s->geometry.start_level != 1 ||
       s->root_physical != s->tables[0].physical ||
       s->mair != MMU_MAIR_DEVICE_NC_WB || s->tcr != MMU_TCR_4K_36BIT ||
       (s->state != MMU_SPACE_SEALED && s->state != MMU_SPACE_ACTIVE))
     return false;
-  for (unsigned int t = 0; t < 5; t++) {
+  for (unsigned int t = 0; t < KERNEL_USER_TABLES; t++) {
     if (s->tables[t].level != (t == 0 ? 1U : t == 2 || t == 4 ? 3U : 2U) ||
         !s->tables[t].entries || ((uintptr_t)s->tables[t].entries & 4095) ||
         (s->tables[t].physical & 4095) ||
@@ -240,18 +232,17 @@ bool kernel_user_valid(const mmu_address_space_t *s,
 
 bool kernel_upper_valid(const mmu_address_space_t *s,
     const physmem_map_t *memory, const kernel_layout_t *layout) {
-  uint64_t total;
-  if (!s || !layout_valid(layout) || !memory_valid(memory, &total) ||
+  if (!s || !layout_valid(layout) || !memory_valid(memory) ||
       !ram_contains(memory,layout->kernel.start,
                     layout->kernel.end-layout->kernel.start) ||
-      s->table_count != 11 || !s->tables ||
+      s->table_count != KERNEL_UPPER_TABLES || !s->tables ||
       s->geometry.region != MMU_REGION_TTBR1 || s->geometry.va_bits != 39 ||
       s->geometry.pa_bits != 36 || s->geometry.granule_shift != 12 ||
       s->geometry.start_level != 1 || s->mair != MMU_MAIR_DEVICE_NC_WB ||
       s->tcr != MMU_TCR_DUAL_4K ||
       (s->state != MMU_SPACE_ACTIVE && s->state != MMU_SPACE_SEALED) ||
       s->root_physical != s->tables[0].physical) return false;
-  for (unsigned int t = 0; t < 11; t++) {
+  for (unsigned int t = 0; t < KERNEL_UPPER_TABLES; t++) {
     const mmu_table_ref_t *r = &s->tables[t];
     if (!r->entries || ((uintptr_t)r->entries & 4095) ||
         r->level != (t == 0 ? 1U : t == 10 ? 3U : 2U) ||

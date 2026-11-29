@@ -407,15 +407,6 @@ static bool xhci_device_context_available(const xhci_device_t *device) {
       device->interrupt_buffer.pages == 0U;
 }
 
-bool xhci_downstream_any_owned(void) {
-  for (unsigned int i = 1U; i < XHCI_MAX_DEVICES; i++) {
-    if (!xhci_device_context_available(&devices[i]))
-      return true;
-  }
-
-  return false;
-}
-
 bool xhci_downstream_connection_ownership(uint8_t root_port, uint8_t hub_slot,
     uint8_t hub_port, xhci_connection_ownership_t *ownership) {
 

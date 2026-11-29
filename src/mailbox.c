@@ -34,10 +34,34 @@
 // Although storage occupies 64 bytes, our current
 // property messages use only 28 or 32 bytes.
 #define MAILBOX_BUFFER_BYTES 64U
-#define MAILBOX_MESSAGE_WORDS 8U
 static volatile uint32_t message[MAILBOX_BUFFER_BYTES / 4U]
     __attribute__((aligned(64)));
 static bool mailbox_poisoned;
+
+// Construct only while the CPU owns the buffer. In particular, check
+// poisoning before the first store, not just when submitting the request:
+// a previous timed-out request may still be accessing this same memory.
+static bool mailbox_prepare(uint32_t tag, uint32_t value_bytes,
+    uint32_t argument) {
+  if (mailbox_poisoned)
+    return false;
+
+  // Five header words, one/two value words, then the terminating zero tag.
+  message[0] = 6U * sizeof(uint32_t) + value_bytes;
+  message[1] = 0;
+  message[2] = tag;
+  message[3] = value_bytes;
+  message[4] = 0;
+  message[5] = argument;
+  message[6] = 0;
+  message[7] = 0;
+  return true;
+}
+
+static bool mailbox_response_valid(uint32_t tag, uint32_t value_bytes) {
+  return message[2] == tag && message[3] >= value_bytes &&
+      message[4] == (0x80000000U | value_bytes);
+}
 
 // Check that cache maintenance cannot affect
 // memory outside our dedicated mailbox buffer.
@@ -61,9 +85,8 @@ static bool mailbox_release_to_firmware(void) {
   if (!mailbox_cache_layout_valid())
     return false;
 
-  // While D-cache is disabled, no cache maintenance
-  // is necessary. This also keeps early firmware
-  // queries independent of MMU initialization.
+  // Boot normally has caches enabled under the provisional upper map.
+  // Keep the no-cache case valid without issuing unnecessary maintenance.
   uint64_t sctlr;
   __asm__ volatile( "mrs %0, sctlr_el1" : "=r"(sctlr));
 
@@ -145,38 +168,12 @@ static mailbox_result_t mailbox_call(
 }
 
 // Retrieve the board revision from Raspberry Pi firmware.
-// Property tag 0x00010002:
-//   [0] Message size
-//   [1] Request / response code
-//   [2] Tag identifier
-//   [3] Value buffer size (4 bytes)
-//   [4] Tag request / response length
-//   [5] Board revision code
-//   [6] End tag
-// This reuses the existing mailbox buffer and
-// synchronous mailbox_call() implementation.
 bool mailbox_get_board_revision(uint32_t *revision) {
-  if (!revision)
+  if (!revision || !mailbox_prepare(MAILBOX_TAG_GET_BOARD_REVISION, 4U, 0))
     return false;
 
-  message[0] = 7U * sizeof(uint32_t);
-  message[1] = 0;
-  message[2] = MAILBOX_TAG_GET_BOARD_REVISION;
-  message[3] = 4;
-  message[4] = 0;
-  message[5] = 0;
-  message[6] = 0;
-
-  if (mailbox_call(NULL, MAILBOX_DEFAULT_TIMEOUT_US) != MAILBOX_RESULT_OK)
-    return false;
-
-  if (message[2] != MAILBOX_TAG_GET_BOARD_REVISION)
-    return false;
-
-  if (message[3] < 4)
-    return false;
-
-  if (message[4] != 0x80000004U)
+  if (mailbox_call(NULL, MAILBOX_DEFAULT_TIMEOUT_US) != MAILBOX_RESULT_OK ||
+      !mailbox_response_valid(MAILBOX_TAG_GET_BOARD_REVISION, 4U))
     return false;
 
   *revision = message[5];
@@ -185,44 +182,12 @@ bool mailbox_get_board_revision(uint32_t *revision) {
 
 
 bool mailbox_get_clock_rate(uint32_t clock_id, uint32_t *rate) {
-  if (rate == NULL)
+  if (!rate || !mailbox_prepare(MAILBOX_TAG_GET_CLOCK, 8U, clock_id))
     return false;
 
-  // Property message:
-  // [0] total size in bytes
-  // [1] request code
-  // [2] tag ID
-  // [3] value buffer size
-  // [4] request value length
-  // [5] clock ID
-  // [6] returned clock frequency
-  // [7] end tag
-  message[0] = MAILBOX_MESSAGE_WORDS * sizeof(uint32_t);
-  message[1] = 0;
-  message[2] = MAILBOX_TAG_GET_CLOCK;
-  message[3] = 8;
-  message[4] = 0;
-  message[5] = clock_id;
-  message[6] = 0;
-  message[7] = 0;
-
-  if (mailbox_call(NULL, MAILBOX_DEFAULT_TIMEOUT_US) != MAILBOX_RESULT_OK)
-    return false;
-
-  // Check that the tag itself succeeded.
-  if (message[2] != MAILBOX_TAG_GET_CLOCK)
-    return false;
-
-  if (message[3] < 8)
-    return false;
-
-  if (message[4] != 0x80000008U)
-    return false;
-
-  if (message[5] != clock_id)
-    return false;
-
-  if (message[6] == 0)
+  if (mailbox_call(NULL, MAILBOX_DEFAULT_TIMEOUT_US) != MAILBOX_RESULT_OK ||
+      !mailbox_response_valid(MAILBOX_TAG_GET_CLOCK, 8U) ||
+      message[5] != clock_id || message[6] == 0)
     return false;
 
   *rate = message[6];
@@ -230,52 +195,17 @@ bool mailbox_get_clock_rate(uint32_t clock_id, uint32_t *rate) {
   return true;
 }
 
-// Retrieve the ARM memory region from the firmware.
-// Property tag 0x00010005 (Get ARM Memory):
-//   [0] Total message size
-//   [1] Request / response status
-//   [2] Tag identifier
-//   [3] Value buffer size (8 bytes)
-//   [4] Tag request / response length
-//   [5] ARM memory base address
-//   [6] ARM memory size in bytes
-//   [7] End tag
-// The message buffer is the same statically allocated,
-// 16-byte-aligned buffer used by our clock queries.
-// This reports firmware-assigned ARM memory, not
-// necessarily every usable or unreserved RAM page.
+// Reports firmware-assigned ARM memory, not necessarily every usable or
+// unreserved RAM page. Both returned values are 32-bit property words.
 bool mailbox_get_arm_memory(uint32_t *base, uint32_t *size) {
-  if (!base || !size)
+  if (!base || !size || !mailbox_prepare(MAILBOX_TAG_GET_ARM_MEMORY, 8U, 0))
     return false;
 
-  message[0] = MAILBOX_MESSAGE_WORDS * sizeof(uint32_t);
-  message[1] = 0;
-  message[2] = MAILBOX_TAG_GET_ARM_MEMORY;
-  message[3] = 8;
-  message[4] = 0;
-  message[5] = 0;
-  message[6] = 0;
-  message[7] = 0;
-
-  if (mailbox_call(NULL, MAILBOX_DEFAULT_TIMEOUT_US) != MAILBOX_RESULT_OK)
+  if (mailbox_call(NULL, MAILBOX_DEFAULT_TIMEOUT_US) != MAILBOX_RESULT_OK ||
+      !mailbox_response_valid(MAILBOX_TAG_GET_ARM_MEMORY, 8U) ||
+      message[6] == 0)
     return false;
 
-  // Check that the firmware returned the expected
-  // tag and a successful eight-byte response.
-  if (message[2] != MAILBOX_TAG_GET_ARM_MEMORY)
-    return false;
-
-  if (message[3] < 8)
-    return false;
-
-  if (message[4] != 0x80000008U)
-    return false;
-
-  if (message[6] == 0)
-    return false;
-
-  // Both values fit into uint32_t according to
-  // the mailbox property interface.
   *base = message[5];
   *size = message[6];
 
@@ -290,13 +220,10 @@ bool mailbox_notify_xhci_reset(uint32_t device_address,
 
   *diagnostic = (mailbox_diagnostic_t){0};
 
-  message[0] = 7U * sizeof(uint32_t);
-  message[1] = 0;
-  message[2] = MAILBOX_TAG_NOTIFY_XHCI_RESET;
-  message[3] = 4;
-  message[4] = 0;
-  message[5] = device_address;
-  message[6] = 0;
+  if (!mailbox_prepare(MAILBOX_TAG_NOTIFY_XHCI_RESET, 4U, device_address)) {
+    diagnostic->result = MAILBOX_RESULT_UNAVAILABLE;
+    return false;
+  }
 
   mailbox_result_t result = mailbox_call(diagnostic, MAILBOX_XHCI_TIMEOUT_US);
   diagnostic->result = result;
