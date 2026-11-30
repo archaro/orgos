@@ -1,54 +1,11 @@
 # Kernel validation and Raspberry Pi acceptance
 
-## Validation record
+## Diagnostic procedure
 
-### Completed hardware acceptance
-
-The following checks have been run on a physical Raspberry Pi 4b (8GB):
-
-- Firmware load, boot, FDT relocation, MMU and allocator initialization,
-  console startup, UART and advancing uptime.
-- High kernel/foreground PCs, stack and vectors, physical translations,
-  persistent TTBR1 and empty idle TTBR0; nested C/stack probes and SVC.
-- Real EL1h IRQ observation, handler/EOI completion, preserved execution
-  state and continued console operation.
-- Serial EL0 calculation of 42, register preservation, privileged-register
-  rejection, memory-isolation faults and intact canaries.
-- Both independent EL0 contexts, alternating yields/exits, root and stack
-  isolation, contained `fault`, `cross` and `alias` variants, and return
-  to the high kernel with normal service continuing between resumptions.
-- Memory/FDT/cache inspection, page and contiguous-run integrity,
-  release/rejection/accounting tests and PCIe inspection.
-- USB enumeration, unplug/replug and re-enumeration, physical MIDI input
-  and output, sustained foreground operation and repeated cold boots.
-
-### Coverage limits and tests not performed by this procedure
-
-- The EL0 IRQ observation sequence was included, but the report does not
-  distinguish an actual `EL0 IRQ: PASS` capture from `NOT OBSERVED`.
-  The procedure explicitly permits the latter as an outstanding timing
-  observation. A real EL0 IRQ capture is therefore not separately verified
-  by this record; no skipped test or failure is inferred from that gap.
-- Exhaustive multi-adapter/multi-cable compatibility, arbitrary USB
-  devices, general SuperSpeed support and multicore operation were not
-  tested by this procedure.
-
-### Current baseline and hardware evidence
-
-The hardware observations above describe the reported Pi acceptance run.
-They do not establish a fresh hardware run after subsequent console and
-source cleanup. Rebuild and repeat the relevant commands below when
-validating the next image. Host regression tests and build audits are not
-part of the current baseline; on-device diagnostics remain available.
-
-## Repeatable acceptance procedure
-
-Use a Pi 4B, the existing supported USB-MIDI adapter/peer and the UART
-console at 115200 baud. Keep a serial log and the built image's checksum.
-Diagnostic addresses depend on the linked image; compare relations and
-printed translations rather than copying an earlier build's addresses.
-The sections below describe commands and expected outcomes for repeating
-the checks; they are not an additional execution log.
+Use a Pi 4B, a supported USB-MIDI adapter/peer and the UART console at
+115200 baud. Diagnostic addresses depend on the linked image; compare
+address relationships and printed translations. The sections below
+describe the commands and expected outcomes.
 
 ## Build and cold boot
 

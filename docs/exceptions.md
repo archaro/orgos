@@ -61,8 +61,8 @@ the user stack. `NOT OBSERVED` is not PASS. EL0 IRQ delivery during the
 very short diagnostic is timing-dependent; no synthetic IRQ is reported
 as physical evidence.
 
-Hardware IRQ/ERET results and any unobserved cases belong to the
-[validation record and cold-boot procedure](higher-half-testing.md).
+The [cold-boot and diagnostic procedure](higher-half-testing.md)
+describes the IRQ/ERET checks and their expected outcomes.
 
 See [`exceptions.h`](../src/exceptions.h),
 [`exception_frame.inc`](../src/exception_frame.inc),

@@ -289,8 +289,8 @@ There is no scheduler, preemption, general executable loader, IPC or
 protected driver/service process yet. C module boundaries and MIDI handle
 checks are useful interfaces, not independently protected services.
 
-The [validation record](higher-half-testing.md) distinguishes user testing,
-synthetic diagnostics and unverified coverage.
+The [Pi diagnostic procedure](higher-half-testing.md) describes hardware
+checks and distinguishes synthetic results from physical behaviour.
 
 This infrastructure is an asset to preserve, not something to discard simply
 because the final architecture will differ.
@@ -372,6 +372,19 @@ These should be documented and revisited without automatically blocking
 application or architectural development.
 
 Examples include:
+
+### Firmware-derived DMA ceiling
+
+The allocator uses a fixed 3 GiB ceiling. Deriving it from decoded
+firmware `dma-ranges` remains an implementation task. The configured
+ceiling must agree with the PCIe translation and installed memory.
+
+### USB-MIDI startup traffic
+
+The CME startup corruption and existing F7/EOX workaround remain an
+independent investigation. Preserve the current quirk and capture startup
+bytes separately from measured traffic; DMA acceptance does not explain
+their cause.
 
 ### SuperSpeed USB topology
 

@@ -165,7 +165,8 @@ Space becoming available does not recover the fault. Normal application cable
 close discards that cable's remaining events/ABORT and resets its parser and
 active fault; reopen starts a new receiving session. Other cables' queues and
 parsers survive. Generation-lifetime lower counters remain cumulative; application
-handle inspection subtracts a per-open baseline for its cable's loss counts.
+handle inspection subtracts the cable's counter values at open from its
+current loss counts.
 Explicit all-cable diagnostics observe faults in lower input statistics and
 recover through their own stop/drain/restart lifecycle, not a logical close that
 would displace their owner.

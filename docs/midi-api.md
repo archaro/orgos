@@ -125,8 +125,7 @@ Service/cable fields describe only a current handle. Stale handles cannot inspec
 a replacement open's counters, even within the same device generation.
 Input-only/output-only fields stay zero when not applicable. Normal cable closure
 resets queue/parser/fault state; lower diagnostic loss counters remain cumulative
-within the generation. A new application's loss-counter baseline excludes earlier
-opens.
+within the generation. A new application's loss counters exclude other opens.
 
 ### Session inspection: `midi_port_sysex_info_t`
 

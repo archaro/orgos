@@ -121,7 +121,7 @@ assertions and linker bounds remain enabled. The linker requires the
 firmware entry at `0x80000`, a one-page bootstrap and user-code page,
 2048-byte-aligned vectors and a physical image ending within 2 MiB.
 
-The [baseline build guide](testing.md) describes the current commands
+The [build guide](testing.md) describes the current commands
 and retained checks. Physical boot, IRQ timing, DMA integrity and USB/MIDI
 behaviour require Pi validation through the [acceptance
 procedure](higher-half-testing.md).

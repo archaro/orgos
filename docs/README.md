@@ -43,13 +43,12 @@ The target build uses GNU Make and the AArch64 GNU toolchain; `CROSS`
 overrides the default `aarch64-linux-gnu-` prefix. `Makefile` defines the
 compilation/linkage. The image is statically linked, with no PIC/PIE or
 runtime relocation. Host regression tests and image-audit tools are not
-part of this baseline; on-device diagnostics remain available.
+included; on-device diagnostics remain available.
 
-- [Baseline build and validation](testing.md)
-- [Kernel validation record and repeatable Pi procedure](higher-half-testing.md)
+- [Build and validation](testing.md)
+- [Kernel diagnostics and Pi procedure](higher-half-testing.md)
 - [MIDI receive verifier and physical procedure](midi-testing.md)
 
-The validation guides distinguish the user-reported Pi acceptance run
-from later source changes, synthetic diagnostics and unobserved timing
-cases. Building the current baseline does not establish new hardware
-acceptance.
+The validation guides describe commands and expected outcomes. A
+successful build establishes compilation and linkage; physical hardware
+checks establish device operation.

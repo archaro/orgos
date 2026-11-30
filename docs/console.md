@@ -98,6 +98,36 @@ The `dma` commands inspect ownership/cache behaviour and support bounded
 exact-address USB transfers with status and generation retirement.
 Ordinary MIDI clients never receive DMA allocations.
 
+```text
+dma owner
+dma cache
+dma edge
+dma usb test
+dma usb out <generation> <hex-PA> <hex-byte>... (1..64 bytes)
+dma usb in <generation> <hex-PA> <1..64>
+dma usb status
+dma usb retire <generation>
+```
+
+The first four are synthetic checks. Exact-address transfers require a
+fresh eligible generation, no production endpoint owner and an available
+page-aligned PA below 3 GiB. OUT payloads for the MIDI fixture must contain
+valid complete event packets. The selected allocation is submitted
+directly; status reports requested/actual PA, CPU VA, full-width bus/TRB
+addresses, correlation, lengths, ownership and resources. IN additionally
+checks the deterministic sentinel outside the actual received extent.
+
+One session owns both bulk endpoints and retains its allocation after
+completion; no rearming or endpoint restart is offered. IN has a
+ten-second deadline. Timeout keeps ownership uncertain and its history
+sticky, even after a late completion. It never authorises release.
+`retire` arms asynchronous generation teardown. RECLAIMED reports the
+selected buffer; also require completed lifecycle and equivalent-state
+resource accounting before another session. A replacement generation may
+supersede the old lifecycle record. See the [compact Pi check][pi-check].
+
+[pi-check]: testing.md#integrated-pi-check
+
 ## PCIe and MSI
 
 ```text

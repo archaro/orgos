@@ -29,8 +29,8 @@ application source, and modifying `main.c` appropriately.
 - [Serial EL0 diagnostic](docs/el0-testing.md)
 - [Two independent EL0 contexts](docs/el0-contexts.md)
 - [Console commands and diagnostic boundaries](docs/console.md)
-- [Baseline build and validation](docs/testing.md)
-- [Kernel validation record and Pi procedure](docs/higher-half-testing.md)
+- [Build and validation](docs/testing.md)
+- [Kernel diagnostics and Pi procedure](docs/higher-half-testing.md)
 - [Application MIDI API and GNU17 examples](docs/midi-api.md)
 - [MIDI architecture and ownership](docs/midi-architecture.md)
 - [MIDI diagnostics and physical tests](docs/midi-testing.md)
@@ -46,17 +46,16 @@ when needed. The build compiles `src/*.c` and `src/*.S`, links
 `obj/kernel8.elf` using `link.ld`, and converts it to `kernel8.img`.
 The kernel uses a static large code model, with no PIC/PIE or runtime
 relocation. Compiler warnings, exception-frame layout assertions and
-linker bounds remain enabled. This baseline has no host regression suite
+linker bounds remain enabled. The repository has no host regression suite
 or build-audit target. See the [build guide](docs/testing.md).
 
-See the [validation record and Pi procedure](docs/higher-half-testing.md)
-for hardware coverage, the unrecorded EL0 IRQ capture outcome and tests
-not covered by that procedure.
+See the [Pi validation procedure](docs/higher-half-testing.md) for
+hardware checks and expected diagnostic outcomes.
 
-OrgOS was written with the assistance of Codex.
+OrgOS is developed with the assistance of Codex.
 
 The Raspberry Pi 4B firmware and Linux DTB are included in `boot/` for
-convenience.  They are not part of OrgOS, but have been used for testing.
+convenience. They supply the boot environment and are not part of OrgOS.
 
 # License
 
