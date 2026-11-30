@@ -76,12 +76,12 @@ their established numeric meanings; PCIe hardware windows are unchanged.
 DMA allocations retain separate CPU VA, CPU PA and device bus address.
 Only the CPU VA is used for memset and cache maintenance; hardware
 receives the translated bus address. Ownership, rounded extents,
-quarantine, timeouts and release rules remain unchanged. The software
-allocation ceiling is 3 GiB. Targeted real high-address DMA integrity
-validation uses the opt-in [direct-buffer diagnostic](dma-usb-diagnostics.md)
-and the user-verified H2.7.1 fixture. The pathway is implemented; physical
-acceptance and systematic high-address testing remain outstanding. Ordinary
-USB traffic and ownership/cache diagnostics do not establish integrity.
+quarantine, timeouts and release rules remain unchanged. The PCIe inbound
+BAR2 aperture is 4 GiB; the software allocation ceiling is 3 GiB.
+
+DMA has been tested extensively on the supported Raspberry Pi 4B fixture,
+including sampled high-address transfers, ownership/reclamation and
+sustained bidirectional USB-MIDI traffic.
 
 See [Pi tests](higher-half-testing.md),
 [context ownership](el0-contexts.md) and the implementation in

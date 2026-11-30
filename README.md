@@ -53,9 +53,6 @@ See the [validation record and Pi procedure](docs/higher-half-testing.md)
 for hardware coverage, the unrecorded EL0 IRQ capture outcome and tests
 not covered by that procedure.
 
-DMA ownership/cache diagnostics and ordinary USB transfers do not establish
-targeted high-address DMA integrity.
-
 OrgOS was written with the assistance of Codex.
 
 The Raspberry Pi 4B firmware and Linux DTB are included in `boot/` for

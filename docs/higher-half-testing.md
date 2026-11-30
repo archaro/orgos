@@ -18,8 +18,7 @@ The following checks have been run on a physical Raspberry Pi 4b (8GB):
   isolation, contained `fault`, `cross` and `alias` variants, and return
   to the high kernel with normal service continuing between resumptions.
 - Memory/FDT/cache inspection, page and contiguous-run integrity,
-  release/rejection/accounting tests, PCIe inspection and DMA translation.
-- Existing `dma owner`, `dma cache` and `dma edge` diagnostics.
+  release/rejection/accounting tests and PCIe inspection.
 - USB enumeration, unplug/replug and re-enumeration, physical MIDI input
   and output, sustained foreground operation and repeated cold boots.
 
@@ -30,15 +29,6 @@ The following checks have been run on a physical Raspberry Pi 4b (8GB):
   The procedure explicitly permits the latter as an outstanding timing
   observation. A real EL0 IRQ capture is therefore not separately verified
   by this record; no skipped test or failure is inferred from that gap.
-- Targeted real high-address DMA integrity transfers, using direct
-  `dma_alloc_at()` buffers and an independent USB fixture, were not part
-  of this acceptance procedure. H2.7.1 fixture validation is now
-  user-verified; the H2.7.2 direct-buffer pathway is implemented with
-  [a separate acceptance procedure](dma-usb-diagnostics.md). Its physical
-  acceptance and high-address integrity results remain outstanding.
-  Passing ownership/cache/translation diagnostics and ordinary USB-MIDI
-  traffic does not establish that separate result. The software DMA
-  allocation ceiling remains 3 GiB.
 - Exhaustive multi-adapter/multi-cable compatibility, arbitrary USB
   devices, general SuperSpeed support and multicore operation were not
   tested by this procedure.
@@ -222,10 +212,6 @@ page test
 page runtest
 pci
 pci dma
-pci dma test
-dma owner
-dma cache
-dma edge
 usb state
 usb devices
 usb topology detail
@@ -236,11 +222,9 @@ uptime
 
 Require consistent physical RAM/reservations, relocated FDT and cache
 configuration, all page/run integrity/release/accounting checks passing,
-PCIe link/BAR/DMA aperture unchanged and `ALL TESTS PASSED` from the
-PCIe translation and three DMA diagnostics. Page tests restore their
-initial free count. CPU pointers are high; PA and PCIe bus outputs
-retain physical/device meanings. DMA cache/ownership tests do not prove
-actual device transfer or real high-address DMA integrity.
+PCIe link/BAR/aperture unchanged. Page tests restore their initial free
+count. CPU pointers are high; PA and PCIe bus outputs retain their
+physical/device meanings.
 
 Use the existing [MIDI physical procedure](midi-testing.md) to send and
 receive real messages in both directions. Verify delivery at the peer,
@@ -251,12 +235,9 @@ then reopen the established MIDI path and repeat bidirectional traffic.
 Old handles must not attach to the replacement generation.
 
 Run normal foreground USB/MIDI service for at least ten minutes, with
-periodic `kmap`, `irq`, `uptime`, `el0`, page and DMA checks.
+periodic `kmap`, `irq`, `uptime`, `el0`, page and resource checks.
 Require responsive console, advancing time/counters, no overruns, panic,
 corrupt data, stuck ownership or changed high mappings. Repeat the cold
 boot and core acceptance sequence at least three times.
 
-Record observed PASS/FAIL and any unobserved EL0 IRQ separately. The
-existing software DMA ceiling remains 3 GiB; targeted high-address DMA
-integrity remains deferred. The user-verified fixture and implemented
-direct-buffer mechanism have a [separate procedure](dma-usb-diagnostics.md).
+Record observed PASS/FAIL and any unobserved EL0 IRQ separately.

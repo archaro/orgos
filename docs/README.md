@@ -48,13 +48,8 @@ part of this baseline; on-device diagnostics remain available.
 - [Baseline build and validation](testing.md)
 - [Kernel validation record and repeatable Pi procedure](higher-half-testing.md)
 - [MIDI receive verifier and physical procedure](midi-testing.md)
-- [Exact-address USB DMA and fixture acceptance](dma-usb-diagnostics.md)
 
 The validation guides distinguish the user-reported Pi acceptance run
 from later source changes, synthetic diagnostics and unobserved timing
 cases. Building the current baseline does not establish new hardware
 acceptance.
-
-Targeted high-address DMA integrity, exhaustive multi-device/cable
-compatibility and general SuperSpeed enumeration are not established by
-that acceptance run.

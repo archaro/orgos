@@ -12,13 +12,31 @@ a separate count/result for every verifier or target-only fault-injection
 command described below, and does not establish a fresh hardware run after
 subsequent source cleanup.
 
-H2.7.1 is separately user-verified using OrgOS/Pi 4B/U2MIDI Pro and
-Ubuntu under WSL2/U6MIDI Pro with unprivileged `amidi` and physical MIDI
-connections in both directions. Ordinary MIDI/SysEx passed. Startup
-corruption and the F7 workaround were observed separately. This does not
-validate selected physical DMA addresses. The implemented H2.7.2
-[direct-buffer diagnostic and acceptance procedure](dma-usb-diagnostics.md)
-are separate from the production-path tests below.
+## Paced production output generator
+
+Use an already bound/opened logical OUT port with drained service output:
+
+```text
+midi port generate start 2 6000 100
+midi port generate status
+midi port generate stop
+midi port generate reset
+```
+
+The count and rate are configurable (rate 1..1000 messages/s). The default
+sequence is channel 15, CC 103, cycling values 0..127: `BE 67 VV`.
+The generator pins the existing handle and generation. Each foreground
+iteration attempts at most one due write, alongside at most 32 receive
+verifier events. Queue backpressure retains the same message; no delays,
+busy waiting or accumulated catch-up submissions are introduced.
+
+COMPLETE means all messages were accepted by the application API, not
+USB confirmation or external delivery. Stop freezes CANCELLED (or FAILED
+if permission was revoked); reset clears diagnostic state. Neither
+discards accepted service output or closes the handle. Save status before
+reset. Require drained production output, matching confirmation/loss
+counters and the complete independently captured sequence for physical
+acceptance.
 
 ## Build
 

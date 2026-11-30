@@ -366,6 +366,7 @@ static unsigned int midi_verify_drain(unsigned int limit) {
 void console_midi_service(void) {
   if (port_verify.active && port_verify.automatic && port_verify.running)
     (void)midi_verify_drain(32U);
+  console_midi_generate_service();
 }
 
 static const char *midi_verify_result(void) {
@@ -525,6 +526,10 @@ void cmd_midi_port(const char *args) {
 
   if (console_arg_word(&p, "verify")) {
     cmd_midi_port_verify(p);
+    return;
+  }
+  if (console_arg_word(&p, "generate")) {
+    console_midi_generate_command(p, console_handles);
     return;
   }
   if (console_arg_word(&p, "sysex")) {
@@ -716,7 +721,7 @@ void cmd_midi_port(const char *args) {
 
 usage:
   console_puts("Usage: midi port "
-      "[list | status <id> | clear <id> | verify |\n"
+      "[list | status <id> | clear <id> | verify | generate |\n"
       "  bind <id> in|out <generation> <cable> |\n"
       "  open <id> | read <id> | change <id> | close <id> |\n"
       "  write <id> <hh> [hh ...] | sysex ...]\n");

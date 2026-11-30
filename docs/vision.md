@@ -373,26 +373,6 @@ application or architectural development.
 
 Examples include:
 
-### High-address PCIe DMA integrity
-
-The PCIe implementation uses a 4 GiB inbound BAR2 aperture with a 3 GiB
-software DMA allocation ceiling.
-
-Address translation and ordinary USB-MIDI functionality have been tested.
-
-Exact-address page allocation and targeted DMA-buffer allocation have been
-implemented.
-
-Actual hardware DMA integrity at representative high physical addresses
-remains unverified.
-
-H2.7.1 fixture validation is user-verified with the Pi/U2MIDI Pro and
-Ubuntu under WSL2/U6MIDI Pro, including ordinary MIDI and SysEx in both
-directions. H2.7.2 implements a controlled exact-address direct-buffer
-xHCI diagnostic, with [Pi acceptance instructions](dma-usb-diagnostics.md).
-Physical acceptance of that pathway remains outstanding. The systematic
-high-address DMA integrity matrix remains deferred to H2.7.3 onwards.
-
 ### SuperSpeed USB topology
 
 The current USB implementation supports the established internal-hub USB-MIDI

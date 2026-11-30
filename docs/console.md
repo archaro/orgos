@@ -94,15 +94,8 @@ free lists. `page` reports allocator state and accounting.
 releases. `page runtest` checks contiguous runs, alignment and run release.
 Both restore their allocations. `cache` inspects CPU cache geometry.
 
-The DMA tests remain distinct: `owner` checks ownership/direction/release,
-`cache` performs target cache/ownership cycles with CPU pattern checks,
-and `edge` checks short/non-cache-line-sized allocations, padding and
-repeated ownership cycles. They do not
-perform independently verified device DMA or high-address integrity tests.
-
-The opt-in `dma usb` family provides one exact-address direct Bulk IN or
-OUT transfer, status with submitted TRB addresses, and generation
-retirement. See [syntax, ownership and Pi acceptance](dma-usb-diagnostics.md).
+The `dma` commands inspect ownership/cache behaviour and support bounded
+exact-address USB transfers with status and generation retirement.
 Ordinary MIDI clients never receive DMA allocations.
 
 ## PCIe and MSI
@@ -234,6 +227,8 @@ midi port [status | clear | open | close | read | change] <id>
 midi port write <id> <status-hex> [data-hex ...]
 midi port sysex ...
 midi port verify ...
+midi port generate start <id> <count> <rate>
+midi port generate [status | stop | reset]
 ```
 
 `rx` inspects transport FIFO/staging, `input` the parsed per-cable queues,
