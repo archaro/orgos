@@ -5,6 +5,32 @@ command explicitly resumes one bounded slice. The fixed program yields
 five times and exits on resumption six with result 42. There is no
 scheduler, preemption, dynamic loading or allocation of contexts.
 
+## Execution and workload ownership
+
+`el0_context.c` owns the two execution slots, persistent raw frames,
+lifecycle, stack ownership, selected address spaces and trusted EL1
+return transitions. Its initial frame comes from trusted kernel code:
+the PC must be aligned within the linked user-code page, SP/SP_EL0 must
+agree and be aligned within the fixed stack extent, and SPSR must select
+EL0t with only NZCV supplied. DAIF comes from the trusted EL1 continuation.
+Admission clears the owned backing page without initializing payload data.
+
+`el0_context_diag.c` selects the fixed programs, seeds register patterns
+and fault targets, checks resumed snapshots/progress/stack guards and
+decides diagnostic PASS/FAIL. Its separate state contains only the
+variant and verification results; lifecycle and saved frames are not
+duplicated. Read-only frame/info snapshots keep private execution storage
+out of the diagnostic interface. `el0_stack.c` supplies trusted static
+backing aliases and mapping probes, never aliases derived from user SP.
+
+The console calls the diagnostic interface. `el0_context_policy.h` is a
+single direct, statically linked SVC-classification interface implemented
+by that diagnostic; there is no callback registry or general syscall ABI.
+The mechanism establishes exception ownership before classification.
+`el0_context.S` performs the register/continuation transition;
+`el0_context_diag.S` contains the fixed EL0 payload. Both still use the
+same exception-frame layout and assembly return path.
+
 Each context owns its full saved exception frame, lifecycle, counters,
 result and fault record. States are EMPTY, READY, RUNNING, YIELDED,
 EXITED and FAULTED. Start accepts EMPTY or EXITED; resume accepts READY
@@ -70,14 +96,17 @@ that switch's trusted frame on the high EL1 stack. Neither is persistent
 user state; both expire before the switch returns. Saved kernel PC, FP,
 LR, SP and mode are restored from trusted EL1 storage.
 
-Yield and exit SVCs require their fixed diagnostic convention and a linked
-program return site. An owned lower synchronous fault terminates the
+Yield and exit SVCs require the fixed diagnostic immediates, exact SVC
+syndrome and an aligned PC within the linked diagnostic program range.
+The diagnostic verifier separately checks the exact expected return labels.
+An owned lower synchronous fault terminates the
 running context and retains its entire frame, including raw ESR/FAR.
 Unowned exceptions, EL1 faults and SError remain fatal. Fault-address
 validity is reported separately; an unavailable FAR is not invented.
 The diagnostic fault variants additionally check their exact instruction,
-status and target before reporting PASS. These checks do not authorize
-resuming the faulting user instruction.
+status and target before inspecting fixed high backing and reporting PASS.
+Unexpected owned faults retain their raw frame without reading user
+memory. These checks do not authorize resuming the faulting instruction.
 
 This mechanism is separate from the serial `el0` test, which uses context
 0's stack only while it is unowned. A ready, yielded or faulted context
@@ -88,5 +117,7 @@ See [Pi commands and results](higher-half-testing.md),
 [the serial EL0 test](el0-testing.md) and
 [exception ownership](exceptions.md). The implementation is in
 [`el0_context.c`](../src/el0_context.c),
-[`el0_context.S`](../src/el0_context.S) and
+[`el0_context.S`](../src/el0_context.S),
+[`el0_context_diag.c`](../src/el0_context_diag.c),
+[`el0_context_diag.S`](../src/el0_context_diag.S) and
 [`el0_stack.c`](../src/el0_stack.c).

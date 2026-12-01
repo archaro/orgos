@@ -1,4 +1,20 @@
 #include "el0_stack.h"
+#include "kernel_address.h"
+
+extern char __el0_stack_bottom[], __el0_stack1_bottom[];
+
+void *el0_stack_backing(unsigned int id) {
+  if (id >= EL0_CONTEXT_COUNT)
+    return NULL;
+  return id == 0U ? __el0_stack_bottom : __el0_stack1_bottom;
+}
+
+paddr_t el0_stack_physical(unsigned int id) {
+  const void *backing = el0_stack_backing(id);
+  paddr_t physical;
+  return backing && kernel_pointer_physical(backing, 1U, &physical) ?
+      physical : UINT64_MAX;
+}
 
 static bool user_translation(vaddr_t va, paddr_t pa, bool write,
                              bool denied) {

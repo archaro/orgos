@@ -13,7 +13,8 @@ the permanently high 16 KiB EL1 stack. No layout changes are needed for
 high PCs, LRs or frame pointers: these are full 64-bit saved values.
 
 Assembly restores the trusted frame, ELR_EL1, SPSR_EL1 and SP_EL0 before
-ERET. IRQ acknowledgement, dispatch and EOI use the normal IRQ path. IRQ handlers
+ERET. IRQ acknowledgement, dispatch and EOI use the normal IRQ path.
+IRQ handlers
 do not switch roots or pump foreground USB/MIDI services. TTBR1 keeps
 kernel code/data/stack available under either user root.
 
@@ -40,8 +41,17 @@ is copied into the live exception frame. ERET resumes high EL1 code.
 No user value supplies a privileged continuation PC, mode or register.
 The temporary kernel-frame pointer is cleared before returning.
 
+The cooperative workload's SVC classification is separate from execution
+ownership. The mechanism first requires the selected RUNNING context,
+live trusted continuation, correct user root, lower synchronous vector
+and EL0t; SError is excluded. Diagnostic SVC policy then checks the
+existing immediate/syndrome and linked program range. Diagnostic progress,
+register and expected fault-site checks run after the trusted return;
+they cannot authorise containment or supply an EL1 continuation.
+
 Fatal diagnostics retain raw vector, ESR, ELR, FAR and SPSR reporting,
-including full high addresses. These diagnostics do not provide a syscall ABI or general EL1 fault
+including full high addresses. These diagnostics do not provide a syscall
+ABI or general EL1 fault
 recovery.
 
 ## Observations

@@ -1,7 +1,7 @@
 #include "console.h"
 #include "console_args.h"
 #include "console_commands.h"
-#include "el0_context.h"
+#include "el0_context_diag.h"
 
 static const char *state_name(el0_context_state_t state) {
   switch (state) {
@@ -21,7 +21,7 @@ static void fault_register(const char *name, uint64_t value) {
   console_putc('\n');
 }
 
-static void show_fault(unsigned int id, const el0_context_info_t *info) {
+static void show_fault(unsigned int id, const el0_context_diag_info_t *info) {
   el0_context_fault_t fault;
   if (!el0_context_get_fault(id, &fault))
     return;
@@ -48,55 +48,57 @@ static void show_fault(unsigned int id, const el0_context_info_t *info) {
 }
 
 static void show_context(unsigned int id) {
-  el0_context_info_t info;
-  el0_context_get_info(id, &info);
-  console_printf("EL0 context %u: %s\n", id, state_name(info.state));
-  if (info.state == EL0_CONTEXT_EMPTY)
+  el0_context_diag_info_t info;
+  el0_context_diag_get_info(id, &info);
+  const el0_context_info_t *execution = &info.execution;
+  console_printf("EL0 context %u: %s\n", id, state_name(execution->state));
+  if (execution->state == EL0_CONTEXT_EMPTY)
     return;
-  fault_register("Address-space root ", info.address_space_root);
-  fault_register("Virtual stack base ", info.virtual_stack);
-  fault_register("Physical backing   ", info.physical_stack);
-  if (info.stack_mapping.checked) {
-    fault_register("EL0 read -> PA     ", info.stack_mapping.read_physical);
-    fault_register("EL0 write -> PA    ", info.stack_mapping.write_physical);
+  fault_register("Address-space root ", execution->address_space_root);
+  fault_register("Virtual stack base ", execution->virtual_stack);
+  fault_register("Physical backing   ", execution->physical_stack);
+  if (execution->stack_mapping.checked) {
+    const el0_stack_probe_t *mapping = &execution->stack_mapping;
+    fault_register("EL0 read -> PA     ", mapping->read_physical);
+    fault_register("EL0 write -> PA    ", mapping->write_physical);
     console_printf("  Stack mapping      : %s\n",
-        info.stack_mapping.valid ? "OK (RW/XN; aliases denied)" : "FAIL");
+        mapping->valid ? "OK (RW/XN; aliases denied)" : "FAIL");
   } else {
     console_puts("  Stack mapping      : Not probed\n");
   }
-  if (info.resumptions) {
-    fault_register("Entry TTBR0        ", info.entered_root);
-    fault_register("Trap TTBR0         ", info.trapped_root);
-    fault_register("Kernel TTBR0       ", info.restored_root);
+  if (execution->resumptions) {
+    fault_register("Entry TTBR0        ", execution->entered_root);
+    fault_register("Trap TTBR0         ", execution->trapped_root);
+    fault_register("Kernel TTBR0       ", execution->restored_root);
     console_printf("  Address switching  : %s\n",
-        info.address_space_ok ? "OK" : "FAIL");
+        execution->address_space_ok ? "OK" : "FAIL");
   }
   console_printf("  Resumptions        : %llu\n",
-      (unsigned long long)info.resumptions);
+      (unsigned long long)execution->resumptions);
   console_printf("  Yields             : %llu\n",
-      (unsigned long long)info.yields);
-  console_printf(info.state == EL0_CONTEXT_FAULTED ?
+      (unsigned long long)execution->yields);
+  console_printf(execution->state == EL0_CONTEXT_FAULTED ?
       "  Last yield result  : %llu\n" : "  Calculation result : %llu\n",
-      (unsigned long long)info.result);
-  if (info.state != EL0_CONTEXT_FAULTED)
+      (unsigned long long)execution->result);
+  if (execution->state != EL0_CONTEXT_FAULTED)
     console_printf("  Stack contents     : %s\n",
         info.stack_ok ? "OK" : "FAIL");
   console_puts("  Context mismatches : 0x");
   console_puthex64(info.context_failures);
   console_puts("\n  Kernel mismatches  : 0x");
-  console_puthex64(info.kernel_failures);
+  console_puthex64(execution->kernel_failures);
   console_putc('\n');
-  if (info.state == EL0_CONTEXT_FAULTED) {
+  if (execution->state == EL0_CONTEXT_FAULTED) {
     show_fault(id, &info);
     return;
   }
-  if (info.fault_test && info.state == EL0_CONTEXT_EXITED) {
+  if (info.fault_test && execution->state == EL0_CONTEXT_EXITED) {
     console_puts("EL0 fault containment test: FAIL "
         "(expected fault missing)\n");
     return;
   }
-  if (info.state == EL0_CONTEXT_EXITED || info.context_failures ||
-      info.kernel_failures || !info.stack_ok)
+  if (execution->state == EL0_CONTEXT_EXITED || info.context_failures ||
+      execution->kernel_failures || !info.stack_ok)
     console_printf("EL0 cooperative test: %s\n",
         info.passed ? "PASS" : "FAIL");
 }
@@ -140,9 +142,10 @@ void cmd_el0ctx(const char *args) {
     }
     if (!console_arg_end(args))
       goto usage;
-    bool started = alias ? el0_context_start_alias_fault_test(id) :
-        cross ? el0_context_start_stack_fault_test(id) :
-        fault ? el0_context_start_fault_test(id) : el0_context_start(id);
+    el0_context_diag_variant_t variant = alias ? EL0_CONTEXT_DIAG_ALIAS :
+        cross ? EL0_CONTEXT_DIAG_CROSS :
+        fault ? EL0_CONTEXT_DIAG_FAULT : EL0_CONTEXT_DIAG_NORMAL;
+    bool started = el0_context_diag_start(id, variant);
     if (!started) {
       console_puts("Cannot start EL0 context: "
           "stack busy or mappings invalid.\n");
@@ -159,14 +162,14 @@ void cmd_el0ctx(const char *args) {
     if (!console_arg_end(args))
       goto usage;
     if (resume) {
-      if (!el0_context_resume(id)) {
+      if (!el0_context_diag_resume(id)) {
         console_puts("Cannot resume EL0 context: "
             "not ready or context checks failed.\n");
         return;
       }
       show_context(id);
     } else {
-      if (!el0_context_reset(id)) {
+      if (!el0_context_diag_reset(id)) {
         console_puts("Cannot reset during an EL0 transition.\n");
         return;
       }

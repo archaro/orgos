@@ -107,6 +107,29 @@ require the same valid high regime and empty idle lower root.
 
 ## Independent contexts and return continuations
 
+For each ID (0, then 1), run this sequence with the peer EMPTY:
+
+```text
+el0ctx reset 0
+el0ctx reset 1
+el0ctx start ID
+el0ctx resume ID
+el0ctx resume ID
+el0ctx resume ID
+el0ctx resume ID
+el0ctx resume ID
+el0ctx resume ID
+el0ctx status ID
+svc
+kmap
+```
+
+ID is a placeholder for the decimal context ID. Require READY, five
+YIELDED results 7/14/21/28/35, then EXITED/result 42, six resumptions,
+five yields, zero mismatch masks and cooperative PASS. `kmap` must show
+the empty idle TTBR0 root and verified high mappings after every return;
+`svc` must pass. Repeat with interleaved contexts:
+
 ```text
 el0ctx reset 0
 el0ctx reset 1
@@ -153,7 +176,61 @@ The faulting context cannot resume; reset reports EMPTY. Complete the
 peer with 42 and zero mismatch masks, then repeat with IDs exchanged.
 No fault may produce an ordinary kernel panic or resume at its bad PC.
 
+After each FAULTED check, attempt `el0ctx start ID` before reset: it must
+reject without changing the raw fault, result or peer. Reset that ID,
+start its normal workload and complete all six resumptions successfully.
+This checks reset/reuse rather than merely clearing the display.
+
 Reset both contexts, run `el0`, `svc` and `kmap` again.
+
+## Admission and stack exclusion
+
+With both contexts reset, `el0ctx resume 0` must reject EMPTY. Start
+context 0 and attempt another start: READY must reject without mutation.
+Resume once and try start again: YIELDED must also reject. While context
+0 is READY/YIELDED, `el0` must print:
+
+```text
+EL0 stack is owned by el0ctx; exit or reset it first.
+```
+
+Repeat the exclusion while context 0 is FAULTED. Preserve its fault record
+across the rejected serial call. After reset, `el0` must pass. With only
+context 1 READY or YIELDED, serial `el0` must pass and leave context 1's
+state/counters unchanged; finish context 1 with 42 afterwards. An EXITED
+context must reject resume, permit a fresh start and no longer exclude
+the serial diagnostic from context 0's stack.
+
+Try invalid IDs and syntax; each must reject without changing either slot:
+
+```text
+el0ctx start 2
+el0ctx resume 2
+el0ctx reset 2
+el0ctx status 2
+el0ctx start -1
+el0ctx start 0 invalid
+el0ctx resume 0 extra
+```
+
+Bare `el0ctx`/`el0ctx status` must report both slots; omitted IDs on
+mutation commands select context 0. Inspect `kmap` after rejected calls
+and contained faults: TTBR0 must be the idle root, not a user root.
+Foreground commands cannot run during the synchronous switch; transition
+re-entry remains guarded internally rather than being an interrupt test.
+
+## USB-MIDI alongside context diagnostics
+
+Keep the production MIDI services running while performing independent
+and interleaved context resumptions. Between slices, exercise ordinary
+CC and SysEx in both directions using the
+[MIDI procedure](midi-testing.md) or [integrated Pi check](testing.md).
+Require continued console/uptime/IRQ progress, exact external payloads,
+no new input/output loss and healthy `usb resources`/`usb transfers G`
+for the actual generation. An armed production IN waiter is legitimate.
+USB/MIDI foreground service progresses between resume commands, not
+inside the bounded EL0 slice. Finish with both contexts reset, serial
+`el0` and `svc` passing, verified idle TTBR0 and normal MIDI operation.
 
 ## Memory, hardware and sustained service
 
