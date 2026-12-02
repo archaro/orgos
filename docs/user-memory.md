@@ -26,8 +26,8 @@ The only admitted buffer region is `[0x800000000, 0x800001000)`, exactly
 0 and 1 select different reserved backing pages through `el0_stack.c`.
 No physical-address definition is duplicated in the copy mechanism.
 
-Admission requires a READY or YIELDED context, no active context or serial
-EL0 transition, enabled and valid kernel mappings, and the empty idle
+Admission requires a READY, YIELDED or suspended SYSCALL context, no active
+context or serial EL0 transition, valid kernel mappings, and the empty idle
 TTBR0 root selected. EMPTY, RUNNING, EXITED and FAULTED are rejected, even
 though their physical backing remains reserved. An active transition
 rejects access to its peer as well as itself. The context owner checks its
@@ -47,7 +47,10 @@ After admission, the resolver obtains the context's trusted higher-half
 backing alias and adds a bounded byte offset. It never dereferences the
 user VA, interprets it as a PA or kernel pointer, or activates a user root.
 TTBR0 and TTBR1 remain unchanged. No exception recovery, allocation,
-scheduler, IPC or general system-call interface is involved.
+scheduler or IPC is involved. A [foreground system-call service](syscalls.md)
+may use this same API while it owns its request claim; SYSCALL remains
+quiescent and its original sealed backing remains owned. RUNNING and
+active transitions remain ineligible. Initial system calls use no buffers.
 
 ## Range and copy contract
 
@@ -81,7 +84,7 @@ assuming its former identity remains live. No generation handles exist.
 ## Fixed diagnostic
 
 `usermem test` requires both slots EMPTY and valid idle mappings. It
-refuses READY, YIELDED, EXITED or FAULTED slots without discarding their
+refuses every non-EMPTY slot, including SYSCALL, without discarding its
 state. Explicitly reset workloads only when their results are no longer
 needed. There is no arbitrary console memory read/write command.
 

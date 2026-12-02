@@ -188,6 +188,99 @@ and equivalent-state page/resource accounting. The new test allocates no
 pages; its scratch storage is reserved in the kernel image. Build success
 alone establishes none of these on-device or independent delivery results.
 
+## EL0 system calls
+
+After cold boot, the kernel/serial EL0 checks and controlled user-memory
+checks above, require both context slots EMPTY, then run:
+
+```text
+kmap
+syscall test
+el0ctx status
+kmap
+svc
+usermem test
+syscall test
+el0ctx status
+kmap
+svc
+el0
+```
+
+Each system-call run must print:
+
+```text
+System-call independent: PASS
+System-call interleaved: PASS
+System-call lifecycle: PASS
+System-call faults: PASS
+System-call test: PASS (... checks, 0 failures)
+```
+
+The actual count replaces `...`. Each run includes both callers making
+21 successive real EL0 calls independently, then another 21 each with
+alternating entries. No manual stepping inside `syscall test` is required.
+Require no individual `syscall FAIL` lines. The calls cover both supported
+operations, unknown/full-width operation numbers, every invalid argument
+position, attempted peer identity and subsequent valid calls. Snapshots
+verify the results actually observed on re-entry, all preserved GPRs,
+SP_EL0 and NZCV; saved frames check the full expected PSTATE and following
+instruction PC. Entry/trap root, kernel register checks and idle-root
+restoration must pass at every step. Lifecycle tests include two pending
+callers, completion ownership, duplicate/unclaimed completion, pre-service
+resume rejection and reset/reuse. Fault tests include unsupported and
+unapproved legacy SVC sites plus an unexpected BRK, with a usable peer.
+
+The final status must show both contexts EMPTY; `kmap` must show the same
+idle TTBR0/TTBR1 and verified high regime. `svc`, `el0` and the unchanged
+`usermem test` must report their existing PASS results. RUNNING/active
+guards and fatal unowned/EL1/SError paths are explicitly source-inspected
+only; the test does not provoke them or install an exception hook.
+
+Verify refusal to discard a live context or retained result:
+
+```text
+el0ctx start 0
+syscall test
+el0ctx status 0
+el0ctx resume 0
+syscall test
+el0ctx status 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+syscall test
+el0ctx status 0
+el0ctx reset 0
+el0ctx start 0 fault
+el0ctx resume 0
+el0ctx resume 0
+syscall test
+el0ctx status 0
+el0ctx reset 0
+syscall test
+```
+
+READY, YIELDED, EXITED and FAULTED must each cause the both-contexts-EMPTY
+refusal without changing state, counters, results, raw fault or the peer.
+The intact calculation must finish with five yields, result 42 and PASS;
+the fault variant must still report containment PASS. The final run after
+explicit reset must PASS. Repeat with IDs exchanged. `syscall`,
+`syscall invalid` and `syscall test extra` must print usage with no mutation.
+No arbitrary operation/register/completion operands are accepted.
+
+Then perform the individual and interleaved calculation, fault/cross/alias,
+stack exclusion and USB-MIDI procedures below. Include `syscall test` and
+`usermem test` between physical CC/SysEx traffic checks, with both contexts
+reset explicitly when their results are no longer needed. Require exact
+independent peer delivery in both directions, no new losses, responsive
+console/time/IRQ progress and equivalent-state page/USB resource counts.
+Use the new image's accounting, since static diagnostic storage changes
+the reserved image extent. Synthetic target PASS does not establish
+physical delivery. See [ABI and coverage](syscalls.md) for inspected limits.
+
 ## Independent contexts and return continuations
 
 For each ID (0, then 1), run this sequence with the peer EMPTY:

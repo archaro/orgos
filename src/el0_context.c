@@ -3,6 +3,7 @@
 #include "el0_test.h"
 #include "mmu.h"
 #include "string.h"
+#include "syscall_abi.h"
 
 extern char __el0_text_start[], __el0_text_end[];
 extern uint64_t el0_context_switch(void);
@@ -18,13 +19,16 @@ static el0_slot_t contexts[EL0_CONTEXT_COUNT];
 // Borrowed only for the single explicit foreground transition.
 static el0_slot_t *active;
 static exception_frame_t *kernel_return;
+// Foreground-only service ownership, never a borrowed stack/frame pointer.
+static el0_slot_t *servicing;
 
 bool el0_context_owns_stack(unsigned int id) {
   if (id >= EL0_CONTEXT_COUNT)
     return false;
   el0_context_state_t state = contexts[id].info.state;
   return state == EL0_CONTEXT_READY || state == EL0_CONTEXT_RUNNING ||
-      state == EL0_CONTEXT_YIELDED || state == EL0_CONTEXT_FAULTED;
+      state == EL0_CONTEXT_YIELDED || state == EL0_CONTEXT_FAULTED ||
+      state == EL0_CONTEXT_SYSCALL;
 }
 
 bool el0_context_user_memory_ready(unsigned int id) {
@@ -35,13 +39,44 @@ bool el0_context_user_memory_ready(unsigned int id) {
   const mmu_address_space_t *space = mmu_context_address_space(id);
   const mmu_address_space_t *kernel = mmu_kernel_address_space();
   return (ctx->info.state == EL0_CONTEXT_READY ||
-          ctx->info.state == EL0_CONTEXT_YIELDED) &&
+          ctx->info.state == EL0_CONTEXT_YIELDED ||
+          ctx->info.state == EL0_CONTEXT_SYSCALL) &&
       space && kernel && ctx->space == space &&
       space->state == MMU_SPACE_SEALED &&
       ctx->info.address_space_root == space->root_physical &&
       ctx->info.physical_stack == el0_stack_physical(id) &&
       ctx->info.virtual_stack == EL0_STACK_VA &&
       mmu_current_root() == kernel->root_physical;
+}
+
+bool el0_context_syscall_begin(unsigned int id, el0_syscall_request_t *call) {
+  if (!call || servicing || !el0_context_user_memory_ready(id) ||
+      contexts[id].info.state != EL0_CONTEXT_SYSCALL)
+    return false;
+  el0_slot_t *ctx = &contexts[id];
+  *call = (el0_syscall_request_t){.operation = ctx->saved.x[8]};
+  for (unsigned int i = 0; i < 6; i++)
+    call->arguments[i] = ctx->saved.x[i];
+  servicing = ctx;
+  return true;
+}
+
+bool el0_context_syscall_owned(unsigned int id) {
+  return id < EL0_CONTEXT_COUNT && servicing == &contexts[id] &&
+      contexts[id].info.state == EL0_CONTEXT_SYSCALL &&
+      el0_context_user_memory_ready(id);
+}
+
+bool el0_context_syscall_complete(unsigned int id, int64_t status,
+    uint64_t result) {
+  if (!el0_context_syscall_owned(id))
+    return false;
+  el0_slot_t *ctx = &contexts[id];
+  ctx->saved.x[0] = (uint64_t)status;
+  ctx->saved.x[1] = status ? 0 : result;
+  ctx->info.state = EL0_CONTEXT_YIELDED;
+  servicing = NULL;
+  return true;
 }
 
 static bool initial_state_valid(const exception_frame_t *frame) {
@@ -54,7 +89,8 @@ static bool initial_state_valid(const exception_frame_t *frame) {
 }
 
 bool el0_context_start(unsigned int id, const exception_frame_t *initial) {
-  if (id >= EL0_CONTEXT_COUNT || active || el0_context_owns_stack(id) ||
+  if (id >= EL0_CONTEXT_COUNT || active || servicing ||
+      el0_context_owns_stack(id) ||
       el0_test_active() || !mmu_enabled() || !mmu_user_mappings_ready() ||
       !initial_state_valid(initial))
     return false;
@@ -78,7 +114,7 @@ bool el0_context_start(unsigned int id, const exception_frame_t *initial) {
 }
 
 bool el0_context_reset(unsigned int id) {
-  if (id >= EL0_CONTEXT_COUNT || active)
+  if (id >= EL0_CONTEXT_COUNT || active || servicing)
     return false;
   contexts[id] = (el0_slot_t){0};
   return true;
@@ -162,14 +198,19 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
   if (((frame->esr >> 26) & 0x3fU) == 0x2fU)
     return false;
 
-  // Policy classifies only the SVC operation. Ownership above is independent
-  // of user PC/SP/GPRs, and containment below does not inspect user memory.
-  el0_context_trap_t action = el0_context_classify_svc(frame);
+  // General ABI admission has no diagnostic PC/site policy. All ownership
+  // checks precede it. Exact EC + IL + immediate; no operation runs here.
+  bool syscall = frame->esr == ((0x15ULL << 26) | (1ULL << 25) |
+      SYSCALL_SVC);
+  el0_context_trap_t action = syscall ? EL0_CONTEXT_TRAP_FAULT :
+      el0_context_classify_svc(frame);
   bool yield = action == EL0_CONTEXT_TRAP_YIELD;
   bool exit = action == EL0_CONTEXT_TRAP_EXIT;
   ctx->info.trapped_root = mmu_current_root();
   ctx->saved = *frame;
-  if (yield || exit) {
+  if (syscall) {
+    ctx->info.state = EL0_CONTEXT_SYSCALL;
+  } else if (yield || exit) {
     ctx->info.state = yield ? EL0_CONTEXT_YIELDED : EL0_CONTEXT_EXITED;
     if (yield)
       ctx->info.yields++;
@@ -201,7 +242,7 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
 }
 
 bool el0_context_resume(unsigned int id) {
-  if (id >= EL0_CONTEXT_COUNT || active)
+  if (id >= EL0_CONTEXT_COUNT || active || servicing)
     return false;
   el0_slot_t *ctx = &contexts[id];
   if ((ctx->info.state != EL0_CONTEXT_READY &&

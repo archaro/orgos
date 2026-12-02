@@ -8,8 +8,8 @@ isolation. Context 0 must not already own its stack.
 
 This serial diagnostic has its own exact-site exception policy. The
 cooperative context mechanism and its separate workload verifier do not
-change which serial faults may resume. A ready, yielded or faulted
-context 0 excludes `el0`; context 1 owns a different backing page.
+change which serial faults may resume. A ready, yielded, pending-call or
+faulted context 0 excludes `el0`; context 1 owns a different backing page.
 
 Expected memory results under the final higher-half architecture:
 

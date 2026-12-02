@@ -42,6 +42,7 @@ el0
 el0ctx [start [0|1] [fault|cross|alias] | resume [0|1] |
         status [0|1] | reset [0|1]]
 usermem test
+syscall test
 ```
 
 - `kmap` inspects the high kernel, actual C/foreground PCs, permanent
@@ -68,6 +69,11 @@ usermem test
   Test-owned slots are reset on completion or failure, with idle TTBR0
   restored. Overwritten payload stacks are never resumed. See
   [the user-memory contract and coverage](user-memory.md).
+- `syscall test` runs finite real-EL0 calls through the production ABI and
+  foreground dispatcher, independently and interleaved across both slots.
+  Both slots must be EMPTY. It checks register/status preservation, request
+  ownership, invalid operations/arguments and contained faults, then resets
+  only its test-owned slots. See [system calls](syscalls.md).
 
 Use the [Pi procedure](higher-half-testing.md) for exact PASS requirements.
 The command set does not provide temporary low/high execution or stack

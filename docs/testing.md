@@ -53,6 +53,8 @@ firmware, DTB and configuration. Use the UART console at 115200 baud.
   external input/output observation and target-only synthetic diagnostics.
 - [Controlled user memory](user-memory.md): buffer API contract and fixed
   `usermem test` coverage; the kernel/Pi procedure includes exact commands.
+- [EL0 system calls](syscalls.md): ABI, request ownership and finite
+  `syscall test`; target results remain separate from a successful build.
 - [Console reference](console.md): command syntax, ownership restrictions
   and the distinction between synthetic checks and physical transfers.
 

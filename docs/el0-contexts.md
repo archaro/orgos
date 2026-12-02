@@ -24,21 +24,26 @@ out of the diagnostic interface. `el0_stack.c` supplies trusted static
 backing aliases and mapping probes, never aliases derived from user SP.
 
 The console calls the diagnostic interface. `el0_context_policy.h` is a
-single direct, statically linked SVC-classification interface implemented
-by that diagnostic; there is no callback registry or general syscall ABI.
-The mechanism establishes exception ownership before classification.
+single direct, statically linked legacy SVC-classification interface
+implemented by that diagnostic; there is no callback registry. General
+`svc #0` admission belongs to the execution mechanism, with
+[foreground system-call dispatch](syscalls.md) after the trusted return.
+The mechanism establishes exception ownership before either admission.
 `el0_context.S` performs the register/continuation transition;
 `el0_context_diag.S` contains the fixed EL0 payload. Both still use the
 same exception-frame layout and assembly return path.
 
 Each context owns its full saved exception frame, lifecycle, counters,
 result and fault record. States are EMPTY, READY, RUNNING, YIELDED,
-EXITED and FAULTED. Start accepts EMPTY or EXITED; resume accepts READY
-or YIELDED. FAULTED requires reset. Reset clears only the selected slot.
-Mutation during an active transition is rejected.
+EXITED, FAULTED and SYSCALL. Start accepts EMPTY or EXITED; raw resume
+accepts READY or YIELDED. SYSCALL owns a pending request and cannot resume
+until foreground completion changes it to YIELDED, without incrementing
+yields or changing the calculation result. FAULTED requires reset. Reset
+clears only the selected slot, including any unclaimed pending call.
+Mutation during an active transition or foreground service claim rejects.
 
 Trusted foreground buffer access is available through
-[`user_memory.h`](../src/user_memory.h). Only READY/YIELDED private stack
+[`user_memory.h`](../src/user_memory.h). READY/YIELDED/SYSCALL private stack
 buffers are admitted with idle TTBR0 selected; copies use the correct
 context's high backing alias. See [controlled user memory](user-memory.md)
 for range, ownership and all-or-nothing rejection contracts.
@@ -50,9 +55,9 @@ backing pointers. User physical aliases of either stack are absent.
 TTBR1 owns the entire privileged kernel; the idle TTBR0 root is empty.
 
 On entry the kernel saves a high EL1 continuation on its permanent high
-stack. A yield, exit or owned fault saves user state, restores idle
-TTBR0 and returns through that trusted high frame. Transient ownership
-pointers expire before the switch returns. USB/MIDI continue in the
+stack. A yield, system call, exit or owned fault saves user state,
+restores idle TTBR0 and returns through that trusted high frame. Transient
+transition pointers expire before the switch returns. USB/MIDI continue in the
 foreground between resume commands; they are not serviced inside EL0.
 
 `el0ctx start ID fault`, `cross` and `alias` select contained negative
@@ -102,8 +107,11 @@ that switch's trusted frame on the high EL1 stack. Neither is persistent
 user state; both expire before the switch returns. Saved kernel PC, FP,
 LR, SP and mode are restored from trusted EL1 storage.
 
-Yield and exit SVCs require the fixed diagnostic immediates, exact SVC
-syndrome and an aligned PC within the linked diagnostic program range.
+Legacy yield and exit SVCs require the fixed diagnostic immediates, exact
+SVC syndrome and an aligned PC within the linked diagnostic program range.
+The system-call diagnostic additionally admits only its exact exit site.
+General `svc #0` has no diagnostic-site restriction and suspends rather
+than executing a handler inside the exception path.
 The diagnostic verifier separately checks the exact expected return labels.
 An owned lower synchronous fault terminates the
 running context and retains its entire frame, including raw ESR/FAR.
@@ -115,8 +123,8 @@ Unexpected owned faults retain their raw frame without reading user
 memory. These checks do not authorize resuming the faulting instruction.
 
 This mechanism is separate from the serial `el0` test, which uses context
-0's stack only while it is unowned. A ready, yielded or faulted context
-must be reset before that stack is available to `el0`.
+0's stack only while it is unowned. A ready, yielded, pending-call or
+faulted context 0 must be reset before that stack is available to `el0`.
 
 See [Pi commands and results](higher-half-testing.md),
 [address contracts](address-spaces.md),

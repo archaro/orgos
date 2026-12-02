@@ -11,6 +11,7 @@ static const char *state_name(el0_context_state_t state) {
     case EL0_CONTEXT_YIELDED: return "YIELDED";
     case EL0_CONTEXT_EXITED: return "EXITED";
     case EL0_CONTEXT_FAULTED: return "FAULTED";
+    case EL0_CONTEXT_SYSCALL: return "SYSCALL";
     default: return "INVALID";
   }
 }

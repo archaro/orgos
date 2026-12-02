@@ -53,7 +53,7 @@ high kernel alias remains privileged. Code writes and stack execution
 produce permission faults. Arbitrary faults are not recoverable.
 
 Trusted foreground code uses [controlled user-memory copies](user-memory.md)
-for READY/YIELDED stack buffers. Context identity selects the high backing
+for READY/YIELDED/SYSCALL stack buffers. Context identity selects high backing
 alias after complete range validation; no user-root activation or user-VA
 dereference is required. Other buffer regions and inactive contexts are
 rejected even when their backing is still reserved.

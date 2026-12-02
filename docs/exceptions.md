@@ -30,13 +30,13 @@ The dispatcher implements three ownership contracts:
   code write and stack execute require permission status 15.
 - Cooperative `el0ctx`: only a running owned context with a live trusted
   kernel continuation, lower synchronous vector and EL0t may yield,
-  exit or terminate. An unowned exception and SError remain fatal. An
-  owned user fault terminates that context; it never resumes the faulting
-  instruction. This existing containment policy is not general kernel
+  suspend a system call, exit or terminate. An unowned exception and
+  SError remain fatal. An owned user fault terminates that context;
+  it never resumes the faulting instruction. This containment is not kernel
   fault recovery.
 
-On EL0 yield, exit or contained fault, the owned user frame is retained,
-TTBR0 returns to the empty idle root, and the trusted high kernel frame
+On EL0 yield, system call, exit or contained fault, the user frame is
+retained, TTBR0 returns to the idle root, and the trusted high kernel frame
 is copied into the live exception frame. ERET resumes high EL1 code.
 No user value supplies a privileged continuation PC, mode or register.
 The temporary kernel-frame pointer is cleared before returning.
@@ -44,15 +44,17 @@ The temporary kernel-frame pointer is cleared before returning.
 The cooperative workload's SVC classification is separate from execution
 ownership. The mechanism first requires the selected RUNNING context,
 live trusted continuation, correct user root, lower synchronous vector
-and EL0t; SError is excluded. Diagnostic SVC policy then checks the
-existing immediate/syndrome and linked program range. Diagnostic progress,
+and EL0t; SError is excluded. Exact `svc #0` syndrome suspends a general
+system-call request without inspecting a diagnostic PC range. Its handler
+executes only through [foreground dispatch](syscalls.md) after the trusted
+return and expiration of transition pointers. Diagnostic SVC policy checks
+the existing immediate/syndrome and linked program range. Diagnostic progress,
 register and expected fault-site checks run after the trusted return;
 they cannot authorise containment or supply an EL1 continuation.
 
 Fatal diagnostics retain raw vector, ESR, ELR, FAR and SPSR reporting,
-including full high addresses. These diagnostics do not provide a syscall
-ABI or general EL1 fault
-recovery.
+including full high addresses. The general EL0 ABI does not provide EL1
+fault recovery or change the separate serial/EL1 diagnostic policies.
 
 ## Observations
 

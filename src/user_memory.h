@@ -10,8 +10,9 @@ typedef enum {
 } user_memory_access_t;
 
 // Foreground only, with no active EL0 transition and idle TTBR0. Only the
-// selected READY/YIELDED context's private stack is admitted, for either
-// access. Reject zero length and any range not wholly inside that region.
+// selected READY/YIELDED/SYSCALL context's private stack is admitted for
+// either access, including during a claimed foreground system call.
+// Reject zero length and any range not wholly inside that region.
 // User addresses are numeric VAs, never pointers or physical addresses.
 bool user_memory_validate(unsigned int id, vaddr_t address, size_t length,
     user_memory_access_t access);

@@ -11,7 +11,8 @@ typedef enum {
   EL0_CONTEXT_RUNNING,
   EL0_CONTEXT_YIELDED,
   EL0_CONTEXT_EXITED,
-  EL0_CONTEXT_FAULTED
+  EL0_CONTEXT_FAULTED,
+  EL0_CONTEXT_SYSCALL // Quiescent, outstanding request; cannot resume.
 } el0_context_state_t;
 
 typedef struct {
@@ -44,8 +45,9 @@ typedef struct {
 // it does not initialize workload data. No allocation or loading occurs.
 bool el0_context_start(unsigned int id, const exception_frame_t *initial);
 bool el0_context_resume(unsigned int id);
-// Reset discards only this slot and its raw fault. READY/YIELDED/FAULTED
-// retain stack ownership until reset. No mutation during any transition.
+// Reset discards this slot, its raw fault and any unclaimed request.
+// Call completion retains stack ownership in YIELDED; reset releases it.
+// No mutation during a transition or a claimed foreground request.
 bool el0_context_reset(unsigned int id);
 bool el0_context_get_info(unsigned int id, el0_context_info_t *info);
 // Read-only copies; no private mutable context or transient frame escapes.
@@ -53,7 +55,25 @@ bool el0_context_get_frame(unsigned int id, exception_frame_t *frame);
 // Returns false (and clears the output) unless a fault record is retained.
 bool el0_context_get_fault(unsigned int id, el0_context_fault_t *fault);
 bool el0_context_owns_stack(unsigned int id);
-// Foreground user-memory admission: quiescent READY/YIELDED, idle TTBR0,
+// Foreground admission: quiescent READY/YIELDED/SYSCALL, idle TTBR0,
 // and the slot's original immutable address space and private backing.
 bool el0_context_user_memory_ready(unsigned int id);
+
+// Kernel-only copied request view, sourced from the persistent user frame.
+// No frame pointer or user-visible kernel structure escapes.
+typedef struct {
+  uint64_t operation;
+  uint64_t arguments[6];
+} el0_syscall_request_t;
+
+// One synchronous foreground service claim at a time. Begin requires an
+// outstanding request and admitted user-memory environment. While claimed,
+// reset/start/resume and another begin are rejected, including on the peer.
+bool el0_context_syscall_begin(unsigned int id, el0_syscall_request_t *call);
+bool el0_context_syscall_owned(unsigned int id);
+// Only the claimed context can complete, exactly once. Changes only x0/x1
+// and SYSCALL -> YIELDED, without incrementing yields or changing result.
+// Nonzero status forces result zero. ELR/SP/SPSR remain untouched.
+bool el0_context_syscall_complete(unsigned int id, int64_t status,
+    uint64_t result);
 bool el0_context_handle_exception(exception_frame_t *frame);

@@ -7,6 +7,7 @@ extern const char el0_context_program[], el0_context_program_end[];
 extern const char el0_context_program_resume[], el0_context_exit_resume[];
 extern const char el0_context_fault_program[], el0_context_fault_read[];
 extern const char el0_context_stack_fault_program[], el0_context_stack_read[];
+extern const char syscall_diag_exit_resume[];
 extern volatile uint64_t el0_test_kernel_canary;
 
 // Workload verification only. Lifecycle, frames and roots live in the
@@ -31,6 +32,12 @@ static volatile uint64_t *diagnostic_stack(unsigned int id) {
 }
 
 el0_context_trap_t el0_context_classify_svc(const exception_frame_t *frame) {
+  // One finite additional workload may terminate here, at this exact site.
+  // Its other legacy SVC sites remain faults; general svc #0 is mechanism.
+  if (frame->elr == (uintptr_t)syscall_diag_exit_resume &&
+      frame->esr == ((0x15ULL << 26) | (1ULL << 25) |
+                     EL0_CONTEXT_EXIT_SVC))
+    return EL0_CONTEXT_TRAP_EXIT;
   if ((frame->elr & 3U) != 0U ||
       frame->elr < (uintptr_t)el0_context_program ||
       frame->elr >= (uintptr_t)el0_context_program_end)

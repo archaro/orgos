@@ -93,6 +93,7 @@ static const console_command_t commands[] = {
   { "el0", cmd_el0, "Test unprivileged execution and an expected fault" },
   { "el0ctx", cmd_el0ctx, "Start, resume or inspect EL0 contexts 0 and 1" },
   { "usermem", cmd_usermem, "Test controlled EL0 stack-buffer copies" },
+  { "syscall", cmd_syscall, "Test EL0 ABI and foreground dispatch" },
   { "fdt", cmd_fdt, "Inspect firmware Device Tree, memory and DMA" },
   { "physmem", cmd_physmem, "Display physical RAM and reservations" },
   { "kmap", cmd_kmap, "Inspect high kernel mappings/stack; kmap test probes C" },

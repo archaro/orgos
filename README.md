@@ -29,6 +29,7 @@ application source, and modifying `main.c` appropriately.
 - [Serial EL0 diagnostic](docs/el0-testing.md)
 - [Two independent EL0 contexts](docs/el0-contexts.md)
 - [Controlled user-memory access](docs/user-memory.md)
+- [EL0 system-call ABI and foreground dispatch](docs/syscalls.md)
 - [Console commands and diagnostic boundaries](docs/console.md)
 - [Build and validation](docs/testing.md)
 - [Kernel diagnostics and Pi procedure](docs/higher-half-testing.md)

@@ -26,6 +26,8 @@ loading remain planned.
 - [Exception frames, dispatch, IRQs and return](exceptions.md)
 - [Serial EL0 execution and isolation diagnostic](el0-testing.md)
 - [Two cooperative EL0 contexts and private stacks](el0-contexts.md)
+- [Controlled user-memory access](user-memory.md)
+- [EL0 system-call ABI and foreground dispatch](syscalls.md)
 - [Application MIDI API and examples](midi-api.md)
 - [USB-MIDI architecture, lifecycle and ownership](midi-architecture.md)
 
