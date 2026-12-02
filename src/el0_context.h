@@ -53,4 +53,7 @@ bool el0_context_get_frame(unsigned int id, exception_frame_t *frame);
 // Returns false (and clears the output) unless a fault record is retained.
 bool el0_context_get_fault(unsigned int id, el0_context_fault_t *fault);
 bool el0_context_owns_stack(unsigned int id);
+// Foreground user-memory admission: quiescent READY/YIELDED, idle TTBR0,
+// and the slot's original immutable address space and private backing.
+bool el0_context_user_memory_ready(unsigned int id);
 bool el0_context_handle_exception(exception_frame_t *frame);

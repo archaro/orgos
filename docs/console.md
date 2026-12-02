@@ -41,6 +41,7 @@ uptime
 el0
 el0ctx [start [0|1] [fault|cross|alias] | resume [0|1] |
         status [0|1] | reset [0|1]]
+usermem test
 ```
 
 - `kmap` inspects the high kernel, actual C/foreground PCs, permanent
@@ -62,6 +63,11 @@ el0ctx [start [0|1] [fault|cross|alias] | resume [0|1] |
 - `el0` is the serial calculation, privilege and memory-isolation test;
   `el0ctx` controls two independently owned cooperative contexts. See
   [EL0 isolation](el0-testing.md) and [contexts](el0-contexts.md).
+- `usermem test` runs fixed context-aware buffer-copy checks. Both slots
+  must be EMPTY; existing results and workloads are never reset implicitly.
+  Test-owned slots are reset on completion or failure, with idle TTBR0
+  restored. Overwritten payload stacks are never resumed. See
+  [the user-memory contract and coverage](user-memory.md).
 
 Use the [Pi procedure](higher-half-testing.md) for exact PASS requirements.
 The command set does not provide temporary low/high execution or stack

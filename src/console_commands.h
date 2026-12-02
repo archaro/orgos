@@ -12,6 +12,7 @@ void cmd_page(const char *args);
 void cmd_cache(const char *args);
 void cmd_el0(const char *args);
 void cmd_el0ctx(const char *args);
+void cmd_usermem(const char *args);
 
 void cmd_kmap(const char *args);
 void cmd_irq(const char *args);

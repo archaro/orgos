@@ -37,6 +37,12 @@ EXITED and FAULTED. Start accepts EMPTY or EXITED; resume accepts READY
 or YIELDED. FAULTED requires reset. Reset clears only the selected slot.
 Mutation during an active transition is rejected.
 
+Trusted foreground buffer access is available through
+[`user_memory.h`](../src/user_memory.h). Only READY/YIELDED private stack
+buffers are admitted with idle TTBR0 selected; copies use the correct
+context's high backing alias. See [controlled user memory](user-memory.md)
+for range, ownership and all-or-nothing rejection contracts.
+
 Each context owns an independent user-only TTBR0 root. Both share the
 low RO executable code page and use stack VA `0x800000000..0x800001000`,
 backed by different reserved physical pages. Kernel accesses use high

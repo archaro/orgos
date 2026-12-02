@@ -105,6 +105,89 @@ map that physical address. Exact site/status/FAR validation
 still gates recovery. Follow both runs with `kmap` and `svc`;
 require the same valid high regime and empty idle lower root.
 
+## Controlled user memory
+
+After the cold-boot kernel and serial EL0 checks above, run:
+
+```text
+el0ctx reset 0
+el0ctx reset 1
+kmap
+usermem test
+el0ctx status
+kmap
+svc
+usermem test
+el0ctx status
+kmap
+svc
+```
+
+Require `User-memory test: PASS` with zero failures on both runs. The
+diagnostic covers both context IDs in READY/YIELDED, exact full pages,
+first/last bytes, unaligned partial copies and surrounding guards. Its
+negative cases check range/argument rejection, preserved destinations,
+both backing pages, lifecycle and saved frames/faults, inactive lifecycle
+states and reset/reuse. See [the coverage contract](user-memory.md).
+Each run must leave both contexts EMPTY, the original empty idle TTBR0
+selected, unchanged TTBR1 and high mappings verified, with `svc` passing.
+
+The printed `RUNNING/active-transition rejection: source-inspected only`
+is an explicit coverage limitation, not a dynamic test PASS. Foreground
+commands cannot safely run inside that synchronous transition, and there
+is no exception-handler test hook. Review the owner admission guard for
+global transition rejection, including the peer, and READY/YIELDED-only
+admission. Review the copy path for no translation-register writes; the
+synthetic register snapshots additionally check before/after equality.
+
+Check destructive-test refusal while context 0 is READY and YIELDED:
+
+```text
+el0ctx start 0
+el0ctx status
+usermem test
+el0ctx status
+el0ctx resume 0
+el0ctx status
+usermem test
+el0ctx status
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+usermem test
+el0ctx status
+el0ctx reset 0
+el0ctx start 0 fault
+el0ctx resume 0
+el0ctx resume 0
+el0ctx status
+usermem test
+el0ctx status
+el0ctx reset 0
+usermem test
+```
+
+Every call with a non-EMPTY slot must print the both-contexts-EMPTY refusal
+and preserve results, counters, raw fault and peer state. The intact
+normal payload must still finish with result 42 and cooperative PASS;
+the fault variant must still report containment PASS. The EXITED slot
+also refuses the destructive test. After explicit reset, the final test
+must PASS. Repeat this refusal sequence with IDs exchanged to check peer
+ownership admission. Use `kmap` after rejections to require idle TTBR0.
+`usermem`, `usermem test extra` and `usermem invalid` must print usage
+without mutation. No arbitrary address or copy operands are accepted.
+
+Continue with the individual, interleaved, fault/cross/alias and stack
+exclusion procedures below. Reset both contexts afterwards, then run
+`el0`, `svc` and `kmap`; require their existing PASS/verified results and
+idle TTBR0. Finish with the USB-MIDI procedure below, including ordinary
+CC and SysEx delivery in both directions, no new loss, responsive console
+and equivalent-state page/resource accounting. The new test allocates no
+pages; its scratch storage is reserved in the kernel image. Build success
+alone establishes none of these on-device or independent delivery results.
+
 ## Independent contexts and return continuations
 
 For each ID (0, then 1), run this sequence with the peer EMPTY:

@@ -27,6 +27,23 @@ bool el0_context_owns_stack(unsigned int id) {
       state == EL0_CONTEXT_YIELDED || state == EL0_CONTEXT_FAULTED;
 }
 
+bool el0_context_user_memory_ready(unsigned int id) {
+  if (id >= EL0_CONTEXT_COUNT || active || kernel_return ||
+      el0_test_active() || !mmu_enabled() || !mmu_user_mappings_ready())
+    return false;
+  const el0_slot_t *ctx = &contexts[id];
+  const mmu_address_space_t *space = mmu_context_address_space(id);
+  const mmu_address_space_t *kernel = mmu_kernel_address_space();
+  return (ctx->info.state == EL0_CONTEXT_READY ||
+          ctx->info.state == EL0_CONTEXT_YIELDED) &&
+      space && kernel && ctx->space == space &&
+      space->state == MMU_SPACE_SEALED &&
+      ctx->info.address_space_root == space->root_physical &&
+      ctx->info.physical_stack == el0_stack_physical(id) &&
+      ctx->info.virtual_stack == EL0_STACK_VA &&
+      mmu_current_root() == kernel->root_physical;
+}
+
 static bool initial_state_valid(const exception_frame_t *frame) {
   return frame && (frame->elr & 3U) == 0U &&
       frame->elr >= (uintptr_t)__el0_text_start &&

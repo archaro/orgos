@@ -51,6 +51,8 @@ firmware, DTB and configuration. Use the UART console at 115200 baud.
   diagnostics, USB hotplug and sustained foreground operation.
 - [MIDI procedure](midi-testing.md): application receive verification,
   external input/output observation and target-only synthetic diagnostics.
+- [Controlled user memory](user-memory.md): buffer API contract and fixed
+  `usermem test` coverage; the kernel/Pi procedure includes exact commands.
 - [Console reference](console.md): command syntax, ownership restrictions
   and the distinction between synthetic checks and physical transfers.
 
