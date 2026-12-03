@@ -29,6 +29,7 @@ loading remain planned.
 - [Controlled user-memory access](user-memory.md)
 - [EL0 system-call ABI and foreground dispatch](syscalls.md)
 - [Bounded copied IPC and static EL1 endpoints](ipc.md)
+- [EL0 IPC client integration and isolation](ipc-integration.md)
 - [Application MIDI API and examples](midi-api.md)
 - [USB-MIDI architecture, lifecycle and ownership](midi-architecture.md)
 

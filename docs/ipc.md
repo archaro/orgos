@@ -173,3 +173,13 @@ active-transition and impossible post-validation copy failures are
 source-inspected only, with no exception-handler test hook. Build results,
 target synthetic results and physical USB-MIDI delivery remain separate.
 See [exact Pi commands](higher-half-testing.md#ipc-transport).
+
+## Resumed EL0 clients
+
+`ipc integration` separately exercises request generation, actual resumed
+EL0 status/reply/guard verification, register preservation and two-client
+isolation through `syscall_resume()` and the production echo endpoint.
+It includes asymmetric stepping, fault containment and context reuse.
+The [client diagnostic guide](ipc-integration.md) describes its records,
+resource bounds and verification oracles. `ipc test` retains its focused
+EL1 transport checks and private malformed-handler/admission fixtures.

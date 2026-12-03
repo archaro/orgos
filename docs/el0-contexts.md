@@ -114,6 +114,8 @@ LR, SP and mode are restored from trusted EL1 storage.
 Legacy yield and exit SVCs require the fixed diagnostic immediates, exact
 SVC syndrome and an aligned PC within the linked diagnostic program range.
 The system-call diagnostic additionally admits only its exact exit site.
+The IPC client integration workload has an equivalent exact exit site;
+its normal and diagnostic-failure exits do not admit other legacy SVCs.
 General `svc #0` has no diagnostic-site restriction and suspends rather
 than executing a handler inside the exception path.
 The diagnostic verifier separately checks the exact expected return labels.
@@ -129,6 +131,12 @@ memory. These checks do not authorize resuming the faulting instruction.
 This mechanism is separate from the serial `el0` test, which uses context
 0's stack only while it is unowned. A ready, yielded, pending-call or
 faulted context 0 must be reset before that stack is available to `el0`.
+
+[`ipc integration`](ipc-integration.md) explicitly steps two private clients
+through production IPC calls and resumed verification. It compares the
+inactive peer's whole page, frame and lifecycle at every step, including
+after owned BRK containment and reset/reuse. It adds no lifecycle state,
+scheduling policy or transport-specific logic to the execution mechanism.
 
 See [Pi commands and results](higher-half-testing.md),
 [address contracts](address-spaces.md),

@@ -31,6 +31,7 @@ application source, and modifying `main.c` appropriately.
 - [Controlled user-memory access](docs/user-memory.md)
 - [EL0 system-call ABI and foreground dispatch](docs/syscalls.md)
 - [Copied IPC and static EL1 endpoints](docs/ipc.md)
+- [EL0 IPC client integration and isolation](docs/ipc-integration.md)
 - [Console commands and diagnostic boundaries](docs/console.md)
 - [Build and validation](docs/testing.md)
 - [Kernel diagnostics and Pi procedure](docs/higher-half-testing.md)

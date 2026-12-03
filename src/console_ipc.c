@@ -5,6 +5,7 @@
 #include "el0_test.h"
 #include "ipc_internal.h"
 #include "ipc_abi.h"
+#include "ipc_client_diag.h"
 #include "kernel_address.h"
 #include "string.h"
 #include "syscall.h"
@@ -416,8 +417,12 @@ static void ownership(void) {
 }
 
 void cmd_ipc(const char *args) {
+  if (console_arg_command(&args, "integration")) {
+    ipc_client_integration();
+    return;
+  }
   if (!console_arg_command(&args, "test")) {
-    console_puts("Usage: ipc test\n");
+    console_puts("Usage: ipc test | integration\n");
     return;
   }
   const mmu_address_space_t *kernel = mmu_kernel_address_space();

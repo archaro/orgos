@@ -57,6 +57,8 @@ firmware, DTB and configuration. Use the UART console at 115200 baud.
   `syscall test`; target results remain separate from a successful build.
 - [IPC transport](ipc.md): bounded messages/static EL1 endpoints and
   `ipc test`; real traps establish ownership for synthetic transport checks.
+- [EL0 IPC integration](ipc-integration.md): `ipc integration` checks actual
+  resumed clients, independent/interleaved progress, registers and isolation.
 - [Console reference](console.md): command syntax, ownership restrictions
   and the distinction between synthetic checks and physical transfers.
 

@@ -60,8 +60,8 @@ No operation handler runs in the exception handler.
 
 Unsupported SVC immediates remain contained owned faults. Legacy 0x40 and
 0x41 retain their diagnostic syndrome/program-range restrictions. Only
-the finite system-call diagnostic's exact exit resume site additionally
-admits 0x41; other sites in that workload remain faults. Serial `el0` and
+the finite system-call and IPC-client diagnostics' exact exit resume sites
+additionally admit 0x41; other sites remain faults. Serial `el0` and
 EL1 `svc` retain their independent exact-site policies. Unowned exceptions,
 EL1 faults and SError remain fatal.
 

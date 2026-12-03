@@ -365,6 +365,109 @@ new losses, advancing uptime/IRQ counters, responsive console and unchanged
 equivalent-state page/USB accounting. Use the new image's reserved-page
 count. Target synthetic PASS alone does not establish physical delivery.
 
+## EL0 IPC integration
+
+After cold boot, perform the MMU, kernel, serial EL0 and transport checks
+above, then run with both context slots EMPTY:
+
+```text
+kmap
+kmap test
+svc
+el0
+ipc test
+ipc integration
+el0ctx status
+kmap
+svc
+ipc integration
+ipc test
+syscall test
+usermem test
+el0ctx status
+kmap
+svc
+el0
+```
+
+Both integration runs must report each of these scenarios PASS:
+
+```text
+IPC integration independent: PASS
+IPC integration interleaved: PASS
+IPC integration asymmetric: PASS
+IPC integration fault context 0/reuse: PASS
+IPC integration fault context 1/reuse: PASS
+IPC integration verifier calibration: PASS
+```
+
+Normal client summaries require `31/31 verified`, `failures=0`,
+`normal=yes`. The aggregate must be `IPC integration test: PASS` with
+`328/328 steps` and zero failures. The register/state, reply/error/guard,
+peer-isolation and idle checks must also PASS. No individual
+`IPC integration FAIL` assertion is acceptable.
+
+These checks execute the client comparisons at resumed EL0: generated and
+reply-derived requests, actual status/length/reply consumption, full arena
+guards, non-result registers, SP and NZCV. C independently verifies those
+records, actual bytes, saved PSTATE, roots and exact following-SVC PC.
+Every entry compares the inactive peer's complete backing/frame/lifecycle.
+Fault scenarios exchange roles: an owned BRK after two verified replies
+retains its fault while the peer communicates, then the slot is reset and
+reused for a fresh complete workload. The calibration intentionally damages
+one test-owned reply byte; PASS requires the client to detect it and take
+its failure exit. That expected rejection must not be confused with an
+ordinary client failing or an IPC error changing reply memory.
+
+Require both contexts EMPTY afterwards, no stale claim, the original idle
+TTBR0 and unchanged TTBR1/pinned regime under `kmap`. All existing tests in
+the sequence must retain their PASS results. Source/build audits alone
+cannot establish these actual EL0 outcomes. See
+[client layout, bounds and coverage](ipc-integration.md).
+
+Check refusal to discard retained state:
+
+```text
+el0ctx start 0
+ipc integration
+el0ctx status 0
+el0ctx resume 0
+ipc integration
+el0ctx status 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+ipc integration
+el0ctx status 0
+el0ctx reset 0
+el0ctx start 0 fault
+el0ctx resume 0
+el0ctx resume 0
+ipc integration
+el0ctx status 0
+el0ctx reset 0
+ipc integration
+```
+
+READY, YIELDED, EXITED and FAULTED must each produce the both-slots-EMPTY
+refusal while preserving results, counters, fault records and peer state.
+The normal calculation must finish with five yields, result 42 and PASS;
+the fault variant must report containment PASS. Repeat with IDs exchanged.
+`ipc integration extra` and `ipc integration 0` must print usage without
+mutation. The SYSCALL-state refusal follows the same non-EMPTY guard and
+is source-inspected; no arbitrary pending-request console control is added.
+
+Continue with all individual/interleaved context, fault/cross/alias and
+stack-exclusion procedures below. Keep physical CC and SysEx traffic working
+both ways between diagnostics; run `ipc integration` only after explicitly
+resetting contexts whose results are no longer needed. Require independent
+peer delivery, responsive console, advancing uptime/IRQ counters, no new
+MIDI losses and equivalent-state page/USB accounting. Use the new image's
+reserved-page count. Actual EL0 IPC verification and physical USB-MIDI
+delivery are separate acceptance results.
+
 ## Independent contexts and return continuations
 
 For each ID (0, then 1), run this sequence with the peer EMPTY:

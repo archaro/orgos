@@ -44,6 +44,7 @@ el0ctx [start [0|1] [fault|cross|alias] | resume [0|1] |
 usermem test
 syscall test
 ipc test
+ipc integration
 ```
 
 - `kmap` inspects the high kernel, actual C/foreground PCs, permanent
@@ -80,6 +81,11 @@ ipc test
   its owned slots reset with no service claim. A minimal real EL0 trap sets
   up each request; assertions run in EL1, without client reply observation.
   See [IPC contracts and coverage](ipc.md).
+- `ipc integration` runs complete EL0 request generation, IPC and resumed
+  client-side verification, independently/interleaved/asymmetrically across
+  both slots. Both must be EMPTY. It checks whole-peer isolation, owned
+  fault containment/reuse and a calibrated client verifier, then resets its
+  owned contexts. See [client integration](ipc-integration.md).
 
 Use the [Pi procedure](higher-half-testing.md) for exact PASS requirements.
 The command set does not provide temporary low/high execution or stack

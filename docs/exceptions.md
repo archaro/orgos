@@ -48,7 +48,8 @@ and EL0t; SError is excluded. Exact `svc #0` syndrome suspends a general
 system-call request without inspecting a diagnostic PC range. Its handler
 executes only through [foreground dispatch](syscalls.md) after the trusted
 return and expiration of transition pointers. Diagnostic SVC policy checks
-the existing immediate/syndrome and linked program range. Diagnostic progress,
+the existing immediate/syndrome and program range or exact diagnostic exit
+sites. Diagnostic progress,
 register and expected fault-site checks run after the trusted return;
 they cannot authorise containment or supply an EL1 continuation.
 
