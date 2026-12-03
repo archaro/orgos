@@ -15,16 +15,34 @@ bool user_memory_copy_to(unsigned int id, vaddr_t destination,
 ```
 
 `USER_MEMORY_READ` and `USER_MEMORY_WRITE` describe access to the user
-buffer. Both are admitted for the private stack. Validation transfers no
-bytes and returns no backing pointer. Copies share the same internal
-resolver, so they enforce the same range and ownership rules.
+buffer. Validation transfers no bytes and returns no backing pointer.
+Validation and both copy directions share one authoritative resolver.
 
-## Region and ownership
+## Regions and ownership
 
-The only admitted buffer region is `[0x800000000, 0x800001000)`, exactly
-4096 bytes. The common VA identifies a region, not its owner. Context IDs
-0 and 1 select different reserved backing pages through `el0_stack.c`.
-No physical-address definition is duplicated in the copy mechanism.
+| Workload | Private stack | Private data/BSS | Actual constants | Text/other |
+| --- | --- | --- | --- | --- |
+| DIAGNOSTIC | Read/write | Reject | Reject | Reject |
+| APPLICATION | Read/write | Read/write | Read only | Reject |
+
+Stack access retains `[0x800000000, 0x800001000)`. Application private data
+admits the complete `[0x800015000, 0x800016000)` capacity, including BSS
+and unused bytes initialised by admission. Addresses come from the existing
+layout/image definitions, not a separate copy-module layout.
+
+Constant reads use `application_image.constants.start..end`, the actual
+content extent. Page-rounded mapping padding and unused immutable capacity
+are rejected. Application and diagnostic executable text are deliberately
+unsupported buffers despite their readable hardware mappings. The privileged
+data template, guard/gaps, physical backing aliases, peer backing, kernel
+memory and Device addresses are never admitted.
+
+Common VAs identify regions, not owners. Context IDs select distinct static
+private backing through existing accessors. Shared constants come from the
+trusted image's const-qualified high pointer. The resolver stores readable
+backing separately from optional writable backing; constants never yield a
+writable pointer, and no const qualification is cast away. Direction,
+ownership, identity, region and complete-range checks precede buffer access.
 
 Admission requires a READY, YIELDED or suspended SYSCALL context, no active
 context or serial EL0 transition, valid kernel mappings, and the empty idle
@@ -32,9 +50,10 @@ TTBR0 root selected. EMPTY, RUNNING, EXITED and FAULTED are rejected, even
 though their physical backing remains reserved. An active transition
 rejects access to its peer as well as itself. The context owner checks its
 original space identity, root, stack VA and both private backing PAs.
-Application workloads also retain their trusted image association; their
-stack buffers use these same rules, without admitting additional regions. The memory
-module does not retain lifecycle snapshots or independent ownership flags.
+Application workloads retain their trusted image association. After the
+readiness check, a read-only context snapshot selects workload policy. The
+foreground, nonreentrant scope prevents intervening reset/reuse. The copy
+module retains no lifecycle snapshots or independent ownership flags.
 
 The MMU constructs and validates each private RW/XN stack mapping and the
 shared RO executable page, seals the table topology and owns activation
@@ -49,7 +68,7 @@ After admission, the resolver obtains the context's trusted higher-half
 backing alias and adds a bounded byte offset. It never dereferences the
 user VA, interprets it as a PA or kernel pointer, or activates a user root.
 TTBR0 and TTBR1 remain unchanged. No exception recovery, allocation,
-scheduler is involved. A [foreground system-call service](syscalls.md)
+or scheduler is involved. A [foreground system-call service](syscalls.md)
 may use this same API while it owns its request claim; SYSCALL remains
 quiescent and its original sealed backing remains owned. RUNNING and
 active transitions remain ineligible. [IPC transport](ipc.md) uses this
@@ -59,11 +78,15 @@ It validates both request and full reply capacity before endpoint dispatch.
 ## Range and copy contract
 
 The start must lie inside the region and length must be nonzero. Only
-then is `length <= exclusive_end - start` tested. This subtraction-based
-check rejects boundary crossings, wraparound and huge lengths, including
+then is `length <= exclusive_end - start` tested for that logical region.
+This subtraction-based check rejects boundary crossings, wraparound and huge
+lengths, including
 `SIZE_MAX`, without computing an overflowing end. Conversion to a backing
 offset happens only after the complete range and ownership are admitted.
 First/last bytes, exact pages and unaligned byte ranges are supported.
+Transfers cannot cross logical region boundaries, even if both regions
+would individually admit the requested direction. Constant reads cannot
+extend into mapped padding. There is no scatter/gather fallback.
 
 All other regions are rejected, including shared user code, own and peer
 physical aliases, kernel virtual/physical addresses, Device windows and
@@ -124,13 +147,42 @@ These are synthetic on-device results, separate from build validation or
 physical USB-MIDI delivery. See the
 [Pi acceptance commands](higher-half-testing.md#controlled-user-memory).
 
-## Application buffers
+## Application diagnostic coverage
 
-EL0 can read its shared executable page, but this API deliberately does
-not admit that page as a buffer. An IPC request sourced from read-only
-constants must first be copied into the caller's private writable page.
-Diagnostic buffers still use that single 4 KiB stack extent. Embedded
-application text/constants and private data are now hardware-mapped, but
-this API rejects all of them. Admitting additional regions requires an
-explicit memory-interface change;
-readable EL0 mappings alone do not establish user-copy admission.
+`usermem test` retains all diagnostic-workload cases and adds application
+READY, suspended SYSCALL (including a held service claim) and YIELDED
+transfers for both slots. It verifies restored data and zero BSS, full
+private capacity, distinct patterns at identical VAs, actual constants,
+first/last bytes, exact-end multi-byte transfers and guarded partial writes.
+Every rejection compares caller and peer stack/data pages, saved frames,
+lifecycle and roots; copy-from also checks the entire destination sentinel.
+The rejection matrix includes constant writes, both executable regions,
+constant padding, region/gap/guard crossings, physical/high aliases,
+privileged template/kernel/Device addresses, zero lengths and overflow.
+
+A separate pristine application is deliberately resumed into its existing
+sentinel BRK to establish FAULTED rejection. No overwritten stack is resumed.
+Reset/restart restores the template; reuse as DIAGNOSTIC scrubs the data
+page and loses application copy authority while the peer remains unchanged.
+The command starts only when both slots are EMPTY, owns every subsequent
+instance, releases only its own claims and cleans up its owned slots.
+
+The native `tests/user_memory_test.py` fixture exercises production copies
+and IPC with simulated MMU/traps, including invalid environments, identity,
+backing and lifecycle guard inputs. These are synthetic host results, not
+on-device transition/fault or physical memory evidence.
+
+## Application IPC buffers
+
+The existing IPC transport can read actual application constants or private
+data and publish replies into private data or stack. It uses this same API
+and retains full advertised-capacity validation before dispatch, complete
+request staging, overlap semantics and reply publication only on success.
+Diagnostic IPC clients remain stack-only. `ipc test` adds application-buffer
+transport cases under genuine application NOP service claims, with synthetic
+EL1 arguments; these do not claim application-originated IPC or resumed
+application reply consumption. See [IPC](ipc.md).
+
+No general address-space walker, dynamic registration, allocation, user VA
+pointer conversion or exception-based copy recovery is introduced. Runtime,
+console services and comprehensive C execution acceptance remain separate.

@@ -768,8 +768,8 @@ below have to run on the Pi; a successful host build is not their result.
    allocations. Application subsets are 176 code bytes, 16 constant bytes,
    8 template bytes, 8192 immutable backing bytes, 8192 private data bytes
    and the unchanged 8192 total private stack bytes for this workload.
-   The descriptor is 192 bytes. The image ends at PA `0x1f4000`, leaving
-   49152 bytes below 2 MiB; compare the reservation with `physmem`.
+   The descriptor is 192 bytes. The image ends at PA `0x1fa000`, leaving
+   24576 bytes below 2 MiB; compare the reservation with `physmem`.
 
 2. With both contexts EMPTY immediately after boot, run:
 
@@ -846,11 +846,12 @@ below have to run on the Pi; a successful host build is not their result.
    el0
    ```
 
-   Require each aggregate PASS and cleanup to EMPTY. User-memory tests now
-   explicitly reject all three newly mapped application buffer regions.
+   Require each aggregate PASS and cleanup to EMPTY. User-memory tests retain
+   diagnostic stack-only restrictions and also
+   exercise application constants, private data and stack copies.
    IPC integration must retain all six scenario PASS results, normal
    clients `31/31 verified`, `failures=0`, and `328/328 steps` with zero
-   aggregate failures. The new copy rejections do not change syscall/IPC
+   aggregate failures. The copy-policy extension does not change syscall/IPC
    validation order, capacities or error precedence.
 
 5. Check `usb devices`, `usb resources`, `uptime`, `irq`, `page` and `kmap`
@@ -876,9 +877,9 @@ Build and cold boot a fresh image as above, with the current payload still
 the linked image. The independent application is unchanged from the
 mapping-only build, but additional kernel code and diagnostic BSS move its
 physical backing; use current printed addresses, not an older image's PAs.
-For this image, code/data totals are 292264 and 1208348 bytes, linked use
-is 1500612 bytes, reservation is 1523712 bytes and overhead is 23100 bytes.
-The image ends at `0x1f4000`, with 49152 bytes below the 2 MiB limit.
+For this image, code/data totals are 300680 and 1224732 bytes, linked use
+is 1525412 bytes, reservation is 1548288 bytes and overhead is 22876 bytes.
+The image ends at `0x1fa000`, with 24576 bytes below the 2 MiB limit.
 
 With both contexts EMPTY, run:
 
@@ -904,7 +905,8 @@ Each new command automatically checks initial registers, trusted entry,
 private template/BSS/stack, root/backing identity, peer isolation, invalid
 IDs, diagnostic-API application-PC rejection, owned and FAULTED rejection,
 service-claim exclusion, no mutation on rejection, instance allocation,
-reset/restart, diagnostic/application reuse, stack-only copies and serial
+reset/restart, diagnostic/application reuse, workload-specific copies and
+serial
 ownership. It executes the selected C application to its real NOP trap,
 inspects a claimed request, and separately exercises production NOP dispatch
 through `syscall_resume()`. Each successful smoke path explicitly resets
@@ -987,3 +989,111 @@ mapping facts, not the reset slot's current workload.
 
 Pi acceptance for this image is pending until these commands are executed;
 build and synthetic-host results cannot substitute for them.
+
+## Application controlled copies and IPC buffers
+
+Cold boot the freshly built image using the embedded-mapping installation
+steps above. Record the image hash, boot memory report, `physmem`, `page`,
+`usb devices` and `usb resources`. Both slots must initially be EMPTY.
+The application payload remains 8200 bytes; the kernel reservation ends at
+`0x1fa000`, leaving 24576 bytes below the unchanged 2 MiB limit.
+
+Run this ordered sequence on the Pi:
+
+```text
+el0ctx status
+kmap
+kmap test
+svc
+el0
+el0ctx application test 0
+el0ctx status
+kmap
+el0ctx application test 1
+el0ctx status
+kmap
+usermem test
+el0ctx status
+kmap
+ipc test
+el0ctx status
+kmap
+syscall test
+ipc integration
+el0ctx status
+kmap
+usb devices
+usb resources
+page
+uptime
+irq
+```
+
+Require every aggregate PASS with zero failures. Both admission commands
+must retain their 82-check PASS results. After every aggregate, both slots
+must be EMPTY and `kmap` must verify idle TTBR0, unchanged TTBR1 and no
+privileged identity mappings. The cold-boot mapping check requires zero
+initial backing; later retained nonzero bytes after reset are permitted.
+Compare page/resource counts in equivalent USB states, not against old
+image addresses or different device inventories.
+
+No new command is needed for the additional buffers. `usermem test`
+automatically exercises both application slots in READY, SYSCALL with a
+real NOP claim, and YIELDED states. It checks actual constants, full private
+data/BSS and stack capacity, bytes and guards, first/last/exact-end ranges,
+constant padding/text/alias rejection, all-or-nothing failures, distinct
+private backing, peer preservation and application/diagnostic reuse.
+A fresh pristine instance is intentionally resumed into the existing
+sentinel BRK to verify FAULTED copy rejection; this is a contained negative
+case, separate from the admission smoke paths that reset before the BRK.
+Existing diagnostic workloads must still pass their stack-only cases.
+
+`ipc test` includes 42 additional application-buffer/diagnostic-restriction
+cases across both IDs (193 total transport cases for this payload). Require
+zero failures, correct staged overlapping data replies, no publication on
+endpoint error and no dispatch for invalid request/full reply-capacity
+ranges. This includes a capacity that crosses the private page end even
+though the prospective one-byte reply would fit. Both private pages,
+stacks, frames and lifecycle must remain unchanged on rejection.
+
+These transport cases establish a genuine application NOP syscall claim
+and supply synthetic IPC arguments from EL1 to the existing internal
+transport. They do not execute an application IPC syscall or resume the
+application to consume a reply. `ipc integration` retains actual EL0
+IPC_CALL execution by diagnostic clients: all six scenarios must PASS,
+normal clients must report `31/31 verified`, and the aggregate must report
+`328/328 steps` with zero failures. Build or native-fixture success does
+not establish any of these Pi outcomes.
+
+Next run the normal two-context and `fault`, `cross`, `alias` sequences in
+[embedded application mappings](#embedded-application-mappings), for both
+faulting IDs. Require result 42/five yields for the surviving peer,
+contained FAULTED results, refusal of faulted start/resume and zero
+mismatches. After recording each owned result, clean up explicitly:
+
+```text
+el0ctx reset 0
+el0ctx reset 1
+el0ctx status
+kmap
+```
+
+Do not discard unrelated suspended work to run a test. Aggregates refuse
+non-EMPTY slots; finish or explicitly reset your own workloads first.
+
+Keep foreground USB/MIDI service running between tests. Repeat `uptime`,
+`irq`, `usb devices`, `usb resources`, `page` and `kmap`; require responsive
+console, advancing time/counters, no controller/dispatch fault or orphan
+waiters and stable allocations in equivalent states. Repeat the
+[raw-MIDI bidirectional CC/SysEx procedure](testing.md#integrated-pi-check)
+using observed generation and port bindings. On the independent Linux peer
+use `amidi`, which does not require `/dev/snd/seq`. Capture and drain any
+older traffic separately. Require Pi-to-peer bytes
+`BF 66 2A F0 7D 66 2A F7`, then send
+`BF 66 2B F0 7D 66 2B F7` back and verify ordered CC/SysEx events through
+`midi port read 1` (substitute the actual input port). Queue acceptance
+alone is not physical delivery. Repeat the established ten-minute service
+and cold-boot checks above; record unobserved IRQ samples as unobserved.
+
+Hardware acceptance of these additional copy/transport cases remains
+pending until this procedure has been executed on the physical Pi.

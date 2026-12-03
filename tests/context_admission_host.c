@@ -16,17 +16,30 @@ __asm__(".global __el0_text_start, __el0_text_end\n"
         ".global el0_context_program, el0_context_program_end\n"
         ".set el0_context_program, diagnostic_page\n"
         ".set el0_context_program_end, diagnostic_page+256\n"
+        ".global el0_context_fault_program, el0_context_stack_fault_program\n"
+        ".set el0_context_fault_program, diagnostic_page+32\n"
+        ".set el0_context_stack_fault_program, diagnostic_page+64\n"
+        ".global ipc_diag_trap\n"
+        ".set ipc_diag_trap, diagnostic_page+768\n"
         ".global syscall_diag_exit_resume, ipc_client_exit_resume\n"
         ".set syscall_diag_exit_resume, diagnostic_page+512\n"
         ".set ipc_client_exit_resume, diagnostic_page+516\n");
 
 static unsigned char stacks[2][4096], data_pages[2][4096], code[4096];
 static const unsigned char template[] = {0x12, 0x34, 0x56};
+static const unsigned char immutable[] = {
+  0x61, 0, 0x73, 0x84, 0x95, 0xa6, 0xb7, 0xc8,
+  0xd9, 0xea, 0xfb, 0x1c, 0x2d, 0x3e, 0x4f, 0x50
+};
 const application_image_t application_image = {
   .entry = EL0_APP_TEXT_VA,
   .text = {.start = EL0_APP_TEXT_VA, .end = EL0_APP_TEXT_VA + 64,
     .mapping_end = EL0_APP_TEXT_VA + 4096, .capacity_end = EL0_APP_TEXT_TOP,
     .backing = code},
+  .constants = {.start = EL0_APP_RODATA_VA,
+    .end = EL0_APP_RODATA_VA + sizeof(immutable),
+    .mapping_end = EL0_APP_RODATA_TOP, .capacity_end = EL0_APP_RODATA_TOP,
+    .backing = immutable},
   .data_start = EL0_APP_DATA_VA + 16, .data_size = sizeof(template),
   .data_offset = 8192, .data_template = template, .payload_size = 8195,
   .bss = {EL0_APP_DATA_VA + 24, EL0_APP_DATA_VA + 32},
@@ -41,7 +54,6 @@ static mmu_address_space_t spaces[2] = {
 static paddr_t current_root = 0x1000;
 static bool environment = true, serial_active, image_valid = true;
 static bool bad_backing;
-static unsigned int next_id;
 static uint64_t trap_esr = 0x56000000, trap_pc;
 static bool bad_pa, bad_uxn, bad_pxn, bad_ap;
 
@@ -68,11 +80,12 @@ paddr_t application_data_physical(unsigned int id) {
 }
 bool kernel_pointer_physical(const void *p, size_t size, paddr_t *pa) {
   const void *bases[] = {stacks[0], stacks[1], data_pages[0], data_pages[1],
-                         code, template};
-  const size_t lengths[] = {4096, 4096, 4096, 4096, 4096, sizeof(template)};
+                         code, template, immutable};
+  const size_t lengths[] = {4096, 4096, 4096, 4096, 4096,
+                            sizeof(template), sizeof(immutable)};
   const paddr_t physical[] = {0x100000, 0x101000, 0x102000, 0x103000,
-                              0x110000, 0x112000};
-  for (unsigned int i = 0; i < 6; i++) {
+                              0x110000, 0x112000, 0x113000};
+  for (unsigned int i = 0; i < 7; i++) {
     uintptr_t offset = (uintptr_t)p - (uintptr_t)bases[i];
     if (offset < lengths[i] && size && size <= lengths[i] - offset) {
       *pa = physical[i] + offset;
@@ -117,20 +130,29 @@ void exception_panic(uint64_t a, uint64_t b, uint64_t c, uint64_t d,
   (void)a; (void)b; (void)c; (void)d; (void)e;
   abort();
 }
+#ifndef TEST_REAL_IPC
 bool ipc_call(unsigned int id, const uint64_t arguments[6], ipc_result_t *r) {
   (void)id; (void)arguments; (void)r;
   abort(); // The fixture executes only NOP dispatch.
 }
+#endif
 uint64_t el0_context_switch(void) {
   exception_frame_t kernel = {.spsr = 0x3c5};
   exception_frame_t *user = el0_context_enter(&kernel);
   exception_frame_t event = *user;
   event.vector = 8;
   event.esr = trap_esr;
-  event.elr = trap_pc ? trap_pc : application_image.entry + 8;
-  event.x[8] = SYSCALL_NOP;
-  memset(event.x, 0, 6 * sizeof(event.x[0]));
-  assert(active == &contexts[next_id]);
+  if (active->info.workload == EL0_WORKLOAD_APPLICATION &&
+      user->elr == application_image.entry + 8 && trap_esr == 0x56000000)
+    event.esr = 0xf2000000; // Synthetic sentinel BRK on an explicit re-entry.
+  event.elr = trap_pc ? trap_pc :
+      active->info.workload == EL0_WORKLOAD_APPLICATION ?
+      application_image.entry + 8 : user->elr + 4;
+  if (active->info.workload == EL0_WORKLOAD_APPLICATION) {
+    event.x[8] = SYSCALL_NOP;
+    memset(event.x, 0, 6 * sizeof(event.x[0]));
+  }
+  assert(active == &contexts[current_root == spaces[0].root_physical ? 0 : 1]);
   assert(el0_context_handle_exception(&event));
   return 0;
 }
@@ -170,7 +192,6 @@ static void initialised(unsigned int id) {
 
 int main(void) {
   for (unsigned int id = 0; id < 2; id++) {
-    next_id = id;
     memset(stacks, 0xa5, sizeof(stacks));
     memset(data_pages, 0x5a, sizeof(data_pages));
     capture();
@@ -246,7 +267,7 @@ int main(void) {
     contexts[id].info.physical_data = owned_data;
     unsigned char byte;
     assert(user_memory_copy_from(id, &byte, EL0_STACK_VA, 1) && byte == 0);
-    assert(!user_memory_validate(id, EL0_APP_DATA_VA, 1, USER_MEMORY_READ));
+    assert(user_memory_validate(id, EL0_APP_DATA_VA, 1, USER_MEMORY_READ));
     assert(syscall_resume(id));
     assert(contexts[id].info.state == EL0_CONTEXT_YIELDED);
     assert(!contexts[id].saved.x[0] && !contexts[id].saved.x[1]);
@@ -308,4 +329,5 @@ int main(void) {
   assert(!kernel_user_instruction_valid(&spaces[0], EL0_APP_TEXT_VA + 1, &pa));
   printf("PASS: %u transactional checks; both IDs, synthetic traps/dispatch, "
          "workload policy, ownership, padding and reuse\n", checks);
+  return 0;
 }

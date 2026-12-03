@@ -174,6 +174,35 @@ source-inspected only, with no exception-handler test hook. Build results,
 target synthetic results and physical USB-MIDI delivery remain separate.
 See [exact Pi commands](higher-half-testing.md#ipc-transport).
 
+## Application buffer transport cases
+
+`ipc test` also admits both contexts through production application
+admission and executes a genuine NOP to establish its caller's suspended
+syscall and foreground claim. It then invokes the same internal checked
+transport with synthetic EL1 IPC arguments, production echo and the existing
+private failure fixture. It never edits saved frames to fabricate ownership,
+never resumes an overwritten stack and completes/releases its own claim.
+The independent application payload remains unchanged.
+
+For both IDs, cases cover constants-to-data/stack replies, data requests,
+forward/backward/exact overlaps and failure after staged reply writes.
+Whole-page caller/peer data and stack models verify exact reply bytes,
+unchanged guards/unused capacity and original staged-request semantics.
+Full saved-frame and lifecycle comparisons check peer and claim preservation.
+Invalid requests/replies cover both executable regions, constant padding,
+writable/stack ends and physical aliases. In particular, capacity two at a
+region's last byte rejects before dispatch even when the prospective echo
+reply is only one byte. Per-transfer invocation counts must be zero for
+these EFAULT cases. Diagnostic requests from application constants/data
+still reject. Existing size, admission, precedence and malformed-handler
+cases remain intact.
+
+These are application-owned kernel-side transport checks. Their captured
+application operation is NOP; IPC arguments come from the test, not an
+EL0-originated IPC call. They do not prove resumed application reply
+consumption. The resumed integration clients below retain their existing
+actual EL0-originated IPC coverage through diagnostic stack buffers.
+
 ## Resumed EL0 clients
 
 `ipc integration` separately exercises request generation, actual resumed

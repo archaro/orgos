@@ -270,7 +270,7 @@ OrgOS provides the following working infrastructure:
 - Recoverable diagnostic traps and owned EL0 fault containment.
 - Two static cooperative EL0 contexts with independent user-only TTBR0
   roots, a shared read-only code page and isolated stack backing.
-- Controlled private-stack copies and an EL0 system-call ABI with NOP and
+- Workload-specific controlled copies and an EL0 system-call ABI with NOP and
   trusted caller identification, plus IPC_CALL, dispatched in foreground EL1.
 - Bounded copied IPC to static kernel-owned EL1 endpoints, with a
   diagnostic echo operation and explicit sender admission.

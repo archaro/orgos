@@ -224,10 +224,12 @@ void application_admission_test(unsigned int id) {
       user_memory_copy_from(id, &byte, EL0_STACK_VA, 1) && byte == 0 &&
       !user_memory_validate(id, application_image.text.start, 1,
                             USER_MEMORY_READ) &&
+      user_memory_validate(id, application_image.constants.start, 1,
+                           USER_MEMORY_READ) &&
       !user_memory_validate(id, application_image.constants.start, 1,
-                            USER_MEMORY_READ) &&
-      !user_memory_validate(id, EL0_APP_DATA_VA, 1, USER_MEMORY_READ), id,
-      "application copies remain stack-only");
+                            USER_MEMORY_WRITE) &&
+      user_memory_validate(id, EL0_APP_DATA_VA, 1, USER_MEMORY_WRITE), id,
+      "application copy policy and executable rejection");
   if (!el0_context_resume(id)) {
     check(false, id, "raw production entry");
     goto cleanup;

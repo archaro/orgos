@@ -193,8 +193,9 @@ are diagnostic policy, not a permanent user scheduling or lifecycle ABI.
 The diagnostic-frame API admits only the diagnostic executable page.
 Image-aware application admission separately selects its trusted entry.
 Workload identity and image/backing association persist across suspension
-and are cleared by reset. Controlled copies remain stack-only. There is no
-userspace heap. See
+and are cleared by reset. Controlled copies are workload-specific: diagnostics
+remain stack-only; applications additionally admit private data and
+read-only constant content. There is no userspace heap. See
 [EL0 placement constraints][placement].
 Independent execution, memory, syscall and transport diagnostics must
 remain usable alongside application work.

@@ -68,10 +68,12 @@ an unadmitted legacy SVC follows ordinary owned fault containment.
 This is software admission policy. Both executable regions remain mapped
 in each root, so identity is not hardware isolation between those regions.
 
-Controlled copies still admit only the stack, including for applications
-in READY, YIELDED or suspended SYSCALL with valid ownership and idle TTBR0.
-Application text, constants, data/BSS and template addresses remain rejected
-as buffers. IPC/syscall handlers continue to use the same copy API.
+Controlled copies retain READY/YIELDED/SYSCALL ownership and idle TTBR0
+requirements. Applications admit their stack and full private writable
+capacity in both directions, plus actual constant content for reads only.
+Diagnostics remain stack-only; text, padding and template aliases reject.
+See [controlled memory](user-memory.md). IPC/syscall handlers continue to use
+the same copy API.
 
 IRQ verification recognises the diagnostic page or actual application
 executable content, excluding application page padding/capacity. It checks
@@ -101,8 +103,9 @@ EMPTY peer; it is admitted again for the production-dispatch smoke.
 Coverage includes deterministic initial state, exact template restoration,
 zero BSS/unused capacity/stack, invalid IDs, diagnostic-API application-PC
 rejection, owned/FAULTED admission rejection, service-claim exclusion,
-stack-only copies, serial ownership, reset/restart, application-to-diagnostic
-reuse and direct EXITED-diagnostic-to-application reuse. Rejected operations
+workload-specific copies, serial ownership, reset/restart,
+application-to-diagnostic reuse and direct EXITED-diagnostic-to-application
+reuse. Rejected operations
 compare complete frame/info and both private pages for both contexts.
 
 The diagnostic first captures a real NOP using raw resume, inspects its
@@ -125,6 +128,5 @@ execution; that requires running the commands on the Pi.
 
 The application can now run through trusted admission, but there is no
 reusable userspace runtime, normal termination, scheduler or console service.
-The comprehensive C acceptance workload and additional copy regions remain
-separate work. Kernel mechanism code does not inspect application C symbols
-or calculation results.
+The comprehensive C acceptance workload remains separate work. Kernel
+mechanism code does not inspect application C symbols or calculation results.

@@ -59,10 +59,12 @@ high kernel alias remains privileged. Code writes and stack execution
 produce permission faults. Arbitrary faults are not recoverable.
 
 Trusted foreground code uses [controlled user-memory copies](user-memory.md)
-for READY/YIELDED/SYSCALL stack buffers. Context identity selects high backing
-alias after complete range validation; no user-root activation or user-VA
-dereference is required. Other buffer regions and inactive contexts are
-rejected even when their backing is still reserved.
+for READY/YIELDED/SYSCALL contexts. Diagnostic workloads admit only stack
+buffers. Application workloads also admit private data/BSS in both
+directions and actual constants for reads; executable text and immutable
+padding remain rejected. Context identity selects high backing after full
+single-region validation; no user-root activation or user-VA dereference
+is required. Inactive contexts remain rejected despite reserved backing.
 
 [Copied IPC](ipc.md) validates both buffers under that foreground ownership
 contract and stages the complete request before dispatch to an EL1 endpoint.

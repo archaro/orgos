@@ -6,6 +6,9 @@
 #include "kernel_address.h"
 #include "string.h"
 #include "user_memory.h"
+#include "application_image.h"
+#include "syscall.h"
+#include "syscall_abi.h"
 
 extern char __el0_text_start[];
 
@@ -14,6 +17,7 @@ extern char __el0_text_start[];
 // Fixed test storage, never the small foreground stack. Snapshots are test
 // oracles only; the public memory mechanism owns no duplicate lifecycle.
 static unsigned char expected[EL0_CONTEXT_COUNT][PAGE_BYTES];
+static unsigned char expected_data[EL0_CONTEXT_COUNT][PAGE_BYTES];
 static unsigned char observed[PAGE_BYTES + 16U];
 static el0_context_info_t saved_info[EL0_CONTEXT_COUNT];
 static exception_frame_t saved_frame[EL0_CONTEXT_COUNT];
@@ -50,6 +54,7 @@ static void snapshot(void) {
     el0_context_get_info(id, &saved_info[id]);
     el0_context_get_frame(id, &saved_frame[id]);
     memcpy(expected[id], el0_stack_backing(id), PAGE_BYTES);
+    memcpy(expected_data[id], application_data_backing(id), PAGE_BYTES);
   }
 }
 
@@ -67,6 +72,8 @@ static void unchanged(void) {
     // Known test-owned storage, also checks inaccessible lifecycle states.
     check(memcmp(expected[id], el0_stack_backing(id), PAGE_BYTES) == 0,
         "both backing pages preserved", id);
+    check(memcmp(expected_data[id], application_data_backing(id),
+        PAGE_BYTES) == 0, "both private data pages preserved", id);
   }
   roots_unchanged();
 }
@@ -164,9 +171,9 @@ static void positive(void) {
         "read whole page", id);
     check(memcmp(observed, expected[id], PAGE_BYTES) == 0 &&
         filled(observed + PAGE_BYTES, 16, 0xa7), "whole page/guard", id);
-    const size_t offsets[] = {0, PAGE_BYTES - 1, 3};
-    const size_t lengths[] = {1, 1, 13};
-    for (unsigned int n = 0; n < 3; n++) {
+    const size_t offsets[] = {0, PAGE_BYTES - 1, 3, PAGE_BYTES - 13};
+    const size_t lengths[] = {1, 1, 13, 13};
+    for (unsigned int n = 0; n < 4; n++) {
       size_t offset = offsets[n], length = lengths[n];
       memset(observed, 0xa7, sizeof(observed));
       check(user_memory_validate(id, EL0_STACK_VA + offset, length,
@@ -196,6 +203,11 @@ static void positive(void) {
 static bool reset_all(void) {
   bool ok = true;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    // The command starts only with both slots EMPTY and owns every
+    // subsequent instance/claim in this synchronous diagnostic scope.
+    if (el0_context_syscall_owned(id))
+      check(el0_context_syscall_complete(id, SYSCALL_EINVAL, 0),
+          "release test-owned claim", id);
     bool reset = el0_context_reset(id);
     check(reset, "reset owned context", id);
     if (!reset)
@@ -239,8 +251,203 @@ static bool prepare(el0_context_state_t state) {
 
 static void inactive(void) {
   snapshot();
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     reject(id, EL0_STACK_VA, PAGE_BYTES, "inactive lifecycle");
+    reject(id, EL0_APP_DATA_VA, 1, "inactive data");
+    reject(id, application_image.constants.start, 1, "inactive constants");
+  }
+}
+
+static bool prepare_application(el0_context_state_t state) {
+  if (!reset_all())
+    return false;
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    bool ok = el0_context_start_application(id);
+    check(ok, "admit test-owned application", id);
+    if (!ok)
+      return false;
+    if (state != EL0_CONTEXT_READY) {
+      ok = el0_context_resume(id);
+      if (ok && state != EL0_CONTEXT_SYSCALL)
+        ok = syscall_service(id);
+      if (ok && state == EL0_CONTEXT_FAULTED)
+        ok = el0_context_resume(id); // Deliberate sentinel BRK negative case.
+      check(ok, "establish application lifecycle through real traps", id);
+    }
+    el0_context_info_t info;
+    ok &= el0_context_get_info(id, &info) && info.state == state &&
+        info.workload == EL0_WORKLOAD_APPLICATION;
+    check(ok, "application state and identity", id);
+    if (!ok)
+      return false;
+  }
+  return true;
+}
+
+static void application_positive(void) {
+  positive(); // Existing full-stack and guarded partial transfers.
+  snapshot();
+  const application_image_t *a = &application_image;
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    for (size_t i = 0; i < PAGE_BYTES; i++)
+      expected_data[id][i] = (unsigned char)(0x27U + id * 71U + i * 13U);
+    check(user_memory_copy_to(id, a->writable.start, expected_data[id],
+        PAGE_BYTES), "write complete private data/BSS/unused capacity", id);
+    unchanged(); // Includes the peer before its different pattern is set.
+    check(user_memory_copy_from(id, observed, a->writable.start, PAGE_BYTES) &&
+        memcmp(observed, expected_data[id], PAGE_BYTES) == 0,
+        "same VA resolves to distinct private data bytes", id);
+    const size_t offsets[] = {0, PAGE_BYTES - 1, PAGE_BYTES - 13};
+    const size_t lengths[] = {1, 1, 13};
+    for (unsigned int n = 0; n < 3; n++) {
+      size_t offset = offsets[n], length = lengths[n];
+      memset(observed, 0xa7, sizeof(observed));
+      check(user_memory_copy_from(id, observed + 7,
+          a->writable.start + offset, length) &&
+          memcmp(observed + 7, expected_data[id] + offset, length) == 0 &&
+          filled(observed, 7, 0xa7) &&
+          filled(observed + 7 + length, sizeof(observed) - 7 - length, 0xa7),
+          "data first/last byte and exact-end multi-byte read", id);
+      memset(observed, 0xb3U + id, length);
+      check(user_memory_copy_to(id, a->writable.start + offset, observed,
+          length), "partial data write", id);
+      memset(expected_data[id] + offset, 0xb3U + id, length);
+      unchanged();
+    }
+    size_t size = (size_t)(a->constants.end - a->constants.start);
+    const size_t constant_lengths[] = {size, 1, 1};
+    const size_t constant_offsets[] = {0, 0, size - 1};
+    for (unsigned int n = 0; n < 3; n++) {
+      memset(observed, 0xa7, sizeof(observed));
+      check(user_memory_copy_from(id, observed + 7,
+          a->constants.start + constant_offsets[n], constant_lengths[n]) &&
+          memcmp(observed + 7, a->constants.backing + constant_offsets[n],
+                 constant_lengths[n]) == 0 && filled(observed, 7, 0xa7) &&
+          filled(observed + 7 + constant_lengths[n],
+                 sizeof(observed) - 7 - constant_lengths[n], 0xa7),
+          "actual constants, first/last byte and exact-end read", id);
+    }
+    snapshot();
+    memset(observed, 0xc7, sizeof(observed));
+    check(!user_memory_validate(id, a->constants.start, size,
+                               USER_MEMORY_WRITE) &&
+          !user_memory_copy_to(id, a->constants.start, observed, size),
+          "constant writes rejected", id);
+    unchanged();
+  }
+}
+
+static void application_negative(void) {
+  const application_image_t *a = &application_image;
+  snapshot();
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    const struct { vaddr_t va; size_t size; const char *name; } cases[] = {
+      {a->text.start, 1, "application text"},
+      {EL0_APP_TEXT_TOP - 4, 4, "unused executable capacity"},
+      {(uintptr_t)__el0_text_start, 1, "diagnostic text"},
+      {a->constants.end - 1, 2, "constants into padding"},
+      {a->constants.end, 1, "entirely constant padding"},
+      {a->constants.mapping_end - 1, 1, "last mapped padding byte"},
+      {a->constants.start,
+       (size_t)(a->writable.start - a->constants.start + 1),
+       "cross-region constants to private data"},
+      {a->writable.end - 1, 2, "data end crossing"},
+      {a->writable.end, 1, "data exclusive end"},
+      {EL0_STACK_TOP - 1, 2, "stack end crossing"},
+      {EL0_STACK_VA - 1, 2, "guard into stack"},
+      {EL0_STACK_GUARD_VA, 1, "stack guard"},
+      {EL0_STACK_TOP, 1, "unmapped separation"},
+      {(uintptr_t)a->data_template, 1, "privileged data template"},
+      {application_data_physical(id), 1, "own data physical alias"},
+      {application_data_physical(1U - id), 1, "peer data physical alias"},
+      {el0_stack_physical(id), 1, "own stack physical alias"},
+      {el0_stack_physical(1U - id), 1, "peer stack physical alias"},
+      {(uintptr_t)application_data_backing(1U - id), 1, "peer high alias"},
+      {KERNEL_BASE, 1, "privileged kernel VA"},
+      {0x80000, 1, "privileged kernel PA"},
+      {0xfe000000, 1, "Device PA"},
+      {KERNEL_BASE + 0xfe000000, 1, "Device VA"},
+      {0x600000000, 1, "PCIe Device"},
+      {UINT64_MAX - 3, 8, "wrapping address"},
+      {a->writable.start, 0, "zero length"}
+    };
+    for (unsigned int n = 0; n < sizeof(cases) / sizeof(cases[0]); n++)
+      reject(id, cases[n].va, cases[n].size, cases[n].name);
+    check(!user_memory_validate(id, a->writable.start, SIZE_MAX,
+                               USER_MEMORY_READ) &&
+          !user_memory_validate(id, a->constants.start, SIZE_MAX,
+                               USER_MEMORY_READ), "huge length", id);
+    check(!user_memory_validate(id, a->writable.start, 1,
+        (user_memory_access_t)2), "invalid direction", id);
+    unchanged();
+  }
+  reject(EL0_CONTEXT_COUNT, a->writable.start, 1, "invalid application ID");
+}
+
+static void application_tests(void) {
+  phase = "application READY";
+  if (!prepare_application(EL0_CONTEXT_READY))
+    return;
+  const application_image_t *a = &application_image;
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    check(user_memory_copy_from(id, observed, a->data_start, a->data_size) &&
+        memcmp(observed, a->data_template, a->data_size) == 0,
+        "read restored initialised data", id);
+    size_t bss_size = (size_t)(a->bss.end - a->bss.start);
+    check(user_memory_copy_from(id, observed, a->bss.start, bss_size) &&
+        filled(observed, bss_size, 0), "read zero-initialised BSS", id);
+  }
+  application_positive(); application_negative();
+  // Fresh pristine stacks before execution. No overwritten stack is resumed.
+  phase = "application SYSCALL";
+  if (!prepare_application(EL0_CONTEXT_SYSCALL))
+    return;
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    el0_syscall_request_t call;
+    bool claimed = el0_context_syscall_begin(id, &call);
+    check(claimed, "claim genuine application NOP", id);
+    if (claimed) {
+      application_positive(); application_negative();
+      check(el0_context_syscall_complete(id, 0, 0), "finish owned NOP", id);
+    }
+  }
+  phase = "application YIELDED";
+  application_positive(); application_negative();
+  phase = "application FAULTED";
+  if (!prepare_application(EL0_CONTEXT_FAULTED))
+    return;
+  inactive();
+  // Reuse a single slot with the peer READY; compare all peer evidence.
+  phase = "application reuse";
+  if (!prepare_application(EL0_CONTEXT_READY))
+    return;
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    snapshot();
+    check(el0_context_reset(id) &&
+        el0_context_diag_start(id, EL0_CONTEXT_DIAG_NORMAL),
+        "application-to-diagnostic reuse", id);
+    check(filled(application_data_backing(id), PAGE_BYTES, 0),
+        "diagnostic reuse scrubs application data", id);
+    el0_context_get_info(id, &saved_info[id]);
+    el0_context_get_frame(id, &saved_frame[id]);
+    memcpy(expected[id], el0_stack_backing(id), PAGE_BYTES);
+    memset(expected_data[id], 0, PAGE_BYTES);
+    unchanged(); // Refresh owner only; compare untouched peer snapshot.
+    reject(id, a->constants.start, 1, "diagnostic loses constants authority");
+    reject(id, a->writable.start, 1, "diagnostic loses data authority");
+    check(el0_context_reset(id) && el0_context_start_application(id),
+        "application reuse restores copy authority", id);
+    el0_context_get_info(id, &saved_info[id]);
+    el0_context_get_frame(id, &saved_frame[id]);
+    memset(expected[id], 0, PAGE_BYTES);
+    memset(expected_data[id], 0, PAGE_BYTES);
+    memcpy(expected_data[id] + (a->data_start - a->writable.start),
+           a->data_template, a->data_size);
+    check(user_memory_copy_from(id, observed, a->writable.start, PAGE_BYTES) &&
+        memcmp(observed, expected_data[id], PAGE_BYTES) == 0,
+        "application reuse restores template and zero unused capacity", id);
+    unchanged();
+  }
 }
 
 // A generic workload must never inherit a calculation diagnostic verdict,
@@ -336,6 +543,7 @@ static void run_test(void) {
   phase = "diagnostic identity";
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
     diagnostic_identity(id);
+  application_tests();
 cleanup:
   phase = "cleanup";
   reset_all();

@@ -10,12 +10,14 @@
 #include "syscall.h"
 #include "syscall_abi.h"
 #include "user_memory.h"
+#include "application_image.h"
 
 extern const char ipc_diag_trap[], ipc_diag_after[], __el0_text_start[];
 extern const char syscall_diag_bad_fault[];
 
 // Fixed test-owned page models, never automatic 4 KiB buffers on EL1 SP.
 static unsigned char model[EL0_CONTEXT_COUNT][4096], observed[4096];
+static unsigned char application_model[EL0_CONTEXT_COUNT][4096];
 static unsigned char payload[IPC_MAX_REQUEST];
 static unsigned int checks, failures, cases_run, fixture_calls, fixture_sender;
 static bool staging_clean, nested_rejected;
@@ -413,6 +415,176 @@ static void ownership(void) {
       SYSCALL_ROUTE, IPC_INVARIANT_NONE);
 }
 
+// A genuine APPLICATION NOP establishes the existing service claim. Only
+// test arguments are synthetic: no saved frame or ownership is fabricated.
+static bool prepare_application(unsigned int caller, const uint64_t args[6],
+    bool diagnostic) {
+  if (!reset())
+    return false;
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    bool ok = diagnostic ? start(id, args, ipc_diag_trap) :
+        el0_context_start_application(id);
+    check(ok, "admit application-buffer test instance", id);
+    if (!ok)
+      return false;
+  }
+  if (!el0_context_resume(caller)) {
+    check(false, "genuine application NOP suspension", caller);
+    return false;
+  }
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    for (size_t i = 0; i < sizeof(model[id]); i++) {
+      model[id][i] = (unsigned char)(0x37U + id * 71U + i * 17U);
+      application_model[id][i] = (unsigned char)(0x59U + id * 83U + i * 13U);
+    }
+    check(user_memory_copy_to(id, EL0_STACK_VA, model[id], sizeof(model[id])),
+        "seed application test stack", id);
+    if (diagnostic) {
+      // A diagnostic cannot seed/read data through controlled copies.
+      memcpy(application_model[id], application_data_backing(id),
+             sizeof(application_model[id]));
+    } else {
+      check(user_memory_copy_to(id, application_image.writable.start,
+          application_model[id], sizeof(application_model[id])),
+          "seed distinct application data through copy API", id);
+    }
+  }
+  return true; // These overwritten stacks are never resumed.
+}
+
+static const unsigned char *application_source(unsigned int id, vaddr_t va) {
+  if (va >= application_image.constants.start &&
+      va < application_image.constants.end)
+    return application_image.constants.backing +
+        (size_t)(va - application_image.constants.start);
+  if (va >= application_image.writable.start &&
+      va < application_image.writable.end)
+    return application_model[id] + (size_t)(va - application_image.writable.start);
+  return model[id] + (size_t)(va - EL0_STACK_VA);
+}
+
+static void application_case(const char *name, unsigned int caller,
+    vaddr_t request, size_t length, vaddr_t reply, size_t capacity,
+    int64_t status, unsigned int invocations, bool failing_fixture,
+    bool diagnostic) {
+  case_name = name;
+  cases_run++;
+  uint64_t args[] = {IPC_ENDPOINT_ECHO,
+      failing_fixture ? ERROR_AFTER_WRITE : IPC_ECHO,
+      request, length, reply, capacity};
+  if (!prepare_application(caller, args, diagnostic))
+    return;
+  el0_context_info_t saved[EL0_CONTEXT_COUNT];
+  exception_frame_t frame, peer;
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
+    el0_context_get_info(id, &saved[id]);
+  el0_context_get_frame(caller, &frame);
+  el0_context_get_frame(1U - caller, &peer);
+  el0_syscall_request_t call;
+  bool claimed = el0_context_syscall_begin(caller, &call);
+  check(claimed, "claim genuine suspended context", caller);
+  if (!claimed)
+    return;
+  check(call.operation == (diagnostic ? SYSCALL_IPC_CALL : SYSCALL_NOP),
+        "actual captured operation; synthetic IPC arguments follow", caller);
+  if (status == SYSCALL_OK && length) {
+    // Independent oracle stages the original complete request before
+    // changing its overlapping expected reply destination.
+    memcpy(payload, application_source(caller, request), length);
+    unsigned char *destination = reply >= application_image.writable.start &&
+        reply < application_image.writable.end ?
+        application_model[caller] +
+            (size_t)(reply - application_image.writable.start) :
+        model[caller] + (size_t)(reply - EL0_STACK_VA);
+    memcpy(destination, payload, length);
+  }
+  fixture_calls = 0;
+  staging_clean = true;
+  ipc_outcome_t outcome;
+  bool transferred = ipc_transfer(caller, args,
+      failing_fixture ? fixtures : ipc_endpoints,
+      failing_fixture ? 1 : ipc_endpoint_count, &outcome);
+  check(transferred && outcome.invariant == IPC_INVARIANT_NONE &&
+        outcome.result.status == status &&
+        outcome.result.length == (status == SYSCALL_OK ? length : 0) &&
+        outcome.invocations == invocations,
+        "application-buffer status, length and exact dispatch count", caller);
+  if (failing_fixture)
+    check(fixture_calls == invocations && fixture_sender == caller &&
+          staging_clean,
+          "handler failure publishes no staged reply", caller);
+  pages();
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    if (diagnostic) {
+      check(memcmp(application_model[id], application_data_backing(id),
+          sizeof(observed)) == 0, "diagnostic data oracle unchanged", id);
+    } else {
+      check(user_memory_copy_from(id, observed, application_image.writable.start,
+          sizeof(observed)) && memcmp(observed, application_model[id],
+          sizeof(observed)) == 0, "whole data/guards/peer exact", id);
+    }
+    el0_context_info_t now;
+    el0_context_get_info(id, &now);
+    check(el0_diag_same_context(&saved[id], &now),
+          "transport does not mutate lifecycle/identity", id);
+  }
+  exception_frame_t after;
+  el0_context_get_frame(1U - caller, &after);
+  check(memcmp(&peer, &after, sizeof(peer)) == 0, "peer frame intact", caller);
+  el0_context_get_frame(caller, &after);
+  check(memcmp(&frame, &after, sizeof(frame)) == 0,
+        "transport leaves pending frame intact", caller);
+  check(el0_context_syscall_complete(caller,
+      transferred ? outcome.result.status : SYSCALL_EINVAL,
+      transferred ? outcome.result.length : 0), "finish test-owned claim",
+      caller);
+  idle();
+}
+
+static void application_buffers(unsigned int id) {
+  const application_image_t *a = &application_image;
+  vaddr_t data = a->writable.start, stack = EL0_STACK_VA;
+  size_t constants = (size_t)(a->constants.end - a->constants.start);
+  if (constants > IPC_MAX_REQUEST)
+    constants = IPC_MAX_REQUEST;
+  application_case("constants to data", id, a->constants.start, constants,
+      data + 128, IPC_MAX_REPLY, SYSCALL_OK, 1, false, false);
+  application_case("constants to stack", id, a->constants.start, constants,
+      stack + 128, IPC_MAX_REPLY, SYSCALL_OK, 1, false, false);
+  application_case("data to stack", id, data + 17, 37,
+      stack + 128, 64, SYSCALL_OK, 1, false, false);
+  application_case("data overlap forwards", id, data + 17, 37,
+      data + 22, 64, SYSCALL_OK, 1, false, false);
+  application_case("data overlap backwards", id, data + 22, 37,
+      data + 17, 64, SYSCALL_OK, 1, false, false);
+  application_case("data exact overlap", id, data + 17, 37,
+      data + 17, 37, SYSCALL_OK, 1, false, false);
+  application_case("application endpoint failure", id, data + 17, 13,
+      data + 128, 32, SYSCALL_EINVAL, 1, true, false);
+  const struct { vaddr_t request, reply; size_t length, capacity; } bad[] = {
+    {data, a->constants.start, 1, 1},
+    {data, a->text.start, 1, 1},
+    {a->text.start, data, 1, 1},
+    {(uintptr_t)__el0_text_start, data, 1, 1},
+    {a->constants.end - 1, data, 2, 2},
+    {a->constants.end, data, 1, 1},
+    {a->writable.end - 1, data, 2, 2},
+    {data, a->writable.end - 1, 1, 2}, // Actual reply fits; capacity does not.
+    {data, EL0_STACK_TOP - 1, 1, 2},
+    {application_data_physical(id), data, 1, 1},
+    {data, application_data_physical(1U - id), 1, 1},
+    {el0_stack_physical(1U - id), data, 1, 1}
+  };
+  for (unsigned int n = 0; n < sizeof(bad) / sizeof(bad[0]); n++)
+    application_case("application invalid extent", id,
+        bad[n].request, bad[n].length, bad[n].reply, bad[n].capacity,
+        SYSCALL_EFAULT, 0, false, false);
+  application_case("diagnostic constants request", id, a->constants.start, 1,
+      stack, 1, SYSCALL_EFAULT, 0, false, true);
+  application_case("diagnostic data request", id, data, 1,
+      stack, 1, SYSCALL_EFAULT, 0, false, true);
+}
+
 void cmd_ipc(const char *args) {
   if (console_arg_command(&args, "integration")) {
     ipc_client_integration();
@@ -441,6 +613,8 @@ void cmd_ipc(const char *args) {
     confidentiality(id);
   }
   ownership();
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
+    application_buffers(id);
   case_name = "cleanup";
   idle();
   if (mmu_current_root() != kernel->root_physical)
@@ -454,6 +628,8 @@ void cmd_ipc(const char *args) {
   }
   console_puts("Real EL0 traps establish ownership; transport assertions "
       "run in EL1. Client reply observation is not tested.\n"
+      "Application buffer cases: genuine NOP claims, synthetic EL1 IPC "
+      "arguments; no application-originated IPC claimed.\n"
       "RUNNING/active transitions and post-validation copy failures: "
       "source-inspected only.\n");
   console_printf("IPC transport test: %s (%u cases, %u checks, %u failures)\n",

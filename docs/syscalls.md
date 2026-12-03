@@ -109,7 +109,8 @@ must finish its claim before leaving its synchronous service scope.
 
 The existing [user-memory API](user-memory.md) narrowly admits SYSCALL
 alongside READY/YIELDED. It works while the service claim is held, using
-the same fixed-stack range checks and trusted high aliases, with no root
+workload-specific stack/data/constant range checks and trusted high aliases,
+with no root
 switch. RUNNING and any active transition still reject access. IPC_CALL
 uses this same path for its bounded request/reply buffers; NOP and caller
 identification transfer no buffers.

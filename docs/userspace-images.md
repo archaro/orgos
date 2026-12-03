@@ -175,8 +175,9 @@ these pages separate from stacks, tables, other kernel objects and payload.
 
 The sealed mapping superset does not isolate workloads within one root:
 diagnostics can address the additional application mappings. The controlled
-copy API still admits only the private stack; new text, constants and
-private-data buffer ranges are rejected. The diagnostic-frame start
+copy API remains stack-only for diagnostics. Applications also admit their
+private writable capacity and actual constant content (read only); text
+and constant padding remain rejected. The diagnostic-frame start
 interface still accepts only the original
 diagnostic page. A separate trusted image-aware start interface selects
 the descriptor entry and initialises application memory.

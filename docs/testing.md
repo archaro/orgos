@@ -67,6 +67,7 @@ make userspace-check
 python3 tests/user_image_test.py
 python3 tests/embedded_image_test.py
 python3 tests/context_admission_test.py
+python3 tests/user_memory_test.py
 ```
 
 The explicit userspace target produces `obj/userspace/application.elf`,
