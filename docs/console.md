@@ -289,11 +289,11 @@ midi port generate [status | stop | reset]
 `output` batching/completion/loss accounting, and `port` the logical
 capability visible to an application. They answer different ownership
 and loss questions. `write` accepts one short message locally; it is not
-external delivery confirmation. The C API's spelling aliases remain
-unchanged; the console uses `write` consistently with SysEx writes.
+external delivery confirmation. The C API has spelling aliases; the
+console uses `write` consistently with SysEx writes.
 
 Bare `midi auto`, `usb auto` and `el0ctx` are status defaults. Explicit
-status spellings are retained for consistent interactive inspection.
+status spellings also support interactive inspection.
 Manual and automatic receive verification remain distinct: a bounded
 manual drain versus continuous foreground consumption. See the
 [MIDI test guide](midi-testing.md) for all verifier syntax and outcomes,

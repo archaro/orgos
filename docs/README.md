@@ -14,10 +14,14 @@ to a trusted high kernel continuation.
 
 USB, MIDI and console services run as privileged C in a serial foreground
 loop. The public MIDI API provides nonblocking logical ports and explicit
-ownership. It does not expose a protected service to EL0. There is no
-scheduler, general executable loader, IPC, driver isolation or multicore
-execution. Touchscreen graphics, USB touch input and SD configuration
-loading remain planned.
+ownership. It does not expose a protected service to EL0. Two cooperative
+EL0 contexts can make foreground system calls and bounded, copied IPC
+requests to a static kernel-owned echo endpoint. Drivers and endpoints
+execute at EL1; there are no protected service processes or general
+EL0-to-EL0 IPC. There is no scheduler, preemption, general executable
+loader, EL0 console, dynamic endpoint registration, capability system,
+driver isolation or multicore execution. Touchscreen graphics, USB touch
+input and SD configuration loading remain planned.
 
 ## Architecture and interfaces
 
@@ -46,7 +50,7 @@ make
 The target build uses GNU Make and the AArch64 GNU toolchain; `CROSS`
 overrides the default `aarch64-linux-gnu-` prefix. `Makefile` defines the
 compilation/linkage. The image is statically linked, with no PIC/PIE or
-runtime relocation. Host regression tests and image-audit tools are not
+runtime relocation. Host tests and image-audit tools are not
 included; on-device diagnostics remain available.
 
 - [Build and validation](testing.md)

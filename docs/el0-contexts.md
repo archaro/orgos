@@ -1,9 +1,10 @@
 # Two static EL0 contexts
 
 OrgOS provides exactly two contexts, IDs 0 and 1. A foreground console
-command explicitly resumes one bounded slice. The fixed program yields
-five times and exits on resumption six with result 42. There is no
-scheduler, preemption, dynamic loading or allocation of contexts.
+command explicitly resumes one bounded diagnostic slice. The normal
+calculation program yields five times and exits on resumption six with
+result 42. There is no scheduler, preemption, dynamic loading or allocation
+of contexts.
 
 ## Execution and workload ownership
 
@@ -30,7 +31,7 @@ implemented by that diagnostic; there is no callback registry. General
 [foreground system-call dispatch](syscalls.md) after the trusted return.
 The mechanism establishes exception ownership before either admission.
 `el0_context.S` performs the register/continuation transition;
-`el0_context_diag.S` contains the fixed EL0 payload. Both still use the
+`el0_context_diag.S` contains the fixed EL0 payload. Both use the
 same exception-frame layout and assembly return path.
 
 Each context owns its full saved exception frame, lifecycle, counters,
@@ -87,7 +88,9 @@ unless a negative variant is specified; it prepares state without running
 user instructions. Invalid IDs and mutation during a switch are rejected.
 `resume` runs exactly one slice. `reset` discards only that context's saved
 state and fault record. Starting clears its reserved backing page; a yield,
-exit or fault leaves backing available for inspection until reuse.
+exit or fault leaves backing available for trusted inspection until reuse.
+EXITED no longer owns its stack; the serial `el0` diagnostic can reuse
+context 0's backing while its EXITED execution record is retained.
 
 ## Mapping and stack validation
 
@@ -147,3 +150,31 @@ See [Pi commands and results](higher-half-testing.md),
 [`el0_context_diag.c`](../src/el0_context_diag.c),
 [`el0_context_diag.S`](../src/el0_context_diag.S) and
 [`el0_stack.c`](../src/el0_stack.c).
+
+## Reusing the interfaces
+
+Trusted kernel code prepares an initial frame and calls
+`el0_context_start()`. Raw `el0_context_resume()` runs one entry and returns
+at a yield, pending call, exit or owned fault. `syscall_resume()` also
+services a pending call before returning to foreground code; it does not
+re-enter EL0 automatically. Context identity, return frames and service
+claims remain mechanism-owned. Public snapshots are copies, not mutable
+frames. Reset/reuse is an explicit owner decision.
+
+Application code can use the assembly-compatible [syscall ABI](syscalls.md)
+and [IPC ABI](ipc.md). Kernel endpoints use static descriptors with
+explicit caller admission and kernel staging buffers. Controlled completion
+writes only status/result before a later explicit resumption. Owned faults
+retain their records and require reset; arbitrary instructions are never
+skipped to recover an application.
+
+There is no userspace C runtime, wrapper library, loader or general
+application termination call. Restricted legacy exits and console stepping
+are diagnostic policy, not a permanent user scheduling or lifecycle ABI.
+The shared page and one private 4 KiB page per context constrain code,
+data and stack together; no heap or independent writable globals are
+mapped. See [EL0 placement constraints][placement].
+Independent execution, memory, syscall and transport diagnostics must
+remain usable alongside application work.
+
+[placement]: higher-half-kernel.md#el0-code-and-data-placement

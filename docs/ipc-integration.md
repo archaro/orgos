@@ -2,7 +2,7 @@
 
 `ipc integration` runs finite clients through the production echo endpoint,
 system-call suspension, foreground dispatch, completion and explicit EL0
-resumption. Endpoints still execute at EL1; this is not communication
+resumption. Endpoints execute at EL1; this is not communication
 between independently scheduled user processes. The command complements
 `ipc test`, whose transport assertions run in EL1 after real trap setup.
 
@@ -38,7 +38,7 @@ after nonempty requests, overlapping buffers and a final success after
 errors. Actual resumed EL0 execution checks ENOSYS, EINVAL, EFAULT,
 EMSGSIZE, ENOENT and ENOBUFS, including full-width identifiers/sizes,
 boundary-crossing capacities, physical aliases and a privileged address.
-EACCES remains covered by the private admission fixture in `ipc test`;
+EACCES is covered by the private admission fixture in `ipc test`;
 there is no denied endpoint in the production namespace.
 
 | Cases | Purpose |
@@ -87,8 +87,8 @@ executes a deliberate BRK. The harness requires its exact PC, syndrome
 `0xf2000000`, owning context and retained raw fault. Resume must reject.
 The peer consumes its pending reply and continues IPC. Reset/reuse of the
 faulted slot must preserve that communicating peer, and both fresh/remaining
-workloads finish normally. No exception-handler hook or fault-PC recovery
-is introduced.
+workloads finish normally. There is no exception-handler hook or fault-PC
+recovery.
 
 A separate verifier calibration flips exactly one test-owned reply byte
 while the caller is quiescent after its first call. EL0 must detect byte
@@ -117,13 +117,15 @@ assertions cover record fields, vector sizes and nonoverlapping extents.
 SP remains at the page base; this leaf assembly workload makes no calls
 or additional stack allocations. Only IPC request/reply extents overlap
 deliberately. Whole-page C oracles use static storage, not the EL1 stack.
-The largest new C frame is 1344 bytes in the Cortex-A72 target build;
-the existing permanent EL1 stack remains 16384 bytes.
+The largest integration C frame is 1344 bytes in the Cortex-A72 target
+build; the permanent EL1 stack is 16384 bytes.
 
-The new payload occupies 804 bytes. The complete occupied EL0 input extent
-is 1976 bytes, with 2120 bytes remaining in its existing 4096-byte page.
-The padded output section alone does not measure occupied code. No mapping,
-backing reservation, exception frame or transition assembly is expanded.
+The client payload occupies 804 bytes. The complete occupied EL0 input
+extent is 1976 bytes, with 2120 bytes free in the 4096-byte page. The padded
+output section alone does not measure occupied code. See
+[image resource bounds][resources].
+
+[resources]: higher-half-kernel.md#image-and-diagnostic-resource-bounds
 
 Normal clients take exactly 32 foreground entries. Fault variants take
 three entries before containment; calibration takes two. The complete

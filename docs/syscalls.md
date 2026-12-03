@@ -152,3 +152,12 @@ proves compilation/linkage; the diagnostic must run on the Pi to establish
 synthetic target results. Physical USB-MIDI compatibility requires its own
 independent delivery checks. See the
 [exact Pi procedure](higher-half-testing.md#el0-system-calls).
+
+## Application lifecycle constraints
+
+The general ABI provides NOP, GET_CONTEXT_ID and IPC_CALL only. Normal
+termination of the fixed workloads uses restricted legacy diagnostic exit
+sites. An application cannot treat an arbitrary legacy exit SVC as a
+termination service. There is no general EXIT operation, userspace runtime
+or C wrapper library. Foreground stepping and diagnostic termination are
+kernel test policy, not a user-visible scheduler ABI.

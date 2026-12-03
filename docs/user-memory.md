@@ -116,3 +116,12 @@ counts and specific failed phase/context/operation and rejection case.
 These are synthetic on-device results, separate from build validation or
 physical USB-MIDI delivery. See the
 [Pi acceptance commands](higher-half-testing.md#controlled-user-memory).
+
+## Application buffers
+
+EL0 can read its shared executable page, but this API deliberately does
+not admit that page as a buffer. An IPC request sourced from read-only
+constants must first be copied into the caller's private writable page.
+Stack, buffers and application data share that single 4 KiB extent.
+Admitting additional regions requires an explicit memory-interface change;
+readable EL0 mappings alone do not establish user-copy admission.

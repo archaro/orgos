@@ -263,7 +263,7 @@ and does not obstruct other development horizons.
 
 ### Existing implementation
 
-OrgOS already includes substantial working infrastructure:
+OrgOS provides the following working infrastructure:
 
 - Core-0 AArch64 bootstrap and fixed higher-half EL1 execution.
 - Permanent high exception vectors and kernel stack.
@@ -271,7 +271,7 @@ OrgOS already includes substantial working infrastructure:
 - Two static cooperative EL0 contexts with independent user-only TTBR0
   roots, a shared read-only code page and isolated stack backing.
 - Controlled private-stack copies and an EL0 system-call ABI with NOP and
-  trusted caller identification, dispatched in foreground EL1.
+  trusted caller identification, plus IPC_CALL, dispatched in foreground EL1.
 - Bounded copied IPC to static kernel-owned EL1 endpoints, with a
   diagnostic echo operation and explicit sender admission.
 - Firmware Device Tree processing and private relocation.
@@ -301,6 +301,21 @@ because the final architecture will differ.
 
 It is not necessary to preserve compatibility, but controlled replacement is
 to be preferred over broad rewrites.
+
+### EL0 applications
+
+An EL0 console is planned to use the context, controlled-copy,
+syscall and IPC interfaces. It needs suitable code/constants placement,
+private data and stack layout, C startup and ABI wrappers, and an explicit
+application-lifecycle contract. The fixed diagnostic executable page and
+one writable 4 KiB page per context constrain this work.
+
+A console endpoint needs explicit operations, admission and side-effect
+contracts. Interactive input must allow bounded foreground USB/MIDI
+servicing; a synchronous EL1 handler cannot wait indefinitely for input.
+The [current interface constraints](el0-contexts.md#reusing-the-interfaces)
+provide the architectural starting point. Scheduling, dynamic loading and
+protected service processes are separate architectural decisions.
 
 ### Microkernel-oriented design decisions
 

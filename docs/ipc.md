@@ -24,8 +24,8 @@ Use the [system-call convention](syscalls.md), `svc #0`, with
 | Returned x0 | Signed 64-bit status |
 | Returned x1 | Actual reply length on success; zero on error |
 
-The existing x2-x30, SP_EL0, saved PSTATE and following-instruction ELR
-guarantees remain unchanged. Statuses use the existing OrgOS namespace and
+IPC preserves x2-x30, SP_EL0, saved PSTATE and following-instruction ELR.
+Statuses use the OrgOS namespace and
 two's-complement 64-bit representation, independent of POSIX errno.
 
 | Status | Value | Meaning |
@@ -43,8 +43,8 @@ Request length, reply capacity and actual reply length are each bounded
 by 256 bytes. Request/reply payloads are opaque bytes with arbitrary byte
 alignment. An empty request requires VA zero; zero reply capacity requires
 VA zero. Nonzero addresses accompanying zero sizes return EINVAL. Empty
-ranges do not invoke user-memory validation/copy, whose own zero-length
-rejection contract remains unchanged.
+ranges do not invoke user-memory validation/copy. The user-memory API
+rejects zero-length transfers.
 
 Request and reply extents may coincide or partially overlap. The complete
 request is staged before endpoint execution or any reply publication, so
@@ -63,8 +63,8 @@ rejection on the already-admitted syscall path is a kernel invariant fault.
 
 Caller identity never comes from an argument, message or address. Every
 user-memory operation uses that same trusted identity. Endpoint IDs are
-selectors, not authority. NOP and GET_CONTEXT_ID retain their original
-numbers and behaviour; unknown system-call numbers still return ENOSYS.
+selectors, not authority. NOP is operation 0 and GET_CONTEXT_ID is
+operation 1; unknown system-call numbers return ENOSYS.
 
 After ownership, recoverable error precedence is deterministic:
 
@@ -183,3 +183,17 @@ It includes asymmetric stepping, fault containment and context reuse.
 The [client diagnostic guide](ipc-integration.md) describes its records,
 resource bounds and verification oracles. `ipc test` retains its focused
 EL1 transport checks and private malformed-handler/admission fixtures.
+
+## Foreground service constraints
+
+The production table contains only the echo endpoint. Endpoint descriptors
+are trusted static kernel definitions, not dynamically registered user
+capabilities. An additional endpoint needs explicit operation, caller
+admission, message and side-effect contracts; a numeric selector alone
+confers no authority.
+
+Handlers run synchronously at EL1 in the serial foreground path. They must
+finish bounded work: waiting indefinitely for interactive input would stop
+USB/MIDI and console servicing. There is no asynchronous IPC, blocking
+service process or automatic client resumption. This transport supplies no
+console protocol or EL0 binding for the production MIDI API.

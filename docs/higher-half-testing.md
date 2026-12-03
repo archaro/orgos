@@ -16,7 +16,7 @@ sha256sum kernel8.img
 ```
 
 Require a successful build without compiler warnings. Install the
-new `kernel8.img` using your usual SD-card procedure without replacing
+built `kernel8.img` using your usual SD-card procedure without replacing
 firmware, DTB or configuration. Cold power-cycle the Pi. Require normal
 startup, relocated FDT, physical inventory, allocator and the line:
 
@@ -27,6 +27,88 @@ Initialising MMU... OK (high kernel; user-only TTBR0).
 Require the existing PCIe/VL805/xHCI/internal-hub initialization and
 `Console ready.`. A console after a reported USB startup failure is not
 acceptance of preserved USB functionality.
+
+## Consolidated validation
+
+After the cold boot above, inspect existing state with `el0ctx status`.
+Both contexts must be EMPTY before destructive diagnostics. Do not reset a
+retained workload just to make a test run; inspect its result and explicitly
+finish or discard it first. Run the core sequence:
+
+```text
+kmap
+kmap test
+svc
+el0
+usermem test
+el0ctx status
+syscall test
+el0ctx status
+ipc test
+el0ctx status
+ipc integration
+el0ctx status
+kmap
+svc
+el0
+```
+
+Require verified high mappings and idle TTBR0, kernel and serial EL0 PASS,
+and each memory/syscall/transport aggregate PASS with zero failures. All
+status queries after cleanup must show both contexts EMPTY. For integration
+require exactly these scenario outcomes:
+
+```text
+IPC integration independent: PASS
+IPC integration interleaved: PASS
+IPC integration asymmetric: PASS
+IPC integration fault context 0/reuse: PASS
+IPC integration fault context 1/reuse: PASS
+IPC integration verifier calibration: PASS
+```
+
+Normal-client summaries must show `31/31 verified`, `failures=0`,
+`normal=yes`. The register/state, reply/error/guard, peer isolation and idle
+summary must PASS. Require aggregate `IPC integration test: PASS` with
+`328/328 steps` and zero failures. Deliberate fault/calibration clients have
+specific negative outcomes checked by the harness; they are not normal
+clients and must not be counted as successful normal termination.
+
+Run the core sequence twice without reboot to check repeatability. Then
+complete the detailed [independent/interleaved context procedure][contexts],
+including fault/cross/alias variants, and
+[admission/stack exclusion](#admission-and-stack-exclusion). Exercise retained
+READY, YIELDED, EXITED and FAULTED refusal using the focused procedures
+below. Internal lifecycle tests cover pending SYSCALL refusal. Malformed
+commands must not mutate state. Explicitly
+reset test-owned contexts after inspecting retained outcomes. Pending claim
+and completion checks are internal to `syscall test` and `ipc test`; no
+arbitrary console syscall injection interface exists.
+
+Finish with both contexts EMPTY and `kmap` showing the original idle TTBR0,
+unchanged TTBR1 and verified high mappings. Repeat `svc` and `el0` and
+require PASS. No service claim may survive diagnostic cleanup; the checked
+lifecycle assertions must pass.
+
+Run actual external MIDI delivery before, between and after diagnostics
+using the [integrated Pi check](testing.md#integrated-pi-check), including
+ordinary CC/SysEx both ways, concurrent application traffic, DMA ownership
+and hotplug. Also complete
+[USB-MIDI alongside contexts](#usb-midi-alongside-context-diagnostics) and
+[memory, hardware and sustained service][sustained],
+including ten minutes of traffic, responsive console, IRQ observations and
+three cold boots. Observe actual generations and logical port state;
+preserve unrelated port definitions and separate startup traffic. Compare
+page/resource counts only in equivalent states using the installed image's
+reserved
+page count. A legitimate armed production IN waiter is not an orphan.
+
+[contexts]: #independent-contexts-and-return-continuations
+[sustained]: #memory-hardware-and-sustained-service
+
+Compilation and source inspection do not establish physical behaviour.
+Validate the installed image with the applicable on-device and external
+fixture checks. A missing IRQ observation is not PASS.
 
 ## Kernel instructions, pointers, stack and vectors
 
@@ -136,7 +218,7 @@ The printed `RUNNING/active-transition rejection: source-inspected only`
 is an explicit coverage limitation, not a dynamic test PASS. Foreground
 commands cannot safely run inside that synchronous transition, and there
 is no exception-handler test hook. Review the owner admission guard for
-global transition rejection, including the peer, and READY/YIELDED-only
+global transition rejection, including the peer, and READY/YIELDED/SYSCALL
 admission. Review the copy path for no translation-register writes; the
 synthetic register snapshots additionally check before/after equality.
 
@@ -184,7 +266,8 @@ exclusion procedures below. Reset both contexts afterwards, then run
 `el0`, `svc` and `kmap`; require their existing PASS/verified results and
 idle TTBR0. Finish with the USB-MIDI procedure below, including ordinary
 CC and SysEx delivery in both directions, no new loss, responsive console
-and equivalent-state page/resource accounting. The new test allocates no
+and equivalent-state page/resource accounting. The user-memory diagnostic
+allocates no
 pages; its scratch storage is reserved in the kernel image. Build success
 alone establishes none of these on-device or independent delivery results.
 
@@ -220,8 +303,8 @@ System-call test: PASS (... checks, 0 failures)
 The actual count replaces `...`. Each run includes both callers making
 21 successive real EL0 calls independently, then another 21 each with
 alternating entries. No manual stepping inside `syscall test` is required.
-Require no individual `syscall FAIL` lines. The calls cover both supported
-operations, unknown/full-width operation numbers, every invalid argument
+Require no individual `syscall FAIL` lines. The calls cover NOP and
+GET_CONTEXT_ID, unknown/full-width operation numbers, every invalid argument
 position, attempted peer identity and subsequent valid calls. Snapshots
 verify the results actually observed on re-entry, all preserved GPRs,
 SP_EL0 and NZCV; saved frames check the full expected PSTATE and following
@@ -232,7 +315,7 @@ resume rejection and reset/reuse. Fault tests include unsupported and
 unapproved legacy SVC sites plus an unexpected BRK, with a usable peer.
 
 The final status must show both contexts EMPTY; `kmap` must show the same
-idle TTBR0/TTBR1 and verified high regime. `svc`, `el0` and the unchanged
+idle TTBR0/TTBR1 and verified high regime. `svc`, `el0` and
 `usermem test` must report their existing PASS results. RUNNING/active
 guards and fatal unowned/EL1/SError paths are explicitly source-inspected
 only; the test does not provoke them or install an exception hook.
@@ -277,8 +360,8 @@ stack exclusion and USB-MIDI procedures below. Include `syscall test` and
 reset explicitly when their results are no longer needed. Require exact
 independent peer delivery in both directions, no new losses, responsive
 console/time/IRQ progress and equivalent-state page/USB resource counts.
-Use the new image's accounting, since static diagnostic storage changes
-the reserved image extent. Synthetic target PASS does not establish
+Use the installed image's reserved-page count when comparing accounting.
+Synthetic target PASS does not establish
 physical delivery. See [ABI and coverage](syscalls.md) for inspected limits.
 
 ## IPC transport
@@ -362,7 +445,7 @@ stack-exclusion and USB-MIDI checks below. Include `ipc test` between
 physical CC/SysEx traffic checks with contexts explicitly reset when their
 results are no longer needed. Require independent delivery both ways, no
 new losses, advancing uptime/IRQ counters, responsive console and unchanged
-equivalent-state page/USB accounting. Use the new image's reserved-page
+equivalent-state page/USB accounting. Use the installed image's reserved-page
 count. Target synthetic PASS alone does not establish physical delivery.
 
 ## EL0 IPC integration
@@ -420,8 +503,8 @@ its failure exit. That expected rejection must not be confused with an
 ordinary client failing or an IPC error changing reply memory.
 
 Require both contexts EMPTY afterwards, no stale claim, the original idle
-TTBR0 and unchanged TTBR1/pinned regime under `kmap`. All existing tests in
-the sequence must retain their PASS results. Source/build audits alone
+TTBR0 and unchanged TTBR1/pinned regime under `kmap`. All diagnostics in
+the sequence must PASS. Source/build audits alone
 cannot establish these actual EL0 outcomes. See
 [client layout, bounds and coverage](ipc-integration.md).
 
@@ -464,7 +547,7 @@ stack-exclusion procedures below. Keep physical CC and SysEx traffic working
 both ways between diagnostics; run `ipc integration` only after explicitly
 resetting contexts whose results are no longer needed. Require independent
 peer delivery, responsive console, advancing uptime/IRQ counters, no new
-MIDI losses and equivalent-state page/USB accounting. Use the new image's
+MIDI losses and equivalent-state page/USB accounting. Use the installed image's
 reserved-page count. Actual EL0 IPC verification and physical USB-MIDI
 delivery are separate acceptance results.
 

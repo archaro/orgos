@@ -78,7 +78,8 @@ SP and VBAR, clears FP/LR, and branches to high `kernel_entry`.
 The first high instructions select an already-zero, reserved TTBR0
 root and invalidate stale translations before branching to high `main`.
 There is no abandoned low frame, C automatic object, return address or
-compiler tail-call assumption. The bootstrap identity page is now absent.
+compiler tail-call assumption. The bootstrap identity page is absent during
+high kernel execution.
 
 High C validates and copies the FDT into private high BSS, inventories
 actual RAM and reservations, then builds complete inactive final tables.
@@ -122,6 +123,65 @@ firmware entry at `0x80000`, a one-page bootstrap and user-code page,
 2048-byte-aligned vectors and a physical image ending within 2 MiB.
 
 The [build guide](testing.md) describes the current commands
-and retained checks. Physical boot, IRQ timing, DMA integrity and USB/MIDI
+and validation checks. Physical boot, IRQ timing, DMA integrity and USB/MIDI
 behaviour require Pi validation through the [acceptance
 procedure](higher-half-testing.md).
+
+## EL0 code and data placement
+
+The fixed EL0 workloads are assembly in `.el0.text`, sharing one read-only
+executable page. Ordinary GNU17 C functions link into high kernel `.text`;
+constants, jump tables, `.data`, `.bss` and referenced helpers also normally
+have privileged high addresses. Placing a function alone in `.el0.text`
+does not make an independently compiled C application runnable at EL0.
+Every instruction and referenced object would need suitable placement and
+user permissions, including compiler-generated references and helpers.
+
+The current build uses static, non-PIC/non-PIE linking without runtime
+relocation. There is no userspace linker layout, loader, C startup/runtime
+or wrapper library. The private writable page must accommodate application
+data, buffers and stack; ordinary high globals are not user storage.
+Read-only constants placed in user code still need copying into that private
+page before [IPC user-copy admission](user-memory.md#application-buffers).
+These are application-enabling constraints, not facilities supplied by the
+diagnostic execution model.
+
+## Image and diagnostic resource bounds
+
+The clean Cortex-A72 GNU17 `-O2` build has these measured bounds. Sizes are
+bytes unless specified. Recheck them when executable or static data changes
+using the linker map, `nm`, `readelf`, object `size -A` and compiler
+`-fstack-usage` output; section padding is not occupied instruction space.
+
+| Resource | Current bound or measurement |
+| --- | --- |
+| Firmware entry | PA `0x80000` |
+| Physical image end, exclusive | `0x1e5000`; limit `0x200000` |
+| Physical mapping headroom | 110592 bytes to the image limit |
+| Kernel VMA minus physical address | `0xffffff8000000000` |
+| Exception vectors | VA `0xffffff800008f800`, 2048-byte aligned |
+| Shared EL0 executable page | PA/VA `0xd2000`, 4096 bytes |
+| Occupied EL0 input extent | 1976; 2120 bytes remaining |
+| IPC client instructions | 804 bytes within the shared extent |
+| Permanent EL1 stack | 16384 bytes, reserved NOLOAD |
+| Private writable backing | Two distinct 4096-byte NOLOAD reservations |
+| IPC automatic staging arrays | 256 request + 256 reply bytes |
+| IPC transfer compiler frame | 640; checked wrapper 64; public call 80 |
+| Largest integration C frame | 1344; step 1056; entry helper 944 |
+| User-memory diagnostic BSS | 13248 |
+| Syscall diagnostic BSS | 5952 |
+| Transport diagnostic BSS | 12936 |
+| Integration diagnostic BSS | 13760 |
+
+The four diagnostic BSS sections total 45896 bytes, excluding their
+read-only tables/strings and inter-object linker alignment. Integration
+vectors additionally occupy 1984 bytes of read-only data. They are fixed
+image storage, not allocator leaks. Compiler frame sizes include spills
+and alignment; they are per-function values, not a measured whole-call-chain
+or interrupt stack high-water mark. IPC staging does not allocate pages.
+
+The ELF has six LOAD segments with RX, RW or R permissions and no writable
+executable segment or remaining relocations. Bootstrap, executable page,
+private pages and stack retain their existing reservations and linker
+assertions. ELF permissions complement the runtime MMU checks; static
+inspection does not establish that hardware has exercised those mappings.

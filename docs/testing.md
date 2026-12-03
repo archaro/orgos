@@ -1,9 +1,28 @@
 # Build and validation
 
 `Makefile` builds the kernel from `src/*.c` and `src/*.S`. The repository
-contains no host regression suite or image-audit tools. On-device
+contains no host test suite or image-audit tools. On-device
 functional diagnostics and synthetic self-tests remain available through
 the [console](console.md).
+
+## Established validation
+
+The Cortex-A72 GNU17 target build passes without warnings. Toolchain
+inspection verifies the fixed image bounds, load-segment permissions,
+vector alignment, private backing reservations and absence of runtime
+relocations. [Resource bounds][resources] describe the linked image.
+
+The developer has physically validated execution-context isolation,
+controlled user-memory copying, syscall dispatch and resumed EL0 IPC,
+including fault containment and reset/reuse, on the Raspberry Pi 4B.
+Independent external-fixture testing also establishes high-address DMA
+integrity, ownership/reclamation and sustained bidirectional USB-MIDI
+operation with the supported CME interfaces. These results establish the
+tested behaviour on that fixture, not general hardware compatibility.
+
+Synthetic diagnostics, source inspection and external delivery tests have
+different coverage. The procedures below specify their expected outcomes
+and limitations.
 
 ## Build
 
@@ -65,6 +84,34 @@ firmware, DTB and configuration. Use the UART console at 115200 baud.
 A successful build establishes compilation and linkage, not boot, IRQ
 handling, cache coherence, DMA integrity or physical MIDI delivery.
 Check actual hardware behaviour with the procedures below.
+
+## Diagnostic coverage
+
+These checks establish different properties; none substitutes for the
+independent external MIDI fixture or a physical boot of the installed image.
+
+| Command | Coverage when run on the Pi |
+| --- | --- |
+| `usermem test` | Controlled copies, rejection, isolation and cleanup |
+| `syscall test` | Real EL0 calls/resumption, ABI and claim lifecycle |
+| `ipc test` | Real trap setup, EL1 transport and private handler fixtures |
+| `ipc integration` | Resumed client reply consumption and isolation |
+
+The integration workload includes 31 operations per normal client, a
+reply-derived request, independent kernel oracles and deliberately corrupted
+reply calibration. It requires all six scenarios PASS, normal clients
+`31/31 verified`, `failures=0`, `normal=yes`, and `328/328 steps` with zero
+aggregate failures. The transport fixtures do not prove resumed client
+verification; integration does not replace malformed-handler coverage.
+
+RUNNING/active-transition rejection, fatal unowned/EL1/SError exceptions,
+impossible post-validation copy failures and fatal invariant handling are
+source-inspected, not dynamically injected. Compiler/linker assertions and
+a clean build check compilation and linkage. See the
+[consolidated Pi sequence](higher-half-testing.md#consolidated-validation)
+and [measured resource bounds][resources].
+
+[resources]: higher-half-kernel.md#image-and-diagnostic-resource-bounds
 
 ## Integrated Pi check
 

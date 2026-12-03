@@ -3,8 +3,8 @@
 The fixed higher-half [kernel](higher-half-kernel.md) uses TTBR1 for all
 ordinary EL1 memory. TTBR0 selects an empty idle root or one of two
 static user-only roots. Roots are physically distinct, sealed before
-activation and never edited while active. No general process model or
-address-space allocator is introduced.
+activation and never edited while active. There is no general process
+model or address-space allocator.
 
 ## Meanings
 
@@ -80,14 +80,16 @@ bytes, since firmware ownership may still be outstanding.
 
 MMIO helpers accept physical register numbers and produce high Device
 pointers. This applies to word accesses, PCI configuration halfwords and
-GIC byte registers. xHCI and PCIe hardware register and bus fields keep
-their established numeric meanings; PCIe hardware windows are unchanged.
+GIC byte registers. xHCI and PCIe MMIO register addresses are CPU physical
+addresses; hardware DMA fields use device bus addresses, not kernel
+pointers.
 
 DMA allocations retain separate CPU VA, CPU PA and device bus address.
 Only the CPU VA is used for memset and cache maintenance; hardware
-receives the translated bus address. Ownership, rounded extents,
-quarantine, timeouts and release rules remain unchanged. The PCIe inbound
-BAR2 aperture is 4 GiB; the software allocation ceiling is 3 GiB.
+receives the translated bus address. Allocations have explicit ownership,
+rounded extents and release rules; uncertain transfers require quarantine.
+The PCIe inbound BAR2 aperture is 4 GiB; the software allocation ceiling is
+3 GiB.
 
 DMA has been tested extensively on the supported Raspberry Pi 4B fixture,
 including sampled high-address transfers, ownership/reclamation and

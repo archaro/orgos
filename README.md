@@ -12,14 +12,20 @@ packet encoding/decoding, independent receive queues and parsers per virtual
 cable, nonblocking output queueing, streamed SysEx, device-generation ownership,
 and logical IN/OUT ports with application capability handles.
 
+Two static, isolated EL0 contexts share read-only code and have separate
+private writable pages. They support foreground system calls and bounded
+copied messages to a kernel-owned echo endpoint. Drivers and service
+handlers execute at EL1; scheduling, executable loading and an EL0 console
+remain unimplemented. See the [context interface](docs/el0-contexts.md).
+
 The current hardware targets the supported CME U[2|6]MIDI Pro descriptor and
 endpoint format; it is not a general-purpose USB compatibility layer. Exhaustive
 compatibility with multiple adapters or all physical MIDI cable combinations has
 not been proven.
 
 A largely complete MIDI API is found in `src/midi.h`. Building a MIDI application
-into the kernel should just be a matter of including that file in the new
-application source, and modifying `main.c` appropriately.
+into the EL1 kernel uses that interface and foreground integration in
+`main.c`. It is not an EL0 service binding.
 
 - [Documentation index and current implementation](docs/README.md)
 - [Project vision and planned work](docs/vision.md)
@@ -50,7 +56,7 @@ when needed. The build compiles `src/*.c` and `src/*.S`, links
 `obj/kernel8.elf` using `link.ld`, and converts it to `kernel8.img`.
 The kernel uses a static large code model, with no PIC/PIE or runtime
 relocation. Compiler warnings, exception-frame layout assertions and
-linker bounds remain enabled. The repository has no host regression suite
+linker bounds remain enabled. The repository has no host test suite
 or build-audit target. See the [build guide](docs/testing.md).
 
 See the [Pi validation procedure](docs/higher-half-testing.md) for
