@@ -1,6 +1,7 @@
 #include "syscall.h"
 #include "syscall_abi.h"
 #include "el0_context.h"
+#include "ipc.h"
 
 typedef struct {
   int64_t status;
@@ -11,6 +12,12 @@ typedef struct {
 static syscall_result_t dispatch(unsigned int caller,
     const el0_syscall_request_t *call) {
   switch (call->operation) {
+    case SYSCALL_IPC_CALL: {
+      ipc_result_t reply;
+      if (!ipc_call(caller, call->arguments, &reply))
+        exception_panic(4, 0, (uintptr_t)dispatch, 0, 5);
+      return (syscall_result_t){reply.status, reply.length};
+    }
     case SYSCALL_NOP:
     case SYSCALL_GET_CONTEXT_ID:
       for (unsigned int i = 0; i < 6; i++) {

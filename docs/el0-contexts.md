@@ -48,6 +48,10 @@ buffers are admitted with idle TTBR0 selected; copies use the correct
 context's high backing alias. See [controlled user memory](user-memory.md)
 for range, ownership and all-or-nothing rejection contracts.
 
+[IPC calls](ipc.md) use the existing SYSCALL suspension and foreground
+claim without additional lifecycle or saved-frame storage. The dispatcher
+invokes only EL1 endpoints, then completes through the same x0/x1 interface.
+
 Each context owns an independent user-only TTBR0 root. Both share the
 low RO executable code page and use stack VA `0x800000000..0x800001000`,
 backed by different reserved physical pages. Kernel accesses use high

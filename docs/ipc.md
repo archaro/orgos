@@ -1,0 +1,175 @@
+# Bounded synchronous IPC
+
+OrgOS copies byte messages between the two static EL0 clients and trusted
+kernel-owned endpoints executing at EL1. The transport is synchronous and
+bounded. It does not communicate between independently scheduled user
+processes or provide protected service processes, discovery, dynamic
+registration, capabilities, queues, asynchronous calls or shared memory.
+
+## Register ABI
+
+Use the [system-call convention](syscalls.md), `svc #0`, with
+`x8 = SYSCALL_IPC_CALL` (2). Constants are in
+[`syscall_abi.h`](../src/syscall_abi.h) and
+[`ipc_abi.h`](../src/ipc_abi.h); neither exposes a user C structure.
+
+| Register | Meaning |
+| --- | --- |
+| x0 | Unsigned 64-bit endpoint identifier |
+| x1 | Unsigned 64-bit endpoint operation |
+| x2 | Numeric request user VA |
+| x3 | Request length in bytes |
+| x4 | Numeric reply user VA |
+| x5 | Reply capacity in bytes |
+| Returned x0 | Signed 64-bit status |
+| Returned x1 | Actual reply length on success; zero on error |
+
+The existing x2-x30, SP_EL0, saved PSTATE and following-instruction ELR
+guarantees remain unchanged. Statuses use the existing OrgOS namespace and
+two's-complement 64-bit representation, independent of POSIX errno.
+
+| Status | Value | Meaning |
+| --- | --- | --- |
+| OK | 0 | Complete successful operation |
+| ENOSYS | -1 | Unsupported syscall or endpoint operation |
+| EINVAL | -2 | Invalid empty-buffer representation or endpoint data |
+| EFAULT | -3 | Invalid/inadmissible user-buffer extent |
+| EMSGSIZE | -4 | Request length or reply capacity exceeds 256 |
+| ENOENT | -5 | Reserved, unknown or unavailable endpoint |
+| EACCES | -6 | Existing endpoint denies trusted sender |
+| ENOBUFS | -7 | Complete reply does not fit capacity |
+
+Request length, reply capacity and actual reply length are each bounded
+by 256 bytes. Request/reply payloads are opaque bytes with arbitrary byte
+alignment. An empty request requires VA zero; zero reply capacity requires
+VA zero. Nonzero addresses accompanying zero sizes return EINVAL. Empty
+ranges do not invoke user-memory validation/copy, whose own zero-length
+rejection contract remains unchanged.
+
+Request and reply extents may coincide or partially overlap. The complete
+request is staged before endpoint execution or any reply publication, so
+overlap never changes the request observed by the endpoint.
+
+## Ownership and validation order
+
+`syscall.c` delegates operation 2 to [`ipc_call()`](../src/ipc.h), passing
+the kernel-established caller and captured six arguments. The transport
+requires `el0_context_syscall_owned(caller)`: a pending, claimed request,
+expired transition pointers, idle TTBR0, original sealed space and owned
+private backing. Wrong, missing, unclaimed or completed claims reject the
+kernel API with false before accessing caller memory. This is an internal
+ownership rejection, not a second user-visible status convention. Such a
+rejection on the already-admitted syscall path is a kernel invariant fault.
+
+Caller identity never comes from an argument, message or address. Every
+user-memory operation uses that same trusted identity. Endpoint IDs are
+selectors, not authority. NOP and GET_CONTEXT_ID retain their original
+numbers and behaviour; unknown system-call numbers still return ENOSYS.
+
+After ownership, recoverable error precedence is deterministic:
+
+1. Check both full-width sizes against their maxima: EMSGSIZE.
+2. Check both empty-buffer/address conventions: EINVAL.
+3. Resolve the full-width endpoint identifier: ENOENT.
+4. Evaluate its sender admission mask: EACCES.
+5. Validate the complete nonempty request for read access: EFAULT.
+6. Validate the complete nonempty advertised reply capacity for write
+   access: EFAULT, even if the eventual reply would be shorter or empty.
+7. Stage the complete request and invoke the endpoint exactly once.
+8. Check the returned status/length, then copy exactly the successful
+   actual reply length and return through normal syscall completion.
+
+Both extents are admitted before dispatch. For example, an oversized call
+to an unknown endpoint returns EMSGSIZE; an unknown endpoint with an
+invalid buffer returns ENOENT; a valid endpoint with an invalid reply
+extent returns EFAULT before its operation runs. Conversions to `size_t`
+occur only after the 256-byte bounds checks. Identifiers are never narrowed.
+
+## Transport and endpoint boundaries
+
+[`ipc.c`](../src/ipc.c) owns sequencing, staging and publication.
+[`ipc_endpoints.c`](../src/ipc_endpoints.c) owns the static table, exact
+lookup and sender-mask admission. [`ipc_echo.c`](../src/ipc_echo.c) owns
+echo semantics. The kernel-private descriptor/handler interface is in
+[`ipc_internal.h`](../src/ipc_internal.h). Diagnostic tables cannot be
+selected by an EL0 identifier or supplied through the production entry.
+The shared transport core enforces foreground ownership for every table,
+including internal fixtures; there is no unchecked transport entry.
+
+Handlers receive only trusted sender identity, unsigned operation, const
+kernel request bytes/length, writable kernel reply storage/capacity and
+a status/actual-length return value. They receive no user addresses,
+backing pointers, roots, mutable contexts or exception-frame pointers.
+They must not retain either staging pointer after returning.
+
+Separate automatic request and reply arrays consume 512 bytes of the
+permanent 16 KiB EL1 stack, after temporary exception/transition frames
+have expired. Both arrays are zeroed before handler execution. Only the
+actual successful reply bytes leave this scope. A service claim serialises
+foreground callers; a transport guard also rejects recursive/nested IPC.
+There is no allocation or retained message storage. User memory is accessed
+only through the [existing high-alias copy API](user-memory.md); no root
+switch, direct user-VA dereference or separate copy implementation exists.
+
+## Static echo endpoint
+
+Endpoint 0 is reserved. Endpoint 1, `IPC_ENDPOINT_ECHO`, admits context
+identities 0 and 1 explicitly. Operation 0, `IPC_ECHO`, returns the entire
+request unchanged and its length, including empty requests. Unknown
+64-bit operations return ENOSYS. Insufficient capacity returns ENOBUFS
+before reply storage is modified. Echo has no persistent service effects.
+There are no console, MIDI, USB or other application endpoints. General
+endpoint handles and authority mechanisms are not implemented.
+
+## Publication and failures
+
+Success writes exactly the actual reply length, preserving surrounding
+bytes and unused capacity. A zero-length success changes no caller bytes.
+Recoverable errors return length zero and publish no staging bytes. The
+caller remains resumable, the peer remains unchanged, and the existing
+claim is completed once. Pre-dispatch rejection prevents endpoint effects;
+errors after dispatch do not imply transactional rollback of arbitrary
+future endpoint side effects. Endpoints own those operation contracts.
+
+Invalid handler statuses, impossible lengths (including a nonzero length
+on error), recursive IPC or failed copies after successful validation are
+trusted kernel invariant violations. The production wrapper reports the
+invariant and takes the existing fatal kernel-panic path. It never
+truncates, retries or publishes a reply for an invalid handler result.
+Post-validation copy failure is unexpected under static immutable mappings
+and a synchronous claim; a handler cannot be assumed safe to retry.
+
+## Focused transport diagnostic
+
+`ipc test` requires both contexts EMPTY and healthy idle mappings. Existing
+workloads/results cause refusal; the command resets only its test-owned
+slots and releases their claims on normal/recoverable failure paths.
+
+Each case uses a minimal real EL0 SVC to establish a captured IPC request.
+The assertions then run at EL1 through the production transport core and
+copy API. Both contexts also exercise the production syscall-to-echo route.
+This is synthetic transport coverage using real trap setup, not a client
+workload observing replies after EL0 re-entry or comprehensive ABI/isolation
+integration. The test never resumes the trap's following BRK instruction.
+
+Coverage includes binary/maximum/empty/unaligned/overlapping messages,
+first/last bytes, identical VAs with distinct caller data, exact and larger
+capacities, identifier/size truncation cases, deterministic error precedence,
+independent invalid request/reply extents, complete-capacity checks and
+whole-page caller/peer guard comparisons. Per-call dispatch observations
+and private handler counters verify whether dispatch occurred. Existing
+syscall tests use operation 3 as the unknown small number, since 2 is IPC.
+
+Kernel-only fixtures exercise admission denial, handler errors after staging
+writes, malformed status/length, shorter and zero replies, zero-initialized
+unwritten reply bytes and nested-call rejection. They use the same checked
+core but are absent from the production endpoint namespace. Invalid handler
+outcomes are observed before the fatal wrapper so the diagnostic can finish;
+this does not claim dynamic testing of kernel panic/recovery.
+
+Ownership checks cover invalid IDs, inactive/faulted contexts, pending but
+unclaimed calls, wrong claims, completed calls and reset/reuse. RUNNING,
+active-transition and impossible post-validation copy failures are
+source-inspected only, with no exception-handler test hook. Build results,
+target synthetic results and physical USB-MIDI delivery remain separate.
+See [exact Pi commands](higher-half-testing.md#ipc-transport).

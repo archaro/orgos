@@ -47,10 +47,12 @@ After admission, the resolver obtains the context's trusted higher-half
 backing alias and adds a bounded byte offset. It never dereferences the
 user VA, interprets it as a PA or kernel pointer, or activates a user root.
 TTBR0 and TTBR1 remain unchanged. No exception recovery, allocation,
-scheduler or IPC is involved. A [foreground system-call service](syscalls.md)
+scheduler is involved. A [foreground system-call service](syscalls.md)
 may use this same API while it owns its request claim; SYSCALL remains
 quiescent and its original sealed backing remains owned. RUNNING and
-active transitions remain ineligible. Initial system calls use no buffers.
+active transitions remain ineligible. [IPC transport](ipc.md) uses this
+same API, with empty ranges handled by its own canonical zero-VA convention.
+It validates both request and full reply capacity before endpoint dispatch.
 
 ## Range and copy contract
 

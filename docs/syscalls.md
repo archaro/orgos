@@ -1,8 +1,9 @@
 # EL0 system calls
 
 OrgOS provides a synchronous AArch64 system-call ABI for owned static EL0
-contexts. NOP and GET_CONTEXT_ID are implemented. There is no IPC, service
-registry, scheduler, dynamic loading or application service binding.
+contexts. NOP, GET_CONTEXT_ID and bounded IPC_CALL to static EL1 endpoints
+are implemented. There is no scheduler, dynamic loading, service discovery
+or hardware/application service binding.
 
 ## ABI
 
@@ -29,9 +30,13 @@ including the inherited DAIF masks. No FP/SIMD context is supported.
 | --- | --- | --- | --- |
 | `SYSCALL_NOP` | 0 | All six zero | 0 |
 | `SYSCALL_GET_CONTEXT_ID` | 1 | All six zero | Trusted caller ID, 0 or 1 |
+| `SYSCALL_IPC_CALL` | 2 | [IPC arguments](ipc.md) | Reply length |
 
 `SYSCALL_OK` is 0, `SYSCALL_ENOSYS` is -1 and `SYSCALL_EINVAL` is -2.
-Known operations reject any nonzero argument with EINVAL. Unknown 64-bit
+NOP/GET_CONTEXT_ID reject any nonzero argument with EINVAL. IPC_CALL adds
+EFAULT (-3), EMSGSIZE (-4), ENOENT (-5), EACCES (-6) and ENOBUFS (-7),
+using the same status namespace. See [IPC](ipc.md) for validation order,
+empty-buffer conventions and the static echo endpoint. Unknown 64-bit
 operations return ENOSYS, regardless of arguments. Operation decoding
 never truncates to 32 bits. All errors return result zero, preserve the
 non-result registers and allow subsequent valid calls. Identity comes
@@ -103,8 +108,9 @@ must finish its claim before leaving its synchronous service scope.
 The existing [user-memory API](user-memory.md) narrowly admits SYSCALL
 alongside READY/YIELDED. It works while the service claim is held, using
 the same fixed-stack range checks and trusted high aliases, with no root
-switch. RUNNING and any active transition still reject access. These
-initial operations transfer no user buffers; no separate copy path exists.
+switch. RUNNING and any active transition still reject access. IPC_CALL
+uses this same path for its bounded request/reply buffers; NOP and caller
+identification transfer no buffers.
 
 ## Diagnostic and acceptance
 
@@ -118,7 +124,7 @@ The actual finite EL0 workload invokes 21 successive `svc #0` calls per
 context, independently and interleaved, before its narrowly admitted exit:
 
 - NOP and GET_CONTEXT_ID, with successful calls after rejected calls.
-- Unknown operation 2, UINT64_MAX and both known numbers with bit 32 set.
+- Unknown operation 3, UINT64_MAX and NOP/GET_CONTEXT_ID with bit 32 set.
 - Each of six argument positions nonzero, separately for both operations.
 - Attempted peer identity: nonzero is EINVAL; zero still returns the real
   caller identity and never selects context 0 for caller 1.

@@ -43,6 +43,7 @@ el0ctx [start [0|1] [fault|cross|alias] | resume [0|1] |
         status [0|1] | reset [0|1]]
 usermem test
 syscall test
+ipc test
 ```
 
 - `kmap` inspects the high kernel, actual C/foreground PCs, permanent
@@ -74,6 +75,11 @@ syscall test
   Both slots must be EMPTY. It checks register/status preservation, request
   ownership, invalid operations/arguments and contained faults, then resets
   only its test-owned slots. See [system calls](syscalls.md).
+- `ipc test` checks bounded copied transport, echo, private admission/error
+  fixtures and claim rejection. It requires both contexts EMPTY and leaves
+  its owned slots reset with no service claim. A minimal real EL0 trap sets
+  up each request; assertions run in EL1, without client reply observation.
+  See [IPC contracts and coverage](ipc.md).
 
 Use the [Pi procedure](higher-half-testing.md) for exact PASS requirements.
 The command set does not provide temporary low/high execution or stack

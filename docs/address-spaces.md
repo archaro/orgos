@@ -58,6 +58,10 @@ alias after complete range validation; no user-root activation or user-VA
 dereference is required. Other buffer regions and inactive contexts are
 rejected even when their backing is still reserved.
 
+[Copied IPC](ipc.md) validates both buffers under that foreground ownership
+contract and stages the complete request before dispatch to an EL1 endpoint.
+Endpoints receive only kernel buffers; IPC adds no mappings or root switches.
+
 ## Firmware, allocation and DMA
 
 The FDT descriptor records PAs. Firmware input and private-copy parsing

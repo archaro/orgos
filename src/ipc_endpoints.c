@@ -1,0 +1,27 @@
+#include "ipc_internal.h"
+#include "ipc_abi.h"
+#include "el0_layout.h"
+
+const ipc_endpoint_t ipc_endpoints[] = {
+  {IPC_ENDPOINT_ECHO, (1U << 0) | (1U << 1), ipc_echo}
+};
+const size_t ipc_endpoint_count =
+    sizeof(ipc_endpoints) / sizeof(ipc_endpoints[0]);
+
+const ipc_endpoint_t *ipc_endpoint_lookup(const ipc_endpoint_t *table,
+    size_t count, uint64_t identifier) {
+  // Zero is reserved even for internal tables. Never narrow a selector.
+  if (identifier == IPC_ENDPOINT_INVALID)
+    return NULL;
+  for (size_t i = 0; i < count; i++) {
+    if (table[i].identifier == identifier)
+      return &table[i];
+  }
+  return NULL;
+}
+
+bool ipc_endpoint_admits(const ipc_endpoint_t *endpoint,
+    unsigned int sender) {
+  return endpoint && sender < EL0_CONTEXT_COUNT &&
+      (endpoint->sender_mask & (1U << sender)) != 0;
+}

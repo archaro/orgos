@@ -55,6 +55,8 @@ firmware, DTB and configuration. Use the UART console at 115200 baud.
   `usermem test` coverage; the kernel/Pi procedure includes exact commands.
 - [EL0 system calls](syscalls.md): ABI, request ownership and finite
   `syscall test`; target results remain separate from a successful build.
+- [IPC transport](ipc.md): bounded messages/static EL1 endpoints and
+  `ipc test`; real traps establish ownership for synthetic transport checks.
 - [Console reference](console.md): command syntax, ownership restrictions
   and the distinction between synthetic checks and physical transfers.
 

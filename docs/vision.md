@@ -272,6 +272,8 @@ OrgOS already includes substantial working infrastructure:
   roots, a shared read-only code page and isolated stack backing.
 - Controlled private-stack copies and an EL0 system-call ABI with NOP and
   trusted caller identification, dispatched in foreground EL1.
+- Bounded copied IPC to static kernel-owned EL1 endpoints, with a
+  diagnostic echo operation and explicit sender admission.
 - Firmware Device Tree processing and private relocation.
 - Memory discovery, persistent TTBR1 kernel mappings and page allocation.
 - DMA allocation and cache synchronization.
@@ -287,8 +289,8 @@ OrgOS already includes substantial working infrastructure:
 Kernel code, data, drivers and service implementations execute at EL1 in
 the higher half. The idle lower root is empty. User contexts run only the
 fixed diagnostics; they do not execute the MIDI API or isolated services.
-There is no scheduler, preemption, general executable loader, IPC or
-protected driver/service process yet. C module boundaries and MIDI handle
+There is no scheduler, preemption, general executable loader or protected
+driver/service process. IPC endpoints execute at EL1. C modules and MIDI handle
 checks are useful interfaces, not independently protected services.
 
 The [Pi diagnostic procedure](higher-half-testing.md) describes hardware

@@ -28,6 +28,7 @@ loading remain planned.
 - [Two cooperative EL0 contexts and private stacks](el0-contexts.md)
 - [Controlled user-memory access](user-memory.md)
 - [EL0 system-call ABI and foreground dispatch](syscalls.md)
+- [Bounded copied IPC and static EL1 endpoints](ipc.md)
 - [Application MIDI API and examples](midi-api.md)
 - [USB-MIDI architecture, lifecycle and ownership](midi-architecture.md)
 

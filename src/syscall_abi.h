@@ -8,6 +8,12 @@
 #define SYSCALL_SVC 0
 #define SYSCALL_NOP 0
 #define SYSCALL_GET_CONTEXT_ID 1
+#define SYSCALL_IPC_CALL 2
 #define SYSCALL_OK 0
 #define SYSCALL_ENOSYS (-1)
 #define SYSCALL_EINVAL (-2)
+#define SYSCALL_EFAULT (-3)
+#define SYSCALL_EMSGSIZE (-4)
+#define SYSCALL_ENOENT (-5)
+#define SYSCALL_EACCES (-6)
+#define SYSCALL_ENOBUFS (-7)

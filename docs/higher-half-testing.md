@@ -281,6 +281,90 @@ Use the new image's accounting, since static diagnostic storage changes
 the reserved image extent. Synthetic target PASS does not establish
 physical delivery. See [ABI and coverage](syscalls.md) for inspected limits.
 
+## IPC transport
+
+After cold boot and the kernel, serial EL0, user-memory and system-call
+checks above, run with both context slots EMPTY:
+
+```text
+kmap
+ipc test
+el0ctx status
+kmap
+svc
+ipc test
+syscall test
+usermem test
+el0ctx status
+kmap
+svc
+el0
+```
+
+Require `IPC transport test: PASS` with zero failures on both runs, and no
+individual `ipc FAIL` assertions. Each case uses a real EL0 SVC to establish
+ownership, then tests production transport in EL1. Both callers also use
+the actual syscall-to-echo route. The printed limitation is deliberate:
+the client does not re-enter EL0 to observe reply data. This is focused
+synthetic transport testing, not comprehensive client ABI integration.
+
+The cases cover exact/max/empty/overlapping/unaligned payloads, distinct
+caller data at identical VAs, both invalid buffer extents, full advertised
+reply capacity, identifier/size truncation, reply guards/confidentiality,
+claim ownership and reset/reuse. Dispatch counters and private fixtures
+verify pre-dispatch rejection, denied authority, malformed results and
+endpoint errors after staging writes. Fixtures are absent from the EL0
+endpoint namespace. The test observes invariant rejection without taking
+the fatal production-wrapper path; it does not claim kernel panic recovery.
+RUNNING/active transitions and impossible post-validation copy failures
+are source-inspected only. See [IPC contracts](ipc.md).
+
+Every run must leave both slots EMPTY, no service claim and the original
+idle TTBR0 selected. `kmap` must retain verified high mappings and TTBR1;
+`svc`, `el0`, `syscall test` and `usermem test` must still PASS.
+
+Check refusal without discarding an existing workload:
+
+```text
+el0ctx start 0
+ipc test
+el0ctx status 0
+el0ctx resume 0
+ipc test
+el0ctx status 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+ipc test
+el0ctx status 0
+el0ctx reset 0
+el0ctx start 0 fault
+el0ctx resume 0
+el0ctx resume 0
+ipc test
+el0ctx status 0
+el0ctx reset 0
+ipc test
+```
+
+READY, YIELDED, EXITED and FAULTED must each cause the both-contexts-EMPTY
+refusal, preserving counters, result, raw fault and peer. The calculation
+must still finish with five yields, result 42 and cooperative PASS; the
+fault variant must still report containment PASS. The final IPC run after
+explicit reset must PASS. Repeat with IDs exchanged. `ipc`, `ipc invalid`
+and `ipc test extra` must print usage without mutation. No arbitrary
+endpoint, address, claiming or completion command is offered.
+
+Continue with all individual/interleaved calculation, fault/cross/alias,
+stack-exclusion and USB-MIDI checks below. Include `ipc test` between
+physical CC/SysEx traffic checks with contexts explicitly reset when their
+results are no longer needed. Require independent delivery both ways, no
+new losses, advancing uptime/IRQ counters, responsive console and unchanged
+equivalent-state page/USB accounting. Use the new image's reserved-page
+count. Target synthetic PASS alone does not establish physical delivery.
+
 ## Independent contexts and return continuations
 
 For each ID (0, then 1), run this sequence with the peer EMPTY:
