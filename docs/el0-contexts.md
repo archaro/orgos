@@ -96,6 +96,7 @@ el0ctx resume [0|1]
 el0ctx status [0|1]
 el0ctx reset [0|1]
 el0ctx application test [0|1]
+el0ctx application execution
 ```
 
 Mutation commands without an ID select context 0. Bare `el0ctx` or
@@ -201,3 +202,8 @@ Independent execution, memory, syscall and transport diagnostics must
 remain usable alongside application work.
 
 [placement]: higher-half-kernel.md#el0-code-and-data-placement
+
+The [independent C execution diagnostic](application-execution.md) uses the
+same image-aware admission and foreground service interfaces. It suspends
+at a private completion NOP and explicitly resets; it adds no exit, yield
+or general startup ABI.

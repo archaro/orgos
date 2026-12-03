@@ -76,7 +76,8 @@ USER_DEPS := $(USER_OBJS:.o=.d)
 USER_SCRIPT := $(USER_DIR)/application.ld
 USER_ELF := $(USER_DIR)/application.unchecked.elf
 USER_PRODUCTS := $(addprefix $(USER_DIR)/application.,elf bin json)
-USER_EMBED := $(USER_DIR)/application.embed.S $(USER_DIR)/application.image.inc
+USER_EMBED := $(USER_DIR)/application.embed.S $(USER_DIR)/application.image.inc \
+  $(USER_DIR)/application.acceptance.h
 USER_INVALID := $(USER_PRODUCTS) $(USER_EMBED) \
   $(OBJ_DIR)/application.embed.o $(OBJ_DIR)/application_image.o
 USER_CFLAGS := -std=gnu17 $(ARCHFLAGS) -ffreestanding -fno-builtin \
@@ -104,7 +105,8 @@ user-checked: $(USER_PRODUCTS)
 userspace-check:
 	$(USER_CHECK) check $(USER_CHECK_ARGS)
 
-$(USER_DIR)/acceptance.o: userspace/acceptance.c | $(USER_DIR)
+$(USER_DIR)/acceptance.o: userspace/acceptance.c \
+    $(USER_DIR)/include/ipc_abi.h $(USER_DIR)/include/syscall_abi.h | $(USER_DIR)
 	rm -f $(USER_INVALID)
 	$(CC) $(USER_CFLAGS) -I$(USER_DIR)/include -c $< -o $@
 
@@ -112,8 +114,10 @@ $(USER_DIR)/entry.S.o: userspace/entry.S $(USER_DIR)/include/syscall_abi.h
 	rm -f $(USER_INVALID)
 	$(CC) $(USER_ASFLAGS) -I$(USER_DIR)/include -c $< -o $@
 
-# This is the complete kernel/user header allowlist. Do not add -Isrc.
-$(USER_DIR)/include/syscall_abi.h: src/syscall_abi.h | $(USER_DIR)
+# Explicit prerequisites above select only syscall_abi.h and ipc_abi.h.
+# Do not add -Isrc to application compilation.
+USER_HEADERS := $(USER_DIR)/include/syscall_abi.h $(USER_DIR)/include/ipc_abi.h
+$(USER_HEADERS): $(USER_DIR)/include/%.h: src/%.h | $(USER_DIR)
 	rm -f $(USER_INVALID)
 	mkdir -p $(USER_DIR)/include
 	cp $< $@
@@ -140,6 +144,10 @@ $(OBJ_DIR)/application.embed.o: $(USER_DIR)/application.embed.S \
 
 $(OBJ_DIR)/application_image.o: src/application_image.c \
     $(USER_DIR)/application.image.inc | user-checked
+	$(CC) $(CFLAGS) -I$(USER_DIR) -c $< -o $@
+
+$(OBJ_DIR)/application_admission_diag.o: src/application_admission_diag.c \
+    $(USER_DIR)/application.acceptance.h | user-checked
 	$(CC) $(CFLAGS) -I$(USER_DIR) -c $< -o $@
 
 clean:

@@ -20,7 +20,7 @@ def main():
     for directory in ("userspace", "tools"):
       shutil.copytree(ROOT / directory, work / directory)
     (work / "src").mkdir()
-    for name in ("el0_layout.h", "syscall_abi.h"):
+    for name in ("el0_layout.h", "syscall_abi.h", "ipc_abi.h"):
       shutil.copyfile(ROOT / "src" / name, work / "src" / name)
     env = dict(os.environ)
     # Do not inherit a parent make's jobserver or command-line overrides.
@@ -54,6 +54,7 @@ def main():
         ("userspace/acceptance.c", "-c userspace/acceptance.c"),
         ("userspace/acceptance.h", "-c userspace/acceptance.c"),
         ("src/syscall_abi.h", "-c userspace/entry.S"),
+        ("src/ipc_abi.h", "-c userspace/acceptance.c"),
         ("src/el0_layout.h", "-include src/el0_layout.h"),
         ("userspace/application.ld.S", "-include src/el0_layout.h")):
       source = work / path

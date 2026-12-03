@@ -226,7 +226,38 @@ def inspect(elf, layout):
               "payload_size": len(payload),
               "payload_sha256": hashlib.sha256(payload).hexdigest(),
               "elf_sha256": hashlib.sha256(elf.raw).hexdigest()}
+  metadata["acceptance_symbols"] = acceptance_symbols(elf)
   return bytes(payload), metadata
+
+
+def acceptance_symbols(elf):
+  # Diagnostic metadata is separate from the generic image descriptor.
+  # Section identity, real symbol size and actual content bounds are checked.
+  groups = {
+    "text": ("acceptance_entry", "acceptance_call_resume",
+             "acceptance_complete", "acceptance_store", "acceptance_load",
+             "acceptance_branch"),
+    "rodata": ("acceptance_constants",),
+    "data": ("acceptance_initialised",),
+    "bss": ("acceptance_zero", "acceptance_control")}
+  result = {}
+  for region, names in groups.items():
+    section = elf.named["." + region]
+    start = elf.symbol("__app_" + region + "_start")
+    end = elf.symbol("__app_" + region + "_end")
+    for name in names:
+      value, size, index, info = elf.symbols.get(name, (0, 0, 0, 0))
+      require(index < len(elf.sections) and elf.sections[index] == section and
+              size > 0 and start <= value < end and size <= end - value and
+              info & 15 == (2 if region == "text" else 1),
+              "invalid acceptance symbol " + name)
+      if region == "text":
+        require(value % 4 == 0 and size % 4 == 0,
+                "unaligned acceptance instruction " + name)
+      else:
+        require(value % 8 == 0, "unaligned acceptance object " + name)
+      result[name] = {"address": value, "size": size, "section": region}
+  return result
 
 
 def embedding_sources(metadata, output):
@@ -264,13 +295,22 @@ def embedding_sources(metadata, output):
                     ", " + hex(region["end"]) + "},"]
   initializer += ["  .payload_size = " + str(metadata["payload_size"]) + ",",
                   "}", ""]
-  return {"application.embed.S": "\n".join(lines),
+  diagnostic = ["// Derived from validated application ELF; diagnostic only.",
+                "#pragma once"]
+  for name, symbol in metadata["acceptance_symbols"].items():
+    diagnostic += ["#define APP_" + name.upper() + " " +
+                   hex(symbol["address"]) + "ULL",
+                   "#define APP_" + name.upper() + "_SIZE " +
+                   str(symbol["size"]) + "U"]
+  return {"application.acceptance.h": "\n".join(diagnostic) + "\n",
+          "application.embed.S": "\n".join(lines),
           "application.image.inc": "\n".join(initializer)}
 
 
 def invalidate_embedding(output):
   for path in (output / "application.embed.S",
                output / "application.image.inc",
+               output / "application.acceptance.h",
                output.parent / "application.embed.o",
                output.parent / "application_image.o"):
     path.unlink(missing_ok=True)

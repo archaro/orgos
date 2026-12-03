@@ -184,5 +184,7 @@ EL1 arguments; these do not claim application-originated IPC or resumed
 application reply consumption. See [IPC](ipc.md).
 
 No general address-space walker, dynamic registration, allocation, user VA
-pointer conversion or exception-based copy recovery is introduced. Runtime,
-console services and comprehensive C execution acceptance remain separate.
+pointer conversion or exception-based copy recovery is introduced. Runtime
+and console services remain separate. The
+[execution diagnostic](application-execution.md) adds actual application IPC
+and protection instructions without changing this copy contract.

@@ -128,5 +128,6 @@ execution; that requires running the commands on the Pi.
 
 The application can now run through trusted admission, but there is no
 reusable userspace runtime, normal termination, scheduler or console service.
-The comprehensive C acceptance workload remains separate work. Kernel
+The separate [execution diagnostic](application-execution.md) verifies C
+persistence, genuine application IPC and actual protection faults. Kernel
 mechanism code does not inspect application C symbols or calculation results.

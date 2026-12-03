@@ -136,14 +136,15 @@ def main():
       make("-j4")
       audit(work)
       print("PASS: corrupt", suffix, "prevents kernel embedding/link")
-    (work / "obj/userspace/application.image.inc").write_text("{0}\n")
-    log = make("-j4", succeeds=False)
-    assert "generated embedding inconsistent" in log
-    assert not (work / "obj/application.embed.o").exists()
-    assert "-o obj/kernel8.elf" not in log
-    make("-j4")
-    audit(work)
-    print("PASS: corrupted generated descriptor prevents kernel link")
+    for generated in ("application.image.inc", "application.acceptance.h"):
+      (work / "obj/userspace" / generated).write_text("{0}\n")
+      log = make("-j4", succeeds=False)
+      assert "generated embedding inconsistent" in log
+      assert not (work / "obj/application.embed.o").exists()
+      assert "-o obj/kernel8.elf" not in log
+      make("-j4")
+      audit(work)
+      print("PASS: corrupted", generated, "prevents kernel link")
     source = work / "userspace/acceptance.c"
     source.write_text(source.read_text() + "\ninvalid C!\n")
     log = make("-j4", succeeds=False)

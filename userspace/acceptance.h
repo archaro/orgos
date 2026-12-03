@@ -1,4 +1,23 @@
 #pragma once
 
-// Diagnostic workload only; no reusable application lifecycle contract.
+// Private acceptance protocol, shared only with the trusted diagnostic.
+// Zero mode preserves the original calculation/NOP/sentinel behaviour.
+#define ACCEPTANCE_EXECUTE 1
+#define ACCEPTANCE_STORE_TEXT 2
+#define ACCEPTANCE_STORE_CONSTANT 3
+#define ACCEPTANCE_GUARD 4
+#define ACCEPTANCE_EXECUTE_DATA 5
+#define ACCEPTANCE_EXECUTE_CONSTANT 6
+#define ACCEPTANCE_PEER_ALIAS 7
+#define ACCEPTANCE_LEGACY 8
+#define ACCEPTANCE_COMPLETE 10
+
+#ifndef __ASSEMBLER__
+struct acceptance_control {
+  unsigned long mode, target, phase, failures, verified;
+  unsigned long initial, zero, result, stack, private_end;
+  unsigned char buffer[64];
+};
+struct acceptance_reply { long status; unsigned long length; };
 unsigned long acceptance_run(void);
+#endif

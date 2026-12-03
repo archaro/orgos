@@ -5,8 +5,9 @@ diagnostic application. It produces a checked ELF, compact payload and
 derived JSON metadata in `obj/userspace/`. The normal kernel build embeds
 that checked payload and constructs its mappings in both sealed user roots.
 Trusted [image-aware admission](application-admission.md) can execute it
-through the existing NOP suspension; reusable runtime and normal termination
-remain unimplemented.
+through a default NOP suspension or the private
+[execution acceptance protocol](application-execution.md). Reusable runtime
+and normal termination remain unimplemented.
 
 ## Build boundary
 
@@ -28,10 +29,11 @@ workload needs no support library. A later minimal userspace runtime must
 provide any memory-operation helpers it requires independently of EL1.
 
 Application compilation uses `-nostdinc` and an include directory containing
-only a staged copy of the approved `src/syscall_abi.h`. It does not use
+only staged copies of approved `src/syscall_abi.h` and `src/ipc_abi.h`. It does
+not use
 `-Isrc`. Local application headers remain available. The checker rejects
-dependency files naming files in `src/`; the staged ABI header is the
-explicit exception to the source boundary. The layout header is consumed
+dependency files naming files in `src/`; the staged ABI headers are the
+explicit exceptions to the source boundary. The layout header is consumed
 separately by linker-script preprocessing, not application compilation.
 
 The checker uses Python 3.9 or later and its standard library, with GNU
@@ -224,3 +226,9 @@ inspects the suspended workload and explicitly resets it without
 resuming the following BRK. This supplies no normal application termination
 convention, reusable C startup, wrapper library or new syscall. Runtime
 and lifecycle support belong to H2.9.2.
+
+The extended diagnostic mode resumes C across actual IPC_CALLs, consumes
+replies and executes explicit protection negatives. Its separate derived
+symbol metadata and completion convention are documented in
+[execution acceptance](application-execution.md). The zero-mode entry
+remains compatible with the default NOP diagnostics.

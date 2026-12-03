@@ -50,6 +50,10 @@ SECTIONS {
   ASSERT(__app_bss_end <= EL0_APP_DATA_TOP, "Application data/BSS capacity")
   /* GNU ld synthesizes these even for an ordinary static link. Name them
    * so empty sections are allowed, but reject any actual dependency. */
+  /* GNU ld may synthesise an empty text-relocation output while resolving
+   * references to linked section boundaries. It must remain empty. */
+  .rela.text : { *(.rela.text .rela.text.*) } :NONE
+  ASSERT(SIZEOF(.rela.text) == 0, "Application retains text relocations")
   .iplt : { *(.iplt) } :NONE
   .rela.iplt : { *(.rela.iplt) } :NONE
   .igot.plt : { *(.igot.plt) } :NONE

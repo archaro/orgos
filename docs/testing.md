@@ -68,6 +68,7 @@ python3 tests/user_image_test.py
 python3 tests/embedded_image_test.py
 python3 tests/context_admission_test.py
 python3 tests/user_memory_test.py
+python3 tests/application_execution_test.py
 ```
 
 The explicit userspace target produces `obj/userspace/application.elf`,
@@ -265,3 +266,9 @@ acceptance do not establish physical delivery.
 G/H/R are placeholders for observed decimal generations, not literal
 console variables. A build or queued-message count alone is not
 end-to-end hardware validation.
+
+The [final independent C Pi procedure][c-execution]
+adds real application IPC and explicit protection instructions to the
+existing regression sequence. Host tests do not establish hardware results.
+
+[c-execution]: higher-half-testing.md#independent-c-execution

@@ -332,3 +332,368 @@ cleanup:
       "(%u checks, %u failures)\n", id, failures ? "FAIL" : "PASS",
       checks, failures);
 }
+
+// Execution acceptance shares this command family's fixed snapshots and
+// ownership bookkeeping; it adds no backing or translation-table storage.
+#include "application.acceptance.h"
+#include "../userspace/acceptance.h"
+#include "ipc_abi.h"
+#include "usb.h"
+#include "console_midi.h"
+
+_Static_assert(APP_ACCEPTANCE_CONTROL_SIZE == sizeof(struct acceptance_control),
+               "Acceptance control layout");
+_Static_assert(APP_ACCEPTANCE_CONSTANTS_SIZE == 16 &&
+               APP_ACCEPTANCE_INITIALISED_SIZE == 8 &&
+               APP_ACCEPTANCE_ZERO_SIZE == 8, "Acceptance object sizes");
+
+static void execution_snapshot(unsigned int id) {
+  snapshot();
+  // Reuse the active slot's two snapshot pages for immutable-byte oracles.
+  // The peer retains full private data/stack/frame/lifecycle snapshots.
+  memcpy(before[id].stack, application_image.text.backing, EL0_APP_PAGE_SIZE);
+  memcpy(before[id].data, application_image.constants.backing,
+         EL0_APP_PAGE_SIZE);
+}
+
+static void execution_environment(void) {
+  mmu_info_t now;
+  mmu_get_info(&now);
+  if (!el0_diag_idle_ready() ||
+      !el0_diag_same_mappings(&now, &initial_mmu))
+    exception_panic(4, 0, (uintptr_t)execution_environment, 0, 5);
+  idle();
+}
+
+static void execution_preserved(unsigned int id) {
+  unchanged(1U - id);
+  check(memcmp(before[id].stack, application_image.text.backing,
+               EL0_APP_PAGE_SIZE) == 0 &&
+        memcmp(before[id].data, application_image.constants.backing,
+               EL0_APP_PAGE_SIZE) == 0, id, "immutable pages unchanged");
+  execution_environment();
+}
+
+static bool execution_start(unsigned int id, unsigned long mode,
+    vaddr_t target) {
+  execution_snapshot(id);
+  bool ok = remember(id, el0_context_start_application(id));
+  execution_preserved(id);
+  if (!ok)
+    return false;
+  initialised(id);
+  el0_context_info_t info;
+  check(el0_context_get_info(id, &info) && !info.resumptions && !info.yields &&
+        !info.result && !info.kernel_failures && !info.entered_root &&
+        !info.trapped_root && !info.restored_root, id,
+        "fresh execution counters and observations");
+  struct acceptance_control control = {.mode = mode, .target = target,
+      .private_end = application_image.writable.end};
+  execution_snapshot(id);
+  ok = user_memory_copy_to(id, APP_ACCEPTANCE_CONTROL, &control, sizeof(control));
+  check(ok, id, "private diagnostic mode, no entry/register ABI change");
+  execution_preserved(id);
+  return ok;
+}
+
+static bool execution_reset(unsigned int id) {
+  execution_snapshot(id);
+  bool ok = reset(id);
+  execution_preserved(id);
+  return ok;
+}
+
+static bool record(unsigned int id, struct acceptance_control *control) {
+  bool ok = user_memory_copy_from(id, control, APP_ACCEPTANCE_CONTROL,
+                                 sizeof(*control));
+  check(ok, id, "observe application results through controlled copies");
+  return ok;
+}
+
+static bool private_matches(unsigned int id, const unsigned char *expected) {
+  unsigned char chunk[64];
+  for (size_t offset = 0; offset < EL0_APP_PAGE_SIZE; offset += sizeof(chunk))
+    if (!user_memory_copy_from(id, chunk,
+          application_image.writable.start + offset, sizeof(chunk)) ||
+        memcmp(chunk, expected + offset, sizeof(chunk)))
+      return false;
+  return true;
+}
+
+// One page on the kernel stack, only during foreground service; all peer
+// and immutable snapshots are static. No EL0 transition frame is live here.
+__attribute__((noinline)) static bool execution_service(unsigned int id, unsigned long phase,
+    const exception_frame_t *pending) {
+  unsigned char data[EL0_APP_PAGE_SIZE];
+  bool rejected = phase >= 5 && phase <= 9;
+  if (rejected && !user_memory_copy_from(id, data,
+        application_image.writable.start, sizeof(data))) {
+    check(false, id, "snapshot rejected IPC destination");
+    return false;
+  }
+  execution_snapshot(id);
+  bool ok = syscall_service(id); // Actual captured registers, production IPC.
+  execution_preserved(id);
+  exception_frame_t after;
+  el0_context_info_t info;
+  bool observed = el0_context_get_frame(id, &after) &&
+      el0_context_get_info(id, &info);
+  int64_t status = rejected ? SYSCALL_EFAULT : SYSCALL_OK;
+  uint64_t length = phase >= 2 && phase <= 4 ? 16 : 0;
+  check(ok && observed && info.state == EL0_CONTEXT_YIELDED &&
+        !el0_context_syscall_owned(id) && after.x[0] == (uint64_t)status &&
+        after.x[1] == length, id, "production syscall status/result/completion");
+  if (observed) {
+    after.x[0] = pending->x[0]; after.x[1] = pending->x[1];
+    check(memcmp(&after, pending, sizeof(after)) == 0, id,
+          "completion changes only x0/x1, not PC/SP/PSTATE/preserved registers");
+  }
+  if (rejected)
+    check(private_matches(id, data), id,
+          "rejected IPC preserves complete caller data/unused capacity");
+  return ok && observed;
+}
+
+static bool execution_step(unsigned int id, unsigned long phase) {
+  execution_snapshot(id);
+  bool ok = el0_context_resume(id);
+  execution_preserved(id);
+  el0_context_info_t info;
+  exception_frame_t pending;
+  struct acceptance_control c;
+  bool observed = el0_context_get_info(id, &info) &&
+      el0_context_get_frame(id, &pending) && record(id, &c);
+  check(ok && observed, id, "bounded real EL0 entry and result observation");
+  if (!ok || !observed)
+    return false;
+  unsigned long initial = 0, zero_value = 0;
+  bool globals = user_memory_copy_from(id, &initial,
+      APP_ACCEPTANCE_INITIALISED, sizeof(initial)) &&
+      user_memory_copy_from(id, &zero_value, APP_ACCEPTANCE_ZERO,
+                            sizeof(zero_value));
+  uint64_t verified = phase == 1 ? 0 :
+      256U | ((1U << (phase - 2U)) - 1U);
+  check(c.phase == phase && !c.failures && c.verified == verified &&
+        c.initial == 5 && !c.zero && c.result == 47 && globals &&
+        initial == (phase == 1 ? 6U : 7U) &&
+        zero_value == (phase == 1 ? 47U : 48U), id,
+        "C calculation, initial globals, persistent state and consumed replies");
+  check(info.state == EL0_CONTEXT_SYSCALL &&
+        info.workload == EL0_WORKLOAD_APPLICATION && info.instance == owned[id] &&
+        info.resumptions == phase && !info.yields && !info.result &&
+        !info.kernel_failures && info.address_space_ok &&
+        info.entered_root == info.address_space_root &&
+        info.trapped_root == info.address_space_root &&
+        info.restored_root == initial_mmu.ttbr0 &&
+        pending.vector == 8 && pending.esr == 0x56000000 &&
+        (pending.spsr & 0x1fU) == 0 &&
+        (pending.spsr & 0x3c0U) == info.expected_daif &&
+        pending.sp == pending.sp_el0 && !(pending.sp & 15U) &&
+        pending.sp >= EL0_STACK_VA && pending.sp < EL0_STACK_TOP &&
+        c.stack >= pending.sp && c.stack + 32 <= EL0_STACK_TOP &&
+        pending.elr == (phase == ACCEPTANCE_COMPLETE ?
+            APP_ACCEPTANCE_COMPLETE : APP_ACCEPTANCE_CALL_RESUME), id,
+        "owned trap, exact linked continuation, live aligned private stack");
+  if (c.phase != phase || c.failures || c.verified != verified)
+    console_printf("  context %u phase expected=%lu observed=%lu "
+        "application failures=%lu verified=0x%lx expected=0x%llx\n", id,
+        phase, c.phase, c.failures, c.verified, (unsigned long long)verified);
+  uint64_t operation = phase == 1 || phase == ACCEPTANCE_COMPLETE ?
+      SYSCALL_NOP : SYSCALL_IPC_CALL;
+  check(pending.x[8] == operation, id, "application-originated syscall operation");
+  if (operation == SYSCALL_NOP) {
+    bool canonical = true;
+    for (unsigned int n = 0; n < 6; n++)
+      canonical &= pending.x[n] == 0;
+    check(canonical, id, "application supplied canonical NOP arguments");
+  } else {
+    vaddr_t buffer = APP_ACCEPTANCE_CONTROL +
+        offsetof(struct acceptance_control, buffer);
+    vaddr_t request = APP_ACCEPTANCE_CONSTANTS, reply = buffer;
+    size_t length = 16, capacity = 16;
+    if (phase == 3) { request = buffer; reply = c.stack; }
+    if (phase == 4) { request = buffer; reply = buffer + 4; }
+    if (phase == 5) reply = APP_ACCEPTANCE_CONSTANTS;
+    if (phase == 6) reply = APP_ACCEPTANCE_ENTRY;
+    if (phase == 7) request = APP_ACCEPTANCE_ENTRY;
+    if (phase == 8) {
+      request = application_image.constants.end - 1; length = capacity = 2;
+    }
+    if (phase == 9) {
+      reply = application_image.writable.end - 1; length = 1; capacity = 2;
+    }
+    check(pending.x[0] == IPC_ENDPOINT_ECHO && pending.x[1] == IPC_ECHO &&
+          pending.x[2] == request && pending.x[3] == length &&
+          pending.x[4] == reply && pending.x[5] == capacity, id,
+          "actual EL0 IPC arguments match linked buffers and expected extents");
+  }
+  if (info.state != EL0_CONTEXT_SYSCALL)
+    return false;
+  bool serviced = execution_service(id, phase, &pending);
+  // Service has returned: its one-page automatic oracle is no longer live.
+  // Use main's bounded foreground pattern between application slices.
+  usb_service();
+  console_midi_service();
+  execution_environment();
+  return serviced;
+}
+
+static void execution_phase(const char *name, unsigned int previous) {
+  console_printf("Application execution %s: %s\n", name,
+                 failures == previous ? "PASS" : "FAIL");
+}
+
+static bool execution_fault(unsigned int id, unsigned long mode) {
+  extern char el0_context_program_resume[];
+  vaddr_t target = mode == ACCEPTANCE_STORE_TEXT ? APP_ACCEPTANCE_ENTRY :
+      mode == ACCEPTANCE_STORE_CONSTANT || mode == ACCEPTANCE_EXECUTE_CONSTANT ?
+          APP_ACCEPTANCE_CONSTANTS :
+      mode == ACCEPTANCE_GUARD ? EL0_STACK_GUARD_VA :
+      mode == ACCEPTANCE_EXECUTE_DATA ? application_image.writable.start :
+      mode == ACCEPTANCE_PEER_ALIAS ? application_data_physical(1U - id) :
+          (uintptr_t)el0_context_program_resume - 4;
+  if (!execution_start(1U - id, ACCEPTANCE_EXECUTE, 0) ||
+      !execution_step(1U - id, 1) || !execution_start(id, mode, target))
+    return false;
+  uint64_t instance = owned[id];
+  execution_snapshot(id);
+  bool ok = el0_context_resume(id);
+  execution_preserved(id);
+  el0_context_fault_t fault;
+  el0_context_info_t info;
+  bool got = el0_context_get_fault(id, &fault) &&
+      el0_context_get_info(id, &info);
+  bool fetch = mode == ACCEPTANCE_EXECUTE_DATA ||
+      mode == ACCEPTANCE_EXECUTE_CONSTANT;
+  bool store = mode == ACCEPTANCE_STORE_TEXT || mode == ACCEPTANCE_STORE_CONSTANT;
+  vaddr_t pc = fetch ? target : store ? APP_ACCEPTANCE_STORE :
+      mode == ACCEPTANCE_LEGACY ? target + 4 : APP_ACCEPTANCE_LOAD;
+  check(ok && got && info.state == EL0_CONTEXT_FAULTED &&
+        info.workload == EL0_WORKLOAD_APPLICATION && info.instance == instance &&
+        info.resumptions == 1 && !info.yields && !info.result &&
+        info.address_space_ok && !info.kernel_failures &&
+        info.entered_root == info.address_space_root &&
+        info.trapped_root == info.address_space_root &&
+        info.restored_root == initial_mmu.ttbr0 &&
+        fault.context_id == id && fault.frame.vector == 8 &&
+        !(fault.frame.spsr & 0x1fU) &&
+        (fault.frame.spsr & 0x3c0U) == info.expected_daif &&
+        fault.frame.sp == fault.frame.sp_el0 && !(fault.frame.sp & 15U) &&
+        fault.frame.sp >= EL0_STACK_VA && fault.frame.sp < EL0_STACK_TOP &&
+        fault.frame.elr == pc, id,
+        "contained owned fault, exact instruction/fetch PC and restored environment");
+  if (got)
+    console_printf("  context %u mode %lu: PC=0x%llx expected=0x%llx "
+        "ESR=0x%llx FAR=0x%llx target=0x%llx\n", id, mode,
+        (unsigned long long)fault.frame.elr, (unsigned long long)pc,
+        (unsigned long long)fault.frame.esr, (unsigned long long)fault.frame.far,
+        (unsigned long long)target);
+  if (got && mode == ACCEPTANCE_LEGACY) {
+    check(fault.frame.esr == 0x56000040 && !fault.far_valid &&
+          el0_context_classify_svc(EL0_WORKLOAD_DIAGNOSTIC, &fault.frame) ==
+              EL0_CONTEXT_TRAP_YIELD &&
+          el0_context_classify_svc(info.workload, &fault.frame) ==
+              EL0_CONTEXT_TRAP_FAULT, id,
+          "executed valid diagnostic SVC rejected by application identity");
+  } else if (got) {
+    unsigned int fsc = mode == ACCEPTANCE_GUARD ? 5U :
+        mode == ACCEPTANCE_PEER_ALIAS ? 7U : 15U;
+    check((fault.frame.esr >> 26) == (fetch ? 0x20U : 0x24U) &&
+          (fault.frame.esr & (1U << 25)) &&
+          (fault.frame.esr & 0x3fU) == fsc &&
+          (fetch || ((fault.frame.esr >> 6) & 1U) == store) &&
+          fault.far_valid && fault.frame.far == target, id,
+          "expected lower-EL abort category/level/WnR and valid FAR");
+  }
+  // The active negative never resumes. Its peer consumes NOP and reaches
+  // a real IPC trap after the fault, proving continued independent progress.
+  if (!execution_step(1U - id, 2) || !execution_reset(id) ||
+      !execution_start(id, ACCEPTANCE_EXECUTE, 0))
+    return false;
+  check(owned[id] > instance, id, "fresh restart identity after retained fault");
+  return execution_reset(id) && execution_reset(1U - id) && ok && got;
+}
+
+void application_execution_test(void) {
+  if (!el0_diag_idle_ready() || !el0_diag_contexts_empty()) {
+    console_puts("Application execution test refused: require idle mappings "
+                 "and both contexts EMPTY.\n");
+    return;
+  }
+  checks = failures = 0;
+  memset(owned, 0, sizeof(owned));
+  mmu_get_info(&initial_mmu);
+  unsigned int previous = failures;
+  if (!application_image_valid() ||
+      application_image.text.mapping_end - application_image.text.start !=
+          EL0_APP_PAGE_SIZE ||
+      application_image.constants.mapping_end - application_image.constants.start !=
+          EL0_APP_PAGE_SIZE) {
+    check(false, 0, "bounded immutable snapshot capacities");
+    goto cleanup;
+  }
+  previous = failures;
+  if (!execution_start(0, ACCEPTANCE_EXECUTE, 0) ||
+      !execution_start(1, ACCEPTANCE_EXECUTE, 0))
+    goto cleanup;
+  check(owned[0] && owned[1] && owned[0] != owned[1] &&
+        application_data_physical(0) != application_data_physical(1) &&
+        el0_stack_physical(0) != el0_stack_physical(1), 0,
+        "unique instances, shared immutable VAs, distinct private backing");
+  if (!execution_step(0, 1) || !execution_step(0, 2) || !execution_step(1, 1))
+    goto cleanup;
+  execution_phase("independent C calculation", previous);
+  execution_phase("persistent application state", previous);
+  execution_phase("asymmetric instances and isolation", previous);
+  previous = failures;
+  // Deliberately unequal histories, then alternate bounded production steps.
+  for (unsigned int phase = 2; phase <= ACCEPTANCE_COMPLETE; phase++) {
+    if ((phase >= 3 && !execution_step(0, phase)) || !execution_step(1, phase))
+      goto cleanup;
+  }
+  execution_phase("genuine application IPC", previous);
+  execution_phase("application-side reply consumption", previous);
+  execution_phase("rejected application IPC buffers", previous);
+  previous = failures;
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    uint64_t old = owned[id];
+    if (!execution_reset(id) || !execution_start(id, ACCEPTANCE_EXECUTE, 0))
+      goto cleanup;
+    check(owned[id] > old, id, "fresh restart after successful completion");
+  }
+  if (!execution_reset(0) || !execution_reset(1))
+    goto cleanup;
+  execution_phase("successful reset/restart/template restoration", previous);
+  const char *names[] = {"text store", "constant store", "stack guard",
+      "private data XN", "constant XN", "peer data alias", "workload policy"};
+  for (unsigned int mode = ACCEPTANCE_STORE_TEXT; mode <= ACCEPTANCE_LEGACY;
+       mode++) {
+    previous = failures;
+    for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
+      if (!execution_fault(id, mode)) {
+        check(false, id, "mandatory fault/restart phase incomplete");
+        goto cleanup;
+      }
+    execution_phase(names[mode - ACCEPTANCE_STORE_TEXT], previous);
+  }
+cleanup:
+  previous = failures;
+  // Release any test-owned claim before resetting either peer.
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    el0_context_info_t info;
+    if (owned[id] && el0_context_get_info(id, &info) &&
+        info.instance == owned[id] && el0_context_syscall_owned(id))
+      check(el0_context_syscall_complete(id, SYSCALL_EINVAL, 0), id,
+            "release only test-owned claim");
+  }
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    if (owned[id]) {
+      execution_reset(id);
+    }
+  }
+  execution_environment();
+  check(el0_diag_contexts_empty(), 0, "final EMPTY slots and released ownership");
+  execution_phase("final environment restoration", previous);
+  console_printf("Application execution test: %s (%u checks, %u failures)\n",
+                 failures ? "FAIL" : "PASS", checks, failures);
+}

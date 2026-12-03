@@ -269,7 +269,8 @@ OrgOS provides the following working infrastructure:
 - Permanent high exception vectors and kernel stack.
 - Recoverable diagnostic traps and owned EL0 fault containment.
 - Two static cooperative EL0 contexts with independent user-only TTBR0
-  roots, a shared read-only code page and isolated stack backing.
+  roots, shared immutable diagnostic/application code and constants, and
+  isolated private application data/BSS and stack backing.
 - Workload-specific controlled copies and an EL0 system-call ABI with NOP and
   trusted caller identification, plus IPC_CALL, dispatched in foreground EL1.
 - Bounded copied IPC to static kernel-owned EL1 endpoints, with a
@@ -289,7 +290,10 @@ OrgOS provides the following working infrastructure:
 Kernel code, data, drivers and service implementations execute at EL1 in
 the higher half. The idle lower root is empty. User contexts run the fixed
 diagnostics and an independently linked C
-application through trusted admission and a bounded NOP smoke test. They
+application through trusted admission. A private diagnostic protocol
+exercises resumed C state, genuine IPC with application-side reply checks,
+two-instance isolation and actual protection-fault instructions; hardware
+acceptance remains subject to the developer-run Pi procedure. These contexts
 do not execute the MIDI API or isolated services.
 There is no scheduler, preemption, general executable loader or protected
 driver/service process. IPC endpoints execute at EL1. C modules and MIDI handle
@@ -310,7 +314,10 @@ An EL0 console is planned to use the context, controlled-copy,
 syscall and IPC interfaces. It needs suitable code/constants placement,
 private data and stack layout, C startup and ABI wrappers, and an explicit
 application-lifecycle contract. The fixed diagnostic executable page and
-one writable 4 KiB page per context constrain this work.
+separate 4 KiB writable data and stack pages per application constrain
+this work. The static application environment is the basis for minimal C
+startup, normal termination and ABI wrappers in the next runtime package;
+these remain unimplemented and do not imply protected system services.
 
 A console endpoint needs explicit operations, admission and side-effect
 contracts. Interactive input must allow bounded foreground USB/MIDI

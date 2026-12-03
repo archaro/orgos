@@ -765,11 +765,11 @@ below have to run on the Pi; a successful host build is not their result.
    `make userspace-check`, record `sha256sum kernel8.img`, install that image
    and cold boot. Require normal USB startup and `Console ready.`. The
    memory report must reconcile code/data, reservation overhead and runtime
-   allocations. Application subsets are 176 code bytes, 16 constant bytes,
+   allocations. Application subsets are 1152 code bytes, 16 constant bytes,
    8 template bytes, 8192 immutable backing bytes, 8192 private data bytes
    and the unchanged 8192 total private stack bytes for this workload.
-   The descriptor is 192 bytes. The image ends at PA `0x1fa000`, leaving
-   24576 bytes below 2 MiB; compare the reservation with `physmem`.
+   The descriptor is 192 bytes. The image ends at PA `0x1fd000`, leaving
+   12288 bytes below 2 MiB; compare the reservation with `physmem`.
 
 2. With both contexts EMPTY immediately after boot, run:
 
@@ -867,19 +867,22 @@ below have to run on the Pi; a successful host build is not their result.
 
 These translation probes do not establish application instruction fetch or
 template restoration. The admission procedure below covers initial NOP
-execution and template restoration. Contained application stores and
-comprehensive C acceptance remain separate work.
+execution and template restoration. The independent C procedure below covers
+actual application stores,
+fetch protection and resumed execution.
 
 ## Application admission and NOP execution
 
 Build and cold boot a fresh image as above, with the current payload still
 8200 bytes. Confirm the boot report and `physmem` reservation agree with
-the linked image. The independent application is unchanged from the
-mapping-only build, but additional kernel code and diagnostic BSS move its
-physical backing; use current printed addresses, not an older image's PAs.
-For this image, code/data totals are 300680 and 1224732 bytes, linked use
-is 1525412 bytes, reservation is 1548288 bytes and overhead is 22876 bytes.
-The image ends at `0x1fa000`, with 24576 bytes below the 2 MiB limit.
+the linked image. The default application mode retains the original NOP
+behaviour; the extended execution mode changes its executable content. Kernel
+code
+and diagnostic storage determine its current physical backing; use current
+printed addresses, not an older image's PAs.
+For this image, code/data totals are 310008 and 1228828 bytes, linked use
+is 1538836 bytes, reservation is 1560576 bytes and overhead is 21740 bytes.
+The image ends at `0x1fd000`, with 12288 bytes below the 2 MiB limit.
 
 With both contexts EMPTY, run:
 
@@ -911,7 +914,7 @@ ownership. It executes the selected C application to its real NOP trap,
 inspects a claimed request, and separately exercises production NOP dispatch
 through `syscall_resume()`. Each successful smoke path explicitly resets
 after suspension without entering the sentinel BRK. This is not application
-exit or comprehensive C workload acceptance.
+exit; comprehensive execution uses the separate command below.
 
 Legacy SVC identity checks printed by this diagnostic are synthetic
 classification tests; they do not execute a cross-region branch. The host
@@ -996,7 +999,7 @@ Cold boot the freshly built image using the embedded-mapping installation
 steps above. Record the image hash, boot memory report, `physmem`, `page`,
 `usb devices` and `usb resources`. Both slots must initially be EMPTY.
 The application payload remains 8200 bytes; the kernel reservation ends at
-`0x1fa000`, leaving 24576 bytes below the unchanged 2 MiB limit.
+`0x1fd000`, leaving 12288 bytes below the unchanged 2 MiB limit.
 
 Run this ordered sequence on the Pi:
 
@@ -1097,3 +1100,119 @@ and cold-boot checks above; record unobserved IRQ samples as unobserved.
 
 Hardware acceptance of these additional copy/transport cases remains
 pending until this procedure has been executed on the physical Pi.
+
+## Independent C execution
+
+Build with `make clean` and `make -j4 all userspace`, run
+`make userspace-check`, record `sha256sum kernel8.img`, install that image
+and cold boot. Require normal USB startup and `Console ready.`. Record the
+boot memory report, `physmem`, `page` and resource census. The reservation
+ends at `0x1fd000`, with 12288 bytes of headroom. Application content is
+1152 text bytes, 16 constants, 8 initialised data and 152 BSS bytes; rounded
+immutable backing remains 8192 bytes and payload 8200 bytes. Both slots
+must initially be EMPTY. Retained nonzero backing after later resets is
+permitted; the first cold-boot mapping test must observe zero backing.
+
+Run on the Pi:
+
+```text
+el0ctx status
+physmem
+page
+usb devices
+usb resources
+kmap
+kmap test
+svc
+el0
+el0ctx application test 0
+el0ctx application test 1
+el0ctx status
+kmap
+el0ctx application execution
+el0ctx status
+kmap
+usermem test
+syscall test
+ipc test
+ipc integration
+el0ctx status
+kmap
+svc
+el0
+usb devices
+usb resources
+page
+uptime
+irq
+```
+
+Require every aggregate PASS with zero failures, both mapping-context PASS
+markers and both existing 82-check admission PASS results. The execution
+command must report distinct PASS phases for C calculation, persistent
+state, asymmetric isolation, genuine IPC, reply consumption, rejected IPC,
+successful restart and each protection mode. Its fault records are
+intentional: stores, XN fetches, guard and peer-alias loads, and a legacy
+SVC must fault at the documented PC/category, with peer progress and clean
+restart. A sentinel BRK cannot satisfy a store/load protection test.
+No mandatory phase may be skipped. Require final
+`Application execution test: PASS` with zero failures, EMPTY slots and
+verified idle TTBR0/permanent TTBR1. This does not implement normal exit.
+
+`usermem test` retains application/diagnostic copy and reuse coverage.
+`ipc test` retains genuine-claim synthetic transport tests, including full
+advertised capacity rejecting dispatch. `ipc integration` retains actual
+diagnostic-client IPC: all six scenarios PASS, `31/31 verified` normal
+clients and `328/328 steps`. These remain distinct from the independent
+C execution command's actual application-originated IPC and resumed C reply
+checks. Mapping translation observations are distinct from its actual
+faulting instructions.
+
+Repeat the existing normal and `fault`, `cross`, `alias` lifecycle sequence
+in [embedded mappings](#embedded-application-mappings), with each ID as
+faulting owner and the other as surviving peer. Normal peers must finish
+42 after five yields, with zero mismatches. Faulted start/resume must be
+rejected until explicit reset. The aggregate copy/admission tests already
+exercise workload reuse and template restoration; do not duplicate their
+full rejection matrices manually.
+
+Do not discard unrelated suspended contexts to run an aggregate. Finish or
+explicitly reset only your own workloads. After retaining the results:
+
+```text
+el0ctx reset 0
+el0ctx reset 1
+el0ctx status
+kmap
+```
+
+For IRQ observation, arrange asynchronous UART or supported USB-MIDI input:
+
+```text
+irq arm
+el0ctx application execution
+irq
+```
+
+Require valid observed samples and a PC inside actual application text to
+claim application IRQ coverage. Short slices may produce NOT OBSERVED;
+record that limitation and repeat with fresh asynchronous traffic. Do not
+interpret a diagnostic-page PC as an application sample.
+
+The command services USB/MIDI between bounded application slices. Check
+advancing uptime/interrupts, responsive console, stable equivalent-state
+page/resource counts and no orphan waiters or controller/dispatch fault.
+Repeat the established ten-minute foreground service and cold-boot checks.
+Use the [integrated raw-MIDI procedure](testing.md#integrated-pi-check) with
+observed device generation and logical port bindings. On the independent
+Linux peer, use `amidi`; no sequencer device is required. Drain older
+traffic separately. Require Pi-to-peer CC/SysEx bytes
+`BF 66 2A F0 7D 66 2A F7`, then peer-to-Pi
+`BF 66 2B F0 7D 66 2B F7`, verifying ordered input events and no loss.
+Local queue acceptance does not establish physical delivery.
+
+Record build/static, native mocks, on-device transport, hardware
+translation, actual C execution/IPC, actual protection faults, observed IRQ
+and physical MIDI results separately. Final H2.9.1 closure remains pending
+successful developer-executed acceptance of this image. No H2.9.2 runtime,
+normal termination, wrapper library or console service is implemented.

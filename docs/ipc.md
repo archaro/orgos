@@ -182,7 +182,7 @@ syscall and foreground claim. It then invokes the same internal checked
 transport with synthetic EL1 IPC arguments, production echo and the existing
 private failure fixture. It never edits saved frames to fabricate ownership,
 never resumes an overwritten stack and completes/releases its own claim.
-The independent application payload remains unchanged.
+These transport cases select the default application mode.
 
 For both IDs, cases cover constants-to-data/stack replies, data requests,
 forward/backward/exact overlaps and failure after staged reply writes.
@@ -226,3 +226,9 @@ finish bounded work: waiting indefinitely for interactive input would stop
 USB/MIDI and console servicing. There is no asynchronous IPC, blocking
 service process or automatic client resumption. This transport supplies no
 console protocol or EL0 binding for the production MIDI API.
+
+The separate `el0ctx application execution` diagnostic exercises actual
+independent C IPC_CALLs, including direct constant requests, global/stack
+replies, staged overlap and invalid buffer errors. C verifies status, result
+and bytes after resumption. See [execution
+acceptance](application-execution.md).
