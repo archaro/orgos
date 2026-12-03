@@ -1,9 +1,9 @@
 # Build and validation
 
 `Makefile` builds the kernel from `src/*.c` and `src/*.S`. The repository
-contains no host test suite or image-audit tools. On-device
-functional diagnostics and synthetic self-tests remain available through
-the [console](console.md).
+contains a focused host check for the independent userspace image contract.
+On-device functional diagnostics and synthetic self-tests remain available
+through the [console](console.md).
 
 ## Established validation
 
@@ -54,6 +54,27 @@ sha256sum kernel8.img
 
 `make clean` removes generated objects and the image. `make -B kernel8.img`
 forces recompilation without first removing the object directory.
+
+### Independent application artifacts
+
+```sh
+make userspace
+make userspace-check
+python3 tests/user_image_test.py
+```
+
+The explicit userspace target produces `obj/userspace/application.elf`,
+`application.bin` and `application.json`, plus a link map and `.su` stack
+reports. It requires Python 3.9 or later with only its standard library.
+`make -j4 all userspace` builds both independent artifacts in parallel.
+The default target does not build or embed the application.
+
+The host test uses a disposable tree. It checks incremental source/header
+and layout dependencies, failure cleanup, unresolved kernel references,
+unexpected allocated sections, capacity limits, malformed ELF entry/header
+values, corrupted payload/metadata and clean removal. It does not run EL0.
+See the [image contract](userspace-images.md) for layout, ownership and
+execution constraints.
 
 Compiler warnings, C static assertions and linker assertions remain
 active. These enforce implementation contracts such as the shared C/ASM

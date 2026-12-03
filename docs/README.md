@@ -34,6 +34,7 @@ input and SD configuration loading remain planned.
 - [EL0 system-call ABI and foreground dispatch](syscalls.md)
 - [Bounded copied IPC and static EL1 endpoints](ipc.md)
 - [EL0 IPC client integration and isolation](ipc-integration.md)
+- [Independent userspace application images](userspace-images.md)
 - [Application MIDI API and examples](midi-api.md)
 - [USB-MIDI architecture, lifecycle and ownership](midi-architecture.md)
 
@@ -50,8 +51,9 @@ make
 The target build uses GNU Make and the AArch64 GNU toolchain; `CROSS`
 overrides the default `aarch64-linux-gnu-` prefix. `Makefile` defines the
 compilation/linkage. The image is statically linked, with no PIC/PIE or
-runtime relocation. Host tests and image-audit tools are not
-included; on-device diagnostics remain available.
+runtime relocation. `make userspace` separately builds a checked application
+image without embedding or executing it. A focused host test checks that
+build contract; on-device diagnostics remain available.
 
 - [Build and validation](testing.md)
 - [Kernel diagnostics and Pi procedure](higher-half-testing.md)

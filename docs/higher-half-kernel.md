@@ -162,10 +162,13 @@ does not make an independently compiled C application runnable at EL0.
 Every instruction and referenced object would need suitable placement and
 user permissions, including compiler-generated references and helpers.
 
-The current build uses static, non-PIC/non-PIE linking without runtime
-relocation. There is no userspace linker layout, loader, C startup/runtime
-or wrapper library. The private writable page must accommodate application
-data, buffers and stack; ordinary high globals are not user storage.
+The current kernel build uses static, non-PIC/non-PIE linking without
+runtime relocation. An [independent application build](userspace-images.md)
+provides a fixed userspace linker layout, checked payload and metadata.
+That artifact is not embedded, mapped or executed. There is no application
+loader, reusable C startup/runtime or wrapper library. The existing
+diagnostics' private writable page must accommodate their data, buffers and
+stack; ordinary high globals are not user storage.
 Read-only constants placed in user code still need copying into that private
 page before [IPC user-copy admission](user-memory.md#application-buffers).
 These are application-enabling constraints, not facilities supplied by the

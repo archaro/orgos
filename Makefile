@@ -4,6 +4,7 @@ CROSS   ?= aarch64-linux-gnu-
 CC      := $(CROSS)gcc
 LD      := $(CROSS)ld
 OBJCOPY := $(CROSS)objcopy
+PYTHON  ?= python3
 
 SRC_DIR := src
 OBJ_DIR := obj
@@ -68,7 +69,61 @@ $(OBJ_DIR)/%.S.o: $(SRC_DIR)/%.S | $(OBJ_DIR)
 $(OBJ_DIR):
 	mkdir -p $@
 
+# Independent application only: neither all nor the kernel link uses it.
+USER_DIR := $(OBJ_DIR)/userspace
+USER_OBJS := $(USER_DIR)/entry.S.o $(USER_DIR)/acceptance.o
+USER_DEPS := $(USER_OBJS:.o=.d)
+USER_SCRIPT := $(USER_DIR)/application.ld
+USER_ELF := $(USER_DIR)/application.unchecked.elf
+USER_PRODUCTS := $(addprefix $(USER_DIR)/application.,elf bin json)
+USER_CFLAGS := -std=gnu17 $(ARCHFLAGS) -ffreestanding -fno-builtin \
+  -fno-stack-protector -fno-pic -fno-pie -mgeneral-regs-only \
+  -mstrict-align -mcmodel=small -Wall -Wextra -O2 -nostdinc \
+  -fno-unwind-tables -fno-asynchronous-unwind-tables -fstack-usage -MMD -MP
+USER_ASFLAGS := $(ARCHFLAGS) -ffreestanding -fno-pic -fno-pie \
+  -mgeneral-regs-only -mstrict-align -nostdinc -MMD -MP
+USER_CHECK := $(PYTHON) tools/user_image.py
+USER_CHECK_ARGS = --elf $(USER_ELF) --layout $(USER_SCRIPT) \
+  --output $(USER_DIR) --objects $(USER_OBJS) --dependencies $(USER_DEPS)
+
+.PHONY: userspace userspace-check
+userspace:
+	rm -f $(USER_PRODUCTS)
+	$(MAKE) --no-print-directory $(USER_ELF)
+	$(USER_CHECK) package $(USER_CHECK_ARGS) --objcopy $(OBJCOPY)
+
+# Recheck published bytes/metadata without regenerating them.
+userspace-check:
+	$(USER_CHECK) check $(USER_CHECK_ARGS)
+
+$(USER_DIR)/acceptance.o: userspace/acceptance.c | $(USER_DIR)
+	rm -f $(USER_PRODUCTS)
+	$(CC) $(USER_CFLAGS) -I$(USER_DIR)/include -c $< -o $@
+
+$(USER_DIR)/entry.S.o: userspace/entry.S $(USER_DIR)/include/syscall_abi.h
+	rm -f $(USER_PRODUCTS)
+	$(CC) $(USER_ASFLAGS) -I$(USER_DIR)/include -c $< -o $@
+
+# This is the complete kernel/user header allowlist. Do not add -Isrc.
+$(USER_DIR)/include/syscall_abi.h: src/syscall_abi.h | $(USER_DIR)
+	rm -f $(USER_PRODUCTS)
+	mkdir -p $(USER_DIR)/include
+	cp $< $@
+
+$(USER_SCRIPT): userspace/application.ld.S src/el0_layout.h | $(USER_DIR)
+	rm -f $(USER_PRODUCTS)
+	$(CC) -E -P -x c -include src/el0_layout.h $< -o $@
+
+# Explicit objects only: no startup files, library search or kernel exports.
+$(USER_ELF): $(USER_OBJS) $(USER_SCRIPT)
+	rm -f $(USER_PRODUCTS)
+	$(LD) -T $(USER_SCRIPT) --orphan-handling=error --build-id=none \
+	  -z max-page-size=4096 $(USER_OBJS) -Map=$(USER_DIR)/application.map -o $@
+
+$(USER_DIR): | $(OBJ_DIR)
+	mkdir -p $@
+
 clean:
 	rm -rf $(OBJ_DIR) $(TARGET)
 
--include $(DEPS)
+-include $(DEPS) $(USER_DEPS)

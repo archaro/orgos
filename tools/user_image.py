@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Check/package OrgOS's fixed build-time ELF64 application contract.
+
+This deliberately accepts one small static layout, not general ELF input.
+Only Python's standard library and GNU objcopy are required.
+"""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+
+
+def require(condition, message):
+  if not condition:
+    raise ValueError(message)
+
+
+class Elf:
+  def __init__(self, path, kind):
+    self.raw = Path(path).read_bytes()
+    header = self.unpack("16sHHIQQQIHHHHHH", 0)
+    require(header[0][:7] == b"\x7fELF\x02\x01\x01",
+            "expected little-endian ELF64")
+    require(header[1:4] == (kind, 183, 1),
+            "expected AArch64 static ELF type " + str(kind))
+    require(header[7] == 0 and header[8] == 64 and header[11] == 64,
+            "unsupported ELF header/section format")
+    self.entry = header[4]
+    require(header[12] > 0 and header[13] < header[12],
+            "missing ordinary section table")
+    self.sections = [self.unpack("IIQQQQIIQQ", header[6] + i * 64)
+                     for i in range(header[12])]
+    names = self.contents(self.sections[header[13]])
+    self.named = {}
+    for section in self.sections[1:]:
+      name = self.string(names, section[0])
+      require(name not in self.named, "duplicate section " + name)
+      self.named[name] = section
+      if section[1] != 8:
+        self.contents(section)
+      require(section[1] not in (4, 6, 9, 11) or kind == 1 and
+              section[1] in (4, 9), "dynamic/relocation section " + name)
+      require(not section[2] & 0x400, "TLS section " + name)
+    require(header[10] == 0 or header[9] == 56,
+            "unsupported program header size")
+    self.segments = [self.unpack("IIQQQQQQ", header[5] + i * 56)
+                     for i in range(header[10])]
+    self.symbols = {}
+    for section in self.sections:
+      if section[1] != 2:
+        continue
+      require(section[9] == 24 and section[5] % 24 == 0 and
+              section[6] < len(self.sections), "invalid symbol table")
+      strings = self.contents(self.sections[section[6]])
+      for offset in range(section[4], section[4] + section[5], 24):
+        name, info, other, index, value, size = self.unpack("IBBHQQ", offset)
+        name = self.string(strings, name)
+        if not name:
+          continue
+        require(index != 0 or kind == 1, "undefined symbol " + name)
+        require(name not in self.symbols or
+                info >> 4 == self.symbols[name][3] >> 4 == 0,
+                "duplicate nonlocal symbol " + name)
+        self.symbols[name] = (value, size, index, info)
+
+  def unpack(self, fmt, offset):
+    size = struct.calcsize("<" + fmt)
+    require(0 <= offset <= len(self.raw) - size, "truncated ELF structure")
+    return struct.unpack_from("<" + fmt, self.raw, offset)
+
+  def contents(self, section):
+    offset, size = section[4:6]
+    require(offset <= len(self.raw) and size <= len(self.raw) - offset,
+            "section outside ELF file")
+    return self.raw[offset:offset + size]
+
+  @staticmethod
+  def string(table, offset):
+    require(offset < len(table), "invalid ELF string offset")
+    end = table.find(b"\0", offset)
+    require(end >= offset, "unterminated ELF string")
+    return table[offset:end].decode("ascii")
+
+  def symbol(self, name):
+    require(name in self.symbols, "missing symbol " + name)
+    return self.symbols[name][0]
+
+
+def contract(path):
+  # CPP expands the authoritative header to numeric assignments. Do not
+  # independently encode the address/capacity values in this checker.
+  layout = dict((name, int(value, 0)) for name, value in re.findall(
+      r"__layout_(\w+)\s*=\s*(0x[0-9a-fA-F]+|[0-9]+)\s*;",
+      Path(path).read_text()))
+  required = {"page_size", "text_start", "text_end", "rodata_start",
+              "rodata_end", "data_start", "data_end", "stack_start",
+              "stack_end", "guard_start"}
+  require(set(layout) == required, "incomplete preprocessed layout")
+  page = layout["page_size"]
+  require(page > 0 and page & (page - 1) == 0, "invalid page size")
+  for region in ("text", "rodata", "data", "stack"):
+    start, end = layout[region + "_start"], layout[region + "_end"]
+    require(start < end < 1 << 36 and start % page == end % page == 0,
+            "invalid capacity/alignment: " + region)
+  require(layout["guard_start"] + page == layout["stack_start"] and
+          layout["stack_end"] <= layout["text_start"] and
+          layout["text_end"] <= layout["rodata_start"] and
+          layout["rodata_end"] <= layout["data_start"],
+          "overlapping layout regions")
+  return layout
+
+
+def check_inputs(objects, dependencies):
+  # No archive or library can be an approved input. The Makefile passes
+  # only its explicit application objects, never kernel objects/exports.
+  require(objects and len(objects) == len(dependencies), "missing inputs")
+  for path in objects:
+    require(Path(path).suffix == ".o", "unapproved support-library input")
+    obj = Elf(path, 1)
+    require(not obj.segments, "program headers in input object")
+    for name, section in obj.named.items():
+      if section[2] & 2:
+        require(any(name == base or name.startswith(base + ".")
+                    for base in (".text", ".rodata", ".data", ".bss")),
+                "unexpected allocated input section " + name)
+        require(not section[2] & 1 or not section[2] & 4,
+                "writable/executable input section")
+  kernel_sources = Path("src").resolve()
+  for path in dependencies:
+    # -MP emits extra empty header rules; only the first dependency rule
+    # names files actually read. Build paths deliberately contain no spaces.
+    rule = Path(path).read_text().replace("\\\n", " ").split("\n", 1)[0]
+    for name in rule.split(":", 1)[1].split():
+      require(not Path(name).resolve().is_relative_to(kernel_sources),
+              "unapproved kernel header dependency " + name)
+
+
+def inspect(elf, layout):
+  for name, value in layout.items():
+    require(elf.symbol("__layout_" + name) == value,
+            "ELF/layout mismatch: " + name)
+  for name, (value, size, index, info) in elf.symbols.items():
+    if index == 0xfff1:
+      require(info & 15 == 4 or name in
+              {"__layout_" + key for key in layout},
+              "unapproved absolute symbol/export " + name)
+    elif info & 15 in (1, 2):
+      require(index < len(elf.sections), "invalid symbol section " + name)
+      section = elf.sections[index]
+      require(section[2] & 2 and section[3] <= value and
+              value + size <= section[3] + section[5],
+              "symbol outside application section " + name)
+  page = layout["page_size"]
+  expected = {".text": (1, 6), ".rodata": (1, 2),
+              ".data": (1, 3), ".bss": (8, 3)}
+  for name, section in elf.named.items():
+    if section[2] & 2:
+      require(name in expected, "unexpected allocated section " + name)
+  for name, (kind, flags) in expected.items():
+    require(name in elf.named, "missing section " + name)
+    section = elf.named[name]
+    require(section[1:3] == (kind, flags), "section type/flags: " + name)
+    require(section[8] and section[8] & (section[8] - 1) == 0 and
+            section[3] % section[8] == 0, "section alignment: " + name)
+  require(len(elf.segments) == 3 and
+          [p[:2] for p in elf.segments] == [(1, 5), (1, 4), (1, 6)],
+          "expected exactly RX, R, RW static LOAD segments")
+  payload = bytearray()
+  regions = {}
+  for index, name in enumerate(("text", "rodata", "data")):
+    section = elf.named["." + name]
+    start, end = elf.symbol("__app_" + name + "_start"), elf.symbol(
+        "__app_" + name + "_end")
+    require(start == section[3] == layout[name + "_start"] and
+            start <= end <= start + section[5] <= layout[name + "_end"],
+            "section extent/capacity: " + name)
+    require(end > start, "empty initial acceptance section: " + name)
+    segment = elf.segments[index]
+    _, _, offset, va, load, filesz, memsz, alignment = segment
+    expected_mem = section[5]
+    if name == "data":
+      expected_mem = elf.symbol("__app_bss_end") - start
+      require(end == start + section[5], "data payload contains BSS")
+    else:
+      require(section[5] == (end - start + page - 1) // page * page and
+              section[5] % page == 0 and section[8] >= 4,
+              "immutable mapping needs complete padded pages")
+      require(not any(elf.contents(section)[end - start:]),
+              "nonzero immutable page padding")
+    require((offset, va, load, filesz, memsz, alignment) ==
+            (section[4], start, len(payload), section[5], expected_mem, page),
+            "inconsistent/overlapping LOAD payload: " + name)
+    require(offset % page == va % page == load % page == 0,
+            "invalid segment/payload alignment")
+    regions[name] = {"start": start, "end": end,
+                     "capacity_end": layout[name + "_end"],
+                     "payload_offset": load, "file_size": filesz}
+    if name != "data":
+      regions[name]["mapping_end"] = start + filesz
+    payload.extend(elf.contents(section))
+  bss = elf.named[".bss"]
+  require(bss[3] == elf.symbol("__app_bss_start") and
+          bss[3] >= regions["data"]["end"] and
+          bss[3] + bss[5] == elf.symbol("__app_bss_end") and
+          bss[5] > 0 and bss[3] + bss[5] <= layout["data_end"],
+          "BSS extent/capacity")
+  require(elf.entry % 4 == 0 and
+          regions["text"]["start"] <= elf.entry < regions["text"]["end"]
+          and elf.entry == elf.symbol("acceptance_entry"),
+          "invalid entry outside actual executable content")
+  regions["bss"] = {"start": bss[3], "end": bss[3] + bss[5]}
+  metadata = {"format": "orgos-static-user-image-v1", "entry": elf.entry,
+              "page_size": page, "regions": regions,
+              "private_writable": {"start": layout["data_start"],
+                                   "end": layout["data_end"]},
+              "stack": {"start": layout["stack_start"],
+                        "end": layout["stack_end"]},
+              "guard": {"start": layout["guard_start"],
+                        "end": layout["stack_start"]},
+              "payload_size": len(payload),
+              "payload_sha256": hashlib.sha256(payload).hexdigest(),
+              "elf_sha256": hashlib.sha256(elf.raw).hexdigest()}
+  return bytes(payload), metadata
+
+
+def main():
+  parser = argparse.ArgumentParser(description=__doc__)
+  parser.add_argument("mode", choices=("package", "check"))
+  parser.add_argument("--elf", required=True)
+  parser.add_argument("--layout", required=True)
+  parser.add_argument("--output", required=True)
+  parser.add_argument("--objcopy", default="aarch64-linux-gnu-objcopy")
+  parser.add_argument("--objects", nargs="+", required=True)
+  parser.add_argument("--dependencies", nargs="+", required=True)
+  args = parser.parse_args()
+  output = Path(args.output)
+  products = [output / ("application." + suffix)
+              for suffix in ("elf", "bin", "json")]
+  try:
+    if args.mode == "package":
+      for path in products:
+        path.unlink(missing_ok=True)
+    check_inputs(args.objects, args.dependencies)
+    elf = Elf(args.elf, 2)
+    payload, metadata = inspect(elf, contract(args.layout))
+    if args.mode == "package":
+      with tempfile.TemporaryDirectory(dir=output) as temporary:
+        temporary = Path(temporary)
+        binary = temporary / "application.bin"
+        subprocess.run([args.objcopy, "-O", "binary", args.elf, str(binary)],
+                       check=True)
+        require(binary.read_bytes() == payload, "objcopy payload mismatch")
+        shutil.copyfile(args.elf, temporary / "application.elf")
+        (temporary / "application.json").write_text(
+            json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+        for path in products:
+          (temporary / path.name).replace(path)
+    require(products[0].read_bytes() == elf.raw, "published ELF mismatch")
+    require(products[1].read_bytes() == payload, "invalid payload bytes")
+    require(json.dumps(json.loads(products[2].read_text()), sort_keys=True) ==
+            json.dumps(metadata, sort_keys=True),
+            "metadata inconsistent with linked application")
+    print("Userspace image: validated (" + str(len(payload)) + " bytes)")
+  except (ValueError, OSError, struct.error, subprocess.CalledProcessError,
+          UnicodeError, IndexError) as error:
+    for path in products:
+      path.unlink(missing_ok=True)
+    parser.exit(1, "Userspace image rejected: " + str(error) + "\n")
+
+
+if __name__ == "__main__":
+  main()
