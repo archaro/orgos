@@ -3,6 +3,7 @@
 #include "kernel_roots.h"
 #include "kernel_address.h"
 #include "exceptions.h"
+#include "timer.h"
 
 // No normal TTBR0 kernel mappings. This zero root is selected by the very
 // first high assembly instructions, before ordinary C initialization.
@@ -19,6 +20,7 @@ static const physmem_map_t *ram;
 static kernel_roots_t roots;
 static uint64_t pinned_sctlr;
 static bool ready;
+static mmu_audit_info_t audit;
 extern char __image_phys_start[], __image_phys_end[], __boot_upper_phys[];
 extern char __text_start[], __text_end[], __rodata_start[], __rodata_end[];
 extern char __data_start[], __data_end[], __bss_start[], __bss_end[];
@@ -332,7 +334,39 @@ bool mmu_inspect(uint64_t va, mmu_descriptor_info_t *i) {
 
 bool mmu_kernel_valid(void) {
   uint64_t flags = lock();
+  // Opt-in timing keeps MMIO counter reads off the ordinary path. Measure
+  // the audit while masked; this does not include lock/unlock overhead.
+  bool measure = ready && audit.active;
+  uint64_t started = measure ? timer_now_us() : 0;
   bool valid = pinned();
+  if (measure) {
+    uint64_t elapsed = timer_now_us() - started;
+    audit.calls++;
+    audit.failures += !valid;
+    audit.total_us += elapsed;
+    if (elapsed > audit.max_us)
+      audit.max_us = elapsed;
+  }
   unlock(flags);
   return valid;
+}
+
+void mmu_audit_start(void) {
+  uint64_t flags = lock();
+  audit = (mmu_audit_info_t){.active = true};
+  unlock(flags);
+}
+
+void mmu_audit_stop(void) {
+  uint64_t flags = lock();
+  audit.active = false;
+  unlock(flags);
+}
+
+void mmu_audit_read(mmu_audit_info_t *info) {
+  if (!info)
+    return;
+  uint64_t flags = lock();
+  *info = audit;
+  unlock(flags);
 }

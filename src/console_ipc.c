@@ -1,8 +1,7 @@
 #include "console.h"
 #include "console_args.h"
 #include "console_commands.h"
-#include "el0_context_diag.h"
-#include "el0_test.h"
+#include "el0_diag_support.h"
 #include "ipc_internal.h"
 #include "ipc_abi.h"
 #include "ipc_client_diag.h"
@@ -42,9 +41,7 @@ static void check(bool ok, const char *what, unsigned int id) {
 static void idle(void) {
   mmu_info_t now;
   mmu_get_info(&now);
-  check(mmu_kernel_valid() && now.ttbr0 == kernel_mmu.ttbr0 &&
-      now.ttbr1 == kernel_mmu.ttbr1 && now.tcr == kernel_mmu.tcr &&
-      now.mair == kernel_mmu.mair && now.sctlr == kernel_mmu.sctlr,
+  check(mmu_kernel_valid() && el0_diag_same_mappings(&now, &kernel_mmu),
       "idle TTBR0 and pinned mappings", 0);
 }
 
@@ -94,7 +91,7 @@ static bool reset(void) {
     if (el0_context_syscall_owned(id))
       check(el0_context_syscall_complete(id, SYSCALL_EINVAL, 0),
           "release test-owned claim", id);
-    bool done = el0_context_diag_reset(id);
+    bool done = el0_context_reset(id);
     check(done, "reset test-owned context", id);
     ok &= done;
   }
@@ -426,18 +423,14 @@ void cmd_ipc(const char *args) {
     return;
   }
   const mmu_address_space_t *kernel = mmu_kernel_address_space();
-  if (el0_test_active() || !mmu_enabled() || !mmu_user_mappings_ready() ||
-      !kernel || mmu_current_root() != kernel->root_physical) {
+  if (!el0_diag_idle_ready()) {
     console_puts("IPC test refused: require idle kernel mappings.\n");
     return;
   }
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    el0_context_info_t info;
-    if (!el0_context_get_info(id, &info) || info.state != EL0_CONTEXT_EMPTY) {
-      console_puts("IPC test refused: both contexts must be EMPTY; "
-          "reset workloads explicitly.\n");
-      return;
-    }
+  if (!el0_diag_contexts_empty()) {
+    console_puts("IPC test refused: both contexts must be EMPTY; "
+        "reset workloads explicitly.\n");
+    return;
   }
   checks = failures = cases_run = 0;
   mmu_get_info(&kernel_mmu);

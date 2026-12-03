@@ -17,6 +17,7 @@ typedef enum {
 
 typedef struct {
   el0_context_state_t state;
+  uint64_t instance; // Nonzero start identity; zero for EMPTY.
   uint64_t resumptions;
   uint64_t yields;
   uint64_t result;
@@ -43,6 +44,8 @@ typedef struct {
 // DAIF is inherited from the trusted EL1 continuation on first entry.
 // Start accepts EMPTY/EXITED, clears owned backing and copies the frame;
 // it does not initialize workload data. No allocation or loading occurs.
+// Each successful start has a unique nonzero instance, never reused after
+// reset. Exhaustion rejects start. Instance is observation, not authority.
 bool el0_context_start(unsigned int id, const exception_frame_t *initial);
 bool el0_context_resume(unsigned int id);
 // Reset discards this slot, its raw fault and any unclaimed request.

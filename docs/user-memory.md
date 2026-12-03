@@ -81,7 +81,8 @@ lifecycle, saved frames and translation roots. A successful call copies
 exactly the requested bytes and preserves surrounding destination bytes.
 Validation is an observation, not a durable capability: copies revalidate.
 The trusted caller must not reset/reuse a context between operations while
-assuming its former identity remains live. No generation handles exist.
+assuming its former identity remains live. Context instance IDs are
+observations, not durable user-memory handles.
 
 ## Fixed diagnostic
 
@@ -100,6 +101,10 @@ covers range edges, oversized/overflowing ranges, invalid IDs/directions,
 NULL buffers, other mappings and aliases. Sentinels, byte-for-byte backing
 comparisons, saved-frame/lifecycle comparisons and register snapshots
 check preservation. EMPTY, EXITED, FAULTED and reset/reuse are exercised.
+Both slots also check
+that generic reuse cannot inherit a completed calculation verdict, that
+diagnostic resume refuses that workload without mutation, and that reset
+and fresh diagnostic start establish the correct instance association.
 
 The test resets and starts intact payloads before producing each lifecycle
 state. A payload whose stack was overwritten is never resumed. All owned

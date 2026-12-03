@@ -1,8 +1,7 @@
 #include "console.h"
 #include "ipc_client_diag.h"
 #include "ipc_abi.h"
-#include "el0_context_diag.h"
-#include "el0_test.h"
+#include "el0_diag_support.h"
 #include "kernel_address.h"
 #include "string.h"
 #include "syscall.h"
@@ -111,9 +110,7 @@ static void check(bool ok, const char *what, unsigned int id) {
 static bool idle(void) {
   mmu_info_t now;
   mmu_get_info(&now);
-  bool ok = mmu_kernel_valid() && now.ttbr0 == kernel_mmu.ttbr0 &&
-      now.ttbr1 == kernel_mmu.ttbr1 && now.sctlr == kernel_mmu.sctlr &&
-      now.tcr == kernel_mmu.tcr && now.mair == kernel_mmu.mair;
+  bool ok = mmu_kernel_valid() && el0_diag_same_mappings(&now, &kernel_mmu);
   check(ok, "idle TTBR0 and pinned kernel environment", 0);
   return ok;
 }
@@ -169,25 +166,6 @@ static bool start(unsigned int id, unsigned int fault_count) {
   return ok;
 }
 
-static bool same_info(const el0_context_info_t *a,
-    const el0_context_info_t *b) {
-  return a->state == b->state && a->resumptions == b->resumptions &&
-      a->yields == b->yields && a->result == b->result &&
-      a->kernel_failures == b->kernel_failures &&
-      a->expected_daif == b->expected_daif &&
-      a->virtual_stack == b->virtual_stack &&
-      a->physical_stack == b->physical_stack &&
-      a->address_space_root == b->address_space_root &&
-      a->entered_root == b->entered_root &&
-      a->trapped_root == b->trapped_root &&
-      a->restored_root == b->restored_root &&
-      a->address_space_ok == b->address_space_ok &&
-      a->stack_mapping.read_physical == b->stack_mapping.read_physical &&
-      a->stack_mapping.write_physical == b->stack_mapping.write_physical &&
-      a->stack_mapping.checked == b->stack_mapping.checked &&
-      a->stack_mapping.valid == b->stack_mapping.valid;
-}
-
 static bool enter(unsigned int id) {
   if (steps >= IPC_CLIENT_MAX_STEPS) {
     check(false, "strict total foreground step limit", id);
@@ -203,7 +181,8 @@ static bool enter(unsigned int id) {
   bool ok = syscall_resume(id); // Sole request service/entry path.
   el0_context_get_info(peer, &after);
   bool new_valid = el0_context_get_frame(peer, &new_frame);
-  bool preserved = same_info(&before, &after) && old_valid == new_valid &&
+  bool preserved = el0_diag_same_context(&before, &after) &&
+      old_valid == new_valid &&
       memcmp(&old_frame, &new_frame, sizeof(old_frame)) == 0 &&
       memcmp(peer_page, el0_stack_backing(peer), sizeof(peer_page)) == 0;
   check(preserved, "entire inactive peer page/frame/lifecycle preserved", id);
@@ -374,7 +353,7 @@ static bool reset(void) {
       check(false, "unexpected claim at diagnostic cleanup", id);
       ok &= el0_context_syscall_complete(id, SYSCALL_EINVAL, 0);
     }
-    bool cleared = el0_context_diag_reset(id);
+    bool cleared = el0_context_reset(id);
     check(cleared, "reset only test-owned context", id);
     ok &= cleared;
   }
@@ -465,12 +444,12 @@ static bool fault_isolation(unsigned int bad) {
   exception_frame_t frame;
   el0_context_get_info(peer, &before);
   memcpy(peer_page, el0_stack_backing(peer), sizeof(peer_page));
-  bool ok = el0_context_diag_reset(bad) &&
+  bool ok = el0_context_reset(bad) &&
       !el0_context_get_fault(bad, &retained) && start(bad, 0);
   check(ok, "fault reset and fresh IPC reuse", bad);
   el0_context_get_info(peer, &after);
   el0_context_get_frame(peer, &frame);
-  check(same_info(&before, &after) &&
+  check(el0_diag_same_context(&before, &after) &&
       memcmp(&frame, &previous[peer], sizeof(frame)) == 0 &&
       memcmp(peer_page, el0_stack_backing(peer), sizeof(peer_page)) == 0,
       "reset/reuse leaves communicating peer intact", bad);
@@ -519,19 +498,14 @@ static bool calibration(void) {
 }
 
 void ipc_client_integration(void) {
-  const mmu_address_space_t *kernel = mmu_kernel_address_space();
-  if (el0_test_active() || !mmu_enabled() || !mmu_user_mappings_ready() ||
-      !kernel || mmu_current_root() != kernel->root_physical) {
+  if (!el0_diag_idle_ready()) {
     console_puts("IPC integration refused: require idle kernel mappings.\n");
     return;
   }
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    el0_context_info_t info;
-    if (!el0_context_get_info(id, &info) || info.state != EL0_CONTEXT_EMPTY) {
-      console_puts("IPC integration refused: both contexts must be EMPTY; "
-          "reset workloads explicitly.\n");
-      return;
-    }
+  if (!el0_diag_contexts_empty()) {
+    console_puts("IPC integration refused: both contexts must be EMPTY; "
+        "reset workloads explicitly.\n");
+    return;
   }
   checks = failures = steps = current_case = 0;
   mmu_get_info(&kernel_mmu);

@@ -117,7 +117,7 @@ assertions cover record fields, vector sizes and nonoverlapping extents.
 SP remains at the page base; this leaf assembly workload makes no calls
 or additional stack allocations. Only IPC request/reply extents overlap
 deliberately. Whole-page C oracles use static storage, not the EL1 stack.
-The largest integration C frame is 1344 bytes in the Cortex-A72 target
+The largest integration C frame is 1360 bytes in the Cortex-A72 target
 build; the permanent EL1 stack is 16384 bytes.
 
 The client payload occupies 804 bytes. The complete occupied EL0 input

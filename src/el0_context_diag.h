@@ -23,6 +23,7 @@ typedef enum {
 
 typedef struct {
   el0_context_info_t execution; // Snapshot, never a second lifecycle.
+  bool applicable; // Verdict belongs to this execution instance.
   // GPRs 0..30, SP 31, NZCV/mode 32, DAIF 33, PC 34, lifecycle 35.
   uint64_t context_failures;
   bool stack_ok;
@@ -36,6 +37,5 @@ typedef struct {
 bool el0_context_diag_start(unsigned int id,
     el0_context_diag_variant_t variant);
 bool el0_context_diag_resume(unsigned int id);
-bool el0_context_diag_reset(unsigned int id);
 bool el0_context_diag_get_info(unsigned int id, el0_context_diag_info_t *info);
 #endif

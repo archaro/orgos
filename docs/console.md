@@ -34,6 +34,7 @@ not change subsystem ownership or make recovery unconditional.
 ```text
 kmap
 kmap test
+kmap audit [start | stop | status]
 svc
 irq
 irq arm
@@ -53,6 +54,13 @@ ipc integration
   kernel environment. No mapping is changed by inspection.
 - `kmap test` runs the nested high C/stack probe once, prints decimal
   result 42 and the three observed PCs/SPs with hardware translations.
+- `kmap audit start` clears and enables public MMU validity-audit timing.
+  `stop` disables timing and keeps the counters; bare `audit` or `status`
+  reads them without running an audit. Start/stop/status do not alter mappings
+  or skip validation. Timing is off by default. Counts, failures and total,
+  integer mean and maximum masked microseconds cover `mmu_kernel_valid()`;
+  root-switch checks and lock/unlock overhead are excluded. Counter reads
+  add measurement overhead. Malformed commands leave profiling unchanged.
 - `svc` performs the exact EL1 trap/context test once and reports both
   register preservation and verified high vector/C-handler/stack evidence.
   A zero register mismatch mask alone does not establish the latter.

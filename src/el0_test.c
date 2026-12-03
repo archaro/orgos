@@ -4,9 +4,6 @@
 #include "mmu.h"
 #include "string.h"
 
-extern char __el0_text_start[], __el0_text_end[];
-extern char __el0_stack_bottom[], __el0_stack_top[];
-extern char __el0_stack1_bottom[], __el0_stack1_top[];
 extern const char el0_test_check_resume[], el0_test_privileged[];
 extern const char el0_test_fault_resume[], el0_test_exit_resume[];
 extern uint64_t el0_test_enter(void);
@@ -31,7 +28,7 @@ static exception_frame_t *kernel_context;
 static el0_test_result_t report;
 
 // Validate the final high kernel and both user-only roots before entry.
-bool el0_test_mappings_ready(void) {
+static bool mappings_ready(void) {
   return mmu_enabled() && mmu_user_mappings_ready();
 }
 static paddr_t backing(const void *p) {
@@ -198,13 +195,13 @@ bool el0_test_run(el0_test_result_t *result) {
     return false;
 
   report = (el0_test_result_t){0};
-  report.mappings = el0_test_mappings_ready();
+  report.mappings = mappings_ready();
   if (report.mappings &&
       !mmu_activate_address_space(mmu_context_address_space(0)))
     report.mappings = false;
   el0_stack_probe_t probe;
-  if (report.mappings && !el0_stack_probe(backing(__el0_stack_bottom),
-      backing(__el0_stack1_bottom), &probe)) {
+  if (report.mappings && !el0_stack_probe(el0_stack_physical(0),
+      el0_stack_physical(1), &probe)) {
     if (!mmu_restore_kernel_space())
       exception_panic(4, 0, (uintptr_t)el0_test_run, 0, 5);
     report.mappings = false;
@@ -212,8 +209,8 @@ bool el0_test_run(el0_test_result_t *result) {
   if (report.mappings) {
     // This NOLOAD page is reserved with the kernel, not allocated or
     // shared with drivers. Clear it on every serial diagnostic run.
-    memset(__el0_stack_bottom, 0, 4096U);
-    el0_test_prepare_stack(__el0_stack_bottom, EL0_STACK_VA);
+    memset(el0_stack_backing(0), 0, EL0_STACK_TOP - EL0_STACK_VA);
+    el0_test_prepare_stack(el0_stack_backing(0), EL0_STACK_VA);
     report.kernel_failures = el0_test_enter();
     if (!mmu_restore_kernel_space())
       exception_panic(4, 0, (uintptr_t)el0_test_run, 0, 5);

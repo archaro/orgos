@@ -156,18 +156,18 @@ using the linker map, `nm`, `readelf`, object `size -A` and compiler
 | Resource | Current bound or measurement |
 | --- | --- |
 | Firmware entry | PA `0x80000` |
-| Physical image end, exclusive | `0x1e5000`; limit `0x200000` |
-| Physical mapping headroom | 110592 bytes to the image limit |
+| Physical image end, exclusive | `0x1e7000`; limit `0x200000` |
+| Physical mapping headroom | 102400 bytes to the image limit |
 | Kernel VMA minus physical address | `0xffffff8000000000` |
 | Exception vectors | VA `0xffffff800008f800`, 2048-byte aligned |
-| Shared EL0 executable page | PA/VA `0xd2000`, 4096 bytes |
+| Shared EL0 executable page | PA/VA `0xd3000`, 4096 bytes |
 | Occupied EL0 input extent | 1976; 2120 bytes remaining |
 | IPC client instructions | 804 bytes within the shared extent |
 | Permanent EL1 stack | 16384 bytes, reserved NOLOAD |
 | Private writable backing | Two distinct 4096-byte NOLOAD reservations |
 | IPC automatic staging arrays | 256 request + 256 reply bytes |
 | IPC transfer compiler frame | 640; checked wrapper 64; public call 80 |
-| Largest integration C frame | 1344; step 1056; entry helper 944 |
+| Largest integration C frame | 1360; step 1056; entry helper 1024 |
 | User-memory diagnostic BSS | 13248 |
 | Syscall diagnostic BSS | 5952 |
 | Transport diagnostic BSS | 12936 |

@@ -97,7 +97,7 @@ static const console_command_t commands[] = {
   { "ipc", cmd_ipc, "IPC diagnostics: test | integration" },
   { "fdt", cmd_fdt, "Inspect firmware Device Tree, memory and DMA" },
   { "physmem", cmd_physmem, "Display physical RAM and reservations" },
-  { "kmap", cmd_kmap, "Inspect high kernel mappings/stack; kmap test probes C" },
+  { "kmap", cmd_kmap, "Inspect high mappings; test C; audit profiles checks" },
   { "cache", cmd_cache, "Display CPU cache configuration" },
   { "pci", cmd_pci, "Inspect PCIe controller and DMA configuration" },
   { "page", cmd_page, "Inspect physical page statistics and run tests" },

@@ -2,7 +2,7 @@
 #include "console_args.h"
 #include "console_commands.h"
 #include "el0_context_diag.h"
-#include "el0_test.h"
+#include "el0_diag_support.h"
 #include "kernel_address.h"
 #include "string.h"
 #include "user_memory.h"
@@ -38,31 +38,11 @@ static bool filled(const unsigned char *bytes, size_t size,
   return true;
 }
 
-static bool same_info(const el0_context_info_t *a,
-    const el0_context_info_t *b) {
-  return a->state == b->state && a->resumptions == b->resumptions &&
-      a->yields == b->yields && a->result == b->result &&
-      a->kernel_failures == b->kernel_failures &&
-      a->expected_daif == b->expected_daif &&
-      a->virtual_stack == b->virtual_stack &&
-      a->physical_stack == b->physical_stack &&
-      a->stack_mapping.read_physical == b->stack_mapping.read_physical &&
-      a->stack_mapping.write_physical == b->stack_mapping.write_physical &&
-      a->stack_mapping.checked == b->stack_mapping.checked &&
-      a->stack_mapping.valid == b->stack_mapping.valid &&
-      a->address_space_ok == b->address_space_ok &&
-      a->address_space_root == b->address_space_root &&
-      a->entered_root == b->entered_root &&
-      a->trapped_root == b->trapped_root &&
-      a->restored_root == b->restored_root;
-}
-
 static void roots_unchanged(void) {
   mmu_info_t now;
   mmu_get_info(&now);
-  check(now.ttbr0 == saved_mmu.ttbr0 && now.ttbr1 == saved_mmu.ttbr1 &&
-      now.tcr == saved_mmu.tcr && now.mair == saved_mmu.mair &&
-      now.sctlr == saved_mmu.sctlr, "translation registers preserved", 0);
+  check(el0_diag_same_mappings(&now, &saved_mmu),
+      "translation registers preserved", 0);
 }
 
 static void snapshot(void) {
@@ -79,7 +59,8 @@ static void unchanged(void) {
     exception_frame_t frame;
     el0_context_get_info(id, &now);
     bool has_frame = el0_context_get_frame(id, &frame);
-    check(same_info(&now, &saved_info[id]), "lifecycle preserved", id);
+    check(el0_diag_same_context(&now, &saved_info[id]),
+        "lifecycle preserved", id);
     check(has_frame == (saved_info[id].state != EL0_CONTEXT_EMPTY) &&
         memcmp(&frame, &saved_frame[id], sizeof(frame)) == 0,
         "saved frame/fault preserved", id);
@@ -212,7 +193,7 @@ static void positive(void) {
 static bool reset_all(void) {
   bool ok = true;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    bool reset = el0_context_diag_reset(id);
+    bool reset = el0_context_reset(id);
     check(reset, "reset owned context", id);
     if (!reset)
       ok = false;
@@ -259,6 +240,55 @@ static void inactive(void) {
     reject(id, EL0_STACK_VA, PAGE_BYTES, "inactive lifecycle");
 }
 
+// A generic workload must never inherit a calculation diagnostic verdict,
+// even when it starts at the same code address in the same slot.
+static void diagnostic_identity(unsigned int id) {
+  if (!reset_all())
+    return;
+  bool ok = el0_context_diag_start(id, EL0_CONTEXT_DIAG_NORMAL);
+  for (unsigned int n = 0; ok && n < EL0_CONTEXT_SLICES; n++)
+    ok = el0_context_diag_resume(id);
+  el0_context_diag_info_t diagnostic;
+  ok = el0_context_diag_get_info(id, &diagnostic) && ok &&
+      diagnostic.applicable && diagnostic.passed;
+  check(ok, "calculation verdict belongs to completed instance", id);
+  if (!ok)
+    return;
+  uint64_t original = diagnostic.execution.instance;
+  exception_frame_t initial = {.elr = (uintptr_t)__el0_text_start,
+    .sp = EL0_STACK_TOP, .sp_el0 = EL0_STACK_TOP, .spsr = 0xa0000000ULL};
+  ok = el0_context_start(id, &initial);
+  check(ok, "generic start reuses EXITED slot directly", id);
+  if (!ok)
+    return;
+  el0_context_info_t before, after;
+  el0_context_get_info(id, &before);
+  check(before.instance && before.instance != original,
+      "reuse assigns a distinct instance", id);
+  check(el0_context_diag_get_info(id, &diagnostic) &&
+      !diagnostic.applicable && !diagnostic.passed && !diagnostic.stack_ok &&
+      !diagnostic.fault_test && !diagnostic.context_failures,
+      "generic instance has no inherited diagnostic verdict", id);
+  check(!el0_context_diag_resume(id),
+      "diagnostic resume refuses generic workload", id);
+  check(!el0_context_start(id, &initial), "live start refused", id);
+  el0_context_get_info(id, &after);
+  check(el0_diag_same_context(&before, &after),
+      "refused diagnostic resume/start preserve instance and state", id);
+  ok = el0_context_reset(id);
+  check(ok && el0_context_diag_get_info(id, &diagnostic) &&
+      diagnostic.execution.state == EL0_CONTEXT_EMPTY &&
+      !diagnostic.execution.instance && !diagnostic.applicable,
+      "mechanism reset invalidates diagnostic association", id);
+  if (!ok)
+    return;
+  ok = el0_context_diag_start(id, EL0_CONTEXT_DIAG_FAULT);
+  check(ok && el0_context_diag_get_info(id, &diagnostic) &&
+      diagnostic.applicable && diagnostic.fault_test && !diagnostic.passed &&
+      diagnostic.execution.instance != before.instance,
+      "fresh diagnostic establishes its own instance and variant", id);
+}
+
 static void run_test(void) {
   checks = failures = 0;
   phase = "EMPTY";
@@ -300,6 +330,9 @@ static void run_test(void) {
   el0_context_get_frame(0, &saved_frame[0]);
   memset(expected[0], 0, PAGE_BYTES);
   reject(1, EL0_STACK_VA, 1, "peer remains inactive after reuse");
+  phase = "diagnostic identity";
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
+    diagnostic_identity(id);
 cleanup:
   phase = "cleanup";
   reset_all();
@@ -324,20 +357,14 @@ void cmd_usermem(const char *args) {
     console_puts("Usage: usermem test\n");
     return;
   }
-  const mmu_address_space_t *kernel = mmu_kernel_address_space();
-  if (el0_test_active() || !mmu_enabled() || !mmu_user_mappings_ready() ||
-      !kernel || mmu_current_root() != kernel->root_physical) {
+  if (!el0_diag_idle_ready()) {
     console_puts("User-memory test refused: require idle kernel mappings.\n");
     return;
   }
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    el0_context_info_t info;
-    if (!el0_context_get_info(id, &info) ||
-        info.state != EL0_CONTEXT_EMPTY) {
-      console_puts("User-memory test refused: both contexts must be EMPTY; "
-          "reset owned workloads explicitly.\n");
-      return;
-    }
+  if (!el0_diag_contexts_empty()) {
+    console_puts("User-memory test refused: both contexts must be EMPTY; "
+        "reset owned workloads explicitly.\n");
+    return;
   }
   run_test();
 }

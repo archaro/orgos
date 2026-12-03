@@ -56,3 +56,13 @@ bool mmu_translate_user(uint64_t address, bool write,
 const mmu_address_space_t *mmu_high_address_space(void);
 bool mmu_user_mappings_ready(void);
 bool mmu_kernel_valid(void);
+
+// Optional foreground profiling of mmu_kernel_valid(), not root switches.
+// Start clears counters; stop preserves them. Profiling never skips checks.
+typedef struct {
+  bool active;
+  uint64_t calls, failures, total_us, max_us;
+} mmu_audit_info_t;
+void mmu_audit_start(void);
+void mmu_audit_stop(void);
+void mmu_audit_read(mmu_audit_info_t *info);

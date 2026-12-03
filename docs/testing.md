@@ -97,6 +97,10 @@ independent external MIDI fixture or a physical boot of the installed image.
 | `ipc test` | Real trap setup, EL1 transport and private handler fixtures |
 | `ipc integration` | Resumed client reply consumption and isolation |
 
+Shared diagnostic helpers compare context/mapping snapshots and enforce
+idle/EMPTY admission. Workload expectations and independent verification
+oracles stay in their respective diagnostics.
+
 The integration workload includes 31 operations per normal client, a
 reply-derived request, independent kernel oracles and deliberately corrupted
 reply calibration. It requires all six scenarios PASS, normal clients

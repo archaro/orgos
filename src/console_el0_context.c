@@ -55,6 +55,8 @@ static void show_context(unsigned int id) {
   console_printf("EL0 context %u: %s\n", id, state_name(execution->state));
   if (execution->state == EL0_CONTEXT_EMPTY)
     return;
+  console_printf("  Instance           : %llu\n",
+      (unsigned long long)execution->instance);
   fault_register("Address-space root ", execution->address_space_root);
   fault_register("Virtual stack base ", execution->virtual_stack);
   fault_register("Physical backing   ", execution->physical_stack);
@@ -79,15 +81,22 @@ static void show_context(unsigned int id) {
   console_printf("  Yields             : %llu\n",
       (unsigned long long)execution->yields);
   console_printf(execution->state == EL0_CONTEXT_FAULTED ?
-      "  Last yield result  : %llu\n" : "  Calculation result : %llu\n",
+      "  Last yield result  : %llu\n" : "  Last return value  : %llu\n",
       (unsigned long long)execution->result);
+  console_puts("  Kernel mismatches  : 0x");
+  console_puthex64(execution->kernel_failures);
+  console_putc('\n');
+  if (!info.applicable) {
+    console_puts("  Calculation diagnostic: not applicable\n");
+    if (execution->state == EL0_CONTEXT_FAULTED)
+      show_fault(id, &info);
+    return;
+  }
   if (execution->state != EL0_CONTEXT_FAULTED)
     console_printf("  Stack contents     : %s\n",
         info.stack_ok ? "OK" : "FAIL");
   console_puts("  Context mismatches : 0x");
   console_puthex64(info.context_failures);
-  console_puts("\n  Kernel mismatches  : 0x");
-  console_puthex64(execution->kernel_failures);
   console_putc('\n');
   if (execution->state == EL0_CONTEXT_FAULTED) {
     show_fault(id, &info);
@@ -170,7 +179,7 @@ void cmd_el0ctx(const char *args) {
       }
       show_context(id);
     } else {
-      if (!el0_context_diag_reset(id)) {
+      if (!el0_context_reset(id)) {
         console_puts("Cannot reset during an EL0 transition.\n");
         return;
       }

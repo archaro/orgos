@@ -34,6 +34,14 @@ The mechanism establishes exception ownership before either admission.
 `el0_context_diag.S` contains the fixed EL0 payload. Both use the
 same exception-frame layout and assembly return path.
 
+Every successful start assigns a unique, nonzero instance ID. Reset leaves
+an EMPTY slot with instance zero; another start never reuses an old ID.
+Counter exhaustion rejects start. Instance IDs are kernel observations,
+not user capabilities. Calculation verdicts belong to one instance;
+`el0ctx status` reports them only when applicable. Diagnostic resume refuses
+a generic workload, even if it uses the same code address. Generic context
+reset requires no diagnostic wrapper.
+
 Each context owns its full saved exception frame, lifecycle, counters,
 result and fault record. States are EMPTY, READY, RUNNING, YIELDED,
 EXITED, FAULTED and SYSCALL. Start accepts EMPTY or EXITED; raw resume

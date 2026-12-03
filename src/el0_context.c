@@ -15,6 +15,7 @@ typedef struct {
   el0_context_info_t info;
 } el0_slot_t;
 static el0_slot_t contexts[EL0_CONTEXT_COUNT];
+static uint64_t last_instance; // Never reused, including after reset.
 
 // Borrowed only for the single explicit foreground transition.
 static el0_slot_t *active;
@@ -90,7 +91,7 @@ static bool initial_state_valid(const exception_frame_t *frame) {
 
 bool el0_context_start(unsigned int id, const exception_frame_t *initial) {
   if (id >= EL0_CONTEXT_COUNT || active || servicing ||
-      el0_context_owns_stack(id) ||
+      last_instance == UINT64_MAX || el0_context_owns_stack(id) ||
       el0_test_active() || !mmu_enabled() || !mmu_user_mappings_ready() ||
       !initial_state_valid(initial))
     return false;
@@ -107,7 +108,8 @@ bool el0_context_start(unsigned int id, const exception_frame_t *initial) {
   // Clearing owned backing is execution setup, not workload initialization.
   memset(el0_stack_backing(id), 0, EL0_STACK_TOP - EL0_STACK_VA);
   ctx->info = (el0_context_info_t){
-    .state = EL0_CONTEXT_READY, .virtual_stack = EL0_STACK_VA,
+    .state = EL0_CONTEXT_READY, .instance = ++last_instance,
+    .virtual_stack = EL0_STACK_VA,
     .physical_stack = physical, .address_space_root = space->root_physical
   };
   return true;

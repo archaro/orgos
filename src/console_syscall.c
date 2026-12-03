@@ -1,8 +1,7 @@
 #include "console.h"
 #include "console_args.h"
 #include "console_commands.h"
-#include "el0_context_diag.h"
-#include "el0_test.h"
+#include "el0_diag_support.h"
 #include "string.h"
 #include "syscall.h"
 #include "syscall_abi.h"
@@ -42,9 +41,7 @@ static void check(bool ok, const char *what, unsigned int id) {
 static void idle(void) {
   mmu_info_t now;
   mmu_get_info(&now);
-  check(mmu_kernel_valid() && now.ttbr0 == kernel_mmu.ttbr0 &&
-      now.ttbr1 == kernel_mmu.ttbr1 && now.sctlr == kernel_mmu.sctlr &&
-      now.tcr == kernel_mmu.tcr && now.mair == kernel_mmu.mair,
+  check(mmu_kernel_valid() && el0_diag_same_mappings(&now, &kernel_mmu),
       "idle TTBR0 and pinned kernel environment", 0);
 }
 
@@ -103,7 +100,7 @@ static bool start(unsigned int id, const char *program) {
 static bool reset(void) {
   bool ok = true;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    bool done = el0_context_diag_reset(id);
+    bool done = el0_context_reset(id);
     check(done, "reset test-owned slot", id);
     ok &= done;
   }
@@ -129,25 +126,6 @@ static void snapshot_check(unsigned int id, bool exited) {
       snapshot[32] == previous[id].sp_el0, "resumed NZCV/SP_EL0", id);
 }
 
-static bool same_peer(const el0_context_info_t *a,
-    const el0_context_info_t *b) {
-  return a->state == b->state && a->resumptions == b->resumptions &&
-      a->yields == b->yields && a->result == b->result &&
-      a->kernel_failures == b->kernel_failures &&
-      a->expected_daif == b->expected_daif &&
-      a->virtual_stack == b->virtual_stack &&
-      a->physical_stack == b->physical_stack &&
-      a->address_space_root == b->address_space_root &&
-      a->entered_root == b->entered_root &&
-      a->trapped_root == b->trapped_root &&
-      a->restored_root == b->restored_root &&
-      a->address_space_ok == b->address_space_ok &&
-      a->stack_mapping.read_physical == b->stack_mapping.read_physical &&
-      a->stack_mapping.write_physical == b->stack_mapping.write_physical &&
-      a->stack_mapping.valid == b->stack_mapping.valid &&
-      a->stack_mapping.checked == b->stack_mapping.checked;
-}
-
 // Test peer state around every successful/error call and owned fault.
 static bool enter(unsigned int id, bool service) {
   unsigned int peer = 1U - id;
@@ -159,7 +137,7 @@ static bool enter(unsigned int id, bool service) {
   bool ok = service ? syscall_resume(id) : el0_context_resume(id);
   el0_context_get_info(peer, &after);
   bool new_valid = el0_context_get_frame(peer, &new_frame);
-  check(same_peer(&before, &after) && old_valid == new_valid &&
+  check(el0_diag_same_context(&before, &after) && old_valid == new_valid &&
       memcmp(&old_frame, &new_frame, sizeof(old_frame)) == 0 &&
       memcmp(peer_bytes, el0_stack_backing(peer), sizeof(peer_bytes)) == 0,
       "peer lifecycle/frame/backing unchanged", id);
@@ -260,7 +238,7 @@ static void no_request(unsigned int id) {
   check(!syscall_service(id), "no request to service", id);
   el0_context_get_info(id, &after);
   el0_context_get_frame(id, &new_frame);
-  check(same_peer(&before, &after) &&
+  check(el0_diag_same_context(&before, &after) &&
       memcmp(&old_frame, &new_frame, sizeof(old_frame)) == 0,
       "rejected request operations preserve lifecycle/frame", id);
   idle();
@@ -382,18 +360,14 @@ void cmd_syscall(const char *args) {
     return;
   }
   const mmu_address_space_t *kernel = mmu_kernel_address_space();
-  if (el0_test_active() || !mmu_enabled() || !mmu_user_mappings_ready() ||
-      !kernel || mmu_current_root() != kernel->root_physical) {
+  if (!el0_diag_idle_ready()) {
     console_puts("System-call test refused: require idle kernel mappings.\n");
     return;
   }
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    el0_context_info_t info;
-    if (!el0_context_get_info(id, &info) || info.state != EL0_CONTEXT_EMPTY) {
-      console_puts("System-call test refused: both contexts must be EMPTY; "
-          "reset workloads explicitly.\n");
-      return;
-    }
+  if (!el0_diag_contexts_empty()) {
+    console_puts("System-call test refused: both contexts must be EMPTY; "
+        "reset workloads explicitly.\n");
+    return;
   }
   checks = failures = call_number = 0;
   mmu_get_info(&kernel_mmu);

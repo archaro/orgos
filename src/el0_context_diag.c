@@ -15,6 +15,7 @@ extern volatile uint64_t el0_test_kernel_canary;
 // execution mechanism; this state never retains a transition pointer.
 typedef struct {
   el0_context_diag_variant_t variant;
+  uint64_t instance;
   uint64_t context_failures;
   bool stack_ok;
   bool passed;
@@ -76,14 +77,10 @@ bool el0_context_diag_start(unsigned int id,
     diagnostic_stack(id)[EL0_CONTEXT_TARGET_OFFSET / 8] =
         el0_stack_physical(target);
   }
-  diagnostics[id] = (diagnostic_t){.variant = variant, .stack_ok = true};
-  return true;
-}
-
-bool el0_context_diag_reset(unsigned int id) {
-  if (!el0_context_reset(id))
-    return false;
-  diagnostics[id] = (diagnostic_t){0};
+  el0_context_info_t execution;
+  el0_context_get_info(id, &execution);
+  diagnostics[id] = (diagnostic_t){.variant = variant,
+    .instance = execution.instance, .stack_ok = true};
   return true;
 }
 
@@ -95,6 +92,9 @@ bool el0_context_diag_get_info(unsigned int id,
   if (!el0_context_get_info(id, &info->execution))
     return false;
   const diagnostic_t *diag = &diagnostics[id];
+  if (!diag->instance || diag->instance != info->execution.instance)
+    return true;
+  info->applicable = true;
   info->context_failures = diag->context_failures;
   info->stack_ok = diag->stack_ok;
   info->passed = diag->passed;
@@ -208,7 +208,8 @@ bool el0_context_diag_resume(unsigned int id) {
   if (!el0_context_get_info(id, &info))
     return false;
   diagnostic_t *diag = &diagnostics[id];
-  if (diag->context_failures || !diag->stack_ok)
+  if (!diag->instance || diag->instance != info.instance ||
+      diag->context_failures || !diag->stack_ok)
     return false;
   exception_frame_t previous;
   if (!el0_context_get_frame(id, &previous))

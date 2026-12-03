@@ -166,6 +166,31 @@ longer maps user code. The program is short, so EL0 IRQ observation may
 remain `NOT OBSERVED`; record that case as outstanding timing evidence,
 not as PASS and not as a reason to alter fault/interrupt policy.
 
+## MMU audit timing
+
+Use public validity-audit profiling around a bounded diagnostic:
+
+```text
+kmap audit start
+ipc integration
+kmap audit stop
+kmap audit status
+```
+
+Require the ordinary integration PASS and EMPTY-context results. Start
+clears counters and reports MEASURING; stop reports STOPPED. Calls must be
+nonzero, failures zero, and repeated status after stop must preserve the
+counts and timings. `kmap audit start extra` and `kmap audit invalid` must
+print usage without changing profiling state. Finish with `kmap` and `svc`.
+
+The timer measures full public validity checks while interrupts are masked,
+including counter-read cost but excluding lock/unlock. Root-switch audits
+are not counted. Integration also invokes diagnostic validity checks, so
+these command-wide figures are not isolated IPC latency or end-to-end
+throughput. Microsecond resolution can report zero for short samples.
+All mapping audits execute whether timing is enabled or disabled. Use Pi
+measurements to assess cost before changing validation frequency.
+
 ## Serial EL0 isolation
 
 Run `el0` twice. Each run must print `EL0 execution test: PASS`, result

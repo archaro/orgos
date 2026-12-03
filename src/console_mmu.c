@@ -91,13 +91,39 @@ static void execution_test(void) {
   }
 }
 
+static void audit_report(void) {
+  mmu_audit_info_t info;
+  mmu_audit_read(&info);
+  console_printf("MMU public validity audits: %s\n",
+      info.active ? "MEASURING" : "STOPPED");
+  console_printf("  Calls: %llu; failures: %llu\n",
+      (unsigned long long)info.calls, (unsigned long long)info.failures);
+  console_printf("  Masked audit time: total=%llu us; mean=%llu us; "
+      "max=%llu us\n", (unsigned long long)info.total_us,
+      (unsigned long long)(info.calls ? info.total_us / info.calls : 0),
+      (unsigned long long)info.max_us);
+  console_puts("  Includes counter-read cost; excludes root-switch audits "
+      "and lock/unlock.\n");
+}
+
 void cmd_kmap(const char *args) {
   if (console_arg_end(args)) {
     inspect();
   } else if (console_arg_command(&args, "test")) {
     execution_test();
+  } else if (console_arg_word(&args, "audit")) {
+    if (console_arg_command(&args, "start")) {
+      mmu_audit_start();
+    } else if (console_arg_command(&args, "stop")) {
+      mmu_audit_stop();
+    } else if (!console_arg_end(args) &&
+        !console_arg_command(&args, "status")) {
+      console_puts("Usage: kmap audit [start | stop | status]\n");
+      return;
+    }
+    audit_report();
   } else {
-    console_puts("Usage: kmap [test]\n");
+    console_puts("Usage: kmap [test | audit [start | stop | status]]\n");
   }
 }
 
