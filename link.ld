@@ -41,6 +41,7 @@ SECTIONS {
   __image_phys_start = .;
   .bootstrap : AT(ADDR(.bootstrap)) ALIGN(4096) {
     KEEP(*(.text.boot))
+    __bootstrap_content_end = .;
     . = ALIGN(4096);
   } :bootstrap
   /* NOLOAD reserves RAM but emits no section payload. boot.S explicitly
@@ -61,6 +62,7 @@ SECTIONS {
   .text ALIGN(4096) : AT(ADDR(.text) - KERNEL_BASE) ALIGN(4096) {
     __text_start = .;
     *(.text .text.*)
+    __text_content_end = .;
     . = ALIGN(4096);
     __text_end = .;
   } :text
@@ -72,6 +74,7 @@ SECTIONS {
   .el0_text __el0_code_phys : AT(__el0_code_phys) ALIGN(4096) {
     __el0_text_start = .;
     KEEP(*(.el0.text))
+    __el0_content_end = .;
     . = ALIGN(4096);
     __el0_text_end = .;
   } :user
@@ -82,12 +85,14 @@ SECTIONS {
   .rodata ALIGN(4096) : AT(ADDR(.rodata) - KERNEL_BASE) ALIGN(4096) {
     __rodata_start = .;
     *(.rodata .rodata.*)
+    __rodata_content_end = .;
     . = ALIGN(4096);
     __rodata_end = .;
   } :rodata
   .data ALIGN(4096) : AT(ADDR(.data) - KERNEL_BASE) ALIGN(4096) {
     __data_start = .;
     *(.data .data.*)
+    __data_content_end = .;
     . = ALIGN(4096);
     __data_end = .;
   } :data
@@ -98,6 +103,7 @@ SECTIONS {
   .bss ALIGN(4096) (NOLOAD) : AT(ADDR(.bss) - KERNEL_BASE) ALIGN(4096) {
     __bss_start = .;
     *(.bss .bss.*) *(COMMON)
+    __bss_content_end = .;
     . = ALIGN(4096);
     __bss_end = .;
   } :data
@@ -125,6 +131,19 @@ SECTIONS {
    * present in the raw file. The idle root is a zero page in kernel BSS.
    */
   __image_phys_end = __kernel_end - KERNEL_BASE;
+  /* Numeric byte counts, not pointers. Exclude trailing section page
+   * padding; include internal alignment, tables and full stack capacity.
+   * Shared EL0 diagnostic code/backing belongs to this static image.
+   */
+  __kernel_code_bytes = ABSOLUTE(
+      (__bootstrap_content_end - ADDR(.bootstrap)) +
+      (__text_content_end - ADDR(.text)) +
+      (__el0_content_end - ADDR(.el0_text)));
+  __kernel_data_bytes = ABSOLUTE(
+      (__rodata_content_end - ADDR(.rodata)) +
+      (__data_content_end - ADDR(.data)) +
+      (__bss_content_end - ADDR(.bss)) + SIZEOF(.boot_tables) +
+      SIZEOF(.stack) + SIZEOF(.user_stacks));
   __bss_phys_start = __bss_start - KERNEL_BASE;
   __bss_phys_end = __bss_end - KERNEL_BASE;
   __stack_top_phys = __stack_top - KERNEL_BASE;
@@ -136,6 +155,8 @@ SECTIONS {
    * protected per-page image mappings cover only the first 2 MiB, user
    * code is one page, and VBAR requires sixteen aligned 128-byte slots.
    */
+  ASSERT(__kernel_code_bytes + __kernel_data_bytes <=
+         __image_phys_end - __image_phys_start, "Kernel memory accounting")
   ASSERT(_start == 0x80000, "Firmware entry moved")
   ASSERT(SIZEOF(.bootstrap) == 4096, "Bootstrap code exceeds one page")
   ASSERT(__image_phys_end <= 0x200000, "Physical image exceeds initial L3")

@@ -53,6 +53,31 @@ Physical linker contracts include `__image_phys_*`, `__bss_phys_*`,
 addresses, not normal C pointers. The user-code bounds are intentional
 low VAs; the kernel reads that code through a high RAM alias.
 
+## Boot memory report
+
+Before `Console ready.`, boot prints code used, data used, total linked
+use, the image reservation, runtime page allocations and total allocated
+RAM. Values are exact bytes with KiB shown to three decimal places.
+
+Code includes bootstrap, EL1 text and the shared EL0 diagnostic code.
+Data includes read-only constants, initialized data, BSS, bootstrap tables,
+and full EL1/private stack capacity. Linker content boundaries exclude
+trailing section page padding but include alignment inside each section.
+These are linked storage requirements, not live stack or buffer usage.
+
+The image reservation is the physical extent from `__image_phys_start` to
+`__image_phys_end`, including section padding and NOLOAD storage. Runtime
+allocation is the page allocator's allocated-page count times page size;
+all such allocations belong to kernel services. Total allocated RAM is
+image reservation plus runtime allocation. Firmware reservations, free
+memory and merely mapped RAM are excluded.
+
+The snapshot follows USB startup, even when USB startup is incomplete.
+Downstream USB enumeration and later allocations happen in the foreground,
+so later `page` statistics can differ. No extra RAM is allocated to produce
+the report. `__kernel_code_bytes` and `__kernel_data_bytes` are absolute
+linker counts; their numeric values are not dereferenced as pointers.
+
 ## One-way bootstrap
 
 Only core 0 progresses. Other cores park. The assembly bootstrap expects

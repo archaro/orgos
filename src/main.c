@@ -21,6 +21,36 @@
 
 #define UART_BAUD 115200U
 
+// Absolute linker values: byte counts and physical reservation bounds.
+// Taking their numeric value does not access an object at that address.
+extern char __kernel_code_bytes[], __kernel_data_bytes[];
+extern char __image_phys_start[], __image_phys_end[];
+
+static void memory_value(const char *label, uint64_t bytes) {
+  console_printf("  %s: %llu bytes\n", label, (unsigned long long)bytes);
+}
+
+static void kernel_memory_report(void) {
+  uint64_t code = (uintptr_t)__kernel_code_bytes;
+  uint64_t data = (uintptr_t)__kernel_data_bytes;
+  uint64_t reserved = (uintptr_t)__image_phys_end -
+      (uintptr_t)__image_phys_start;
+  console_puts("\nKernel memory:\n");
+  memory_value("Code used        ", code);
+  memory_value("Data used        ", data);
+  memory_value("Total linked use ", code + data);
+  memory_value("Image reservation", reserved);
+  page_stats_t pages;
+  if (!page_get_stats(&pages)) {
+    console_puts("  Runtime allocation statistics unavailable.\n");
+    return;
+  }
+  uint64_t runtime = pages.allocated_pages * (uint64_t)PAGE_SIZE;
+  memory_value("Runtime allocated", runtime);
+  memory_value("Total allocated  ", reserved + runtime);
+  console_puts("  Data includes tables, buffers and stack capacity.\n");
+}
+
 static unsigned int current_el(void) {
   uint64_t value;
 
@@ -430,8 +460,9 @@ void main(void) {
   if (!usb_ready)
     console_puts("USB startup incomplete; console remains available.\n");
 
-  // USB failure is non-fatal. The console remains
-  // available even if xHCI cannot start.
+  // Snapshot kernel-owned RAM after boot allocations. Downstream USB
+  // enumeration and further allocations occur in the foreground loop.
+  kernel_memory_report();
   console_start();
   for (;;) {
     kernel_observe(&kernel_foreground_observation);

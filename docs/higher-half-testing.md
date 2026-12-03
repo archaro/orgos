@@ -28,6 +28,14 @@ Require the existing PCIe/VL805/xHCI/internal-hub initialization and
 `Console ready.`. A console after a reported USB startup failure is not
 acceptance of preserved USB functionality.
 
+Require a `Kernel memory:` summary before `Console ready.`. Code used plus
+data used must equal total linked use, which must not exceed the image
+reservation. Total allocated must equal image reservation plus runtime
+allocated; the latter is a multiple of 4096 bytes. Compare the image
+reservation with the OrgOS kernel range in `physmem`, and runtime allocation
+with `page` only at equivalent device states: foreground enumeration can
+allocate more pages after the boot snapshot.
+
 ## Consolidated validation
 
 After the cold boot above, inspect existing state with `el0ctx status`.
