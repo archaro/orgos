@@ -2,6 +2,7 @@
 #include "console_args.h"
 #include "console_commands.h"
 #include "el0_context_diag.h"
+#include "application_diag.h"
 
 static const char *state_name(el0_context_state_t state) {
   switch (state) {
@@ -57,6 +58,11 @@ static void show_context(unsigned int id) {
     return;
   console_printf("  Instance           : %llu\n",
       (unsigned long long)execution->instance);
+  console_printf("  Workload           : %s\n",
+      execution->workload == EL0_WORKLOAD_APPLICATION ? "APPLICATION" :
+      execution->workload == EL0_WORKLOAD_DIAGNOSTIC ? "DIAGNOSTIC" :
+      "INVALID");
+  fault_register("Private data PA    ", execution->physical_data);
   fault_register("Address-space root ", execution->address_space_root);
   fault_register("Virtual stack base ", execution->virtual_stack);
   fault_register("Physical backing   ", execution->physical_stack);
@@ -124,6 +130,17 @@ static bool parse_id(const char **args, unsigned int *id) {
 }
 
 void cmd_el0ctx(const char *args) {
+  if (console_arg_word(&args, "application")) {
+    unsigned int id = 0;
+    if (!console_arg_word(&args, "test") ||
+        (!console_arg_end(args) && !parse_id(&args, &id)) ||
+        !console_arg_end(args)) {
+      console_puts("Usage: el0ctx application test [0|1]\n");
+      return;
+    }
+    application_admission_test(id);
+    return;
+  }
   if (console_arg_end(args) || console_arg_word(&args, "status")) {
     if (console_arg_end(args)) {
       for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
@@ -189,5 +206,6 @@ void cmd_el0ctx(const char *args) {
   }
 usage:
   console_puts("Usage: el0ctx [start [0|1] [fault|cross|alias] | "
-      "resume [0|1] | status [0|1] | reset [0|1]]\n");
+      "resume [0|1] | status [0|1] | reset [0|1] | "
+      "application test [0|1]]\n");
 }

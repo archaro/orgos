@@ -59,7 +59,9 @@ frame and expires both transient transition pointers before returning.
 No operation handler runs in the exception handler.
 
 Unsupported SVC immediates remain contained owned faults. Legacy 0x40 and
-0x41 retain their diagnostic syndrome/program-range restrictions. Only
+0x41 additionally require DIAGNOSTIC workload identity and retain their
+diagnostic syndrome/program-range restrictions. Branching into a diagnostic
+site cannot grant an APPLICATION instance this authority. Only
 the finite system-call and IPC-client diagnostics' exact exit resume sites
 additionally admit 0x41; other sites remain faults. Serial `el0` and
 EL1 `svc` retain their independent exact-site policies. Unowned exceptions,

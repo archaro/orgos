@@ -4,7 +4,9 @@
 diagnostic application. It produces a checked ELF, compact payload and
 derived JSON metadata in `obj/userspace/`. The normal kernel build embeds
 that checked payload and constructs its mappings in both sealed user roots.
-Application admission and execution remain unimplemented.
+Trusted [image-aware admission](application-admission.md) can execute it
+through the existing NOP suspension; reusable runtime and normal termination
+remain unimplemented.
 
 ## Build boundary
 
@@ -145,18 +147,18 @@ payload offsets and high backing pointers. Checked conversions produce PAs;
 application VAs are never cast to kernel pointers. Descriptor and physical
 layout consistency are validated before user-root construction.
 
-The current linked payload occupies PA `0xe4000..0xe6008`, with high alias
-`0xffffff80000e4000`. The final eight bytes are the data template. Current
+The current linked payload occupies PA `0xe7000..0xe9008`, with high alias
+`0xffffff80000e7000`. The final eight bytes are the data template. Current
 application mappings are below; ranges are half-open and every leaf is PXN.
 The kernel high aliases of shared immutable storage are RO/XN; private
 backing high aliases are RW/XN and denied to EL0.
 
 | Context | User VA range | Physical range | EL0 | Owner |
 | --- | --- | --- | --- | --- |
-| Both | `0x800010000..0x800011000` | `0xe4000..0xe5000` | RO/X | Shared |
-| Both | `0x800014000..0x800015000` | `0xe5000..0xe6000` | RO/XN | Shared |
-| 0 | `0x800015000..0x800016000` | `0x1eb000..0x1ec000` | RW/XN | Private |
-| 1 | `0x800015000..0x800016000` | `0x1ec000..0x1ed000` | RW/XN | Private |
+| Both | `0x800010000..0x800011000` | `0xe7000..0xe8000` | RO/X | Shared |
+| Both | `0x800014000..0x800015000` | `0xe8000..0xe9000` | RO/XN | Shared |
+| 0 | `0x800015000..0x800016000` | `0x1f2000..0x1f3000` | RW/XN | Private |
+| 1 | `0x800015000..0x800016000` | `0x1f3000..0x1f4000` | RW/XN | Private |
 
 Static backing is a bounded H2.9 choice. Both user roots use the same
 immutable payload text/constants pages, one distinct private data/BSS page
@@ -173,9 +175,11 @@ these pages separate from stacks, tables, other kernel objects and payload.
 
 The sealed mapping superset does not isolate workloads within one root:
 diagnostics can address the additional application mappings. The controlled
-copy API still admits only the diagnostic stack; new text, constants and
-private-data buffer ranges are rejected. Initial-PC admission still accepts
-only the original diagnostic page. No application start interface exists.
+copy API still admits only the private stack; new text, constants and
+private-data buffer ranges are rejected. The diagnostic-frame start
+interface still accepts only the original
+diagnostic page. A separate trusted image-aware start interface selects
+the descriptor entry and initialises application memory.
 
 ## Initialisation and accounting
 
@@ -186,10 +190,10 @@ scrubs context 0's data before entering its root, and refuses to borrow an
 owned context 0. Neither path clears the peer. Rejected starts preserve
 retained evidence; reset alone need not clear backing.
 
-For H2.9.1d, every successful context start must continue to scrub **all
-privately backed user-accessible memory, irrespective of workload type**.
-Application admission must then restore its initialised-data template.
-Template restoration and application-aware admission are not implemented.
+Every successful context start scrubs **all privately backed user-accessible
+memory, irrespective of workload type**. Application admission additionally
+restores its initialised-data template. See the [admission
+contract](application-admission.md) for validation and workload ownership.
 
 The boot code/data totals count actual application instructions as code,
 constants and retained template bytes as data, and both full private data
@@ -214,8 +218,8 @@ permissions. See the [Pi
 procedure](higher-half-testing.md#embedded-application-mappings).
 
 The assembly entry is diagnostic only. After the C function returns, it
-issues the existing NOP `svc #0` with zero arguments. A future verifier
-must inspect the suspended workload and explicitly reset it without
+issues the existing NOP `svc #0` with zero arguments. The admission diagnostic
+inspects the suspended workload and explicitly resets it without
 resuming the following BRK. This supplies no normal application termination
 convention, reusable C startup, wrapper library or new syscall. Runtime
 and lifecycle support belong to H2.9.2.

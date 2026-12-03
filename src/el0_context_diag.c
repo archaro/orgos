@@ -33,7 +33,10 @@ static volatile uint64_t *diagnostic_stack(unsigned int id) {
       (EL0_STACK_TOP - EL0_STACK_VA) - EL0_CONTEXT_STACK_BYTES);
 }
 
-el0_context_trap_t el0_context_classify_svc(const exception_frame_t *frame) {
+el0_context_trap_t el0_context_classify_svc(el0_workload_t workload,
+    const exception_frame_t *frame) {
+  if (workload != EL0_WORKLOAD_DIAGNOSTIC || !frame)
+    return EL0_CONTEXT_TRAP_FAULT;
   // Finite additional workloads terminate only at these exact sites.
   // Other legacy SVC sites remain faults; general svc #0 is mechanism.
   if ((frame->elr == (uintptr_t)syscall_diag_exit_resume ||
@@ -92,7 +95,8 @@ bool el0_context_diag_get_info(unsigned int id,
   if (!el0_context_get_info(id, &info->execution))
     return false;
   const diagnostic_t *diag = &diagnostics[id];
-  if (!diag->instance || diag->instance != info->execution.instance)
+  if (info->execution.workload != EL0_WORKLOAD_DIAGNOSTIC ||
+      !diag->instance || diag->instance != info->execution.instance)
     return true;
   info->applicable = true;
   info->context_failures = diag->context_failures;
@@ -205,7 +209,8 @@ static void check_fault_test(unsigned int id, const el0_context_info_t *info,
 
 bool el0_context_diag_resume(unsigned int id) {
   el0_context_info_t info;
-  if (!el0_context_get_info(id, &info))
+  if (!el0_context_get_info(id, &info) ||
+      info.workload != EL0_WORKLOAD_DIAGNOSTIC)
     return false;
   diagnostic_t *diag = &diagnostics[id];
   if (!diag->instance || diag->instance != info.instance ||

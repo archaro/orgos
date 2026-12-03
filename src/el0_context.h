@@ -15,8 +15,15 @@ typedef enum {
   EL0_CONTEXT_SYSCALL // Quiescent, outstanding request; cannot resume.
 } el0_context_state_t;
 
+typedef enum {
+  EL0_WORKLOAD_NONE,
+  EL0_WORKLOAD_DIAGNOSTIC,
+  EL0_WORKLOAD_APPLICATION
+} el0_workload_t;
+
 typedef struct {
   el0_context_state_t state;
+  el0_workload_t workload; // Trusted admission identity, independent of PC.
   uint64_t instance; // Nonzero start identity; zero for EMPTY.
   uint64_t resumptions;
   uint64_t yields;
@@ -25,6 +32,7 @@ typedef struct {
   uint64_t expected_daif;
   vaddr_t virtual_stack;
   paddr_t physical_stack;
+  paddr_t physical_data;
   el0_stack_probe_t stack_mapping;
   bool address_space_ok;
   uint64_t address_space_root;
@@ -48,6 +56,10 @@ typedef struct {
 // Each successful start has a unique nonzero instance, never reused after
 // reset. Exhaustion rejects start. Instance is observation, not authority.
 bool el0_context_start(unsigned int id, const exception_frame_t *initial);
+// Sole trusted static image; zero GPRs/NZCV/LR, descriptor entry and stack
+// top. Clears both private pages, then restores only initialised data.
+// All validation precedes mutation; no arbitrary image/frame arguments.
+bool el0_context_start_application(unsigned int id);
 bool el0_context_resume(unsigned int id);
 // Reset discards this slot, its raw fault and any unclaimed request.
 // Call completion retains stack ownership in YIELDED; reset releases it.

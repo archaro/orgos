@@ -287,8 +287,10 @@ OrgOS provides the following working infrastructure:
 - On-device functional diagnostics and synthetic self-tests.
 
 Kernel code, data, drivers and service implementations execute at EL1 in
-the higher half. The idle lower root is empty. User contexts run only the
-fixed diagnostics; they do not execute the MIDI API or isolated services.
+the higher half. The idle lower root is empty. User contexts run the fixed
+diagnostics and an independently linked C
+application through trusted admission and a bounded NOP smoke test. They
+do not execute the MIDI API or isolated services.
 There is no scheduler, preemption, general executable loader or protected
 driver/service process. IPC endpoints execute at EL1. C modules and MIDI handle
 checks are useful interfaces, not independently protected services.
@@ -339,7 +341,9 @@ musical instruments.
 
 Potential developments include:
 
-- Introduce position-independent executables, relocation support and optional address-space randomization, once the executable-loading and process-management foundations are established.
+- Introduce position-independent executables, relocation support and
+optional address-space randomization, once the executable-loading and
+process-management foundations are established.
 - Multiple independent applications.
 - Broader graphics and input capabilities.
 - General-purpose storage services.

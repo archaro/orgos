@@ -10,12 +10,16 @@ of contexts.
 
 `el0_context.c` owns the two execution slots, persistent raw frames,
 lifecycle, stack ownership, selected address spaces and trusted EL1
-return transitions. Its initial frame comes from trusted kernel code:
+return transitions. Its diagnostic initial frame comes from trusted kernel
+code:
 the PC must be aligned within the linked user-code page, SP/SP_EL0 must
 agree and be aligned within the fixed stack extent, and SPSR must select
 EL0t with only NZCV supplied. DAIF comes from the trusted EL1 continuation.
 Admission clears the owned stack and application-data backing pages without
-restoring the application initialised-data template.
+restoring the application initialised-data template. The separate
+`el0_context_start_application()` interface restores that template and
+constructs a zero-register initial frame from the trusted image; see
+[application admission](application-admission.md).
 
 `el0_context_diag.c` selects the fixed programs, seeds register patterns
 and fault targets, checks resumed snapshots/progress/stack guards and
@@ -91,6 +95,7 @@ el0ctx start [0|1] [fault|cross|alias]
 el0ctx resume [0|1]
 el0ctx status [0|1]
 el0ctx reset [0|1]
+el0ctx application test [0|1]
 ```
 
 Mutation commands without an ID select context 0. Bare `el0ctx` or
@@ -127,7 +132,8 @@ that switch's trusted frame on the high EL1 stack. Neither is persistent
 user state; both expire before the switch returns. Saved kernel PC, FP,
 LR, SP and mode are restored from trusted EL1 storage.
 
-Legacy yield and exit SVCs require the fixed diagnostic immediates, exact
+Legacy yield and exit SVCs require DIAGNOSTIC workload identity, then the
+fixed diagnostic immediates, exact
 SVC syndrome and an aligned PC within the linked diagnostic program range.
 The system-call diagnostic additionally admits only its exact exit site.
 The IPC client integration workload has an equivalent exact exit site;
@@ -184,10 +190,11 @@ skipped to recover an application.
 There is no userspace C runtime, wrapper library, loader or general
 application termination call. Restricted legacy exits and console stepping
 are diagnostic policy, not a permanent user scheduling or lifecycle ABI.
-The diagnostic executable page remains the only admitted initial-PC
-region. Embedded application text/constants and a private data page are
-mapped, but application admission is unavailable and controlled copies
-remain stack-only. There is no userspace heap. See
+The diagnostic-frame API admits only the diagnostic executable page.
+Image-aware application admission separately selects its trusted entry.
+Workload identity and image/backing association persist across suspension
+and are cleared by reset. Controlled copies remain stack-only. There is no
+userspace heap. See
 [EL0 placement constraints][placement].
 Independent execution, memory, syscall and transport diagnostics must
 remain usable alongside application work.

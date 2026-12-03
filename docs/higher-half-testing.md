@@ -768,8 +768,8 @@ below have to run on the Pi; a successful host build is not their result.
    allocations. Application subsets are 176 code bytes, 16 constant bytes,
    8 template bytes, 8192 immutable backing bytes, 8192 private data bytes
    and the unchanged 8192 total private stack bytes for this workload.
-   The descriptor is 192 bytes. The image ends at PA `0x1ed000`, leaving
-   77824 bytes below 2 MiB; compare the reservation with `physmem`.
+   The descriptor is 192 bytes. The image ends at PA `0x1f4000`, leaving
+   49152 bytes below 2 MiB; compare the reservation with `physmem`.
 
 2. With both contexts EMPTY immediately after boot, run:
 
@@ -864,6 +864,126 @@ below have to run on the Pi; a successful host build is not their result.
    the documented ordered events without loss. Use actual port bindings and
    device generations. Queue acceptance alone is not physical delivery.
 
-Actual application instruction fetch, contained stores to its immutable
-pages, data-template restoration and application lifecycle acceptance remain
-subsequent work. Do not report them as covered by these translation probes.
+These translation probes do not establish application instruction fetch or
+template restoration. The admission procedure below covers initial NOP
+execution and template restoration. Contained application stores and
+comprehensive C acceptance remain separate work.
+
+## Application admission and NOP execution
+
+Build and cold boot a fresh image as above, with the current payload still
+8200 bytes. Confirm the boot report and `physmem` reservation agree with
+the linked image. The independent application is unchanged from the
+mapping-only build, but additional kernel code and diagnostic BSS move its
+physical backing; use current printed addresses, not an older image's PAs.
+For this image, code/data totals are 292264 and 1208348 bytes, linked use
+is 1500612 bytes, reservation is 1523712 bytes and overhead is 23100 bytes.
+The image ends at `0x1f4000`, with 49152 bytes below the 2 MiB limit.
+
+With both contexts EMPTY, run:
+
+```text
+kmap
+kmap test
+svc
+el0
+el0ctx application test 0
+el0ctx status
+kmap
+el0ctx application test 1
+el0ctx status
+kmap
+```
+
+Require the established mapping/serial/SVC PASS results, then
+`Application admission context 0: PASS` and context 1 PASS, each with zero
+failures. Both slots must be EMPTY after each command. TTBR1 must stay
+unchanged and TTBR0 must return to the empty idle root.
+
+Each new command automatically checks initial registers, trusted entry,
+private template/BSS/stack, root/backing identity, peer isolation, invalid
+IDs, diagnostic-API application-PC rejection, owned and FAULTED rejection,
+service-claim exclusion, no mutation on rejection, instance allocation,
+reset/restart, diagnostic/application reuse, stack-only copies and serial
+ownership. It executes the selected C application to its real NOP trap,
+inspects a claimed request, and separately exercises production NOP dispatch
+through `syscall_resume()`. Each successful smoke path explicitly resets
+after suspension without entering the sentinel BRK. This is not application
+exit or comprehensive C workload acceptance.
+
+Legacy SVC identity checks printed by this diagnostic are synthetic
+classification tests; they do not execute a cross-region branch. The host
+admission fixture additionally covers synthetic invalid mappings/image
+validity, corrupted ownership, counter exhaustion and transition guards.
+Those host results are not hardware execution evidence.
+
+To verify refusal without discarding an unrelated workload:
+
+```text
+el0ctx start 0
+el0ctx application test 1
+el0ctx status 0
+```
+
+Require refusal because both slots are not EMPTY, with context 0 still
+READY and unmodified. Resume context 0 six times, require normal result
+42/PASS, then explicitly `el0ctx reset 0`. Repeat the existing normal and
+`fault`, `cross`, `alias` lifecycle sequence for each context ID using the
+procedure above. Use the current peer/own backing PAs from status for FAR
+expectations; both variants must retain fault containment and peer progress.
+
+With both slots EMPTY, run:
+
+```text
+usermem test
+syscall test
+ipc test
+ipc integration
+el0ctx status
+kmap test
+kmap
+svc
+el0
+usb devices
+usb resources
+page
+uptime
+irq
+```
+
+Require existing aggregate PASS results, zero failures, clean EMPTY slots,
+verified high mappings and idle TTBR0. Check continued USB/MIDI foreground
+servicing, no orphan waiters/controller faults and equivalent-state page
+accounting. Perform the bidirectional CC/SysEx raw-MIDI test described in
+[the integrated Pi check](testing.md#integrated-pi-check), using actual
+bindings/generation and an independent peer. Local queue acceptance alone
+is not external delivery.
+
+### IRQ observations during application diagnostics
+
+Use asynchronous UART or supported USB-MIDI activity. On OrgOS:
+
+```text
+irq arm
+el0ctx application test 0
+irq
+```
+
+Repeat with context 1 while the independent MIDI peer sends a small burst
+of known CC messages. For example, send `BF 66 2B` through the already
+validated raw-MIDI port during the commands. Repeat `irq arm` and the smoke
+test when a fresh sample is needed. Keep normal USB/MIDI foreground service
+running; do not add a busy-loop workload or change the application payload.
+
+Require observed IRQ samples to report PASS, correct selected TTBR0,
+unchanged TTBR1/high handler/stack and completed dispatch/EOI. Inspect the
+printed interrupted PC: only a PC inside actual application text establishes
+that the application IRQ path was exercised. A diagnostic-page PC validates
+that region instead. The application interval is short, so EL0 NOT OBSERVED
+is an unobserved check, not a failed sample. Record this limitation rather
+than claiming application IRQ hardware coverage. Samples remain verifiable
+after test cleanup because verification uses recorded root/PC and immutable
+mapping facts, not the reset slot's current workload.
+
+Pi acceptance for this image is pending until these commands are executed;
+build and synthetic-host results cannot substitute for them.

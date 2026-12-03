@@ -66,6 +66,7 @@ make userspace
 make userspace-check
 python3 tests/user_image_test.py
 python3 tests/embedded_image_test.py
+python3 tests/context_admission_test.py
 ```
 
 The explicit userspace target produces `obj/userspace/application.elf`,
@@ -80,7 +81,10 @@ unexpected allocated sections, capacity limits, malformed ELF entry/header
 values, corrupted payload/metadata and clean removal. The embedding test
 additionally checks kernel dependencies, embedded bytes,
 derived descriptor fields, private reservations and table capacities.
-Neither host test runs EL0. See the [image contract](userspace-images.md)
+The admission host test additionally requires a native C compiler (`cc`,
+overridable with `HOST_CC`) and runs production admission, policy and
+dispatch code with synthetic hardware/traps. Host tests do not run EL0. See
+the [image contract](userspace-images.md)
 for layout, ownership and
 execution constraints.
 

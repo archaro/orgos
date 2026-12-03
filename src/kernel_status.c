@@ -4,11 +4,11 @@
 #include "gic.h"
 #include "el0_layout.h"
 #include "string.h"
+#include "kernel_user_code.h"
 
 extern char exception_vectors[], exception_sync_observed[];
 extern char exception_irq_el1_observed[], exception_irq_el0_observed[];
 extern char __text_start[], __text_end[], __stack_bottom[], __stack_top[];
-extern char __el0_text_start[], __el0_text_end[];
 static bool armed[2];
 static kernel_irq_record_t samples[2];
 static kernel_observation_t sync_vector, sync_handler;
@@ -114,14 +114,12 @@ bool kernel_irq_read(kernel_irq_record_t records[2]) {
         if (candidate && candidate->root_physical == r->mmu.ttbr0)
           s = candidate;
       }
-      mmu_descriptor_info_t i;
-      r->verified &= s && !(r->frame.elr & 3) &&
-          r->frame.elr >= (uintptr_t)__el0_text_start &&
-          r->frame.elr < (uintptr_t)__el0_text_end &&
-          mmu_space_inspect(s,r->frame.elr,&i) && i.access_permissions == 3 &&
+      // Static roots and immutable images outlive context reset/reuse.
+      // Use the recorded root/PC, never the currently active workload.
+      r->verified &= s && kernel_user_instruction_valid(s, r->frame.elr,
+          &r->interrupted_pa) &&
           r->frame.sp == r->frame.sp_el0 && !(r->frame.sp & 15) &&
           r->frame.sp >= EL0_STACK_VA && r->frame.sp <= EL0_STACK_TOP;
-      if (r->verified) r->interrupted_pa = i.physical_address;
     } else r->verified &= high_code(r->frame.elr) && stack(r->frame.sp) &&
         r->mmu.ttbr0 == mmu_kernel_address_space()->root_physical &&
         actual(r->frame.elr,&r->interrupted_pa,false);

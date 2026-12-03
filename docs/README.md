@@ -25,7 +25,8 @@ input and SD configuration loading remain planned.
 
 ## Architecture and interfaces
 
-- [Kernel loading, linking, bootstrap and normal execution](higher-half-kernel.md)
+- [Kernel loading, linking, bootstrap and normal
+execution](higher-half-kernel.md)
 - [Address spaces, physical memory, MMIO and DMA](address-spaces.md)
 - [Exception frames, dispatch, IRQs and return](exceptions.md)
 - [Serial EL0 execution and isolation diagnostic](el0-testing.md)
@@ -35,6 +36,7 @@ input and SD configuration loading remain planned.
 - [Bounded copied IPC and static EL1 endpoints](ipc.md)
 - [EL0 IPC client integration and isolation](ipc-integration.md)
 - [Independent userspace application images](userspace-images.md)
+- [Trusted image-aware context admission](application-admission.md)
 - [Application MIDI API and examples](midi-api.md)
 - [USB-MIDI architecture, lifecycle and ownership](midi-architecture.md)
 
@@ -53,7 +55,8 @@ overrides the default `aarch64-linux-gnu-` prefix. `Makefile` defines the
 compilation/linkage. The image is statically linked, with no PIC/PIE or
 runtime relocation. `make userspace` separately builds a checked application
 image; the normal kernel build embeds it and seals its mappings without
-admitting or executing it. Focused host tests check these contracts;
+automatically starting it. A focused diagnostic tests trusted admission
+and NOP suspension. Focused host tests check these contracts;
 on-device diagnostics remain available.
 
 - [Build and validation](testing.md)

@@ -172,9 +172,10 @@ The current kernel build uses static, non-PIC/non-PIE linking without
 runtime relocation. An [independent application build](userspace-images.md)
 provides a fixed userspace linker layout, checked payload and metadata.
 The kernel embeds the payload in rodata and maps it in both sealed roots.
-Application admission and execution remain unimplemented. There is no
-application
-loader, reusable C startup/runtime or wrapper library. The existing
+Trusted application admission and a focused NOP execution diagnostic are
+available; see [admission](application-admission.md). There is no
+application loader, reusable C startup/runtime or wrapper
+library. The existing
 diagnostics' private writable page must accommodate their data, buffers and
 stack; ordinary high globals are not user storage.
 Read-only constants placed in user code still need copying into that private
@@ -192,30 +193,32 @@ using the linker map, `nm`, `readelf`, object `size -A` and compiler
 | Resource | Current bound or measurement |
 | --- | --- |
 | Firmware entry | PA `0x80000` |
-| Physical image end, exclusive | `0x1ed000`; limit `0x200000` |
-| Physical mapping headroom | 77824 bytes to the image limit |
+| Physical image end, exclusive | `0x1f4000`; limit `0x200000` |
+| Physical mapping headroom | 49152 bytes to the image limit |
 | Kernel VMA minus physical address | `0xffffff8000000000` |
 | Exception vectors | VA `0xffffff800008f800`, 2048-byte aligned |
-| Shared EL0 executable page | PA/VA `0xd4000`, 4096 bytes |
+| Shared EL0 executable page | PA/VA `0xd6000`, 4096 bytes |
 | Occupied EL0 input extent | 1976; 2120 bytes remaining |
 | IPC client instructions | 804 bytes within the shared extent |
 | Permanent EL1 stack | 16384 bytes, reserved NOLOAD |
 | Private stacks | Two distinct 4096-byte NOLOAD reservations |
 | Private application data | Two additional 4096-byte NOLOAD pages |
 | Embedded application payload | 8200 bytes, including immutable padding |
-| Application text backing | PA `0xe4000..0xe5000`; 176 content bytes |
-| Application constant backing | PA `0xe5000..0xe6000`; 16 content bytes |
-| Application template | PA `0xe6000..0xe6008`; not user mapped |
+| Application text backing | PA `0xe7000..0xe8000`; 176 content bytes |
+| Application constant backing | PA `0xe8000..0xe9000`; 16 content bytes |
+| Application template | PA `0xe9000..0xe9008`; not user mapped |
 | IPC automatic staging arrays | 256 request + 256 reply bytes |
 | IPC transfer compiler frame | 640; checked wrapper 64; public call 80 |
 | Largest integration C frame | 1360; step 1056; entry helper 1024 |
-| User-memory diagnostic BSS | 13248 |
+| User-memory diagnostic BSS | 13264 |
 | Syscall diagnostic BSS | 5952 |
 | Transport diagnostic BSS | 12936 |
 | Integration diagnostic BSS | 13760 |
+| Application admission diagnostic BSS | 17368 |
 
-The four diagnostic BSS sections total 45896 bytes, excluding their
-read-only tables/strings and inter-object linker alignment. Integration
+The user-memory, syscall, transport and integration diagnostic BSS
+sections total 45912 bytes; admission diagnostics add 17368 bytes. These
+exclude read-only tables/strings and inter-object linker alignment. Integration
 vectors additionally occupy 1984 bytes of read-only data. They are fixed
 image storage, not allocator leaks. Compiler frame sizes include spills
 and alignment; they are per-function values, not a measured whole-call-chain

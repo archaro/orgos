@@ -31,7 +31,9 @@ context or serial EL0 transition, valid kernel mappings, and the empty idle
 TTBR0 root selected. EMPTY, RUNNING, EXITED and FAULTED are rejected, even
 though their physical backing remains reserved. An active transition
 rejects access to its peer as well as itself. The context owner checks its
-original space identity, root, stack VA and physical backing. The memory
+original space identity, root, stack VA and both private backing PAs.
+Application workloads also retain their trusted image association; their
+stack buffers use these same rules, without admitting additional regions. The memory
 module does not retain lifecycle snapshots or independent ownership flags.
 
 The MMU constructs and validates each private RW/XN stack mapping and the

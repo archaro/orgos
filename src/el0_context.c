@@ -5,6 +5,8 @@
 #include "string.h"
 #include "syscall_abi.h"
 #include "application_image.h"
+#include "kernel_address.h"
+#include "kernel_user_code.h"
 
 extern char __el0_text_start[], __el0_text_end[];
 extern uint64_t el0_context_switch(void);
@@ -12,6 +14,7 @@ extern uint64_t el0_context_switch(void);
 // Persistent execution ownership, with no pointer into a transition stack.
 typedef struct {
   const mmu_address_space_t *space;
+  const application_image_t *image; // NULL for diagnostic workloads.
   exception_frame_t saved;
   el0_context_info_t info;
 } el0_slot_t;
@@ -23,6 +26,19 @@ static el0_slot_t *active;
 static exception_frame_t *kernel_return;
 // Foreground-only service ownership, never a borrowed stack/frame pointer.
 static el0_slot_t *servicing;
+
+static bool ownership_valid(unsigned int id) {
+  const el0_slot_t *ctx = &contexts[id];
+  const mmu_address_space_t *space = mmu_context_address_space(id);
+  return space && ctx->space == space && ctx->info.instance &&
+      ctx->info.address_space_root == space->root_physical &&
+      ctx->info.physical_stack == el0_stack_physical(id) &&
+      ctx->info.physical_data == application_data_physical(id) &&
+      ctx->info.virtual_stack == EL0_STACK_VA &&
+      ((ctx->info.workload == EL0_WORKLOAD_DIAGNOSTIC && !ctx->image) ||
+       (ctx->info.workload == EL0_WORKLOAD_APPLICATION &&
+        ctx->image == &application_image && application_image_valid()));
+}
 
 bool el0_context_owns_stack(unsigned int id) {
   if (id >= EL0_CONTEXT_COUNT)
@@ -43,11 +59,8 @@ bool el0_context_user_memory_ready(unsigned int id) {
   return (ctx->info.state == EL0_CONTEXT_READY ||
           ctx->info.state == EL0_CONTEXT_YIELDED ||
           ctx->info.state == EL0_CONTEXT_SYSCALL) &&
-      space && kernel && ctx->space == space &&
+      space && kernel && ownership_valid(id) &&
       space->state == MMU_SPACE_SEALED &&
-      ctx->info.address_space_root == space->root_physical &&
-      ctx->info.physical_stack == el0_stack_physical(id) &&
-      ctx->info.virtual_stack == EL0_STACK_VA &&
       mmu_current_root() == kernel->root_physical;
 }
 
@@ -90,36 +103,85 @@ static bool initial_state_valid(const exception_frame_t *frame) {
       (frame->spsr & ~0xf0000000ULL) == 0U;
 }
 
-bool el0_context_start(unsigned int id, const exception_frame_t *initial) {
-  if (id >= EL0_CONTEXT_COUNT || active || servicing ||
-      last_instance == UINT64_MAX || el0_context_owns_stack(id) ||
+static bool start(unsigned int id, const exception_frame_t *initial,
+    el0_workload_t workload) {
+  if (id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing ||
+      last_instance == UINT64_MAX ||
+      (contexts[id].info.state != EL0_CONTEXT_EMPTY &&
+       contexts[id].info.state != EL0_CONTEXT_EXITED) ||
       el0_test_active() || !mmu_enabled() || !mmu_user_mappings_ready() ||
-      !initial_state_valid(initial))
+      (workload == EL0_WORKLOAD_DIAGNOSTIC && !initial_state_valid(initial)))
     return false;
   const mmu_address_space_t *space = mmu_context_address_space(id);
   const mmu_address_space_t *kernel = mmu_kernel_address_space();
   paddr_t physical = el0_stack_physical(id);
-  if (!space || !kernel || physical == UINT64_MAX ||
+  paddr_t data_physical = application_data_physical(id), checked;
+  void *stack = el0_stack_backing(id);
+  unsigned char *data = application_data_backing(id);
+  if (!space || !kernel || space->state != MMU_SPACE_SEALED ||
+      physical == UINT64_MAX || data_physical == UINT64_MAX ||
+      !stack || !data || physical == data_physical ||
+      !kernel_pointer_physical(stack, EL0_STACK_TOP - EL0_STACK_VA,
+                               &checked) || checked != physical ||
+      !kernel_pointer_physical(data, EL0_APP_DATA_TOP - EL0_APP_DATA_VA,
+                               &checked) || checked != data_physical ||
       mmu_current_root() != kernel->root_physical)
     return false;
 
+  const application_image_t *image = NULL;
+  exception_frame_t prepared;
+  size_t offset = 0;
+  if (workload == EL0_WORKLOAD_APPLICATION) {
+    image = &application_image;
+    // mmu_user_mappings_ready above checks the entire immutable topology;
+    // this additionally binds the admitted entry to its intended RX leaf.
+    if (!application_image_valid() ||
+        !kernel_user_instruction_valid(space, image->entry, &checked) ||
+        image->data_start < image->writable.start ||
+        image->data_start > image->writable.end ||
+        image->data_size > image->writable.end - image->data_start ||
+        image->data_offset > image->payload_size ||
+        image->data_size > image->payload_size - image->data_offset ||
+        (image->data_size && !kernel_pointer_physical(image->data_template,
+            image->data_size, &checked)) ||
+        (image->stack.end & 15U))
+      return false;
+    offset = (size_t)(image->data_start - image->writable.start);
+    prepared = (exception_frame_t){.elr = image->entry,
+        .sp = image->stack.end, .sp_el0 = image->stack.end};
+  } else {
+    // Copy first: a trusted diagnostic caller may supply a frame through
+    // its old backing alias. Scrubbing must not erase the input frame.
+    prepared = *initial;
+  }
+  // Commit boundary: no fallible operation follows the first write.
+  memset(data, 0, EL0_APP_DATA_TOP - EL0_APP_DATA_VA);
+  memset(stack, 0, EL0_STACK_TOP - EL0_STACK_VA);
+  if (image && image->data_size)
+    memcpy(data + offset, image->data_template, image->data_size);
   el0_slot_t *ctx = &contexts[id];
   ctx->space = space;
-  ctx->saved = *initial;
-  // Clearing owned backing is execution setup, not workload initialization.
-  memset(el0_stack_backing(id), 0, EL0_STACK_TOP - EL0_STACK_VA);
-  memset(application_data_backing(id), 0,
-         EL0_APP_DATA_TOP - EL0_APP_DATA_VA);
+  ctx->image = image;
+  ctx->saved = prepared;
   ctx->info = (el0_context_info_t){
-    .state = EL0_CONTEXT_READY, .instance = ++last_instance,
+    .state = EL0_CONTEXT_READY, .workload = workload,
+    .instance = ++last_instance, .physical_data = data_physical,
     .virtual_stack = EL0_STACK_VA,
     .physical_stack = physical, .address_space_root = space->root_physical
   };
   return true;
 }
 
+bool el0_context_start(unsigned int id, const exception_frame_t *initial) {
+  return start(id, initial, EL0_WORKLOAD_DIAGNOSTIC);
+}
+
+bool el0_context_start_application(unsigned int id) {
+  return start(id, NULL, EL0_WORKLOAD_APPLICATION);
+}
+
 bool el0_context_reset(unsigned int id) {
-  if (id >= EL0_CONTEXT_COUNT || active || servicing)
+  if (id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing)
     return false;
   contexts[id] = (el0_slot_t){0};
   return true;
@@ -177,7 +239,8 @@ bool el0_context_get_frame(unsigned int id, exception_frame_t *frame) {
 // Internal assembly callback; active was selected by the foreground caller.
 exception_frame_t *el0_context_enter(exception_frame_t *kernel) {
   el0_slot_t *ctx = active;
-  if (!ctx || mmu_current_root() != ctx->space->root_physical)
+  if (!ctx || !ownership_valid((unsigned int)(ctx - contexts)) ||
+      mmu_current_root() != ctx->space->root_physical)
     exception_panic(4, 0, (uintptr_t)el0_context_enter, 0, 5);
   ctx->info.entered_root = mmu_current_root();
   if (ctx->info.state == EL0_CONTEXT_READY) {
@@ -208,7 +271,7 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
   bool syscall = frame->esr == ((0x15ULL << 26) | (1ULL << 25) |
       SYSCALL_SVC);
   el0_context_trap_t action = syscall ? EL0_CONTEXT_TRAP_FAULT :
-      el0_context_classify_svc(frame);
+      el0_context_classify_svc(ctx->info.workload, frame);
   bool yield = action == EL0_CONTEXT_TRAP_YIELD;
   bool exit = action == EL0_CONTEXT_TRAP_EXIT;
   ctx->info.trapped_root = mmu_current_root();
@@ -247,13 +310,13 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
 }
 
 bool el0_context_resume(unsigned int id) {
-  if (id >= EL0_CONTEXT_COUNT || active || servicing)
+  if (id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing)
     return false;
   el0_slot_t *ctx = &contexts[id];
   if ((ctx->info.state != EL0_CONTEXT_READY &&
        ctx->info.state != EL0_CONTEXT_YIELDED) || ctx->info.kernel_failures)
     return false;
-  if (ctx->space != mmu_context_address_space(id) ||
+  if (!ownership_valid(id) ||
       !mmu_activate_address_space(ctx->space))
     return false;
   if (!el0_stack_probe(ctx->info.physical_stack,
