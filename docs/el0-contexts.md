@@ -14,7 +14,8 @@ return transitions. Its initial frame comes from trusted kernel code:
 the PC must be aligned within the linked user-code page, SP/SP_EL0 must
 agree and be aligned within the fixed stack extent, and SPSR must select
 EL0t with only NZCV supplied. DAIF comes from the trusted EL1 continuation.
-Admission clears the owned backing page without initializing payload data.
+Admission clears the owned stack and application-data backing pages without
+restoring the application initialised-data template.
 
 `el0_context_diag.c` selects the fixed programs, seeds register patterns
 and fault targets, checks resumed snapshots/progress/stack guards and
@@ -62,7 +63,9 @@ claim without additional lifecycle or saved-frame storage. The dispatcher
 invokes only EL1 endpoints, then completes through the same x0/x1 interface.
 
 Each context owns an independent user-only TTBR0 root. Both share the
-low RO executable code page and use stack VA `0x800000000..0x800001000`,
+low RO diagnostic executable page and embedded application text/constants.
+Each also has one private RW/XN application data page. They use stack VA
+`0x800000000..0x800001000`,
 backed by different reserved physical pages. Kernel accesses use high
 backing pointers. User physical aliases of either stack are absent.
 TTBR1 owns the entire privileged kernel; the idle TTBR0 root is empty.
@@ -95,7 +98,8 @@ Mutation commands without an ID select context 0. Bare `el0ctx` or
 unless a negative variant is specified; it prepares state without running
 user instructions. Invalid IDs and mutation during a switch are rejected.
 `resume` runs exactly one slice. `reset` discards only that context's saved
-state and fault record. Starting clears its reserved backing page; a yield,
+state and fault record. Starting clears its reserved stack and
+application-data pages; a yield,
 exit or fault leaves backing available for trusted inspection until reuse.
 EXITED no longer owns its stack; the serial `el0` diagnostic can reuse
 context 0's backing while its EXITED execution record is retained.
@@ -103,7 +107,8 @@ context 0's backing while its EXITED execution record is retained.
 ## Mapping and stack validation
 
 Each user root has five reserved table pages: a root and two L2/L3 pairs
-for the shared code and common stack regions. The idle root is a separate
+for the low diagnostic code and common stack/application regions. The idle
+root is a separate
 empty page. CPU access to table storage uses high pointers; descriptors
 and TTBR values contain physical addresses. No user root maps privileged
 kernel RAM or Device windows in its lower region.
@@ -179,9 +184,11 @@ skipped to recover an application.
 There is no userspace C runtime, wrapper library, loader or general
 application termination call. Restricted legacy exits and console stepping
 are diagnostic policy, not a permanent user scheduling or lifecycle ABI.
-The shared page and one private 4 KiB page per context constrain code,
-data and stack together; no heap or independent writable globals are
-mapped. See [EL0 placement constraints][placement].
+The diagnostic executable page remains the only admitted initial-PC
+region. Embedded application text/constants and a private data page are
+mapped, but application admission is unavailable and controlled copies
+remain stack-only. There is no userspace heap. See
+[EL0 placement constraints][placement].
 Independent execution, memory, syscall and transport diagnostics must
 remain usable alongside application work.
 

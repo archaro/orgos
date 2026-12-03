@@ -2,9 +2,9 @@
 
 `make userspace` builds a separately compiled and linked freestanding GNU17
 diagnostic application. It produces a checked ELF, compact payload and
-derived JSON metadata in `obj/userspace/`. The default `make` still builds
-only the kernel. The application is not embedded, mapped, admitted or
-executed by the kernel.
+derived JSON metadata in `obj/userspace/`. The normal kernel build embeds
+that checked payload and constructs its mappings in both sealed user roots.
+Application admission and execution remain unimplemented.
 
 ## Build boundary
 
@@ -33,8 +33,9 @@ explicit exception to the source boundary. The layout header is consumed
 separately by linker-script preprocessing, not application compilation.
 
 The checker uses Python 3.9 or later and its standard library, with GNU
-objcopy for payload generation. Python is required only by the explicit
-userspace targets and their host tests, not the default kernel build.
+objcopy for payload generation. Normal kernel builds also require Python
+because they validate their embedded input. GNU Make 4.3 or later supplies
+grouped targets for publishing each generated artifact set exactly once.
 
 ## Authoritative layout
 
@@ -52,8 +53,10 @@ address table in the checker.
 | Constants | `0x800014000..0x800015000` | 4 KiB |
 | Data and BSS | `0x800015000..0x800016000` | 4 KiB |
 
-These application capacities do not install mappings or enlarge the
-existing private stack. Stack-usage reports are compiler frame estimates,
+Only the actual page-rounded text/constants extents are mapped; unused
+text capacity remains unmapped. The private writable capacity is mapped
+in full. The existing private stack remains 4 KiB. Stack-usage reports are
+compiler frame estimates,
 not measured whole-program or interrupt stack high-water marks. Application
 and support assembly must also avoid FP/SIMD; no such context is saved.
 
@@ -76,12 +79,12 @@ initialised-data bytes. Data/BSS share one permitted private writable
 region. BSS is NOBITS and contributes no payload bytes. Alignment gaps
 before BSS belong to the private region and must be cleared at admission.
 
-Future embedding must align the payload's base to 4 KiB and preserve
+The kernel link aligns the payload's base to 4 KiB and preserves
 exclusive ownership of every mapped immutable page, including final-page
 padding. No executable or constant backing page may contain unrelated
 kernel objects or data-template bytes. The current payload already
-separates these regions by complete pages; the future kernel link must
-enforce physical base alignment and protection as well.
+separates these regions by complete pages. The payload is inside kernel
+`.rodata`, protected RO/XN by both bootstrap and permanent upper mappings.
 
 The linker rejects unknown orphan sections. It names GNU ld's synthetic
 IPLT sections but asserts they remain empty. It discards only known
@@ -114,31 +117,101 @@ exactly match the concatenated ELF sections, and metadata must exactly
 match the derived contract. Independent linking does not prove the absence
 of literal privileged addresses in application instructions.
 
-`make userspace` invalidates all three published artifacts before invoking
-the incremental object/link build, including when a prerequisite is missing
-or compilation fails. Packaging uses temporary files, then publishes the
-checked set. A validation/publication failure removes the published set.
-Consumers must wait for successful completion of the target; separate
-concurrent build processes writing the same output tree are unsupported.
-`make userspace-check` rechecks existing outputs without regenerating them
-and removes them on rejection. `make clean` removes the entire output tree.
+`make` and `make userspace` share one dependency graph. Grouped targets
+publish the three validated artifacts once; another grouped rule generates
+`application.embed.S` and `application.image.inc` using the same checker
+and derived metadata. Compilation of the embedding object and descriptor
+waits for validation. Kernel linking also requires a fresh validation check,
+even when no inputs need rebuilding. An unchanged build neither recompiles
+nor relinks the kernel.
 
-## Execution constraints for subsequent work
+Application source/header/link changes invalidate published artifacts and
+generated embedding inputs before rebuilding. Packaging and validation
+failures remove these inputs. A failed build must not be used to install an
+older `kernel8.img` left from an earlier successful build. Separate concurrent
+make processes writing the same output tree remain unsupported; `make -j4
+all userspace` is supported within one dependency graph.
 
-Static backing is a bounded H2.9 choice. The accepted mapping plan keeps
-the existing five-page user-root topology and seals a fixed superset of
-diagnostic and application mappings. This does not isolate workloads
-within a root: diagnostic code can also address application mappings.
-Different contexts must still have distinct private writable backing.
-Image-specific controlled-copy and legacy-SVC admission remain required.
-None of these new mappings or admission rules is implemented yet.
+`make userspace-check` checks existing outputs without regenerating them and
+removes them and embedding inputs on rejection. `make clean` removes all
+application and embedding output. The standalone metadata format is
+unchanged. No JSON or ELF is read at runtime.
 
-For H2.9.1d, every successful context start must scrub **all privately
-backed user-accessible memory, irrespective of workload type**. Application
-admission must then restore its initialised-data template. This includes
-the future private data page when starting a diagnostic workload, because
-the sealed mapping superset still exposes that page. Current admission
-continues to clear only the existing stack page.
+## Embedded storage and ownership
+
+`application_image.c` exposes one const descriptor generated from validated
+metadata. It distinguishes logical content, rounded mappings, capacities,
+payload offsets and high backing pointers. Checked conversions produce PAs;
+application VAs are never cast to kernel pointers. Descriptor and physical
+layout consistency are validated before user-root construction.
+
+The current linked payload occupies PA `0xe4000..0xe6008`, with high alias
+`0xffffff80000e4000`. The final eight bytes are the data template. Current
+application mappings are below; ranges are half-open and every leaf is PXN.
+The kernel high aliases of shared immutable storage are RO/XN; private
+backing high aliases are RW/XN and denied to EL0.
+
+| Context | User VA range | Physical range | EL0 | Owner |
+| --- | --- | --- | --- | --- |
+| Both | `0x800010000..0x800011000` | `0xe4000..0xe5000` | RO/X | Shared |
+| Both | `0x800014000..0x800015000` | `0xe5000..0xe6000` | RO/XN | Shared |
+| 0 | `0x800015000..0x800016000` | `0x1eb000..0x1ec000` | RW/XN | Private |
+| 1 | `0x800015000..0x800016000` | `0x1ec000..0x1ed000` | RW/XN | Private |
+
+Static backing is a bounded H2.9 choice. Both user roots use the same
+immutable payload text/constants pages, one distinct private data/BSS page
+per context and the existing separate stack pages. The five-page table
+layout is unchanged: application leaves use the stack window's existing L3.
+The idle TTBR0 root stays empty and TTBR1 remains privileged.
+
+The payload has explicit linker boundaries inside `.rodata`, including the
+retained initialised-data template. That template has no user mapping.
+`.user_data` reserves two page-aligned NOLOAD pages after the private stacks.
+The complete image reservation excludes them from page allocation. Their
+high aliases are privileged RW/XN. Ordered physical-layout validation keeps
+these pages separate from stacks, tables, other kernel objects and payload.
+
+The sealed mapping superset does not isolate workloads within one root:
+diagnostics can address the additional application mappings. The controlled
+copy API still admits only the diagnostic stack; new text, constants and
+private-data buffer ranges are rejected. Initial-PC admission still accepts
+only the original diagnostic page. No application start interface exists.
+
+## Initialisation and accounting
+
+MMU initialisation zeros both new NOLOAD pages before sealing user roots.
+Every successful existing context start scrubs its own stack and application
+data page after admission checks. The separate serial `el0` path likewise
+scrubs context 0's data before entering its root, and refuses to borrow an
+owned context 0. Neither path clears the peer. Rejected starts preserve
+retained evidence; reset alone need not clear backing.
+
+For H2.9.1d, every successful context start must continue to scrub **all
+privately backed user-accessible memory, irrespective of workload type**.
+Application admission must then restore its initialised-data template.
+Template restoration and application-aware admission are not implemented.
+
+The boot code/data totals count actual application instructions as code,
+constants and retained template bytes as data, and both full private data
+pages as data. Shared storage is counted once. The payload is subtracted
+from aggregate rodata accounting before its actual content is added to the
+appropriate categories; immutable page padding is reservation overhead.
+The descriptor and kernel implementation overhead remain ordinary kernel
+code/data. Existing internal section alignment retains its accounting rule.
+The report separately prints application content, rounded immutable backing,
+private data, existing stack capacity and descriptor size; these are subsets
+or capacities, not additional terms to add to the aggregate totals.
+NOLOAD backing does not appear in the raw file or runtime allocation count.
+
+`kmap test` adds descriptor/AP/PXN/UXN checks, hardware read/write translation
+probes at page boundaries, unmapped-region and alias checks, root restoration,
+entry rejection and diagnostic/serial reuse checks. Its destructive backing
+tests require both contexts EMPTY and reset only test-owned slots. After a
+cold boot the pre-test backing report should show zero for both pages;
+nonzero retained bytes after a later reset are permitted. These checks do
+not execute the independent application or demonstrate instruction-fetch
+permissions. See the [Pi
+procedure](higher-half-testing.md#embedded-application-mappings).
 
 The assembly entry is diagnostic only. After the C function returns, it
 issues the existing NOP `svc #0` with zero arguments. A future verifier

@@ -85,6 +85,10 @@ SECTIONS {
   .rodata ALIGN(4096) : AT(ADDR(.rodata) - KERNEL_BASE) ALIGN(4096) {
     __rodata_start = .;
     *(.rodata .rodata.*)
+    . = ALIGN(4096);
+    __app_payload_start = .;
+    KEEP(*(.app.payload))
+    __app_payload_end = .;
     __rodata_content_end = .;
     . = ALIGN(4096);
     __rodata_end = .;
@@ -123,6 +127,11 @@ SECTIONS {
     __el0_stack_bottom = .; . += 4096; __el0_stack_top = .;
     __el0_stack1_bottom = .; . += 4096; __el0_stack1_top = .;
   } :data
+  .user_data ALIGN(4096) (NOLOAD) :
+      AT(ADDR(.user_data) - KERNEL_BASE) ALIGN(4096) {
+    __app_data0_start = .; . += 4096; __app_data0_end = .;
+    __app_data1_start = .; . += 4096; __app_data1_end = .;
+  } :data
   __kernel_end = .;
   /* Numeric PA contracts for boot, reservations and intentional fault
    * targets. Subtraction is valid here because these named objects have
@@ -138,12 +147,14 @@ SECTIONS {
   __kernel_code_bytes = ABSOLUTE(
       (__bootstrap_content_end - ADDR(.bootstrap)) +
       (__text_content_end - ADDR(.text)) +
-      (__el0_content_end - ADDR(.el0_text)));
+      (__el0_content_end - ADDR(.el0_text)) + __app_code_bytes);
   __kernel_data_bytes = ABSOLUTE(
-      (__rodata_content_end - ADDR(.rodata)) +
+      (__rodata_content_end - ADDR(.rodata)) -
+      (__app_payload_end - __app_payload_start) +
+      __app_constants_bytes + __app_template_bytes +
       (__data_content_end - ADDR(.data)) +
       (__bss_content_end - ADDR(.bss)) + SIZEOF(.boot_tables) +
-      SIZEOF(.stack) + SIZEOF(.user_stacks));
+      SIZEOF(.stack) + SIZEOF(.user_stacks) + SIZEOF(.user_data));
   __bss_phys_start = __bss_start - KERNEL_BASE;
   __bss_phys_end = __bss_end - KERNEL_BASE;
   __stack_top_phys = __stack_top - KERNEL_BASE;
@@ -161,6 +172,11 @@ SECTIONS {
   ASSERT(SIZEOF(.bootstrap) == 4096, "Bootstrap code exceeds one page")
   ASSERT(__image_phys_end <= 0x200000, "Physical image exceeds initial L3")
   ASSERT(__el0_text_end - __el0_text_start == 4096, "EL0 code size")
+  ASSERT((__app_payload_start & 4095) == 0, "Application payload alignment")
+  ASSERT(__app_payload_end - __app_payload_start ==
+         __app_immutable_bytes + __app_template_bytes,
+         "Application payload extent")
+  ASSERT(SIZEOF(.user_data) == 8192, "Private application data capacity")
   ASSERT((exception_vectors & 2047) == 0, "VBAR alignment")
   ASSERT(exception_vector_table_end - exception_vectors == 2048,
          "Vector slots")

@@ -5,6 +5,7 @@
 #include "kernel_address.h"
 #include "irq.h"
 #include "uart.h"
+#include "application_diag.h"
 
 extern char __stack_bottom[], __stack_top[];
 
@@ -111,6 +112,7 @@ void cmd_kmap(const char *args) {
     inspect();
   } else if (console_arg_command(&args, "test")) {
     execution_test();
+    application_mapping_test();
   } else if (console_arg_word(&args, "audit")) {
     if (console_arg_command(&args, "start")) {
       mmu_audit_start();

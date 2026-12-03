@@ -42,8 +42,9 @@ typedef struct {
 // Two static slots, foreground only. The trusted caller supplies initial
 // GPRs, a linked user-code PC, aligned private-stack SP and EL0t/NZCV.
 // DAIF is inherited from the trusted EL1 continuation on first entry.
-// Start accepts EMPTY/EXITED, clears owned backing and copies the frame;
-// it does not initialize workload data. No allocation or loading occurs.
+// Start accepts EMPTY/EXITED, clears private stack/application backing;
+// it copies the frame but does not restore application template data.
+// No allocation or loading occurs.
 // Each successful start has a unique nonzero instance, never reused after
 // reset. Exhaustion rejects start. Instance is observation, not authority.
 bool el0_context_start(unsigned int id, const exception_frame_t *initial);

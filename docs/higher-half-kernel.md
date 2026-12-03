@@ -24,7 +24,7 @@ with explicit permissions and page alignment:
 | `.el0_text` | Low PA | Same | RX |
 | `.rodata` | Base + PA | Explicit LMA | R |
 | `.data` | Base + PA | Explicit LMA | RW |
-| `.bss`, `.stack`, `.user_stacks` | Base + PA | NOLOAD | RW |
+| `.bss`, `.stack`, `.user_stacks`, `.user_data` | Base + PA | NOLOAD | RW |
 
 ELF flags describe load segments; page-table permissions are stricter.
 The low bootstrap mapping is retired before C entry; its high alias and
@@ -33,7 +33,8 @@ under a user root. See [page permissions](address-spaces.md#permissions).
 
 Kernel BSS, the kernel stack and user stack backing share the writable
 data segment; bootstrap tables have their own low RW segment. The two
-user stack backing pages are distinct reservations, accessed by the kernel
+private application data pages and two user stack backing pages are
+distinct reservations, accessed by the kernel
 through high pointers and mapped at a common user VA in separate roots.
 The entire physical image, including NOLOAD storage, must end within
 2 MiB. Vector alignment is 2048 bytes with sixteen 128-byte slots.
@@ -57,13 +58,17 @@ low VAs; the kernel reads that code through a high RAM alias.
 
 Before `Console ready.`, boot prints code used, data used, total linked
 use, the image reservation, runtime page allocations and total allocated
-RAM. Values are exact bytes with KiB shown to three decimal places.
+RAM. Values are exact bytes.
 
 Code includes bootstrap, EL1 text and the shared EL0 diagnostic code.
+Actual embedded application instructions also count as code, once.
 Data includes read-only constants, initialized data, BSS, bootstrap tables,
 and full EL1/private stack capacity. Linker content boundaries exclude
 trailing section page padding but include alignment inside each section.
-These are linked storage requirements, not live stack or buffer usage.
+Application private data pages count at full capacity. Embedded immutable
+page padding is reservation overhead, not executable content; the boot
+report prints those capacities separately. These are linked storage
+requirements, not live stack or buffer usage.
 
 The image reservation is the physical extent from `__image_phys_start` to
 `__image_phys_end`, including section padding and NOLOAD storage. Runtime
@@ -117,7 +122,8 @@ its high alias RO/XN; it is not recycled or used as a runtime service.
 ## Normal operation
 
 The final upper root has eleven reserved table pages. Each user root has
-five independent pages. The idle lower root is a separate empty page.
+five independent pages, including application leaves in the stack L3. The
+idle lower root is a separate empty page.
 All table descriptors and TTBR values contain PAs; software accesses
 entries through registered high CPU pointers. Admission checks validate
 both pointer/PA bindings and every expected descriptor, without retaining
@@ -165,7 +171,9 @@ user permissions, including compiler-generated references and helpers.
 The current kernel build uses static, non-PIC/non-PIE linking without
 runtime relocation. An [independent application build](userspace-images.md)
 provides a fixed userspace linker layout, checked payload and metadata.
-That artifact is not embedded, mapped or executed. There is no application
+The kernel embeds the payload in rodata and maps it in both sealed roots.
+Application admission and execution remain unimplemented. There is no
+application
 loader, reusable C startup/runtime or wrapper library. The existing
 diagnostics' private writable page must accommodate their data, buffers and
 stack; ordinary high globals are not user storage.
@@ -184,15 +192,20 @@ using the linker map, `nm`, `readelf`, object `size -A` and compiler
 | Resource | Current bound or measurement |
 | --- | --- |
 | Firmware entry | PA `0x80000` |
-| Physical image end, exclusive | `0x1e7000`; limit `0x200000` |
-| Physical mapping headroom | 102400 bytes to the image limit |
+| Physical image end, exclusive | `0x1ed000`; limit `0x200000` |
+| Physical mapping headroom | 77824 bytes to the image limit |
 | Kernel VMA minus physical address | `0xffffff8000000000` |
 | Exception vectors | VA `0xffffff800008f800`, 2048-byte aligned |
-| Shared EL0 executable page | PA/VA `0xd3000`, 4096 bytes |
+| Shared EL0 executable page | PA/VA `0xd4000`, 4096 bytes |
 | Occupied EL0 input extent | 1976; 2120 bytes remaining |
 | IPC client instructions | 804 bytes within the shared extent |
 | Permanent EL1 stack | 16384 bytes, reserved NOLOAD |
-| Private writable backing | Two distinct 4096-byte NOLOAD reservations |
+| Private stacks | Two distinct 4096-byte NOLOAD reservations |
+| Private application data | Two additional 4096-byte NOLOAD pages |
+| Embedded application payload | 8200 bytes, including immutable padding |
+| Application text backing | PA `0xe4000..0xe5000`; 176 content bytes |
+| Application constant backing | PA `0xe5000..0xe6000`; 16 content bytes |
+| Application template | PA `0xe6000..0xe6008`; not user mapped |
 | IPC automatic staging arrays | 256 request + 256 reply bytes |
 | IPC transfer compiler frame | 640; checked wrapper 64; public call 80 |
 | Largest integration C frame | 1360; step 1056; entry helper 1024 |

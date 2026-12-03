@@ -44,11 +44,17 @@ checks bind the two representations exactly.
 | Idle TTBR0 | Empty | Empty |
 | User TTBR0 code page at its low linked VA | RO/PXN | RO executable |
 | User TTBR0 stack at `0x800000000` | RW/XN | RW/XN |
+| User application text | RO/PXN | RO executable |
+| User application constants | RO/XN | RO/XN |
+| User application private data/BSS | RW/XN | RW/XN |
 
-User code is shared; stack VA is common but resolves to the owner's
-private physical backing. The own and peer physical stack addresses
+Diagnostic and application code/constants are shared. Application data and
+stack VAs are common but resolve to the owner's private physical backing.
+The own and peer physical data/stack addresses
 are absent from both user roots. Kernel data at its low PA is absent,
 so the diagnostic kernel-data read produces a translation fault. The
+application template has no user mapping. Unused text capacity and the
+stack guard stay unmapped. See [embedded images](userspace-images.md). The
 high kernel alias remains privileged. Code writes and stack execution
 produce permission faults. Arbitrary faults are not recoverable.
 

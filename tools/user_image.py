@@ -229,9 +229,65 @@ def inspect(elf, layout):
   return bytes(payload), metadata
 
 
+def embedding_sources(metadata, output):
+  regions = metadata["regions"]
+  lines = ['.section .app.payload, "a", %progbits', '.balign 4096',
+           '.incbin "' + (output / 'application.bin').as_posix() + '"']
+  for name, value in (
+      ("code", regions["text"]["end"] - regions["text"]["start"]),
+      ("constants", regions["rodata"]["end"] - regions["rodata"]["start"]),
+      ("template", regions["data"]["file_size"]),
+      ("immutable", regions["text"]["file_size"] +
+       regions["rodata"]["file_size"])):
+    lines += [".global __app_" + name + "_bytes",
+              ".set __app_" + name + "_bytes, " + str(value)]
+  lines += ['.section .note.GNU-stack, "", %progbits', '']
+  initializer = ["{", "  .entry = " + hex(metadata["entry"]) + ","]
+  for field, key in (("text", "text"), ("constants", "rodata")):
+    region = regions[key]
+    initializer += ["  ." + field + " = {",
+                    *["    ." + name + " = " + hex(region[name]) + ","
+                      for name in ("start", "end", "mapping_end",
+                                   "capacity_end", "payload_offset")],
+                    "    .backing = __app_payload_start + " +
+                    hex(region["payload_offset"]) + ",", "  },"]
+  data = regions["data"]
+  initializer += ["  .data_start = " + hex(data["start"]) + ",",
+                  "  .data_size = " + hex(data["file_size"]) + ",",
+                  "  .data_offset = " + hex(data["payload_offset"]) + ",",
+                  "  .data_template = __app_payload_start + " +
+                  hex(data["payload_offset"]) + ","]
+  for field, key in (("bss", "bss"), ("writable", "private_writable"),
+                     ("stack", "stack")):
+    region = regions[key] if key == "bss" else metadata[key]
+    initializer += ["  ." + field + " = {" + hex(region["start"]) +
+                    ", " + hex(region["end"]) + "},"]
+  initializer += ["  .payload_size = " + str(metadata["payload_size"]) + ",",
+                  "}", ""]
+  return {"application.embed.S": "\n".join(lines),
+          "application.image.inc": "\n".join(initializer)}
+
+
+def invalidate_embedding(output):
+  for path in (output / "application.embed.S",
+               output / "application.image.inc",
+               output.parent / "application.embed.o",
+               output.parent / "application_image.o"):
+    path.unlink(missing_ok=True)
+
+
+def embedding(metadata, output):
+  # Called only after the same ELF/byte/JSON checks as userspace-check.
+  for name, contents in embedding_sources(metadata, output).items():
+    destination = output / name
+    temporary = output / (name + ".tmp")
+    temporary.write_text(contents)
+    temporary.replace(destination)
+
+
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
-  parser.add_argument("mode", choices=("package", "check"))
+  parser.add_argument("mode", choices=("package", "check", "embed"))
   parser.add_argument("--elf", required=True)
   parser.add_argument("--layout", required=True)
   parser.add_argument("--output", required=True)
@@ -246,6 +302,7 @@ def main():
     if args.mode == "package":
       for path in products:
         path.unlink(missing_ok=True)
+      invalidate_embedding(output)
     check_inputs(args.objects, args.dependencies)
     elf = Elf(args.elf, 2)
     payload, metadata = inspect(elf, contract(args.layout))
@@ -266,11 +323,19 @@ def main():
     require(json.dumps(json.loads(products[2].read_text()), sort_keys=True) ==
             json.dumps(metadata, sort_keys=True),
             "metadata inconsistent with linked application")
+    if args.mode == "embed":
+      embedding(metadata, output)
+    else:
+      for name, contents in embedding_sources(metadata, output).items():
+        path = output / name
+        require(not path.exists() or path.read_text() == contents,
+                "generated embedding inconsistent with metadata: " + name)
     print("Userspace image: validated (" + str(len(payload)) + " bytes)")
   except (ValueError, OSError, struct.error, subprocess.CalledProcessError,
           UnicodeError, IndexError) as error:
     for path in products:
       path.unlink(missing_ok=True)
+    invalidate_embedding(output)
     parser.exit(1, "Userspace image rejected: " + str(error) + "\n")
 
 

@@ -4,6 +4,7 @@
 #include "mmu.h"
 #include "string.h"
 #include "syscall_abi.h"
+#include "application_image.h"
 
 extern char __el0_text_start[], __el0_text_end[];
 extern uint64_t el0_context_switch(void);
@@ -107,6 +108,8 @@ bool el0_context_start(unsigned int id, const exception_frame_t *initial) {
   ctx->saved = *initial;
   // Clearing owned backing is execution setup, not workload initialization.
   memset(el0_stack_backing(id), 0, EL0_STACK_TOP - EL0_STACK_VA);
+  memset(application_data_backing(id), 0,
+         EL0_APP_DATA_TOP - EL0_APP_DATA_VA);
   ctx->info = (el0_context_info_t){
     .state = EL0_CONTEXT_READY, .instance = ++last_instance,
     .virtual_stack = EL0_STACK_VA,

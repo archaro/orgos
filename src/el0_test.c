@@ -3,6 +3,7 @@
 #include "el0_context.h"
 #include "mmu.h"
 #include "string.h"
+#include "application_image.h"
 
 extern const char el0_test_check_resume[], el0_test_privileged[];
 extern const char el0_test_fault_resume[], el0_test_exit_resume[];
@@ -210,6 +211,8 @@ bool el0_test_run(el0_test_result_t *result) {
     // This NOLOAD page is reserved with the kernel, not allocated or
     // shared with drivers. Clear it on every serial diagnostic run.
     memset(el0_stack_backing(0), 0, EL0_STACK_TOP - EL0_STACK_VA);
+    memset(application_data_backing(0), 0,
+           EL0_APP_DATA_TOP - EL0_APP_DATA_VA);
     el0_test_prepare_stack(el0_stack_backing(0), EL0_STACK_VA);
     report.kernel_failures = el0_test_enter();
     if (!mmu_restore_kernel_space())

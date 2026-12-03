@@ -42,7 +42,9 @@ make CROSS=aarch64-none-elf-
 The compiler targets Cortex-A72, GNU17, freestanding C, a static large
 code model and general registers only. The linker uses `link.ld` to
 produce `obj/kernel8.elf`; GNU objcopy converts its load addresses into
-`kernel8.img`. No native C compiler or Python runtime is needed to build.
+`kernel8.img`. Python 3.9+ validates the embedded application; GNU Make
+4.3+ is required.
+No native C compiler is needed.
 
 For a clean build and a checksum to identify the installed image:
 
@@ -53,7 +55,9 @@ sha256sum kernel8.img
 ```
 
 `make clean` removes generated objects and the image. `make -B kernel8.img`
-forces recompilation without first removing the object directory.
+forces recompilation without first removing the object directory. The
+normal kernel build also builds and validates its independent application
+input before generating embedding and descriptor objects.
 
 ### Independent application artifacts
 
@@ -61,19 +65,23 @@ forces recompilation without first removing the object directory.
 make userspace
 make userspace-check
 python3 tests/user_image_test.py
+python3 tests/embedded_image_test.py
 ```
 
 The explicit userspace target produces `obj/userspace/application.elf`,
 `application.bin` and `application.json`, plus a link map and `.su` stack
 reports. It requires Python 3.9 or later with only its standard library.
 `make -j4 all userspace` builds both independent artifacts in parallel.
-The default target does not build or embed the application.
+The default target embeds the checked application without executing it.
 
 The host test uses a disposable tree. It checks incremental source/header
 and layout dependencies, failure cleanup, unresolved kernel references,
 unexpected allocated sections, capacity limits, malformed ELF entry/header
-values, corrupted payload/metadata and clean removal. It does not run EL0.
-See the [image contract](userspace-images.md) for layout, ownership and
+values, corrupted payload/metadata and clean removal. The embedding test
+additionally checks kernel dependencies, embedded bytes,
+derived descriptor fields, private reservations and table capacities.
+Neither host test runs EL0. See the [image contract](userspace-images.md)
+for layout, ownership and
 execution constraints.
 
 Compiler warnings, C static assertions and linker assertions remain

@@ -52,8 +52,9 @@ The target build uses GNU Make and the AArch64 GNU toolchain; `CROSS`
 overrides the default `aarch64-linux-gnu-` prefix. `Makefile` defines the
 compilation/linkage. The image is statically linked, with no PIC/PIE or
 runtime relocation. `make userspace` separately builds a checked application
-image without embedding or executing it. A focused host test checks that
-build contract; on-device diagnostics remain available.
+image; the normal kernel build embeds it and seals its mappings without
+admitting or executing it. Focused host tests check these contracts;
+on-device diagnostics remain available.
 
 - [Build and validation](testing.md)
 - [Kernel diagnostics and Pi procedure](higher-half-testing.md)

@@ -4,6 +4,8 @@
 #include "kernel_address.h"
 #include "exceptions.h"
 #include "timer.h"
+#include "application_image.h"
+#include "string.h"
 
 // No normal TTBR0 kernel mappings. This zero root is selected by the very
 // first high assembly instructions, before ordinary C initialization.
@@ -28,6 +30,8 @@ extern char __stack_bottom[], __stack_top[];
 extern char __el0_text_start[], __el0_text_end[];
 extern char __el0_stack_bottom[], __el0_stack_top[];
 extern char __el0_stack1_bottom[], __el0_stack1_top[], exception_vectors[];
+extern char __app_data0_start[], __app_data0_end[];
+extern char __app_data1_start[], __app_data1_end[];
 
 static uint64_t lock(void) {
   uint64_t f;
@@ -227,7 +231,7 @@ static void register_owned_tables(void) {
 
 bool mmu_init(const physmem_map_t *memory) {
   if (ready || !memory || !mmu_enabled() || !mmu_granule_4k_supported() ||
-      mmu_physical_address_bits() < 36)
+      mmu_physical_address_bits() < 36 || !application_image_valid())
     return false;
   uint64_t f = lock();
   layout = (kernel_layout_t){
@@ -239,8 +243,24 @@ bool mmu_init(const physmem_map_t *memory) {
     .bss = range(__bss_start, __bss_end),
     .stack = range(__stack_bottom, __stack_top),
     .el0_stack = {range(__el0_stack_bottom, __el0_stack_top),
-      range(__el0_stack1_bottom, __el0_stack1_top)}
+      range(__el0_stack1_bottom, __el0_stack1_top)},
+    .app_payload = {physical(__app_payload_start),
+                    physical(__app_payload_end)},
+    .app_text = {physical(application_image.text.backing),
+      physical(application_image.text.backing) +
+      application_image.text.mapping_end - application_image.text.start},
+    .app_constants = {physical(application_image.constants.backing),
+      physical(application_image.constants.backing) +
+      application_image.constants.mapping_end -
+      application_image.constants.start},
+    .app_data = {range(__app_data0_start, __app_data0_end),
+                 range(__app_data1_start, __app_data1_end)}
   };
+  // NOLOAD backing is not firmware-initialized. Clear before sealing any
+  // root that could expose it; no EL0 context can be live during mmu_init.
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
+    memset(application_data_backing(id), 0,
+           EL0_APP_DATA_TOP - EL0_APP_DATA_VA);
   ram = memory;
   register_owned_tables();
   // Bootstrap already selected this immutable zero root; never clear/edit it.

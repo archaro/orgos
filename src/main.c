@@ -18,6 +18,7 @@
 #include "uart.h"
 #include "console.h"
 #include "console_midi.h"
+#include "application_image.h"
 
 #define UART_BAUD 115200U
 
@@ -40,6 +41,21 @@ static void kernel_memory_report(void) {
   memory_value("Data used        ", data);
   memory_value("Total linked use ", code + data);
   memory_value("Image reservation", reserved);
+  memory_value("Reservation overhead", reserved - code - data);
+  memory_value("Application code", application_image.text.end -
+      application_image.text.start);
+  memory_value("Application constants", application_image.constants.end -
+      application_image.constants.start);
+  memory_value("Application template", application_image.data_size);
+  memory_value("Application immutable backing",
+      application_image.text.mapping_end - application_image.text.start +
+      application_image.constants.mapping_end -
+      application_image.constants.start);
+  memory_value("Application private data", EL0_CONTEXT_COUNT *
+      (EL0_APP_DATA_TOP - EL0_APP_DATA_VA));
+  memory_value("Existing user stacks", EL0_CONTEXT_COUNT *
+      (EL0_STACK_TOP - EL0_STACK_VA));
+  memory_value("Application descriptor", sizeof(application_image));
   page_stats_t pages;
   if (!page_get_stats(&pages)) {
     console_puts("  Runtime allocation statistics unavailable.\n");

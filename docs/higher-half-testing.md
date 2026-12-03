@@ -754,3 +754,116 @@ corrupt data, stuck ownership or changed high mappings. Repeat the cold
 boot and core acceptance sequence at least three times.
 
 Record observed PASS/FAIL and any unobserved EL0 IRQ separately.
+
+## Embedded application mappings
+
+This procedure checks embedded storage and the extended diagnostic roots.
+It does not admit or execute the independent application. Hardware steps
+below have to run on the Pi; a successful host build is not their result.
+
+1. Build with `make clean` then `make -j4 all userspace`. Run
+   `make userspace-check`, record `sha256sum kernel8.img`, install that image
+   and cold boot. Require normal USB startup and `Console ready.`. The
+   memory report must reconcile code/data, reservation overhead and runtime
+   allocations. Application subsets are 176 code bytes, 16 constant bytes,
+   8 template bytes, 8192 immutable backing bytes, 8192 private data bytes
+   and the unchanged 8192 total private stack bytes for this workload.
+   The descriptor is 192 bytes. The image ends at PA `0x1ed000`, leaving
+   77824 bytes below 2 MiB; compare the reservation with `physmem`.
+
+2. With both contexts EMPTY immediately after boot, run:
+
+   ```text
+   el0ctx status
+   kmap
+   kmap test
+   el0ctx status
+   kmap
+   svc
+   el0
+   ```
+
+   Require the established high kernel execution/stack PASS and the new
+   `Application mappings context 0: PASS`, context 1 PASS,
+   `Application backing/admission test: PASS` and aggregate
+   `Application mapping test: PASS` with zero failures. The pre-test backing
+   report must show zero for both contexts on this cold-boot run. Both slots
+   must finish EMPTY and `kmap` must verify idle TTBR0 and permanent TTBR1.
+   The printed VA/PA ranges must agree with the current linked image.
+
+   These new checks exercise descriptor permissions and hardware EL0
+   read/write translations at both ends of every mapped page; write denial
+   must be a permission fault. Guard, separation, unused text capacity,
+   template and physical aliases must produce translation faults, with no
+   requirement that they all stop at L3. PXN/UXN are inspected, not exercised
+   through application instruction fetch. Backing tests deliberately dirty
+   only unowned/test-owned pages, reject application entry without mutation,
+   verify diagnostic/reset reuse, and run the existing serial `el0` workload
+   with a suspended peer to check owner-only clearing.
+
+3. Check both normal contexts together:
+
+   ```text
+   el0ctx start 0
+   el0ctx start 1
+   el0ctx resume 0
+   el0ctx resume 1
+   ```
+
+   Repeat that pair of resume commands five more times. Require each normal
+   workload to exit with result 42 after five yields, zero mismatches and
+   cooperative PASS. Run `kmap` and `svc`, then `el0ctx reset 0` and
+   `el0ctx reset 1`. For each of `fault`, `cross` and `alias`, run the
+   following first with ID 0 and peer 1, then with ID 1 and peer 0:
+
+   ```text
+   el0ctx start PEER
+   el0ctx start ID VARIANT
+   el0ctx resume ID
+   el0ctx resume ID
+   el0ctx status ID
+   el0ctx resume ID
+   el0ctx start ID
+   ```
+
+   Substitute the actual numeric IDs and variant word. Require the existing
+   contained-fault PASS, FAULTED state and rejection of resume/start before
+   reset. Resume PEER six times and require its normal result 42/PASS.
+   Reset both slots after every case. These are established lifecycle
+   expectations, not execution of the new application.
+
+4. With both slots EMPTY, run the established regression sequence:
+
+   ```text
+   usermem test
+   syscall test
+   ipc test
+   ipc integration
+   el0ctx status
+   kmap test
+   kmap
+   svc
+   el0
+   ```
+
+   Require each aggregate PASS and cleanup to EMPTY. User-memory tests now
+   explicitly reject all three newly mapped application buffer regions.
+   IPC integration must retain all six scenario PASS results, normal
+   clients `31/31 verified`, `failures=0`, and `328/328 steps` with zero
+   aggregate failures. The new copy rejections do not change syscall/IPC
+   validation order, capacities or error precedence.
+
+5. Check `usb devices`, `usb resources`, `uptime`, `irq`, `page` and `kmap`
+   between diagnostic runs. Require advancing time/interrupts, continued
+   enumeration/servicing and no retained diagnostic allocations. Open the
+   observed logical MIDI ports using the existing
+   [bidirectional procedure](testing.md#integrated-pi-check). With its
+   independent peer capturing, issue `midi port write 2 bf 66 2a` and the
+   documented SysEx sequence; require the exact external bytes. Send
+   `BF 66 2B` plus SysEx from the peer and drain `midi port read 1`, requiring
+   the documented ordered events without loss. Use actual port bindings and
+   device generations. Queue acceptance alone is not physical delivery.
+
+Actual application instruction fetch, contained stores to its immutable
+pages, data-template restoration and application lifecycle acceptance remain
+subsequent work. Do not report them as covered by these translation probes.
