@@ -1,5 +1,5 @@
 /* Preprocessed with src/el0_layout.h; no independent address constants. */
-ENTRY(acceptance_entry)
+ENTRY(APPLICATION_ENTRY)
 PHDRS {
   text PT_LOAD FLAGS(5);
   rodata PT_LOAD FLAGS(4);
@@ -27,9 +27,11 @@ SECTIONS {
   } :text =0
   .rodata EL0_APP_RODATA_VA : AT(SIZEOF(.text)) ALIGN(EL0_APP_PAGE_SIZE) {
     __app_rodata_start = .;
+    KEEP(*(.rodata.backing))
     *(.rodata .rodata.*)
     __app_rodata_end = .;
-    . = ALIGN(EL0_APP_PAGE_SIZE);
+    . = MAX(ALIGN(EL0_APP_PAGE_SIZE),
+            __app_rodata_start + EL0_APP_PAGE_SIZE);
   } :rodata =0
   .data EL0_APP_DATA_VA : AT(SIZEOF(.text) + SIZEOF(.rodata)) {
     __app_data_start = .;
@@ -40,8 +42,10 @@ SECTIONS {
     __app_bss_start = .;
     *(.bss .bss.*) *(COMMON)
     __app_bss_end = .;
+    // Reservation padding is not logical BSS and emits no template bytes.
+    . = MAX(ABSOLUTE(.), EL0_APP_DATA_TOP);
   } :data
-  ASSERT(SIZEOF(.text) > 0 &&
+  ASSERT(__app_text_end > __app_text_start &&
          ADDR(.text) + SIZEOF(.text) <= EL0_APP_TEXT_TOP,
          "Application text capacity")
   ASSERT(SIZEOF(.rodata) > 0 &&

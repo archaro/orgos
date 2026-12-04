@@ -188,3 +188,21 @@ pointer conversion or exception-based copy recovery is introduced. Runtime
 and console services remain separate. The
 [execution diagnostic](application-execution.md) adds actual application IPC
 and protection instructions without changing this copy contract.
+
+## Empty regions and diagnostic selection
+
+Logical constants may be empty while retaining one mapped RO/XN page. In
+that case no byte in that backing is a valid controlled-copy buffer, in
+either direction. An empty initialized template or logical BSS contributes
+no positive logical-region copy case; full private writable and stack page
+checks still apply. Template comparisons and restoration copies are skipped
+when the template size is zero.
+
+The normal acceptance contract retains all existing application SYSCALL,
+YIELDED and sentinel-FAULTED tests and genuine NOP IPC claims. A generic
+build keeps application READY/reuse checks and all independent diagnostic
+workload tests, without entering the unknown ordinary application.
+`usermem test` and `ipc test` then label their aggregate coverage `generic`
+and explicitly report acceptance-dependent cases UNAVAILABLE. IPC client
+integration remains independent. Production copy and IPC policy is shared
+between both builds and unchanged by diagnostic selection.

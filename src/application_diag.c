@@ -190,7 +190,8 @@ void application_mapping_test(void) {
   if (!application_image_valid() ||
       !kernel_pointer_physical(a->text.backing, 1, &text) ||
       !kernel_pointer_physical(a->constants.backing, 1, &constants) ||
-      !kernel_pointer_physical(a->data_template, a->data_size, &template)) {
+      (a->data_size && !kernel_pointer_physical(
+          a->data_template, a->data_size, &template))) {
     console_puts("Application mapping test: FAIL (descriptor)\n");
     return;
   }
@@ -217,7 +218,8 @@ void application_mapping_test(void) {
         pa = el0_stack_physical(owner);
         absent(id, pa, pa + MMU_PAGE_SIZE);
       }
-      absent(id, template, template + MMU_PAGE_SIZE);
+      if (a->data_size)
+        absent(id, template, template + MMU_PAGE_SIZE);
       absent(id, 0x80000, 0x81000);
       absent(id, 0xfe000000, 0xfe001000);
       absent(id, 0x600000000, 0x600001000);

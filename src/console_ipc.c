@@ -11,13 +11,16 @@
 #include "syscall_abi.h"
 #include "user_memory.h"
 #include "application_image.h"
+#include "application_diagnostics.h"
 
 extern const char ipc_diag_trap[], ipc_diag_after[], __el0_text_start[];
 extern const char syscall_diag_bad_fault[];
 
 // Fixed test-owned page models, never automatic 4 KiB buffers on EL1 SP.
 static unsigned char model[EL0_CONTEXT_COUNT][4096], observed[4096];
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
 static unsigned char application_model[EL0_CONTEXT_COUNT][4096];
+#endif
 static unsigned char payload[IPC_MAX_REQUEST];
 static unsigned int checks, failures, cases_run, fixture_calls, fixture_sender;
 static bool staging_clean, nested_rejected;
@@ -417,6 +420,7 @@ static void ownership(void) {
 
 // A genuine APPLICATION NOP establishes the existing service claim. Only
 // test arguments are synthetic: no saved frame or ownership is fabricated.
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
 static bool prepare_application(unsigned int caller, const uint64_t args[6],
     bool diagnostic) {
   if (!reset())
@@ -585,6 +589,8 @@ static void application_buffers(unsigned int id) {
       stack, 1, SYSCALL_EFAULT, 0, false, true);
 }
 
+#endif
+
 void cmd_ipc(const char *args) {
   if (console_arg_command(&args, "integration")) {
     ipc_client_integration();
@@ -613,8 +619,12 @@ void cmd_ipc(const char *args) {
     confidentiality(id);
   }
   ownership();
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
     application_buffers(id);
+#else
+  console_puts("Application-buffer IPC: UNAVAILABLE (acceptance contract).\n");
+#endif
   case_name = "cleanup";
   idle();
   if (mmu_current_root() != kernel->root_physical)
@@ -628,10 +638,16 @@ void cmd_ipc(const char *args) {
   }
   console_puts("Real EL0 traps establish ownership; transport assertions "
       "run in EL1. Client reply observation is not tested.\n"
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
       "Application buffer cases: genuine NOP claims, synthetic EL1 IPC "
       "arguments; no application-originated IPC claimed.\n"
+#endif
       "RUNNING/active transitions and post-validation copy failures: "
       "source-inspected only.\n");
-  console_printf("IPC transport test: %s (%u cases, %u checks, %u failures)\n",
+  console_printf("IPC transport "
+#if !APPLICATION_ACCEPTANCE_DIAGNOSTICS
+      "generic "
+#endif
+      "test: %s (%u cases, %u checks, %u failures)\n",
       failures ? "FAIL" : "PASS", cases_run, checks, failures);
 }

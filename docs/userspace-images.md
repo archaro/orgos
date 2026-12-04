@@ -22,7 +22,8 @@ no builtins, stack protector, PIC or PIE, general registers only, strict
 alignment and the small code model. Unwind-table generation is disabled.
 `-fstack-usage` retains C frame reports in `obj/userspace/*.su`.
 
-The link passes only the two explicit application objects to GNU ld.
+The link passes the two workload objects and the zero-byte
+`userspace/image_layout.S` layout marker to GNU ld.
 There are no implicit startup objects, standard libraries, libgcc, kernel
 objects or kernel symbol exports. Compiler-generated support references
 must resolve within those objects or fail the independent link. The
@@ -67,7 +68,13 @@ and support assembly must also avoid FP/SIMD; no such context is saved.
 
 ## ELF and payload contract
 
-The ELF is a little-endian AArch64 ET_EXEC with entry `acceptance_entry`.
+The ELF is a little-endian AArch64 ET_EXEC. Trusted internal Makefile
+inputs select `USER_ENTRY := acceptance_entry` and
+`USER_DIAGNOSTICS := acceptance` for the normal build. The preprocessed
+linker script selects that entry; the checker independently requires the
+ELF entry to match the selected symbol and lie in actual executable content.
+Disposable fixtures use their own entry and `none` diagnostics. This is not
+a public application/profile selector or a runtime entry mechanism.
 Its three LOAD segments contain RX text, R constants and RW data/BSS.
 Load addresses are compact payload offsets beginning at zero, not CPU
 physical backing addresses. Runtime VMAs remain fixed independently of
@@ -75,14 +82,31 @@ the kernel's eventual physical placement.
 
 `__app_text_start/end` and `__app_rodata_start/end` delimit logical content.
 Their output sections extend to complete 4 KiB pages using zero padding.
+Executable content is mandatory. Logical constants may be empty: start
+then equals end, but the mapped extent is exactly one zero-filled page.
+For nonempty constants the extent is the usual page round-up. The zero-byte
+PROGBITS input in `image_layout.S` establishes the output section type even
+when the workload contributes no constants; it adds no logical bytes.
+Advancing GNU ld's location counter alone would produce NOBITS. The checker
+requires real PROGBITS bytes, RO section flags and the exact R LOAD extent.
+This minimum page is a limitation of the present static representation,
+not a requirement for every future executable format.
 The mapping extent is that rounded output section, while the capacity can
 be larger. Entry must lie in actual text, not its final-page padding.
 Both immutable sections and their payload offsets are page aligned.
 
 The payload concatenates padded text, padded constants and exactly the
 initialised-data bytes. Data/BSS share one permitted private writable
-region. BSS is NOBITS and contributes no payload bytes. Alignment gaps
-before BSS belong to the private region and must be cleared at admission.
+region. Initialized data and logical BSS may each be empty independently.
+`.data` is absent or empty only when its authoritative logical size is zero.
+The RW LOAD has that exact file size and a full private-page memory size.
+With absent data, GNU ld emits a page-sized file offset but the compact LMA
+still equals the payload end. BSS is NOBITS and contributes no payload bytes.
+`__app_bss_start/end` delimit logical BSS; `.bss` extends from its logical
+start to the private capacity end as deterministic reservation padding.
+That padding is not logical BSS. A fully occupied data region may leave no
+BSS section or reservation. The checker verifies these exact
+representations. Alignment gaps before BSS belong to the private region and must be cleared at admission.
 
 The kernel link aligns the payload's base to 4 KiB and preserves
 exclusive ownership of every mapped immutable page, including final-page
@@ -108,12 +132,20 @@ are not silently discarded.
 | `application.ld`, `application.map` | Preprocessed script and link map |
 | `acceptance.su` | Compiler stack-usage report |
 
-The JSON format `orgos-static-user-image-v1` records entry, page size,
-actual region ends, capacity ends, immutable mapping ends, payload offsets
+The JSON format `orgos-static-user-image-v2` records entry, page size,
+the trusted entry symbol, actual region ends, capacity ends, immutable
+mapping ends, payload offsets
 and file sizes, BSS bounds, private writable bounds, stack/guard bounds,
 payload length and ELF/payload SHA-256 hashes. Addresses and sizes are JSON
 integers. It contains no assumed physical addresses or kernel pointers.
 It is a trusted build-time contract, not a user-supplied executable format.
+It contains no acceptance symbol dictionary. An explicitly selected
+acceptance build separately publishes `application.acceptance.json`
+(`orgos-acceptance-diagnostics-v1`), pinned to the ELF hash, and generates
+`application.acceptance.h`. Required symbol type, section, size, alignment
+and logical containment checks remain mandatory for this contract. A generic
+build generates neither file and rejects stale acceptance products.
+Coincidental symbol names cannot enable diagnostics.
 
 `tools/user_image.py` checks ELF headers, input objects, dependency files,
 sections, symbols, segments, entry, capacities, padding, offsets and bytes.
@@ -123,10 +155,12 @@ match the derived contract. Independent linking does not prove the absence
 of literal privileged addresses in application instructions.
 
 `make` and `make userspace` share one dependency graph. Grouped targets
-publish the three validated artifacts once; another grouped rule generates
+publish the validated artifacts once; another grouped rule generates
 `application.embed.S` and `application.image.inc` using the same checker
-and derived metadata. Compilation of the embedding object and descriptor
-waits for validation. Kernel linking also requires a fresh validation check,
+and derived metadata, plus the acceptance header only when selected.
+`application.build` tracks trusted entry and diagnostic selection with a
+content-stable prerequisite for linkage and diagnostic consumers.
+Compilation of the embedding object and descriptor waits for validation. Kernel linking also requires a fresh validation check,
 even when no inputs need rebuilding. An unchanged build neither recompiles
 nor relinks the kernel.
 
@@ -139,8 +173,8 @@ all userspace` is supported within one dependency graph.
 
 `make userspace-check` checks existing outputs without regenerating them and
 removes them and embedding inputs on rejection. `make clean` removes all
-application and embedding output. The standalone metadata format is
-unchanged. No JSON or ELF is read at runtime.
+application and embedding output. Older metadata schemas fail validation.
+No JSON or ELF is read at runtime.
 
 ## Embedded storage and ownership
 
@@ -150,18 +184,10 @@ payload offsets and high backing pointers. Checked conversions produce PAs;
 application VAs are never cast to kernel pointers. Descriptor and physical
 layout consistency are validated before user-root construction.
 
-The current linked payload occupies PA `0xe7000..0xe9008`, with high alias
-`0xffffff80000e7000`. The final eight bytes are the data template. Current
-application mappings are below; ranges are half-open and every leaf is PXN.
-The kernel high aliases of shared immutable storage are RO/XN; private
-backing high aliases are RW/XN and denied to EL0.
-
-| Context | User VA range | Physical range | EL0 | Owner |
-| --- | --- | --- | --- | --- |
-| Both | `0x800010000..0x800011000` | `0xe7000..0xe8000` | RO/X | Shared |
-| Both | `0x800014000..0x800015000` | `0xe8000..0xe9000` | RO/XN | Shared |
-| 0 | `0x800015000..0x800016000` | `0x1f2000..0x1f3000` | RW/XN | Private |
-| 1 | `0x800015000..0x800016000` | `0x1f3000..0x1f4000` | RW/XN | Private |
+Physical payload and private backing addresses follow the actual kernel
+link; inspect `obj/kernel8.elf` and boot memory reporting for this build.
+Both contexts share the mapped text and constants extents from the generated
+descriptor. Their complete private data pages remain distinct RW/XN backing.
 
 Static backing is a bounded H2.9 choice. Both user roots use the same
 immutable payload text/constants pages, one distinct private data/BSS page
@@ -196,8 +222,11 @@ retained evidence; reset alone need not clear backing.
 
 Every successful context start scrubs **all privately backed user-accessible
 memory, irrespective of workload type**. Application admission additionally
-restores its initialised-data template. See the [admission
-contract](application-admission.md) for validation and workload ownership.
+restores its initialised-data template only when nonempty. For a zero-size
+template the pointer is a payload-end marker; it denotes no accessible byte.
+No template extent conversion, copy, comparison or physical alias probe is
+performed in that case. Complete private-page scrubbing still occurs. See
+the [admission contract](application-admission.md) for validation and workload ownership.
 
 The boot code/data totals count actual application instructions as code,
 constants and retained template bytes as data, and both full private data
@@ -234,3 +263,52 @@ replies and executes explicit protection negatives. Its separate derived
 symbol metadata and completion convention are documented in
 [execution acceptance](application-execution.md). The zero-mode entry
 remains compatible with the default NOP diagnostics.
+
+## Diagnostic availability
+
+`APPLICATION_ACCEPTANCE_DIAGNOSTICS` is an explicit 0/1 kernel build input,
+derived from the trusted selection and checked by
+`application_diagnostics.h`. Generic descriptor, mapping, admission and
+READY-state copy tests do not execute ordinary application instructions.
+They retain full private-page capacity and diagnostic-workload stack-only
+policy checks. Empty constants admit no controlled-copy bytes anywhere in
+their mapped backing; text and immutable padding remain rejected.
+
+Known NOP claims, sentinel BRK, calculation/control/result structures,
+application IPC, exact protection sites and termination modes belong to the
+acceptance contract. The normal build retains all those assertions.
+Without that contract, execution/termination commands report UNAVAILABLE;
+admission, user-memory and IPC aggregates label their generic coverage and
+explicitly report unavailable workload cases. Diagnostic IPC integration
+remains independently available. See the [focused validation
+procedure](higher-half-testing.md#generic-image-validation-regression).
+
+`tests/generic_image_test.py` checks all eight logical constants/data/BSS
+combinations in temporary trees, including a minimal own-entry image with
+all three empty. It checks generic kernel linkage, generated descriptors,
+real section/LOAD shapes, malformed inputs and diagnostic publication.
+Native checks use the production descriptor validator, admission and copies
+with simulated backing/root operations; they execute no AArch64 workload.
+
+| Property | Generic requirement | Acceptance contract |
+| --- | --- | --- |
+| Entry | Trusted symbol in actual text | Known entry/instruction sites |
+| Constants | Empty allowed; owned RO/XN page | Required object/known bytes |
+| Data/BSS | Optional; full private capacity | Initial/zero/control objects |
+| Admission | READY/frame/scrub/template | First NOP/claims/completion |
+| Execution | No workload result assumed | Calculation/two-instance order |
+| IPC | Diagnostic clients/transport policy | NOP claims/app requests/replies |
+| Protection | Permissions/guards/aliases/roots | Exact fault sites/sentinel |
+| Termination | Existing mechanism/lifecycle | Modes/statuses/known results |
+
+The image checker and embedding own generic entry/region metadata;
+`application_admission_diag.c` owns acceptance control, calculation,
+execution/protection and termination assertions. `console_user_memory.c`
+keeps READY/capacity tests generic and gates its NOP/sentinel lifecycle
+cases. `console_ipc.c` gates application NOP claims and buffer cases while
+retaining independent diagnostic clients. `application_diag.c` uses mapped
+extents and skips empty-template physical probes. `el0_context.c` already
+skips zero-size template conversion/copy; `user_memory.c` already bounds
+constant reads by logical content. Neither mechanism needs acceptance
+symbols. `kernel_map.c` and `mmu.c` use immutable mapped extents, never
+logical nonemptiness or calculation behaviour, and retain their topology.

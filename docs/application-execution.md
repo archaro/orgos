@@ -242,3 +242,11 @@ normal return from main and wrappers remain future runtime work. A
 separate [termination diagnostic](application-termination.md) exercises
 the implemented EXIT syscall through the private acceptance protocol. Console services, dynamic loading,
 scheduling, preemption and protected system services remain separate work.
+
+The symbol metadata is published separately as
+`application.acceptance.json`, tied to the validated ELF hash. Only the
+explicit trusted acceptance diagnostic selection generates its header or
+compiles this workload-specific protocol. A generic build reports
+`Application execution: UNAVAILABLE (acceptance contract).` and likewise
+reports termination unavailable; generic image validity does not inspect
+these symbols or execute these workload phases.

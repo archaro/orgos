@@ -141,7 +141,7 @@ def check_inputs(objects, dependencies):
               "unapproved kernel header dependency " + name)
 
 
-def inspect(elf, layout):
+def inspect(elf, layout, entry):
   for name, value in layout.items():
     require(elf.symbol("__layout_" + name) == value,
             "ELF/layout mismatch: " + name)
@@ -156,13 +156,31 @@ def inspect(elf, layout):
       require(section[2] & 2 and section[3] <= value and
               value + size <= section[3] + section[5],
               "symbol outside application section " + name)
+      region = next((key for key in ("text", "rodata", "data", "bss")
+                     if elf.named.get("." + key) == section), None)
+      if region is not None and size:
+        start = elf.symbol("__app_" + region + "_start")
+        end = elf.symbol("__app_" + region + "_end")
+        require(start <= value <= end and size <= end - value,
+                "symbol outside logical application content " + name)
   page = layout["page_size"]
   expected = {".text": (1, 6), ".rodata": (1, 2),
               ".data": (1, 3), ".bss": (8, 3)}
+  data_start = elf.symbol("__app_data_start")
+  data_end = elf.symbol("__app_data_end")
+  bss_start = elf.symbol("__app_bss_start")
+  bss_end = elf.symbol("__app_bss_end")
+  require(data_start == layout["data_start"] and
+          data_start <= data_end <= bss_start <= bss_end <= layout["data_end"],
+          "BSS extent/capacity")
   for name, section in elf.named.items():
     if section[2] & 2:
       require(name in expected, "unexpected allocated section " + name)
   for name, (kind, flags) in expected.items():
+    if ((name == ".data" and data_end == data_start or
+         name == ".bss" and bss_start == layout["data_end"]) and
+        name not in elf.named):
+      continue
     require(name in elf.named, "missing section " + name)
     section = elf.named[name]
     require(section[1:3] == (kind, flags), "section type/flags: " + name)
@@ -173,49 +191,60 @@ def inspect(elf, layout):
           "expected exactly RX, R, RW static LOAD segments")
   payload = bytearray()
   regions = {}
-  for index, name in enumerate(("text", "rodata", "data")):
+  for index, name in enumerate(("text", "rodata")):
     section = elf.named["." + name]
     start, end = elf.symbol("__app_" + name + "_start"), elf.symbol(
         "__app_" + name + "_end")
     require(start == section[3] == layout[name + "_start"] and
             start <= end <= start + section[5] <= layout[name + "_end"],
             "section extent/capacity: " + name)
-    require(end > start, "empty initial acceptance section: " + name)
-    segment = elf.segments[index]
-    _, _, offset, va, load, filesz, memsz, alignment = segment
-    expected_mem = section[5]
-    if name == "data":
-      expected_mem = elf.symbol("__app_bss_end") - start
-      require(end == start + section[5], "data payload contains BSS")
-    else:
-      require(section[5] == (end - start + page - 1) // page * page and
-              section[5] % page == 0 and section[8] >= 4,
-              "immutable mapping needs complete padded pages")
-      require(not any(elf.contents(section)[end - start:]),
-              "nonzero immutable page padding")
-    require((offset, va, load, filesz, memsz, alignment) ==
-            (section[4], start, len(payload), section[5], expected_mem, page),
+    require(name != "text" or end > start, "empty executable content")
+    mapped = max(page, (end - start + page - 1) // page * page)
+    require(section[5] == mapped and section[8] >= 4,
+            "immutable mapping needs complete padded pages")
+    require(not any(elf.contents(section)[end - start:]),
+            "nonzero immutable page padding")
+    require(elf.segments[index][2:] ==
+            (section[4], start, len(payload), mapped, mapped, page),
             "inconsistent/overlapping LOAD payload: " + name)
-    require(offset % page == va % page == load % page == 0,
+    require(section[4] % page == start % page == len(payload) % page == 0,
             "invalid segment/payload alignment")
     regions[name] = {"start": start, "end": end,
                      "capacity_end": layout[name + "_end"],
-                     "payload_offset": load, "file_size": filesz}
-    if name != "data":
-      regions[name]["mapping_end"] = start + filesz
+                     "payload_offset": len(payload), "file_size": mapped,
+                     "mapping_end": start + mapped}
     payload.extend(elf.contents(section))
-  bss = elf.named[".bss"]
-  require(bss[3] == elf.symbol("__app_bss_start") and
-          bss[3] >= regions["data"]["end"] and
-          bss[3] + bss[5] == elf.symbol("__app_bss_end") and
-          bss[5] > 0 and bss[3] + bss[5] <= layout["data_end"],
-          "BSS extent/capacity")
-  require(elf.entry % 4 == 0 and
+  data_size = data_end - data_start
+  data = elf.named.get(".data")
+  if data is not None:
+    require(data[3] == data_start and data[5] == data_size,
+            "data payload contains BSS or incorrect file extent")
+  # GNU ld emits p_offset=one page for the file-empty RW segment. Its
+  # p_paddr still denotes the compact payload end, never an accessible byte.
+  offset = data[4] if data is not None else page
+  require(elf.segments[2][2:] ==
+          (offset, data_start, len(payload), data_size,
+           layout["data_end"] - data_start, page) and offset % page == 0,
+          "inconsistent/overlapping LOAD payload: data")
+  regions["data"] = {"start": data_start, "end": data_end,
+                     "capacity_end": layout["data_end"],
+                     "payload_offset": len(payload), "file_size": data_size}
+  if data is not None:
+    payload.extend(elf.contents(data))
+  bss = elf.named.get(".bss")
+  require((bss is None and bss_start == layout["data_end"]) or
+          (bss is not None and bss[3] == bss_start and
+           bss[3] + bss[5] == layout["data_end"]),
+          "BSS NOBITS reservation extent")
+  require(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", entry) and
+          elf.entry % 4 == 0 and
           regions["text"]["start"] <= elf.entry < regions["text"]["end"]
-          and elf.entry == elf.symbol("acceptance_entry"),
+          and elf.entry == elf.symbol(entry),
           "invalid entry outside actual executable content")
-  regions["bss"] = {"start": bss[3], "end": bss[3] + bss[5]}
-  metadata = {"format": "orgos-static-user-image-v1", "entry": elf.entry,
+  regions["bss"] = {"start": bss_start, "end": bss_end,
+                    "reservation_end": layout["data_end"]}
+  metadata = {"format": "orgos-static-user-image-v2", "entry": elf.entry,
+              "entry_symbol": entry,
               "page_size": page, "regions": regions,
               "private_writable": {"start": layout["data_start"],
                                    "end": layout["data_end"]},
@@ -226,7 +255,6 @@ def inspect(elf, layout):
               "payload_size": len(payload),
               "payload_sha256": hashlib.sha256(payload).hexdigest(),
               "elf_sha256": hashlib.sha256(elf.raw).hexdigest()}
-  metadata["acceptance_symbols"] = acceptance_symbols(elf)
   return bytes(payload), metadata
 
 
@@ -260,7 +288,7 @@ def acceptance_symbols(elf):
   return result
 
 
-def embedding_sources(metadata, output):
+def embedding_sources(metadata, output, diagnostic=None):
   regions = metadata["regions"]
   lines = ['.section .app.payload, "a", %progbits', '.balign 4096',
            '.incbin "' + (output / 'application.bin').as_posix() + '"']
@@ -295,16 +323,18 @@ def embedding_sources(metadata, output):
                     ", " + hex(region["end"]) + "},"]
   initializer += ["  .payload_size = " + str(metadata["payload_size"]) + ",",
                   "}", ""]
-  diagnostic = ["// Derived from validated application ELF; diagnostic only.",
-                "#pragma once"]
-  for name, symbol in metadata["acceptance_symbols"].items():
-    diagnostic += ["#define APP_" + name.upper() + " " +
-                   hex(symbol["address"]) + "ULL",
-                   "#define APP_" + name.upper() + "_SIZE " +
-                   str(symbol["size"]) + "U"]
-  return {"application.acceptance.h": "\n".join(diagnostic) + "\n",
-          "application.embed.S": "\n".join(lines),
-          "application.image.inc": "\n".join(initializer)}
+  result = {"application.embed.S": "\n".join(lines),
+            "application.image.inc": "\n".join(initializer)}
+  if diagnostic is not None:
+    header = ["// Derived from validated application ELF; diagnostic only.",
+              "#pragma once"]
+    for name, symbol in diagnostic["symbols"].items():
+      header += ["#define APP_" + name.upper() + " " +
+                 hex(symbol["address"]) + "ULL",
+                 "#define APP_" + name.upper() + "_SIZE " +
+                 str(symbol["size"]) + "U"]
+    result["application.acceptance.h"] = "\n".join(header) + "\n"
+  return result
 
 
 def invalidate_embedding(output):
@@ -316,9 +346,10 @@ def invalidate_embedding(output):
     path.unlink(missing_ok=True)
 
 
-def embedding(metadata, output):
+def embedding(metadata, output, diagnostic):
   # Called only after the same ELF/byte/JSON checks as userspace-check.
-  for name, contents in embedding_sources(metadata, output).items():
+  sources = embedding_sources(metadata, output, diagnostic)
+  for name, contents in sources.items():
     destination = output / name
     temporary = output / (name + ".tmp")
     temporary.write_text(contents)
@@ -328,6 +359,9 @@ def embedding(metadata, output):
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument("mode", choices=("package", "check", "embed"))
+  parser.add_argument("--entry", required=True)
+  parser.add_argument("--diagnostics", choices=("none", "acceptance"),
+                      required=True)
   parser.add_argument("--elf", required=True)
   parser.add_argument("--layout", required=True)
   parser.add_argument("--output", required=True)
@@ -338,14 +372,28 @@ def main():
   output = Path(args.output)
   products = [output / ("application." + suffix)
               for suffix in ("elf", "bin", "json")]
+  diagnostic_path = output / "application.acceptance.json"
+  if args.diagnostics == "acceptance":
+    products.append(diagnostic_path)
   try:
     if args.mode == "package":
       for path in products:
         path.unlink(missing_ok=True)
       invalidate_embedding(output)
+      diagnostic_path.unlink(missing_ok=True)
     check_inputs(args.objects, args.dependencies)
     elf = Elf(args.elf, 2)
-    payload, metadata = inspect(elf, contract(args.layout))
+    payload, metadata = inspect(elf, contract(args.layout), args.entry)
+    diagnostic = None
+    if args.diagnostics == "acceptance":
+      require(args.entry == "acceptance_entry", "acceptance entry selection")
+      diagnostic = {"format": "orgos-acceptance-diagnostics-v1",
+                    "elf_sha256": metadata["elf_sha256"],
+                    "symbols": acceptance_symbols(elf)}
+    else:
+      require(not diagnostic_path.exists() and not
+              (output / "application.acceptance.h").exists(),
+              "stale acceptance metadata in generic build")
     if args.mode == "package":
       with tempfile.TemporaryDirectory(dir=output) as temporary:
         temporary = Path(temporary)
@@ -356,6 +404,9 @@ def main():
         shutil.copyfile(args.elf, temporary / "application.elf")
         (temporary / "application.json").write_text(
             json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+        if diagnostic is not None:
+          (temporary / diagnostic_path.name).write_text(
+              json.dumps(diagnostic, indent=2, sort_keys=True) + "\n")
         for path in products:
           (temporary / path.name).replace(path)
     require(products[0].read_bytes() == elf.raw, "published ELF mismatch")
@@ -363,10 +414,14 @@ def main():
     require(json.dumps(json.loads(products[2].read_text()), sort_keys=True) ==
             json.dumps(metadata, sort_keys=True),
             "metadata inconsistent with linked application")
+    if diagnostic is not None:
+      require(json.loads(diagnostic_path.read_text()) == diagnostic,
+              "acceptance metadata inconsistent with linked application")
     if args.mode == "embed":
-      embedding(metadata, output)
+      embedding(metadata, output, diagnostic)
     else:
-      for name, contents in embedding_sources(metadata, output).items():
+      sources = embedding_sources(metadata, output, diagnostic)
+      for name, contents in sources.items():
         path = output / name
         require(not path.exists() or path.read_text() == contents,
                 "generated embedding inconsistent with metadata: " + name)
@@ -375,6 +430,7 @@ def main():
           UnicodeError, IndexError) as error:
     for path in products:
       path.unlink(missing_ok=True)
+    diagnostic_path.unlink(missing_ok=True)
     invalidate_embedding(output)
     parser.exit(1, "Userspace image rejected: " + str(error) + "\n")
 

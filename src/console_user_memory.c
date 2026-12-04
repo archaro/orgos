@@ -7,6 +7,7 @@
 #include "string.h"
 #include "user_memory.h"
 #include "application_image.h"
+#include "application_diagnostics.h"
 #include "syscall.h"
 #include "syscall_abi.h"
 
@@ -267,12 +268,17 @@ static bool prepare_application(el0_context_state_t state) {
     if (!ok)
       return false;
     if (state != EL0_CONTEXT_READY) {
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
       ok = el0_context_resume(id);
       if (ok && state != EL0_CONTEXT_SYSCALL)
         ok = syscall_service(id);
       if (ok && state == EL0_CONTEXT_FAULTED)
         ok = el0_context_resume(id); // Deliberate sentinel BRK negative case.
       check(ok, "establish application lifecycle through real traps", id);
+#else
+      check(false, "acceptance lifecycle unavailable", id);
+      return false;
+#endif
     }
     el0_context_info_t info;
     ok &= el0_context_get_info(id, &info) && info.state == state &&
@@ -315,6 +321,13 @@ static void application_positive(void) {
       unchanged();
     }
     size_t size = (size_t)(a->constants.end - a->constants.start);
+    if (!size) {
+      reject(id, a->constants.start, PAGE_BYTES, "empty constant backing");
+      reject(id, a->constants.start, 1, "empty constants first byte");
+      reject(id, a->constants.mapping_end - 1, 1,
+             "empty constants last byte");
+      continue;
+    }
     const size_t constant_lengths[] = {size, 1, 1};
     const size_t constant_offsets[] = {0, 0, size - 1};
     for (unsigned int n = 0; n < 3; n++) {
@@ -371,8 +384,14 @@ static void application_negative(void) {
       {UINT64_MAX - 3, 8, "wrapping address"},
       {a->writable.start, 0, "zero length"}
     };
-    for (unsigned int n = 0; n < sizeof(cases) / sizeof(cases[0]); n++)
+    for (unsigned int n = 0; n < sizeof(cases) / sizeof(cases[0]); n++) {
+      if (!a->data_size && cases[n].va == (uintptr_t)a->data_template)
+        continue; // Empty template marker denotes no backing to probe.
+      if (cases[n].va == a->constants.mapping_end - 1 &&
+          a->constants.end == a->constants.mapping_end)
+        continue; // A full page has no last-byte immutable padding.
       reject(id, cases[n].va, cases[n].size, cases[n].name);
+    }
     check(!user_memory_validate(id, a->writable.start, SIZE_MAX,
                                USER_MEMORY_READ) &&
           !user_memory_validate(id, a->constants.start, SIZE_MAX,
@@ -390,14 +409,17 @@ static void application_tests(void) {
     return;
   const application_image_t *a = &application_image;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    check(user_memory_copy_from(id, observed, a->data_start, a->data_size) &&
-        memcmp(observed, a->data_template, a->data_size) == 0,
-        "read restored initialised data", id);
+    if (a->data_size)
+      check(user_memory_copy_from(id, observed, a->data_start, a->data_size) &&
+          memcmp(observed, a->data_template, a->data_size) == 0,
+          "read restored initialised data", id);
     size_t bss_size = (size_t)(a->bss.end - a->bss.start);
-    check(user_memory_copy_from(id, observed, a->bss.start, bss_size) &&
-        filled(observed, bss_size, 0), "read zero-initialised BSS", id);
+    if (bss_size)
+      check(user_memory_copy_from(id, observed, a->bss.start, bss_size) &&
+          filled(observed, bss_size, 0), "read zero-initialised BSS", id);
   }
   application_positive(); application_negative();
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
   // Fresh pristine stacks before execution. No overwritten stack is resumed.
   phase = "application SYSCALL";
   if (!prepare_application(EL0_CONTEXT_SYSCALL))
@@ -417,6 +439,10 @@ static void application_tests(void) {
   if (!prepare_application(EL0_CONTEXT_FAULTED))
     return;
   inactive();
+#else
+  console_puts("Application SYSCALL/YIELDED/FAULTED copies: UNAVAILABLE "
+      "(acceptance contract).\n");
+#endif
   // Reuse a single slot with the peer READY; compare all peer evidence.
   phase = "application reuse";
   if (!prepare_application(EL0_CONTEXT_READY))
@@ -441,8 +467,9 @@ static void application_tests(void) {
     el0_context_get_frame(id, &saved_frame[id]);
     memset(expected[id], 0, PAGE_BYTES);
     memset(expected_data[id], 0, PAGE_BYTES);
-    memcpy(expected_data[id] + (a->data_start - a->writable.start),
-           a->data_template, a->data_size);
+    if (a->data_size)
+      memcpy(expected_data[id] + (a->data_start - a->writable.start),
+             a->data_template, a->data_size);
     check(user_memory_copy_from(id, observed, a->writable.start, PAGE_BYTES) &&
         memcmp(observed, expected_data[id], PAGE_BYTES) == 0,
         "application reuse restores template and zero unused capacity", id);
@@ -559,7 +586,11 @@ cleanup:
   }
   console_puts("RUNNING/active-transition rejection: source-inspected only; "
       "no transient test hook.\n");
-  console_printf("User-memory test: %s (%u checks, %u failures)\n",
+  console_printf("User-memory "
+#if !APPLICATION_ACCEPTANCE_DIAGNOSTICS
+      "generic "
+#endif
+      "test: %s (%u checks, %u failures)\n",
       failures ? "FAIL" : "PASS", checks, failures);
 }
 

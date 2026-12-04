@@ -17,6 +17,7 @@ typedef struct {
   application_immutable_t text, constants;
   vaddr_t data_start;
   uint64_t data_size, data_offset;
+  // For size zero this is the payload-end marker, not accessible backing.
   const unsigned char *data_template;
   application_range_t bss, writable, stack;
   uint64_t payload_size;

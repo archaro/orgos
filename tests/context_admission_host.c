@@ -38,6 +38,7 @@ static const unsigned char immutable[] = {
   0x61, 0, 0x73, 0x84, 0x95, 0xa6, 0xb7, 0xc8,
   0xd9, 0xea, 0xfb, 0x1c, 0x2d, 0x3e, 0x4f, 0x50
 };
+#ifndef TEST_GENERIC_IMAGE
 const application_image_t application_image = {
   .entry = EL0_APP_TEXT_VA,
   .text = {.start = EL0_APP_TEXT_VA, .end = EL0_APP_TEXT_VA + 64,
@@ -53,6 +54,7 @@ const application_image_t application_image = {
   .writable = {EL0_APP_DATA_VA, EL0_APP_DATA_TOP},
   .stack = {EL0_STACK_VA, EL0_STACK_TOP}
 };
+#endif
 static mmu_address_space_t idle_space = {.root_physical = 0x1000};
 static mmu_address_space_t spaces[2] = {
   {.root_physical = 0x2000, .state = MMU_SPACE_SEALED},
@@ -64,7 +66,9 @@ static bool bad_backing;
 static uint64_t trap_esr = 0x56000000, trap_pc;
 static bool bad_pa, bad_uxn, bad_pxn, bad_ap;
 
+#ifndef TEST_GENERIC_IMAGE
 bool application_image_valid(void) { return image_valid; }
+#endif
 bool mmu_enabled(void) { return environment; }
 bool mmu_user_mappings_ready(void) { return environment; }
 bool el0_test_active(void) { return serial_active; }
@@ -87,12 +91,24 @@ paddr_t application_data_physical(unsigned int id) {
 }
 bool kernel_pointer_physical(const void *p, size_t size, paddr_t *pa) {
   const void *bases[] = {stacks[0], stacks[1], data_pages[0], data_pages[1],
-                         code, template, immutable};
+                         code, template, immutable
+#ifdef TEST_GENERIC_IMAGE
+                         , __app_payload_start
+#endif
+  };
   const size_t lengths[] = {4096, 4096, 4096, 4096, 4096,
-                            sizeof(template), sizeof(immutable)};
+                            sizeof(template), sizeof(immutable)
+#ifdef TEST_GENERIC_IMAGE
+                            , PAYLOAD_SIZE
+#endif
+  };
   const paddr_t physical[] = {0x100000, 0x101000, 0x102000, 0x103000,
-                              0x110000, 0x112000, 0x113000};
-  for (unsigned int i = 0; i < 7; i++) {
+                              0x110000, 0x112000, 0x113000
+#ifdef TEST_GENERIC_IMAGE
+                              , 0x110000
+#endif
+  };
+  for (unsigned int i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
     uintptr_t offset = (uintptr_t)p - (uintptr_t)bases[i];
     if (offset < lengths[i] && size && size <= lengths[i] - offset) {
       *pa = physical[i] + offset;
@@ -157,6 +173,9 @@ bool ipc_call(unsigned int id, const uint64_t arguments[6], ipc_result_t *r) {
 uint64_t el0_context_switch(void) {
   exception_frame_t kernel = {.spsr = 0x3c5};
   exception_frame_t *user = el0_context_enter(&kernel);
+#ifdef TEST_GENERIC_IMAGE
+  assert(active->info.workload != EL0_WORKLOAD_APPLICATION);
+#endif
   exception_frame_t event = *user;
   event.vector = 8;
   event.esr = trap_esr;

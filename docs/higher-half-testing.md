@@ -1371,3 +1371,70 @@ input port). Local queue acceptance is not delivery evidence.
 Build/static, native simulation, actual target execution/protection,
 observed IRQ and physical MIDI results must be recorded separately.
 Termination hardware acceptance is pending execution on the physical Pi.
+
+## Generic image validation regression
+
+Use the normal acceptance `kernel8.img`. The full empty-region matrix and
+minimal generic image are disposable host build/native fixtures:
+
+```sh
+python3 tests/generic_image_test.py
+```
+
+Those fixtures link a generic kernel and use production descriptor,
+admission and controlled-copy code with simulated hardware. They do not
+establish actual EL0 execution. No additional persistent firmware variant
+or generic-image Pi run is required by this change: user mappings, table
+counts, bootstrap and transition mechanisms are unchanged. The preceding
+physical-capacity fixtures do not need repetition.
+
+For the normal firmware, cold boot and record the boot code/data, actual
+reservation and application memory report. Require USB initialization and
+`Console ready.`. Run this focused sequence with both contexts initially
+EMPTY; aggregate commands own and clean their test instances:
+
+```text
+physmem
+page
+usb devices
+usb resources
+el0ctx status
+kmap
+kmap test
+el0ctx application test 0
+el0ctx application test 1
+el0ctx application execution
+el0ctx application termination
+usermem test
+ipc test
+ipc integration
+syscall test
+el0ctx status
+kmap
+irq
+usb devices
+usb resources
+page
+```
+
+Require both application mapping PASS markers, backing/admission PASS,
+full mapping PASS, both admission PASS markers, execution PASS with every
+protection phase, termination PASS with all existing status cases,
+user-memory PASS, IPC transport PASS, all six integration scenarios PASS
+(normal clients `31/31 verified`, `328/328 steps`) and syscall PASS.
+There must be zero failures and no UNAVAILABLE/generic-only substitution
+in this normal acceptance build. Finish with both slots EMPTY, verified
+empty idle TTBR0 and valid permanent higher-half mappings. Match the actual
+physical reservation against this build's ELF; the maximum remains 16 MiB.
+
+Check that the console and USB/MIDI foreground services remain responsive,
+with stable page/resource counts and no orphan waiters or controller faults.
+Use the existing [bidirectional MIDI smoke procedure](
+testing.md#integrated-pi-check) with observed device generation and ports.
+Drain prior traffic, observe Pi-to-peer bytes
+`BF 66 2A F0 7D 66 2A F7`, send `BF 66 2B F0 7D 66 2B F7` back and verify
+ordered CC/SysEx with `midi port read 1` (substitute the actual port).
+Queue acceptance alone does not establish physical delivery.
+
+Record static validation, native simulation and developer Pi results
+separately. This procedure does not assert hardware acceptance has occurred.

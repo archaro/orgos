@@ -1,4 +1,5 @@
 #include "application_diag.h"
+#include "application_diagnostics.h"
 #include "application_image.h"
 #include "console.h"
 #include "el0_context_diag.h"
@@ -147,6 +148,7 @@ static void legacy_policy(unsigned int id) {
             EL0_CONTEXT_TRAP_FAULT, id, "synthetic exact-site identity gate");
 }
 
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
 static void completed(unsigned int id) {
   el0_context_info_t info;
   exception_frame_t frame;
@@ -171,6 +173,8 @@ static void completed(unsigned int id) {
   idle();
 }
 
+#endif
+
 void application_admission_test(unsigned int id) {
   if (id >= EL0_CONTEXT_COUNT || !el0_diag_idle_ready() ||
       !el0_diag_contexts_empty()) {
@@ -183,6 +187,7 @@ void application_admission_test(unsigned int id) {
   mmu_get_info(&initial_mmu);
   unsigned int peer = 1U - id;
   bool claimed = false;
+  el0_context_info_t info;
   extern char __el0_text_start[];
   exception_frame_t diagnostic = {.elr = (uintptr_t)__el0_text_start,
       .sp = EL0_STACK_TOP, .sp_el0 = EL0_STACK_TOP};
@@ -200,8 +205,9 @@ void application_admission_test(unsigned int id) {
                                       &rejected_pa) &&
         !kernel_user_instruction_valid(space, application_image.text.end,
                                       &rejected_pa) &&
-        !kernel_user_instruction_valid(space, EL0_APP_TEXT_TOP - 4,
-                                      &rejected_pa), id,
+        (application_image.text.end == EL0_APP_TEXT_TOP ||
+         !kernel_user_instruction_valid(space, EL0_APP_TEXT_TOP - 4,
+                                        &rejected_pa)), id,
         "unaligned entry and application padding/capacity reject");
   // Both contexts are test-owned. Keep a READY peer around each entry.
   if (!remember(peer, el0_context_start_application(peer)))
@@ -227,17 +233,19 @@ void application_admission_test(unsigned int id) {
       user_memory_copy_from(id, &byte, EL0_STACK_VA, 1) && byte == 0 &&
       !user_memory_validate(id, application_image.text.start, 1,
                             USER_MEMORY_READ) &&
-      user_memory_validate(id, application_image.constants.start, 1,
-                           USER_MEMORY_READ) &&
+      (user_memory_validate(id, application_image.constants.start, 1,
+                            USER_MEMORY_READ) ==
+       (application_image.constants.end >
+        application_image.constants.start)) &&
       !user_memory_validate(id, application_image.constants.start, 1,
                             USER_MEMORY_WRITE) &&
       user_memory_validate(id, EL0_APP_DATA_VA, 1, USER_MEMORY_WRITE), id,
       "application copy policy and executable rejection");
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
   if (!el0_context_resume(id)) {
     check(false, id, "raw production entry");
     goto cleanup;
   }
-  el0_context_info_t info;
   el0_context_get_info(id, &info);
   check(info.state == EL0_CONTEXT_SYSCALL, id, "real svc #0 captured");
   // Make the peer genuinely available, so the following rejection proves
@@ -275,7 +283,8 @@ void application_admission_test(unsigned int id) {
   check(syscall_resume(id), id, "production NOP dispatch and completion");
   completed(id);
   unchanged(peer);
-  // Explicitly reset after NOP; never enter its sentinel BRK.
+#endif
+  // Reset the inspected application; acceptance stopped after its NOP.
   if (!reset(id))
     goto cleanup;
   if (!remember(id, el0_context_start(id, &diagnostic)))
@@ -331,11 +340,19 @@ cleanup:
   idle();
   console_puts("Legacy SVC checks: synthetic classification; no executed "
                "cross-region branch. Transition guards: source-inspected.\n");
-  console_printf("Application admission context %u: %s "
+#if !APPLICATION_ACCEPTANCE_DIAGNOSTICS
+  console_puts("Acceptance admission execution: UNAVAILABLE (no contract).\n");
+#endif
+  console_printf("Application admission "
+#if !APPLICATION_ACCEPTANCE_DIAGNOSTICS
+      "generic "
+#endif
+      "context %u: %s "
       "(%u checks, %u failures)\n", id, failures ? "FAIL" : "PASS",
       checks, failures);
 }
 
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
 // Execution acceptance shares this command family's fixed snapshots and
 // ownership bookkeeping; it adds no backing or translation-table storage.
 #include "application.acceptance.h"
@@ -882,3 +899,13 @@ cleanup:
   console_printf("Application termination test: %s (%u checks, %u failures)\n",
       failures ? "FAIL" : "PASS", checks, failures);
 }
+
+#else
+void application_execution_test(void) {
+  console_puts("Application execution: UNAVAILABLE (acceptance contract).\n");
+}
+
+void application_termination_test(void) {
+  console_puts("Application termination: UNAVAILABLE (acceptance contract).\n");
+}
+#endif

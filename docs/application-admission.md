@@ -134,3 +134,20 @@ the original deterministic frame and private memory.
 The separate [execution diagnostic](application-execution.md) verifies C
 persistence, genuine application IPC and actual protection faults. Kernel
 mechanism code does not inspect application C symbols or calculation results.
+
+## Generic image diagnostics
+
+Descriptor and admission validity do not depend on acceptance symbol names
+or workload behaviour. `el0ctx application test ID` always verifies generic
+READY admission, exact frame, full private scrub, optional template restore,
+rejection preservation and diagnostic reuse. For an empty template the
+payload-end pointer is only a zero-length marker; production admission
+skips conversion and copying. Logical empty BSS does not shrink the writable
+page or its copy eligibility.
+
+Only the explicit acceptance diagnostic contract adds raw application entry,
+known NOP capture/claim/completion and the NOP dispatch sequence. Without it,
+the command reports `Application admission generic context ID: PASS` plus
+UNAVAILABLE for acceptance execution. Unknown ordinary applications are not
+resumed by generic admission checks. Normal acceptance firmware retains the
+existing full admission result and assertions.

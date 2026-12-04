@@ -75,14 +75,28 @@ $(OBJ_DIR):
 
 # Independent application link, followed by checked kernel embedding.
 USER_DIR := $(OBJ_DIR)/userspace
-USER_OBJS := $(USER_DIR)/entry.S.o $(USER_DIR)/acceptance.o
+# Trusted internal configuration; application selection is not a public API.
+USER_ENTRY := acceptance_entry
+USER_DIAGNOSTICS := acceptance
+USER_CONFIG := $(USER_DIR)/application.build
+USER_DIAG_VALUE := $(if $(filter acceptance,$(USER_DIAGNOSTICS)),1,0)
+USER_DIAG_FLAG := -DAPPLICATION_ACCEPTANCE_DIAGNOSTICS=$(USER_DIAG_VALUE)
+USER_OBJS := $(USER_DIR)/entry.S.o $(USER_DIR)/acceptance.o \
+  $(USER_DIR)/image_layout.S.o
 USER_DEPS := $(USER_OBJS:.o=.d)
 USER_SCRIPT := $(USER_DIR)/application.ld
 USER_ELF := $(USER_DIR)/application.unchecked.elf
 USER_PRODUCTS := $(addprefix $(USER_DIR)/application.,elf bin json)
-USER_EMBED := $(USER_DIR)/application.embed.S $(USER_DIR)/application.image.inc \
-  $(USER_DIR)/application.acceptance.h
+ifeq ($(USER_DIAGNOSTICS),acceptance)
+USER_PRODUCTS += $(USER_DIR)/application.acceptance.json
+USER_ACCEPTANCE_HEADER := $(USER_DIR)/application.acceptance.h
+endif
+USER_EMBED := $(USER_DIR)/application.embed.S \
+  $(USER_DIR)/application.image.inc \
+  $(USER_ACCEPTANCE_HEADER)
 USER_INVALID := $(USER_PRODUCTS) $(USER_EMBED) \
+  $(USER_DIR)/application.acceptance.json \
+  $(USER_DIR)/application.acceptance.h \
   $(OBJ_DIR)/application.embed.o $(OBJ_DIR)/application_image.o
 USER_CFLAGS := -std=gnu17 $(ARCHFLAGS) -ffreestanding -fno-builtin \
   -fno-stack-protector -fno-pic -fno-pie -mgeneral-regs-only \
@@ -92,14 +106,16 @@ USER_ASFLAGS := $(ARCHFLAGS) -ffreestanding -fno-pic -fno-pie \
   -mgeneral-regs-only -mstrict-align -nostdinc -MMD -MP
 USER_CHECK := $(PYTHON) tools/user_image.py
 USER_CHECK_ARGS = --elf $(USER_ELF) --layout $(USER_SCRIPT) \
-  --output $(USER_DIR) --objects $(USER_OBJS) --dependencies $(USER_DEPS)
+  --output $(USER_DIR) --entry $(USER_ENTRY) \
+  --diagnostics $(USER_DIAGNOSTICS) \
+  --objects $(USER_OBJS) --dependencies $(USER_DEPS)
 
 .PHONY: userspace userspace-check user-checked
 userspace: user-checked
 
 # One publication recipe shared by standalone and kernel builds, including
 # make -j all userspace. No recursive build can race this grouped target.
-$(USER_PRODUCTS) &: $(USER_ELF) tools/user_image.py
+$(USER_PRODUCTS) &: $(USER_ELF) tools/user_image.py $(USER_CONFIG)
 	$(USER_CHECK) package $(USER_CHECK_ARGS) --objcopy $(OBJCOPY)
 
 user-checked: $(USER_PRODUCTS)
@@ -126,9 +142,11 @@ $(USER_HEADERS): $(USER_DIR)/include/%.h: src/%.h | $(USER_DIR)
 	mkdir -p $(USER_DIR)/include
 	cp $< $@
 
-$(USER_SCRIPT): userspace/application.ld.S src/el0_layout.h | $(USER_DIR)
+$(USER_SCRIPT): userspace/application.ld.S src/el0_layout.h \
+    $(USER_CONFIG) | $(USER_DIR)
 	rm -f $(USER_INVALID)
-	$(CC) -E -P -x c -include src/el0_layout.h $< -o $@
+	$(CC) -E -P -x c -include src/el0_layout.h \
+	  -DAPPLICATION_ENTRY=$(USER_ENTRY) $< -o $@
 
 # Explicit objects only: no startup files, library search or kernel exports.
 $(USER_ELF): $(USER_OBJS) $(USER_SCRIPT)
@@ -151,8 +169,21 @@ $(OBJ_DIR)/application_image.o: src/application_image.c \
 	$(CC) $(CFLAGS) -I$(USER_DIR) -c $< -o $@
 
 $(OBJ_DIR)/application_admission_diag.o: src/application_admission_diag.c \
-    $(USER_DIR)/application.acceptance.h | user-checked
-	$(CC) $(CFLAGS) -I$(USER_DIR) -c $< -o $@
+    $(USER_ACCEPTANCE_HEADER) $(USER_CONFIG) | user-checked
+	$(CC) $(CFLAGS) $(USER_DIAG_FLAG) -I$(USER_DIR) -c $< -o $@
+
+$(OBJ_DIR)/console_user_memory.o $(OBJ_DIR)/console_ipc.o: $(USER_CONFIG)
+$(OBJ_DIR)/console_user_memory.o $(OBJ_DIR)/console_ipc.o: \
+  CFLAGS += $(USER_DIAG_FLAG)
+
+.PHONY: user-config-force
+$(USER_CONFIG): user-config-force | $(USER_DIR)
+	@printf '%s\n' '$(USER_ENTRY)' '$(USER_DIAGNOSTICS)' > $@.tmp
+	@cmp -s $@.tmp $@ && rm $@.tmp || mv $@.tmp $@
+
+$(USER_DIR)/image_layout.S.o: userspace/image_layout.S | $(USER_DIR)
+	rm -f $(USER_INVALID)
+	$(CC) $(USER_ASFLAGS) -c $< -o $@
 
 clean:
 	rm -rf $(OBJ_DIR) $(TARGET)

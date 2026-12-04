@@ -8,7 +8,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="orgos-user-memory-") as temporary:
   executable = str(Path(temporary) / "test")
-  subprocess.run([os.environ.get("HOST_CC", "cc"), "-std=gnu17", "-O2",
+  subprocess.run([os.environ.get("HOST_CC", "cc"), "-std=gnu17",
+                  "-DAPPLICATION_ACCEPTANCE_DIAGNOSTICS=1", "-O2",
                   "-Wall", "-Wextra", "-Werror", "-DTEST_REAL_IPC",
                   "-ffunction-sections", "-fdata-sections", "-Isrc",
                   "tests/user_memory_host.c", "tests/ipc_buffer_diag_host.c",
