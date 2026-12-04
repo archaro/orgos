@@ -6,9 +6,7 @@
 #include "fdt.h"
 #include "kernel_address.h"
 
-#define FDT_MAGIC 0xd00dfeedU
-#define FDT_MAX_SIZE (16U * 1024U * 1024U)
-#define FDT_HEADER_SIZE 40U
+#include "fdt_boot.h"
 
 // Written by the bootstrap after clearing .bss.
 uint64_t firmware_fdt_address;
@@ -54,7 +52,7 @@ bool fdt_init(void) {
   // The firmware pointer is trusted as a boot
   // input; without a memory map we cannot yet
   // prove every nonzero physical address is RAM.
-  if (address > 0xfc000000ULL - FDT_HEADER_SIZE)
+  if (address > FDT_BOOT_LIMIT - FDT_HEADER_SIZE)
     return false;
 
   const volatile uint8_t *p = kernel_ram_pointer(address, FDT_HEADER_SIZE);
@@ -78,7 +76,7 @@ bool fdt_init(void) {
 
   // Do not allow a blob that crosses into the
   // peripheral address region.
-  if ((uint64_t)total > 0xfc000000ULL - address)
+  if ((uint64_t)total > FDT_BOOT_LIMIT - address)
     return false;
 
   // We support the version 17 header, compatible

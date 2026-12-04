@@ -8,6 +8,13 @@
 #define PCIE_START 0x600000000ULL
 #define PCIE_END 0x604000000ULL
 
+_Static_assert(MMU_BLOCK_SIZE == KERNEL_IMAGE_BLOCK_SIZE &&
+    MMU_PAGE_SIZE == KERNEL_IMAGE_PAGE_SIZE &&
+    MMU_TABLE_ENTRIES * sizeof(uint64_t) == KERNEL_IMAGE_PAGE_SIZE &&
+    KERNEL_UPPER_BASE_TABLES == KERNEL_RAM_REGIONS + 2 &&
+    KERNEL_IMAGE_LIMIT > 0 && KERNEL_IMAGE_LIMIT % MMU_BLOCK_SIZE == 0 &&
+    KERNEL_IMAGE_LIMIT < MMU_L1_SIZE, "Protected image geometry");
+
 _Static_assert((EL0_STACK_VA & (MMU_L1_SIZE - 1U)) == 0,
                "Diagnostic stack starts a fresh L1 region");
 _Static_assert(EL0_STACK_VA >= RAM_LIMIT &&
@@ -38,10 +45,10 @@ static bool layout_valid(const kernel_layout_t *layout) {
     layout->app_data[0], layout->app_data[1]
   };
   if (!range_valid(layout->kernel) || layout->kernel.start != 0x80000U ||
-      layout->text.start < 0x80000U ||
+      layout->text.start < 0x81000U ||
       layout->kernel.start > layout->text.start ||
       layout->kernel.end != layout->app_data[1].end ||
-      layout->kernel.end > MMU_BLOCK_SIZE)
+      !kernel_image_blocks(layout->kernel.end))
     return false;
   for (unsigned int i = 0; i < sizeof(ordered) / sizeof(ordered[0]); i++) {
     if (!range_valid(ordered[i]) || ordered[i].start == ordered[i].end ||
@@ -129,19 +136,33 @@ static mmu_mapping_attrs_t page_attrs(vaddr_t address,
   return attrs;
 }
 
+static bool table_backing_valid(const mmu_table_ref_t *ref,
+    const kernel_layout_t *layout) {
+  paddr_t pa;
+  return ref->entries && !((uintptr_t)ref->entries & (MMU_PAGE_SIZE - 1)) &&
+      !(ref->physical & (MMU_PAGE_SIZE - 1)) &&
+      ref->physical >= layout->bss.start &&
+      ref->physical <= layout->bss.end - MMU_PAGE_SIZE &&
+      kernel_pointer_physical(ref->entries, MMU_PAGE_SIZE, &pa) &&
+      pa == ref->physical;
+}
+
 bool kernel_upper_build(mmu_address_space_t *space,
-    const mmu_table_ref_t tables[KERNEL_UPPER_TABLES],
+    const mmu_table_ref_t *tables, size_t count,
     const physmem_map_t *memory, const kernel_layout_t *layout) {
   if (!space || !tables || !layout_valid(layout) ||
       !memory_valid(memory) ||
       !ram_contains(memory, layout->kernel.start,
                     layout->kernel.end - layout->kernel.start))
     return false;
-  unsigned int count = KERNEL_UPPER_TABLES;
+  unsigned int blocks = kernel_image_blocks(layout->kernel.end);
+  if (count != KERNEL_UPPER_BASE_TABLES + blocks)
+    return false;
   for (unsigned int i = 0; i < count; i++) {
     unsigned int expected_level = i == 0U ? 1U :
-        (i == 10U) ? 3U : 2U;
+        (i >= KERNEL_UPPER_BASE_TABLES) ? 3U : 2U;
     if (tables[i].level != expected_level ||
+        !table_backing_valid(&tables[i], layout) ||
         !ram_contains(memory, tables[i].physical, MMU_PAGE_SIZE))
       return false;
   }
@@ -156,26 +177,29 @@ bool kernel_upper_build(mmu_address_space_t *space,
                              tables[region + 1U].physical))
       return false;
   }
-  if (!mmu_space_link_table(space, base + PCIE_START, 1, tables[9].physical) ||
-      !mmu_space_link_table(space, base, 2, tables[10].physical))
+  if (!mmu_space_link_table(space, base + PCIE_START, 1, tables[9].physical))
     return false;
+  for (unsigned int block = 0; block < blocks; block++)
+    if (!mmu_space_link_table(space, base + block * MMU_BLOCK_SIZE, 2,
+            tables[KERNEL_UPPER_BASE_TABLES + block].physical))
+      return false;
+  uint64_t protected_end = blocks * MMU_BLOCK_SIZE;
 
   mmu_mapping_attrs_t normal = ram_attrs();
   for (unsigned int i = 0; i < memory->bank_count; i++) {
-    uint64_t start = memory->banks[i].address, size = memory->banks[i].size;
-    if (start == 0) { // The first block is supplied as protected L3 pages.
-      start += MMU_BLOCK_SIZE;
-      size -= MMU_BLOCK_SIZE;
-    }
-    if (size && !mmu_space_map(space, base + start, start, size,
-                                MMU_DESC_BLOCK, normal))
+    uint64_t start = memory->banks[i].address;
+    uint64_t end = start + memory->banks[i].size;
+    if (start < protected_end)
+      start = protected_end;
+    if (start < end && !mmu_space_map(space, base + start, start, end - start,
+                                     MMU_DESC_BLOCK, normal))
       return false;
   }
-  for (vaddr_t address = 0; address < MMU_BLOCK_SIZE;
+  for (paddr_t address = 0; address < protected_end;
        address += MMU_PAGE_SIZE) {
-    mmu_mapping_attrs_t attrs = page_attrs(address, layout);
-    if (!mmu_space_map(space, base + address, address, MMU_PAGE_SIZE,
-                        MMU_DESC_PAGE, attrs))
+    if (ram_contains(memory, address, MMU_PAGE_SIZE) &&
+        !mmu_space_map(space, base + address, address, MMU_PAGE_SIZE,
+                       MMU_DESC_PAGE, page_attrs(address, layout)))
       return false;
   }
   mmu_mapping_attrs_t device = normal;
@@ -196,15 +220,21 @@ bool kernel_upper_build(mmu_address_space_t *space,
 bool kernel_user_build(mmu_address_space_t *space,
     const mmu_table_ref_t tables[KERNEL_USER_TABLES],
     const kernel_layout_t *layout, unsigned int id) {
-  if (!tables || !layout_valid(layout) || id > 1 ||
-      !mmu_space_init(space, MMU_GEOMETRY_4K_36BIT, tables, KERNEL_USER_TABLES,
+  if (!tables || !layout_valid(layout) || id > 1)
+    return false;
+  for (unsigned int t = 0; t < KERNEL_USER_TABLES; t++)
+    if (!table_backing_valid(&tables[t], layout) ||
+        tables[t].level != (t == 0 ? 1U : t == 2 || t == 4 ? 3U : 2U))
+      return false;
+  if (!mmu_space_init(space, MMU_GEOMETRY_4K_36BIT, tables, KERNEL_USER_TABLES,
                       tables[0].physical))
     return false;
   mmu_mapping_attrs_t code = ram_attrs(), stack = code;
   code.ap = 3; code.uxn = false;
   stack.ap = 1;
   if (!(mmu_space_link_table(space, 0, 1, tables[1].physical) &&
-      mmu_space_link_table(space, 0, 2, tables[2].physical) &&
+      mmu_space_link_table(space, layout->el0_text.start &
+          ~(MMU_BLOCK_SIZE - 1U), 2, tables[2].physical) &&
       mmu_space_link_table(space, EL0_STACK_VA, 1, tables[3].physical) &&
       mmu_space_link_table(space, EL0_STACK_VA, 2, tables[4].physical) &&
       mmu_space_map(space, layout->el0_text.start, layout->el0_text.start,
@@ -236,10 +266,7 @@ bool kernel_user_valid(const mmu_address_space_t *s,
     return false;
   for (unsigned int t = 0; t < KERNEL_USER_TABLES; t++) {
     if (s->tables[t].level != (t == 0 ? 1U : t == 2 || t == 4 ? 3U : 2U) ||
-        !s->tables[t].entries || ((uintptr_t)s->tables[t].entries & 4095) ||
-        (s->tables[t].physical & 4095) ||
-        s->tables[t].physical < layout->bss.start ||
-        s->tables[t].physical > layout->bss.end - 4096) return false;
+        !table_backing_valid(&s->tables[t], layout)) return false;
     for (unsigned int j=0;j<t;j++)
       if (s->tables[t].physical == s->tables[j].physical ||
           s->tables[t].entries == s->tables[j].entries) return false;
@@ -248,10 +275,12 @@ bool kernel_user_valid(const mmu_address_space_t *s,
       if (t == 0 && i == 0) expected = s->tables[1].physical | 3;
       if (t == 0 && i == EL0_STACK_VA / MMU_L1_SIZE)
         expected = s->tables[3].physical | 3;
-      if (t == 1 && i == 0) expected = s->tables[2].physical | 3;
+      if (t == 1 && i == layout->el0_text.start / MMU_BLOCK_SIZE)
+        expected = s->tables[2].physical | 3;
       if (t == 3 && i == 0) expected = s->tables[4].physical | 3;
       mmu_mapping_attrs_t attrs = ram_attrs();
-      if (t == 2 && i == layout->el0_text.start / MMU_PAGE_SIZE) {
+      if (t == 2 && i == (layout->el0_text.start / MMU_PAGE_SIZE) %
+          MMU_TABLE_ENTRIES) {
         attrs.ap = 3; attrs.uxn = false;
         if (!mmu_leaf_descriptor(layout->el0_text.start, MMU_DESC_PAGE,
                                   attrs, &expected)) return false;
@@ -290,19 +319,19 @@ bool kernel_upper_valid(const mmu_address_space_t *s,
   if (!s || !layout_valid(layout) || !memory_valid(memory) ||
       !ram_contains(memory,layout->kernel.start,
                     layout->kernel.end-layout->kernel.start) ||
-      s->table_count != KERNEL_UPPER_TABLES || !s->tables ||
+      s->table_count != KERNEL_UPPER_BASE_TABLES +
+          kernel_image_blocks(layout->kernel.end) || !s->tables ||
       s->geometry.region != MMU_REGION_TTBR1 || s->geometry.va_bits != 39 ||
       s->geometry.pa_bits != 36 || s->geometry.granule_shift != 12 ||
       s->geometry.start_level != 1 || s->mair != MMU_MAIR_DEVICE_NC_WB ||
       s->tcr != MMU_TCR_DUAL_4K ||
       (s->state != MMU_SPACE_ACTIVE && s->state != MMU_SPACE_SEALED) ||
       s->root_physical != s->tables[0].physical) return false;
-  for (unsigned int t = 0; t < KERNEL_UPPER_TABLES; t++) {
+  for (unsigned int t = 0; t < s->table_count; t++) {
     const mmu_table_ref_t *r = &s->tables[t];
-    if (!r->entries || ((uintptr_t)r->entries & 4095) ||
-        r->level != (t == 0 ? 1U : t == 10 ? 3U : 2U) ||
-        (r->physical & 4095) || r->physical < layout->bss.start ||
-        r->physical > layout->bss.end - 4096) return false;
+    if (!table_backing_valid(r, layout) ||
+        r->level != (t == 0 ? 1U : t >= KERNEL_UPPER_BASE_TABLES ? 3U : 2U))
+      return false;
     for (unsigned int j = 0; j < t; j++)
       if (r->physical == s->tables[j].physical ||
           r->entries == s->tables[j].entries) return false;
@@ -314,8 +343,9 @@ bool kernel_upper_valid(const mmu_address_space_t *s,
       if (t == 0) {
         unsigned int child = i < 8 ? i+1 : i == 24 ? 9 : 0;
         expected = child ? s->tables[child].physical | 3 : 0;
-      } else if (t == 1 && !i) expected = s->tables[10].physical | 3;
-      else if (t < 9) {
+      } else if (t == 1 && i < kernel_image_blocks(layout->kernel.end)) {
+        expected = s->tables[KERNEL_UPPER_BASE_TABLES + i].physical | 3;
+      } else if (t < 9) {
         pa = ((uint64_t)(t-1) << 30) + (uint64_t)i * MMU_BLOCK_SIZE;
         leaf = ram_contains(memory, pa, MMU_BLOCK_SIZE);
         if (pa >= PERIPHERAL_START && pa < PERIPHERAL_END) {
@@ -324,12 +354,14 @@ bool kernel_upper_valid(const mmu_address_space_t *s,
       } else if (t == 9 && i < 32) {
         pa = PCIE_START + (uint64_t)i*MMU_BLOCK_SIZE;
         a.attr_index = MMU_ATTR_DEVICE; a.shareability = 0; leaf = true;
-      } else if (t == 10) {
-        pa = (uint64_t)i*MMU_PAGE_SIZE;
+      } else if (t >= KERNEL_UPPER_BASE_TABLES) {
+        pa = (t - KERNEL_UPPER_BASE_TABLES) * MMU_BLOCK_SIZE +
+            (uint64_t)i * MMU_PAGE_SIZE;
         a = page_attrs(pa, layout);
-        leaf = true;
+        leaf = ram_contains(memory, pa, MMU_PAGE_SIZE);
       }
-      if (leaf && !mmu_leaf_descriptor(pa, t == 10 ? MMU_DESC_PAGE :
+      if (leaf && !mmu_leaf_descriptor(pa,
+              t >= KERNEL_UPPER_BASE_TABLES ? MMU_DESC_PAGE :
                                        MMU_DESC_BLOCK, a, &expected))
         return false;
       if (r->entries[i] != expected) return false;

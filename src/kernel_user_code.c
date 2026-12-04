@@ -30,3 +30,11 @@ bool kernel_user_instruction_valid(const mmu_address_space_t *space,
   *physical = expected;
   return true;
 }
+
+unsigned int kernel_user_alias_fault(vaddr_t address) {
+  vaddr_t code = (uintptr_t)__el0_text_start;
+  if (address >= MMU_L1_SIZE ||
+      (address >= code && address < (uintptr_t)__el0_text_end))
+    return 0;
+  return address / MMU_BLOCK_SIZE == code / MMU_BLOCK_SIZE ? 7U : 6U;
+}

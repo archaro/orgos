@@ -1,5 +1,6 @@
 #include "el0_test.h"
 #include "kernel_address.h"
+#include "kernel_user_code.h"
 #include "el0_context.h"
 #include "mmu.h"
 #include "string.h"
@@ -77,8 +78,9 @@ static bool memory_fault(exception_frame_t *frame,
     vaddr_t target, bool write, bool execute) {
   uint64_t expected_esr = ((execute ? 0x20ULL : 0x24ULL) << 26) |
       (1ULL << 25) | (write ? 1ULL << 6 : 0) |
-      (test == EL0_TEST_KERNEL_READ ? 7U : 0xfU);
-  if ((frame->esr & 0xfe0007ffULL) != expected_esr ||
+      (test == EL0_TEST_KERNEL_READ ? kernel_user_alias_fault(target) : 0xfU);
+  if ((test == EL0_TEST_KERNEL_READ && !kernel_user_alias_fault(target)) ||
+      (frame->esr & 0xfe0007ffULL) != expected_esr ||
       frame->far != target || frame->elr != site ||
       frame->x[10] != target ||
       (execute && frame->x[12] != (uintptr_t)resume))

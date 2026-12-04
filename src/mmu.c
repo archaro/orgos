@@ -10,11 +10,11 @@
 // No normal TTBR0 kernel mappings. This zero root is selected by the very
 // first high assembly instructions, before ordinary C initialization.
 uint64_t kernel_idle_root[MMU_TABLE_ENTRIES] __attribute__((aligned(4096)));
-static uint64_t upper_pages[KERNEL_UPPER_TABLES][MMU_TABLE_ENTRIES]
-    __attribute__((aligned(4096)));
+static uint64_t upper_pages[KERNEL_UPPER_TABLE_CAPACITY][MMU_TABLE_ENTRIES]
+    __attribute__((aligned(4096), section(".bss.kernel_upper_tables")));
 static uint64_t user_pages[2][KERNEL_USER_TABLES][MMU_TABLE_ENTRIES]
     __attribute__((aligned(4096)));
-static mmu_table_ref_t upper_refs[KERNEL_UPPER_TABLES];
+static mmu_table_ref_t upper_refs[KERNEL_UPPER_TABLE_CAPACITY];
 static mmu_table_ref_t user_refs[2][KERNEL_USER_TABLES], idle_ref;
 static mmu_address_space_t upper, users[2], idle;
 static kernel_layout_t layout;
@@ -23,6 +23,8 @@ static kernel_roots_t roots;
 static uint64_t pinned_sctlr;
 static bool ready;
 static mmu_audit_info_t audit;
+extern char __image_protected_blocks[], __image_protected_end[];
+extern char __boot_ram_l2_phys[], __boot_protected_l3_phys[];
 extern char __image_phys_start[], __image_phys_end[], __boot_upper_phys[];
 extern char __text_start[], __text_end[], __rodata_start[], __rodata_end[];
 extern char __data_start[], __data_end[], __bss_start[], __bss_end[];
@@ -142,10 +144,11 @@ static bool idle_valid(void) {
 
 static bool registrations_valid(void) {
   if (upper.tables != upper_refs ||
-      upper.table_count != KERNEL_UPPER_TABLES ||
+      upper.table_count != KERNEL_UPPER_BASE_TABLES +
+          kernel_image_blocks(layout.kernel.end) ||
       upper.root_physical != physical(upper_pages[0]))
     return false;
-  for (unsigned int t = 0; t < KERNEL_UPPER_TABLES; t++) {
+  for (unsigned int t = 0; t < upper.table_count; t++) {
     if (upper_refs[t].entries != upper_pages[t] ||
         upper_refs[t].physical != physical(upper_pages[t]))
       return false;
@@ -214,12 +217,49 @@ static void register_tables(mmu_table_ref_t *refs,
   }
 }
 
-static void register_owned_tables(void) {
-  static const unsigned int upper_levels[KERNEL_UPPER_TABLES] = {
-    1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3
-  };
+static bool bootstrap_capacity_valid(unsigned int blocks) {
+  paddr_t first = (uintptr_t)__boot_protected_l3_phys;
+  const uint64_t *l2 = kernel_ram_pointer((uintptr_t)__boot_ram_l2_phys,
+      KERNEL_IMAGE_L3_CAPACITY * sizeof(uint64_t));
+  if (!l2)
+    return false;
+  for (unsigned int i = 0; i < KERNEL_IMAGE_L3_CAPACITY; i++) {
+    uint64_t expected = i < blocks ? (first + i * MMU_PAGE_SIZE) | 3U :
+        (i * MMU_BLOCK_SIZE) | UINT64_C(0x0060000000000709);
+    if (l2[i] != expected)
+      return false;
+  }
+  if (blocks < KERNEL_IMAGE_L3_CAPACITY) {
+    size_t bytes = (KERNEL_IMAGE_L3_CAPACITY - blocks) * MMU_PAGE_SIZE;
+    const uint64_t *tail = kernel_ram_pointer(first + blocks * MMU_PAGE_SIZE,
+        bytes);
+    if (!tail)
+      return false;
+    for (size_t i = 0; i < bytes / sizeof(*tail); i++)
+      if (tail[i])
+        return false;
+  }
+  return true;
+}
+
+static bool register_owned_tables(void) {
+  unsigned int blocks = kernel_image_blocks(layout.kernel.end);
+  unsigned int count = KERNEL_UPPER_BASE_TABLES + blocks;
+  if (!blocks || blocks != (uintptr_t)__image_protected_blocks ||
+      blocks * MMU_BLOCK_SIZE != (uintptr_t)__image_protected_end ||
+      !bootstrap_capacity_valid(blocks))
+    return false;
+  // All reserved storage was cleared by physical bootstrap BSS clearing.
+  // Inspect inactive pages once; only active refs participate in audits.
+  for (unsigned int t = count; t < KERNEL_UPPER_TABLE_CAPACITY; t++)
+    for (unsigned int i = 0; i < MMU_TABLE_ENTRIES; i++)
+      if (upper_pages[t][i])
+        return false;
+  for (unsigned int t = 0; t < count; t++)
+    upper_refs[t] = (mmu_table_ref_t){.entries = upper_pages[t],
+        .physical = physical(upper_pages[t]),
+        .level = t == 0 ? 1U : t < KERNEL_UPPER_BASE_TABLES ? 2U : 3U};
   static const unsigned int user_levels[KERNEL_USER_TABLES] = {1, 2, 3, 2, 3};
-  register_tables(upper_refs, upper_pages, upper_levels, KERNEL_UPPER_TABLES);
   for (unsigned int u = 0; u < 2; u++)
     register_tables(user_refs[u], user_pages[u], user_levels,
                     KERNEL_USER_TABLES);
@@ -227,6 +267,7 @@ static void register_owned_tables(void) {
     .entries = kernel_idle_root, .physical = physical(kernel_idle_root),
     .level = 1
   };
+  return true;
 }
 
 bool mmu_init(const physmem_map_t *memory) {
@@ -262,13 +303,17 @@ bool mmu_init(const physmem_map_t *memory) {
     memset(application_data_backing(id), 0,
            EL0_APP_DATA_TOP - EL0_APP_DATA_VA);
   ram = memory;
-  register_owned_tables();
+  if (!register_owned_tables()) {
+    unlock(f);
+    return false;
+  }
   // Bootstrap already selected this immutable zero root; never clear/edit it.
   idle = (mmu_address_space_t){.geometry = MMU_GEOMETRY_4K_36BIT,
     .mair = MMU_MAIR_DEVICE_NC_WB, .tcr = MMU_TCR_4K_36BIT,
     .root_physical = idle_ref.physical, .tables = &idle_ref, .table_count = 1,
     .state = MMU_SPACE_ACTIVE};
-  bool ok = kernel_upper_build(&upper,upper_refs, memory, &layout) &&
+  bool ok = kernel_upper_build(&upper, upper_refs, KERNEL_UPPER_BASE_TABLES +
+      kernel_image_blocks(layout.kernel.end), memory, &layout) &&
       kernel_user_build(&users[0],user_refs[0], &layout, 0) &&
       kernel_user_build(&users[1],user_refs[1], &layout, 1);
   if (!ok || !registrations_valid() || !idle_valid() ||

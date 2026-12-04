@@ -29,7 +29,9 @@ match. `kernel_address.c` provides narrow checked conversions:
 Conversions validate representable ranges; they do not prove installed
 RAM or ownership. FDT/physical inventory and allocator policy establish
 those separately. Final upper tables map discovered, 2 MiB-aligned banks
-only, with protected 4 KiB pages in the first 2 MiB. Table CPU pointers
+only, with protected 4 KiB pages through the linked image end rounded up
+to 2 MiB. The supported exclusive image end is 16 MiB; only the actual
+linked reservation is excluded from allocation. Table CPU pointers
 are distinct from PAs written into descriptors. Runtime registration
 checks bind the two representations exactly.
 

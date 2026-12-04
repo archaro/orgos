@@ -7,7 +7,7 @@
 static void print_el0_memory_fault(const char *name,
                                   const el0_test_fault_t *fault) {
   console_printf("  %s: %s\n", name,
-      fault->observed ? ((fault->esr & 63U) == 7U ?
+      fault->observed ? ((fault->esr & 0x3cU) == 4U ?
       "TRANSLATION FAULT (verified)" : "PERMISSION FAULT (verified)") : "MISSING");
   console_puts("    ESR_EL1: 0x");
   console_puthex64(fault->esr);

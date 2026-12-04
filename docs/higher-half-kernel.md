@@ -19,7 +19,7 @@ with explicit permissions and page alignment:
 | Region | VMA | Physical storage | ELF flags |
 | --- | --- | --- | --- |
 | `.bootstrap` | `0x80000` | Same | RX, one page |
-| `.boot_tables` | Low | Same, NOLOAD | RW, fourteen pages |
+| `.boot_tables` | Low | Same, NOLOAD | RW, 21 reserved pages |
 | `.text` | Base + PA | Explicit LMA | RX |
 | `.el0_text` | Low PA | Same | RX |
 | `.rodata` | Base + PA | Explicit LMA | R |
@@ -36,8 +36,9 @@ data segment; bootstrap tables have their own low RW segment. The two
 private application data pages and two user stack backing pages are
 distinct reservations, accessed by the kernel
 through high pointers and mapped at a common user VA in separate roots.
-The entire physical image, including NOLOAD storage, must end within
-2 MiB. Vector alignment is 2048 bytes with sixteen 128-byte slots.
+The entire physical image, including NOLOAD storage, must end at or
+below 16 MiB. Active protected coverage rounds that end up to a 2 MiB
+boundary; the capacity is not an allocator reservation. Vector alignment is 2048 bytes with sixteen 128-byte slots.
 
 GNU's static large code model supports references from high C to the
 intentional low user-code and explicit physical linker symbols. It uses
@@ -121,7 +122,10 @@ its high alias RO/XN; it is not recycled or used as a runtime service.
 
 ## Normal operation
 
-The final upper root has eleven reserved table pages. Each user root has
+The final upper hierarchy has eighteen reserved pages, with exactly
+`10 + ceil(image_end / 2 MiB)` registered. Its inactive L3 capacity is
+zero and unlinked. Bootstrap upper capacity is also eighteen pages, plus
+three temporary lower pages. Each user root has
 five independent pages, including application leaves in the stack L3. The
 idle lower root is a separate empty page.
 All table descriptors and TTBR values contain PAs; software accesses
@@ -151,7 +155,9 @@ See [address contracts](address-spaces.md),
 `link.ld`, then converts it to `kernel8.img`. Compiler warnings, C layout
 assertions and linker bounds remain enabled. The linker requires the
 firmware entry at `0x80000`, a one-page bootstrap and user-code page,
-2048-byte-aligned vectors and a physical image ending within 2 MiB.
+2048-byte-aligned vectors and a physical image within the shared 16 MiB
+capacity. The preprocessed script also checks table extents and section
+ordering; see [protected image capacity](protected-image.md).
 
 The [build guide](testing.md) describes the current commands
 and validation checks. Physical boot, IRQ timing, DMA integrity and USB/MIDI
@@ -187,12 +193,15 @@ diagnostic execution model.
 
 ## Image and diagnostic resource bounds
 
-The clean Cortex-A72 GNU17 `-O2` build has these measured bounds. Sizes are
+The following table preserves historical Cortex-A72 GNU17 `-O2` image
+measurements. Its physical addresses and headroom are not current. Current
+capacity and acceptance are in [protected image capacity](protected-image.md).
+Sizes are
 bytes unless specified. Recheck them when executable or static data changes
 using the linker map, `nm`, `readelf`, object `size -A` and compiler
 `-fstack-usage` output; section padding is not occupied instruction space.
 
-| Resource | Current bound or measurement |
+| Resource | Historical measurement or unchanged invariant |
 | --- | --- |
 | Firmware entry | PA `0x80000` |
 | Physical image end, exclusive | `0x1fd000`; limit `0x200000` |

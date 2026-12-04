@@ -155,7 +155,9 @@ EC 0x24 is a lower-EL data abort; 0x20 is a lower-EL instruction abort.
 FSC 0x0f is L3 permission, 0x05 L1 translation and 0x07 L3 translation.
 
 The guard is in an absent L1 entry below the stack; private backing remains
-below 2 MiB, in the low diagnostic L3 range with no alias leaf. Permission
+inside the linked image. Low aliases in the diagnostic code block have
+no L3 leaf; aliases outside it have no L2 entry. Expected fault levels
+come from linked layout, not from walking the tables under test. Permission
 cases target aligned mapped addresses. Instruction abort PC is the failed
 fetch target, not the preceding branch. The legacy site is checked against
 the unchanged classifier: DIAGNOSTIC would yield, APPLICATION must fault.
@@ -199,11 +201,12 @@ workload does not prevent starvation by arbitrary EL0 code. There is no
 scheduler or preemption. IRQ observer results are valid only when actually
 observed, with a PC in actual application text; absence is not failure.
 
-The raw image is 458752 bytes; the complete physical reservation is
+Historical image measurements were 458752 raw bytes and a complete
+physical reservation of
 1560576 bytes. The physical reservation ends at `0x1fd000`, leaving 12288 bytes
 below the
-unchanged 2 MiB limit. No translation tables, mappings, private backing or
-allocator storage are added. See the current accounting in
+then-current 2 MiB limit. Those values predate protected-prefix
+expansion and are not current artifact addresses. See the current accounting in
 [higher-half kernel][kernel-bounds].
 
 [kernel-bounds]: higher-half-kernel.md#image-and-diagnostic-resource-bounds

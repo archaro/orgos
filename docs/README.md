@@ -28,6 +28,7 @@ input and SD configuration loading remain planned.
 - [Kernel loading, linking, bootstrap and normal
 execution](higher-half-kernel.md)
 - [Address spaces, physical memory, MMIO and DMA](address-spaces.md)
+- [Protected image capacity and cross-boundary acceptance](protected-image.md)
 - [Exception frames, dispatch, IRQs and return](exceptions.md)
 - [Serial EL0 execution and isolation diagnostic](el0-testing.md)
 - [Two cooperative EL0 contexts and private stacks](el0-contexts.md)

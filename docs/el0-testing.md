@@ -16,11 +16,13 @@ Expected memory results under the final higher-half architecture:
 | Test | Result | ESR |
 | --- | --- | --- |
 | Read own user stack | Success | No abort |
-| Read low kernel-data PA | L3 translation fault | `0x92000007` |
+| Read low kernel-data PA | Exact L2/L3 translation fault | `0x92000006/07` |
 | Write user code | L3 permission fault, WnR=1 | `0x9200004f` |
 | Execute user stack | L3 instruction permission fault | `0x8200000f` |
 
-The kernel-data target is absent from TTBR0. The kernel high alias stays
+The kernel-data target is absent from TTBR0. Its expected level comes
+from the linked diagnostic page block, independently of the actual tables:
+L3 inside that block, L2 outside. The verifier requires the exact level. The kernel high alias stays
 privileged. FAR must match the
 exact diagnostic target; the stack execution target is `0x800000000`.
 The dispatcher also checks stage, vector, mode, EC, status, direction,

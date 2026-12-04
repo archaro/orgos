@@ -67,11 +67,16 @@ def audit(work):
   assert len(set(pages)) == 4 and all(pa % page == 0 for pa in pages)
   assert pages[2:] == [private[3], private[3] + page]
   image_end = kernel.symbol("__image_phys_end")
-  assert image_end == private[3] + private[5] - delta <= 0x200000
+  assert image_end == private[3] + private[5] - delta <= kernel.symbol("__image_capacity")
   assert len(raw) < pages[2] - delta - image_start  # NOLOAD is not in file.
   assert kernel.symbols["user_pages"][1] == 2 * 5 * page
   assert kernel.symbols["kernel_idle_root"][1] == page
-  assert kernel.symbols["upper_pages"][1] == 11 * page
+  capacity = kernel.symbol("__image_l3_capacity")
+  blocks = (image_end - 1) // 0x200000 + 1
+  assert kernel.symbol("__image_protected_blocks") == blocks
+  assert kernel.symbol("__image_protected_end") == blocks * 0x200000
+  assert kernel.symbols["upper_pages"][1] == (10 + capacity) * page
+  assert kernel.named[".boot_tables"][5] == (13 + capacity) * page
   assert kernel.symbol("__app_code_bytes") == \
       meta["regions"]["text"]["end"] - meta["regions"]["text"]["start"]
   assert kernel.symbol("__app_constants_bytes") == \

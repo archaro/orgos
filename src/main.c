@@ -19,6 +19,7 @@
 #include "console.h"
 #include "console_midi.h"
 #include "application_image.h"
+#include "kernel_map.h"
 
 #define UART_BAUD 115200U
 
@@ -41,6 +42,15 @@ static void kernel_memory_report(void) {
   memory_value("Data used        ", data);
   memory_value("Total linked use ", code + data);
   memory_value("Image reservation", reserved);
+  memory_value("Supported image end", KERNEL_IMAGE_LIMIT);
+  memory_value("Image headroom", KERNEL_IMAGE_LIMIT -
+      (uintptr_t)__image_phys_end);
+  unsigned int blocks = kernel_image_blocks((uintptr_t)__image_phys_end);
+  memory_value("Protected blocks", blocks);
+  memory_value("Protected end", blocks * KERNEL_IMAGE_BLOCK_SIZE);
+  memory_value("Reserved table pages", KERNEL_BOOT_TABLE_PAGES +
+      KERNEL_UPPER_TABLE_CAPACITY + EL0_CONTEXT_COUNT * KERNEL_USER_TABLES + 1);
+  memory_value("Active upper tables", KERNEL_UPPER_BASE_TABLES + blocks);
   memory_value("Reservation overhead", reserved - code - data);
   memory_value("Application code", application_image.text.end -
       application_image.text.start);

@@ -1,5 +1,8 @@
 #include "el0_stack.h"
 #include "kernel_address.h"
+#include "kernel_user_code.h"
+
+extern char __image_phys_start[], __image_phys_end[];
 
 extern char __el0_stack_bottom[], __el0_stack1_bottom[];
 
@@ -12,15 +15,17 @@ void *el0_stack_backing(unsigned int id) {
 paddr_t el0_stack_physical(unsigned int id) {
   const void *backing = el0_stack_backing(id);
   paddr_t physical;
-  return backing && kernel_pointer_physical(backing, 1U, &physical) ?
-      physical : UINT64_MAX;
+  if (!backing || !kernel_pointer_physical(backing, MMU_PAGE_SIZE, &physical))
+    return UINT64_MAX;
+  return physical;
 }
 
 static bool user_translation(vaddr_t va, paddr_t pa, bool write,
                              bool denied) {
   mmu_translation_t result;
   return mmu_translate_user(va, write, &result) &&
-      (denied ? result.fault && result.fault_status == 7U :
+      (denied ? result.fault && kernel_user_alias_fault(va) &&
+       result.fault_status == kernel_user_alias_fault(va) :
        !result.fault && result.physical_address == pa);
 }
 
@@ -28,8 +33,20 @@ bool el0_stack_probe(paddr_t backing, paddr_t peer, el0_stack_probe_t *probe) {
   if (!probe)
     return false;
   *probe = (el0_stack_probe_t){.checked = true};
-  if (backing >= MMU_BLOCK_SIZE || peer >= MMU_BLOCK_SIZE ||
-      ((backing | peer) & 4095U) || backing == peer)
+  paddr_t owner0 = el0_stack_physical(0), owner1 = el0_stack_physical(1);
+  if (!((backing == owner0 && peer == owner1) ||
+        (backing == owner1 && peer == owner0)) ||
+      ((backing | peer) & 4095U) || backing == peer ||
+      backing < (uintptr_t)__image_phys_start ||
+      peer < (uintptr_t)__image_phys_start ||
+      backing >= (uintptr_t)__image_phys_end ||
+      peer >= (uintptr_t)__image_phys_end ||
+      MMU_PAGE_SIZE > (uintptr_t)__image_phys_end - backing ||
+      MMU_PAGE_SIZE > (uintptr_t)__image_phys_end - peer)
+    return false;
+  unsigned int owner = backing == owner0 ? 0U : 1U;
+  const mmu_address_space_t *space = mmu_context_address_space(owner);
+  if (!space || mmu_current_root() != space->root_physical)
     return false;
   mmu_descriptor_info_t info;
   if (!mmu_inspect(EL0_STACK_VA, &info) || info.kind != MMU_DESC_PAGE ||

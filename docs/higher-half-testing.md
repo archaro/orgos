@@ -1,5 +1,10 @@
 # Kernel validation and Raspberry Pi acceptance
 
+Earlier numeric image addresses below are historical artifact measurements.
+For the expanded normal image and isolated placement fixtures, use the
+[current capacity procedure](protected-image.md#raspberry-pi-acceptance) and
+its image manifest. Compare all addresses with the installed image.
+
 ## Diagnostic procedure
 
 Use a Pi 4B, a supported USB-MIDI adapter/peer and the UART console at
@@ -208,7 +213,7 @@ The three memory fault results must be:
 
 | Test | Result (verified) | ESR_EL1 |
 | --- | --- | --- |
-| Kernel data read | TRANSLATION FAULT | `0x92000007` |
+| Kernel data read | Exact TRANSLATION FAULT | `0x92000006/07` |
 | EL0 code write | PERMISSION FAULT | `0x9200004F` |
 | EL0 stack execute | PERMISSION FAULT | `0x8200000F` |
 
@@ -648,7 +653,8 @@ el0ctx reset 0
 ```
 
 First resume yields result 7. Second reports FAULTED, raw EC `0x24`,
-ESR `0x92000007`, exact diagnostic PC, meaningful FAR matching the
+the exact layout-derived ESR (`0x92000007` in the diagnostic code block,
+`0x92000006` outside it), exact diagnostic PC, meaningful FAR matching the
 kernel canary, peer PA or own PA respectively, correct address switching
 and the relevant containment/cross-stack/physical-alias test PASS.
 The faulting context cannot resume; reset reports EMPTY. Complete the
@@ -768,8 +774,9 @@ below have to run on the Pi; a successful host build is not their result.
    allocations. Application subsets are 1152 code bytes, 16 constant bytes,
    8 template bytes, 8192 immutable backing bytes, 8192 private data bytes
    and the unchanged 8192 total private stack bytes for this workload.
-   The descriptor is 192 bytes. The image ends at PA `0x1fd000`, leaving
-   12288 bytes below 2 MiB; compare the reservation with `physmem`.
+   The descriptor is 192 bytes. Historical image measurements ended at
+   `0x1fd000`, with 12288 bytes below the former 2 MiB limit. Compare
+   the installed image's actual reservation with `physmem`.
 
 2. With both contexts EMPTY immediately after boot, run:
 
@@ -880,9 +887,10 @@ behaviour; the extended execution mode changes its executable content. Kernel
 code
 and diagnostic storage determine its current physical backing; use current
 printed addresses, not an older image's PAs.
-For this image, code/data totals are 310008 and 1228828 bytes, linked use
+Historical code/data totals were 310008 and 1228828 bytes, linked use
 is 1538836 bytes, reservation is 1560576 bytes and overhead is 21740 bytes.
-The image ends at `0x1fd000`, with 12288 bytes below the 2 MiB limit.
+A historical image ended at `0x1fd000`, with 12288 bytes below its old
+2 MiB limit. Use the current image observations for acceptance.
 
 With both contexts EMPTY, run:
 
@@ -999,7 +1007,8 @@ Cold boot the freshly built image using the embedded-mapping installation
 steps above. Record the image hash, boot memory report, `physmem`, `page`,
 `usb devices` and `usb resources`. Both slots must initially be EMPTY.
 The application payload remains 8200 bytes; the kernel reservation ends at
-`0x1fd000`, leaving 12288 bytes below the unchanged 2 MiB limit.
+`0x1fd000` in the historical image, leaving 12288 bytes below its former
+2 MiB limit; use current observations for the installed image.
 
 Run this ordered sequence on the Pi:
 
@@ -1106,8 +1115,8 @@ pending until this procedure has been executed on the physical Pi.
 Build with `make clean` and `make -j4 all userspace`, run
 `make userspace-check`, record `sha256sum kernel8.img`, install that image
 and cold boot. Require normal USB startup and `Console ready.`. Record the
-boot memory report, `physmem`, `page` and resource census. The reservation
-ends at `0x1fd000`, with 12288 bytes of headroom. Application content is
+boot memory report, `physmem`, `page` and resource census. The historical reservation
+ended at `0x1fd000`, with 12288 bytes of headroom under the old limit. Application content is
 1152 text bytes, 16 constants, 8 initialised data and 152 BSS bytes; rounded
 immutable backing remains 8192 bytes and payload 8200 bytes. Both slots
 must initially be EMPTY. Retained nonzero backing after later resets is
@@ -1231,7 +1240,7 @@ sha256sum kernel8.img
 Cold boot the Pi using the existing installation procedure. Require normal
 USB initialization and `Console ready.`. Record the boot memory report;
 compare the actual reservation end with the build measurement, below the
-unchanged `0x200000` limit. Do not discard unrelated retained workloads.
+supported `0x01000000` limit. Do not discard unrelated retained workloads.
 Both slots must be EMPTY before aggregates.
 
 ```text

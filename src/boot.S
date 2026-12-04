@@ -1,3 +1,6 @@
+#include "kernel_image_layout.h"
+#include "fdt_boot.h"
+
 // Core-0-only physical bootstrap. No ordinary C symbol is called low.
 // link.ld puts this section at VA = PA = 0x80000; .text.entry is high.
 //
@@ -75,6 +78,38 @@ boot_el1:
   cbz x0, boot_halt
   cmp x0, #6
   b.hi boot_halt
+  // Inspect only the fixed header under the existing trusted low-RAM
+  // firmware contract. No BSS, tables, stack frame or high C is used.
+  cbz x19, boot_halt
+  tst x19, #7
+  b.ne boot_halt
+  ldr x0, =(FDT_BOOT_LIMIT - FDT_HEADER_SIZE)
+  cmp x19, x0
+  b.hi boot_halt
+  ldr w0, [x19]
+  rev w0, w0
+  ldr w1, =FDT_MAGIC
+  cmp w0, w1
+  b.ne boot_halt
+  ldr w1, [x19, #4]
+  rev w1, w1
+  cmp w1, #FDT_HEADER_SIZE
+  b.lo boot_halt
+  ldr x0, =FDT_MAX_SIZE
+  cmp x1, x0
+  b.hi boot_halt
+  ldr x0, =FDT_BOOT_LIMIT
+  sub x0, x0, x19
+  cmp x1, x0
+  b.hi boot_halt
+  add x1, x19, x1 // Bounded above: cannot overflow.
+  ldr x0, =__image_phys_end
+  cmp x19, x0
+  b.hs boot_fdt_checked
+  ldr x0, =__image_phys_start
+  cmp x1, x0
+  b.hi boot_halt
+boot_fdt_checked:
   ldr x0, =__stack_top_phys
   mov sp, x0
   // Clear physical kernel BSS before adopting high pointers.
@@ -95,7 +130,7 @@ boot_el1:
   str xzr, [x0], #8
   b 3b
 4:
-  // Upper: 8 RAM L2s, PCIe L2 and a protected first-2-MiB L3.
+  // Upper: 8 RAM L2s, PCIe L2 and the active protected L3 prefix.
   // Each 4 KiB table holds 512 eight-byte descriptors. L1 entries span
   // 1 GiB, L2 blocks 2 MiB, L3 pages 4 KiB. A next-table PA is ORed with
   // type 3; a block uses type 1, a final page type 3.
@@ -148,15 +183,20 @@ boot_el1:
   add x1, x1, #0x200000
   subs x2, x2, #1
   b.ne 8b
-  // Replace the first RAM block with per-page permissions. x5/x6 are
-  // physical text bounds, x7/x8 physical rodata bounds. This subtraction
-  // is valid for these explicitly high-linked sections (see link.ld).
+  // Attach exactly the required protected L3s. The reserved tail stays
+  // zero and unlinked. All writes precede translation activation.
   ldr x0, =boot_ram_l2
-  ldr x1, =boot_first_l3
-  orr x1, x1, #3
-  str x1, [x0]
-  ldr x0, =boot_first_l3
+  ldr x1, =boot_protected_l3
+  ldr x2, =__image_protected_blocks
+14:
+  orr x3, x1, #3
+  str x3, [x0], #8
+  add x1, x1, #4096
+  subs x2, x2, #1
+  b.ne 14b
+  ldr x0, =boot_protected_l3
   mov x1, #0
+  ldr x9, =__image_protected_end
   ldr x5, =__text_start - 0xffffff8000000000
   ldr x6, =__text_end - 0xffffff8000000000
   ldr x7, =__rodata_start - 0xffffff8000000000
@@ -183,7 +223,7 @@ boot_el1:
 12: orr x3, x1, x4
   str x3, [x0], #8
   add x1, x1, #4096
-  cmp x1, #0x200000
+  cmp x1, x9
   b.lo 9b
   // Lower bootstrap hierarchy maps only the one executable bootstrap page.
   ldr x0, =boot_lower
@@ -266,17 +306,19 @@ kernel_entry:
   b main
 .size kernel_entry, . - kernel_entry
 
-// Fourteen NOLOAD pages: eleven for TTBR1 (root + 8 RAM L2s + PCIe L2
-// + first L3), three for the temporary TTBR0 bootstrap hierarchy.
+// Bounded NOLOAD capacity for TTBR1; three temporary TTBR0 pages.
+// Only the linked-image-derived protected prefix is attached.
 // .skip reserves bytes; the explicit zero loop above initializes them.
 .section .boot.tables, "aw", %nobits
 .balign 4096
+.global boot_tables_start, boot_tables_end
 boot_tables_start:
 .global boot_upper
 boot_upper: .skip 4096
+.global boot_ram_l2, boot_protected_l3
 boot_ram_l2: .skip 8*4096
 boot_pcie_l2: .skip 4096
-boot_first_l3: .skip 4096
+boot_protected_l3: .skip KERNEL_IMAGE_L3_CAPACITY * 4096
 boot_lower: .skip 4096
 boot_lower_l2: .skip 4096
 boot_lower_l3: .skip 4096

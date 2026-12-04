@@ -84,7 +84,9 @@ foreground between resume commands; they are not serviced inside EL0.
 variants. They yield once with result 7, then fault on their second
 resume. The respective targets are kernel data, the peer physical stack
 and the context's own physical stack alias. All are absent lower L3
-leaves and require a read translation fault, ESR `0x92000007`, with
+entries and require the exact read translation fault derived from the
+linked diagnostic block: ESR `0x92000007` inside that block or
+`0x92000006` outside it, with
 exact test PC and FAR verification. Faults terminate the context rather
 than skipping an arbitrary instruction. The peer remains usable.
 
@@ -119,7 +121,9 @@ context 0's backing while its EXITED execution record is retained.
 ## Mapping and stack validation
 
 Each user root has five reserved table pages: a root and two L2/L3 pairs
-for the low diagnostic code and common stack/application regions. The idle
+for the diagnostic code and common stack/application regions. The code
+L3 attaches to the low L2 block containing its linked VA = PA page; it
+need not occupy block zero. The idle
 root is a separate
 empty page. CPU access to table storage uses high pointers; descriptors
 and TTBR values contain physical addresses. No user root maps privileged

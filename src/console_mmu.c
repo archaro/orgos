@@ -6,6 +6,9 @@
 #include "irq.h"
 #include "uart.h"
 #include "application_diag.h"
+#include "kernel_image_layout.h"
+
+extern char __image_phys_end[];
 
 extern char __stack_bottom[], __stack_top[];
 
@@ -69,6 +72,13 @@ static void inspect(void) {
   value("TTBR0_EL1 (current)", i.ttbr0);
   if (idle) value("Idle TTBR0 root", idle->root_physical);
   value("TTBR1_EL1 (kernel)", i.ttbr1);
+  value("Physical image end", (uintptr_t)__image_phys_end);
+  value("Supported image end", KERNEL_IMAGE_LIMIT);
+  value("Protected end", kernel_image_blocks((uintptr_t)__image_phys_end) *
+      KERNEL_IMAGE_BLOCK_SIZE);
+  const mmu_address_space_t *upper = mmu_high_address_space();
+  console_printf("  Upper tables: %u reserved, %u registered\n",
+      KERNEL_UPPER_TABLE_CAPACITY, upper ? (unsigned int)upper->table_count : 0);
   value("TCR_EL1", i.tcr);
   value("MAIR_EL1", i.mair);
   value("VBAR_EL1", kernel_read_vbar());

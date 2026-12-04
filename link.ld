@@ -1,3 +1,4 @@
+#include "kernel_image_layout.h"
 /*
  * Fixed-address image for the Raspberry Pi firmware, loaded at PA 0x80000.
  *
@@ -45,7 +46,7 @@ SECTIONS {
     . = ALIGN(4096);
   } :bootstrap
   /* NOLOAD reserves RAM but emits no section payload. boot.S explicitly
-   * clears/fills these fourteen pages; the raw firmware loader does not
+   * clears/fills this bounded table storage; the raw firmware loader does not
    * provide an ELF loader's BSS-zeroing service.
    */
   .boot_tables (NOLOAD) : AT(ADDR(.boot_tables)) ALIGN(4096) {
@@ -106,6 +107,9 @@ SECTIONS {
    */
   .bss ALIGN(4096) (NOLOAD) : AT(ADDR(.bss) - KERNEL_BASE) ALIGN(4096) {
     __bss_start = .;
+    __upper_tables_start = .;
+    KEEP(*(.bss.kernel_upper_tables))
+    __upper_tables_end = .;
     *(.bss .bss.*) *(COMMON)
     __bss_content_end = .;
     . = ALIGN(4096);
@@ -160,22 +164,53 @@ SECTIONS {
   __stack_top_phys = __stack_top - KERNEL_BASE;
   __fdt_pointer_phys = firmware_fdt_address - KERNEL_BASE;
   __boot_upper_phys = boot_upper;
+  __boot_ram_l2_phys = boot_ram_l2;
+  __boot_protected_l3_phys = boot_protected_l3;
   __idle_root_phys = kernel_idle_root - KERNEL_BASE;
   __kernel_canary_phys = el0_test_kernel_canary - KERNEL_BASE;
+  __image_capacity = KERNEL_IMAGE_LIMIT;
+  __image_l3_capacity = KERNEL_IMAGE_L3_CAPACITY;
+  __image_protected_blocks = (__image_phys_end - 1) /
+      KERNEL_IMAGE_BLOCK_SIZE + 1;
+  __image_protected_end = __image_protected_blocks * KERNEL_IMAGE_BLOCK_SIZE;
   /* Fail the link rather than silently outgrowing boot.S's assumptions:
-   * protected per-page image mappings cover only the first 2 MiB, user
+   * protected per-page mappings cover the bounded image prefix, user
    * code is one page, and VBAR requires sixteen aligned 128-byte slots.
    */
   ASSERT(__kernel_code_bytes + __kernel_data_bytes <=
          __image_phys_end - __image_phys_start, "Kernel memory accounting")
   ASSERT(_start == 0x80000, "Firmware entry moved")
   ASSERT(SIZEOF(.bootstrap) == 4096, "Bootstrap code exceeds one page")
-  ASSERT(__image_phys_end <= 0x200000, "Physical image exceeds initial L3")
+  ASSERT(__image_phys_end > __image_phys_start &&
+         __image_phys_end <= KERNEL_IMAGE_LIMIT, "Physical image capacity")
+  ASSERT(__image_protected_blocks > 0 &&
+         __image_protected_blocks <= KERNEL_IMAGE_L3_CAPACITY,
+         "Protected L3 capacity")
+  ASSERT(SIZEOF(.boot_tables) == KERNEL_BOOT_TABLE_PAGES * 4096 &&
+         boot_tables_end - boot_tables_start == SIZEOF(.boot_tables),
+         "Bootstrap table capacity")
+  ASSERT(__upper_tables_end - __upper_tables_start ==
+         KERNEL_UPPER_TABLE_CAPACITY * 4096, "Permanent table capacity")
+  ASSERT((__image_phys_end & 4095) == 0 &&
+         (__image_protected_end & (KERNEL_IMAGE_BLOCK_SIZE - 1)) == 0,
+         "Protected extent alignment")
+  ASSERT(LOADADDR(.text) >= LOADADDR(.boot_tables) + SIZEOF(.boot_tables) &&
+         LOADADDR(.el0_text) >= LOADADDR(.text) + SIZEOF(.text) &&
+         LOADADDR(.rodata) >= LOADADDR(.el0_text) + SIZEOF(.el0_text) &&
+         __data_start >= __rodata_end && __bss_start >= __data_end &&
+         __stack_bottom >= __bss_end && __el0_stack_bottom >= __stack_top &&
+         __app_data0_start >= __el0_stack1_top,
+         "Physical section order")
   ASSERT(__el0_text_end - __el0_text_start == 4096, "EL0 code size")
   ASSERT((__app_payload_start & 4095) == 0, "Application payload alignment")
   ASSERT(__app_payload_end - __app_payload_start ==
          __app_immutable_bytes + __app_template_bytes,
          "Application payload extent")
+  ASSERT(SIZEOF(.stack) == 16384, "Kernel stack capacity")
+  ASSERT(SIZEOF(.user_stacks) == 8192 &&
+         __el0_stack_top == __el0_stack1_bottom &&
+         __el0_stack1_top - __el0_stack_bottom == 8192,
+         "Private stack capacity/order")
   ASSERT(SIZEOF(.user_data) == 8192, "Private application data capacity")
   ASSERT((exception_vectors & 2047) == 0, "VBAR alignment")
   ASSERT(exception_vector_table_end - exception_vectors == 2048,

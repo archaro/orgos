@@ -47,7 +47,8 @@ ASFLAGS := \
   -fno-pie \
   -MMD -MP
 
-LDFLAGS := -T link.ld
+KERNEL_SCRIPT := $(OBJ_DIR)/kernel.ld
+LDFLAGS := -T $(KERNEL_SCRIPT)
 
 .PHONY: all clean
 .DELETE_ON_ERROR:
@@ -57,8 +58,11 @@ all: $(TARGET)
 $(TARGET): $(ELF)
 	$(OBJCOPY) -O binary $< $@
 
-$(ELF): $(OBJS) $(OBJ_DIR)/application.embed.o link.ld | user-checked
+$(ELF): $(OBJS) $(OBJ_DIR)/application.embed.o $(KERNEL_SCRIPT) | user-checked
 	$(LD) $(LDFLAGS) $(OBJS) $(OBJ_DIR)/application.embed.o -o $@
+
+$(KERNEL_SCRIPT): link.ld src/kernel_image_layout.h | $(OBJ_DIR)
+	$(CC) -E -P -x c -DKERNEL_LINKER_SCRIPT -Isrc $< -o $@
 
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.c | $(OBJ_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@

@@ -600,8 +600,8 @@ static bool execution_fault(unsigned int id, unsigned long mode) {
           "executed valid diagnostic SVC rejected by application identity");
   } else if (got) {
     unsigned int fsc = mode == ACCEPTANCE_GUARD ? 5U :
-        mode == ACCEPTANCE_PEER_ALIAS ? 7U : 15U;
-    check((fault.frame.esr >> 26) == (fetch ? 0x20U : 0x24U) &&
+        mode == ACCEPTANCE_PEER_ALIAS ? kernel_user_alias_fault(target) : 15U;
+    check(fsc && (fault.frame.esr >> 26) == (fetch ? 0x20U : 0x24U) &&
           (fault.frame.esr & (1U << 25)) &&
           (fault.frame.esr & 0x3fU) == fsc &&
           (fetch || ((fault.frame.esr >> 6) & 1U) == store) &&
