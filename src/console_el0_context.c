@@ -86,9 +86,15 @@ static void show_context(unsigned int id) {
       (unsigned long long)execution->resumptions);
   console_printf("  Yields             : %llu\n",
       (unsigned long long)execution->yields);
-  console_printf(execution->state == EL0_CONTEXT_FAULTED ?
-      "  Last yield result  : %llu\n" : "  Last return value  : %llu\n",
-      (unsigned long long)execution->result);
+  if (execution->completion_reason == EL0_COMPLETION_APPLICATION_EXIT) {
+    console_printf("  Application exit   : %d\n", (int)execution->exit_status);
+  } else {
+    if (execution->completion_reason == EL0_COMPLETION_LEGACY_DIAGNOSTIC)
+      console_puts("  Completion         : legacy diagnostic exit\n");
+    console_printf(execution->state == EL0_CONTEXT_FAULTED ?
+        "  Last yield result  : %llu\n" : "  Last return value  : %llu\n",
+        (unsigned long long)execution->result);
+  }
   console_puts("  Kernel mismatches  : 0x");
   console_puthex64(execution->kernel_failures);
   console_putc('\n');
@@ -131,6 +137,13 @@ static bool parse_id(const char **args, unsigned int *id) {
 
 void cmd_el0ctx(const char *args) {
   if (console_arg_word(&args, "application")) {
+    if (console_arg_word(&args, "termination")) {
+      if (console_arg_end(args))
+        application_termination_test();
+      else
+        console_puts("Usage: el0ctx application termination\n");
+      return;
+    }
     if (console_arg_word(&args, "execution")) {
       if (console_arg_end(args))
         application_execution_test();
@@ -142,7 +155,8 @@ void cmd_el0ctx(const char *args) {
     if (!console_arg_word(&args, "test") ||
         (!console_arg_end(args) && !parse_id(&args, &id)) ||
         !console_arg_end(args)) {
-      console_puts("Usage: el0ctx application test [0|1] | execution\n");
+      console_puts("Usage: el0ctx application test [0|1] | execution | "
+                   "termination\n");
       return;
     }
     application_admission_test(id);
@@ -214,5 +228,6 @@ void cmd_el0ctx(const char *args) {
 usage:
   console_puts("Usage: el0ctx [start [0|1] [fault|cross|alias] | "
       "resume [0|1] | status [0|1] | reset [0|1] | "
-      "application test [0|1] | application execution]\n");
+      "application test [0|1] | application execution | "
+      "application termination]\n");
 }

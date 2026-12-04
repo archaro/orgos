@@ -235,6 +235,7 @@ the final ELF must still contain no relocations.
 Use the [final Pi procedure](higher-half-testing.md#independent-c-execution)
 for hardware evidence. Closure of this static execution environment remains
 subject to successful developer-executed Pi acceptance. Reusable C startup,
-normal return/termination and wrappers are prerequisites for the next
-runtime package, not implemented here. Console services, dynamic loading,
+normal return from main and wrappers remain future runtime work. A
+separate [termination diagnostic](application-termination.md) exercises
+the implemented EXIT syscall through the private acceptance protocol. Console services, dynamic loading,
 scheduling, preemption and protected system services remain separate work.

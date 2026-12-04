@@ -88,7 +88,9 @@ static bool reset(unsigned int id) {
     el0_context_get_info(id, &info);
     check(info.state == EL0_CONTEXT_EMPTY && !info.instance &&
           info.workload == EL0_WORKLOAD_NONE && !info.physical_data &&
-          !info.address_space_root, id, "reset clears workload association");
+          !info.address_space_root &&
+          info.completion_reason == EL0_COMPLETION_NONE && !info.exit_status,
+          id, "reset clears workload and completion association");
   }
   return ok;
 }
@@ -102,6 +104,7 @@ static void initialised(unsigned int id) {
   check(el0_context_get_info(id, &info) && info.state == EL0_CONTEXT_READY &&
       info.workload == EL0_WORKLOAD_APPLICATION &&
       info.instance == owned[id] &&
+      info.completion_reason == EL0_COMPLETION_NONE && !info.exit_status &&
       info.physical_stack == el0_stack_physical(id) &&
       info.physical_data == application_data_physical(id) &&
       info.address_space_root ==
@@ -696,4 +699,186 @@ cleanup:
   execution_phase("final environment restoration", previous);
   console_printf("Application execution test: %s (%u checks, %u failures)\n",
                  failures ? "FAIL" : "PASS", checks, failures);
+}
+
+// Reuse admission's snapshots and ownership; no additional page buffers.
+static bool termination_step(unsigned int id, int32_t status, bool rejected) {
+  snapshot();
+  bool entered = el0_context_resume(id);
+  unchanged(1U - id);
+  exception_frame_t pending, after;
+  el0_context_info_t info;
+  struct acceptance_control c;
+  bool observed = el0_context_get_frame(id, &pending) && record(id, &c);
+  check(entered && observed && pending.x[8] == SYSCALL_EXIT &&
+        pending.elr == APP_ACCEPTANCE_CALL_RESUME &&
+        pending.x[0] == (rejected ? UINT64_C(0xffffffff) :
+            (uint64_t)(int64_t)status) && !pending.x[1] && !pending.x[2] &&
+        !pending.x[3] && !pending.x[4] && !pending.x[5] &&
+        c.phase == (rejected ? 1U : 2U) && !c.failures, id,
+        "actual application EXIT registers, continuation and phase");
+  if (!entered || !observed)
+    return false;
+  snapshot();
+  bool serviced = syscall_service(id);
+  unchanged(1U - id);
+  bool valid = el0_context_get_info(id, &info) &&
+      el0_context_get_frame(id, &after);
+  check(serviced && valid && !el0_context_syscall_owned(id) &&
+        info.state == (rejected ? EL0_CONTEXT_YIELDED : EL0_CONTEXT_EXITED) &&
+        info.completion_reason == (rejected ? EL0_COMPLETION_NONE :
+            EL0_COMPLETION_APPLICATION_EXIT) &&
+        info.exit_status == (rejected ? 0 : status) &&
+        info.instance == owned[id] && !info.yields && !info.result &&
+        !info.kernel_failures && info.address_space_ok, id,
+        "completion state, signed status, unchanged counters and claim release");
+  if (rejected) {
+    check(after.x[0] == (uint64_t)(int64_t)SYSCALL_EINVAL && !after.x[1],
+        id, "recoverable EXIT error and zero result");
+    after.x[0] = pending.x[0]; after.x[1] = pending.x[1];
+  }
+  check(valid && memcmp(&after, &pending, sizeof(after)) == 0, id,
+        "captured frame preserved (returning rejection changes only x0/x1)");
+  // Trusted diagnostic oracle: controlled copies deliberately reject EXITED.
+  memcpy(&c, (const unsigned char *)application_data_backing(id) +
+      (APP_ACCEPTANCE_CONTROL - EL0_APP_DATA_VA), sizeof(c));
+  check(c.phase == (rejected ? 1U : 2U) && !c.failures &&
+        (rejected || c.mode != ACCEPTANCE_EXIT_REJECT || c.verified == 1),
+        id, "no unexpected return; application consumed prior rejection");
+  if (!rejected) {
+    snapshot();
+    check(!syscall_resume(id) && !el0_context_resume(id) &&
+          !syscall_service(id) && !el0_context_syscall_exit(id, 0) &&
+          !el0_context_syscall_complete(id, 0, 0) &&
+          !el0_context_owns_stack(id) &&
+          !user_memory_validate(id, EL0_STACK_VA, 1, USER_MEMORY_READ) &&
+          !user_memory_copy_from(id, &c, EL0_APP_DATA_VA, sizeof(c)) &&
+          !user_memory_copy_to(id, EL0_APP_DATA_VA, &c, sizeof(c)), id,
+          "EXITED rejects resume, duplicate completions and controlled copies");
+    unchanged(id); unchanged(1U - id);
+    console_printf("  Application termination context %u status %d: %s\n",
+        id, (int)status, serviced && valid ? "EXITED" : "FAIL");
+  }
+  usb_service();
+  console_midi_service();
+  execution_environment();
+  return serviced && valid;
+}
+
+void application_termination_test(void) {
+  if (!el0_diag_idle_ready() || !el0_diag_contexts_empty()) {
+    console_puts("Application termination test refused: require idle mappings "
+                 "and both contexts EMPTY.\n");
+    return;
+  }
+  checks = failures = 0;
+  memset(owned, 0, sizeof(owned));
+  mmu_get_info(&initial_mmu);
+  const int32_t statuses[] = {0, 1, -1, INT32_MAX, INT32_MIN};
+  for (unsigned int n = 0; n < sizeof(statuses) / sizeof(statuses[0]); n++) {
+    // Both are admitted before stepping; one has an extra rejected call.
+    if (!execution_start(0, ACCEPTANCE_EXIT_REJECT,
+            (uint64_t)(int64_t)statuses[n]) ||
+        !execution_start(1, ACCEPTANCE_EXIT,
+            (uint64_t)(int64_t)statuses[n]) ||
+        !termination_step(0, statuses[n], true) ||
+        !termination_step(1, statuses[n], false) ||
+        !termination_step(0, statuses[n], false))
+      goto cleanup;
+    // Rejected diagnostic admission must retain EXITED evidence.
+    exception_frame_t invalid = {.elr = application_image.entry,
+        .sp = EL0_STACK_TOP, .sp_el0 = EL0_STACK_TOP};
+    snapshot();
+    check(!el0_context_start(0, &invalid), 0,
+          "rejected start preserves exited evidence");
+    unchanged(0); unchanged(1);
+    // Serial EL0 may overwrite both released pages, but not saved records.
+    el0_test_result_t serial;
+    snapshot();
+    bool ran = el0_test_run(&serial);
+    el0_context_info_t info;
+    exception_frame_t frame;
+    check(ran && el0_context_get_info(0, &info) &&
+          el0_diag_same_context(&info, &before[0].info) &&
+          el0_context_get_frame(0, &frame) &&
+          memcmp(&frame, &before[0].frame, sizeof(frame)) == 0 &&
+          !user_memory_validate(0, EL0_APP_DATA_VA, 1, USER_MEMORY_READ), 0,
+          "serial backing reuse retains signed exit and full frame");
+    unchanged(1);
+    for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+      uint64_t old = owned[id];
+      snapshot();
+      bool started = remember(id, el0_context_start_application(id));
+      unchanged(1U - id);
+      if (!started)
+        goto cleanup;
+      initialised(id);
+      check(owned[id] > old, id, "direct EXITED restart has fresh identity");
+      if (!reset(id))
+        goto cleanup;
+    }
+  }
+  // Diagnostic callers really execute EXIT, with malformed arguments too:
+  // the admission error must precede argument checks, then remain resumable.
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    extern char ipc_diag_trap[];
+    exception_frame_t initial = {.elr = (uintptr_t)ipc_diag_trap,
+        .sp = EL0_STACK_TOP, .sp_el0 = EL0_STACK_TOP};
+    initial.x[8] = SYSCALL_EXIT;
+    initial.x[0] = UINT64_C(0xffffffff);
+    initial.x[1] = 1;
+    if (!remember(id, el0_context_start(id, &initial)))
+      goto cleanup;
+    snapshot();
+    bool resumed = syscall_resume(id);
+    unchanged(1U - id);
+    exception_frame_t frame;
+    el0_context_info_t info;
+    check(resumed && el0_context_get_info(id, &info) &&
+          info.state == EL0_CONTEXT_YIELDED &&
+          info.completion_reason == EL0_COMPLETION_NONE &&
+          el0_context_get_frame(id, &frame) &&
+          frame.x[0] == (uint64_t)(int64_t)SYSCALL_EACCES && !frame.x[1] &&
+          !el0_context_syscall_owned(id), id,
+          "actual diagnostic EXIT rejects before invalid arguments");
+    snapshot();
+    bool faulted = el0_context_resume(id); // Following diagnostic BRK.
+    unchanged(1U - id);
+    check(faulted && el0_context_get_info(id, &info) &&
+          info.state == EL0_CONTEXT_FAULTED &&
+          info.completion_reason == EL0_COMPLETION_NONE && !info.exit_status,
+          id, "owned fault is not normal application completion");
+    snapshot();
+    check(!el0_context_start_application(id) && !el0_context_resume(id), id,
+          "FAULTED still requires explicit reset");
+    unchanged(id); unchanged(1U - id);
+    if (!reset(id))
+      goto cleanup;
+    if (!remember(id, el0_context_diag_start(id, EL0_CONTEXT_DIAG_NORMAL)))
+      goto cleanup;
+    bool legacy = true;
+    for (unsigned int n = 0; n < EL0_CONTEXT_SLICES && legacy; n++)
+      legacy = el0_context_diag_resume(id);
+    check(legacy && el0_context_get_info(id, &info) &&
+          info.state == EL0_CONTEXT_EXITED && info.result == 42 &&
+          info.completion_reason == EL0_COMPLETION_LEGACY_DIAGNOSTIC, id,
+          "legacy diagnostic exit remains distinct");
+    if (!reset(id))
+      goto cleanup;
+  }
+cleanup:
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    el0_context_info_t info;
+    if (owned[id] && el0_context_get_info(id, &info) &&
+        info.instance == owned[id]) {
+      if (el0_context_syscall_owned(id))
+        check(el0_context_syscall_complete(id, SYSCALL_EINVAL, 0), id,
+              "release only this test's claim");
+      reset(id);
+    }
+  }
+  execution_environment();
+  check(el0_diag_contexts_empty(), 0, "final EMPTY slots");
+  console_printf("Application termination test: %s (%u checks, %u failures)\n",
+      failures ? "FAIL" : "PASS", checks, failures);
 }

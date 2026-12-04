@@ -94,6 +94,18 @@ bool el0_context_syscall_complete(unsigned int id, int64_t status,
   return true;
 }
 
+bool el0_context_syscall_exit(unsigned int id, int32_t status) {
+  if (!el0_context_syscall_owned(id) ||
+      contexts[id].info.workload != EL0_WORKLOAD_APPLICATION)
+    return false;
+  el0_slot_t *ctx = &contexts[id];
+  ctx->info.completion_reason = EL0_COMPLETION_APPLICATION_EXIT;
+  ctx->info.exit_status = status;
+  ctx->info.state = EL0_CONTEXT_EXITED;
+  servicing = NULL;
+  return true;
+}
+
 static bool initial_state_valid(const exception_frame_t *frame) {
   return frame && (frame->elr & 3U) == 0U &&
       frame->elr >= (uintptr_t)__el0_text_start &&
@@ -283,6 +295,8 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
     if (yield)
       ctx->info.yields++;
     ctx->info.result = frame->x[0];
+    if (exit)
+      ctx->info.completion_reason = EL0_COMPLETION_LEGACY_DIAGNOSTIC;
   } else {
     // Ownership is established by RUNNING + live kernel continuation +
     // vector 8 + saved EL0t, not by the user PC, SP, or an expected site.

@@ -9,6 +9,8 @@
 #define SYSCALL_NOP 0
 #define SYSCALL_GET_CONTEXT_ID 1
 #define SYSCALL_IPC_CALL 2
+// APPLICATION only: x0 canonical signed int32; x1..x5 zero. No return.
+#define SYSCALL_EXIT 3
 #define SYSCALL_OK 0
 #define SYSCALL_ENOSYS (-1)
 #define SYSCALL_EINVAL (-2)

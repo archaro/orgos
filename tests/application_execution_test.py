@@ -41,6 +41,16 @@ for offset in range(0, len(code), 4):
       displacement -= 0x4000000
     call_targets.append(text[3] + offset + displacement * 4)
 assert multiply in call_targets
+assert elf.symbol("terminate") in call_targets
+# The acceptance-only termination body really calls the existing SVC bridge
+# with operation 3 and records the distinct unexpected-return phase 99.
+value, size, _, _ = elf.symbols["terminate"]
+words = struct.unpack("<" + "I" * (size // 4),
+    code[value - text[3]:value - text[3] + size])
+assert 0xd2800060 in words  # mov x0, #SYSCALL_EXIT
+assert any((w & 0xffe0001f) == 0xd2800000 and
+           ((w >> 5) & 0xffff) == 99 for w in words)  # phase marker
+assert elf.symbol("acceptance_call") in call_targets
 assert not any(s[1] in (4, 9) for s in elf.sections)
 for label in ("acceptance_control", "acceptance_store"):
   original = elf.symbols[label]

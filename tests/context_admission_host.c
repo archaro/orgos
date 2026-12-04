@@ -8,6 +8,13 @@
 #include "../src/ipc.h"
 #include "../src/syscall.h"
 #include "../src/user_memory.h"
+#include "../src/el0_diag_support.h"
+#ifdef TEST_EXIT
+#include <setjmp.h>
+static bool custom_call, expect_panic, break_completion;
+static el0_syscall_request_t next_call;
+static jmp_buf panic_return;
+#endif
 
 unsigned char diagnostic_page[4096] __attribute__((aligned(4096)));
 __asm__(".global __el0_text_start, __el0_text_end\n"
@@ -128,11 +135,22 @@ bool el0_stack_probe(paddr_t backing, paddr_t peer, el0_stack_probe_t *probe) {
 void exception_panic(uint64_t a, uint64_t b, uint64_t c, uint64_t d,
     uint64_t e) {
   (void)a; (void)b; (void)c; (void)d; (void)e;
+#ifdef TEST_EXIT
+  if (expect_panic)
+    longjmp(panic_return, 1);
+#endif
   abort();
 }
 #ifndef TEST_REAL_IPC
 bool ipc_call(unsigned int id, const uint64_t arguments[6], ipc_result_t *r) {
   (void)id; (void)arguments; (void)r;
+#ifdef TEST_EXIT
+  if (break_completion) {
+    servicing = NULL; // Host-only invariant injection after begin.
+    *r = (ipc_result_t){0};
+    return true;
+  }
+#endif
   abort(); // The fixture executes only NOP dispatch.
 }
 #endif
@@ -143,6 +161,9 @@ uint64_t el0_context_switch(void) {
   event.vector = 8;
   event.esr = trap_esr;
   if (active->info.workload == EL0_WORKLOAD_APPLICATION &&
+#ifdef TEST_EXIT
+      !custom_call &&
+#endif
       user->elr == application_image.entry + 8 && trap_esr == 0x56000000)
     event.esr = 0xf2000000; // Synthetic sentinel BRK on an explicit re-entry.
   event.elr = trap_pc ? trap_pc :
@@ -151,6 +172,12 @@ uint64_t el0_context_switch(void) {
   if (active->info.workload == EL0_WORKLOAD_APPLICATION) {
     event.x[8] = SYSCALL_NOP;
     memset(event.x, 0, 6 * sizeof(event.x[0]));
+#ifdef TEST_EXIT
+    if (custom_call) {
+      event.x[8] = next_call.operation;
+      memcpy(event.x, next_call.arguments, sizeof(next_call.arguments));
+    }
+#endif
   }
   assert(active == &contexts[current_root == spaces[0].root_physical ? 0 : 1]);
   assert(el0_context_handle_exception(&event));
@@ -161,6 +188,8 @@ typedef struct {
   el0_slot_t slots[2];
   unsigned char stacks[2][4096], data[2][4096];
   uint64_t instance;
+  el0_slot_t *active_slot, *service_owner;
+  exception_frame_t *continuation;
 } snapshot_t;
 static snapshot_t saved;
 static unsigned int checks;
@@ -169,12 +198,23 @@ static void capture(void) {
   memcpy(saved.stacks, stacks, sizeof(stacks));
   memcpy(saved.data, data_pages, sizeof(data_pages));
   saved.instance = last_instance;
+  saved.active_slot = active;
+  saved.service_owner = servicing;
+  saved.continuation = kernel_return;
 }
 static void unchanged(void) {
-  assert(!memcmp(saved.slots, contexts, sizeof(contexts)));
+  for (unsigned int id = 0; id < 2; id++) {
+    assert(saved.slots[id].space == contexts[id].space);
+    assert(saved.slots[id].image == contexts[id].image);
+    assert(el0_diag_same_context(&saved.slots[id].info, &contexts[id].info));
+    assert(!memcmp(&saved.slots[id].saved, &contexts[id].saved,
+                   sizeof(exception_frame_t)));
+  }
   assert(!memcmp(saved.stacks, stacks, sizeof(stacks)));
   assert(!memcmp(saved.data, data_pages, sizeof(data_pages)));
   assert(saved.instance == last_instance);
+  assert(saved.active_slot == active && saved.service_owner == servicing &&
+         saved.continuation == kernel_return);
   checks++;
 }
 static void initialised(unsigned int id) {
@@ -187,6 +227,8 @@ static void initialised(unsigned int id) {
   }
   assert(contexts[id].image == &application_image);
   assert(contexts[id].info.workload == EL0_WORKLOAD_APPLICATION);
+  assert(contexts[id].info.completion_reason == EL0_COMPLETION_NONE);
+  assert(contexts[id].info.exit_status == 0);
   checks++;
 }
 

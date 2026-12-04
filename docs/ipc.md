@@ -158,7 +158,7 @@ capacities, identifier/size truncation cases, deterministic error precedence,
 independent invalid request/reply extents, complete-capacity checks and
 whole-page caller/peer guard comparisons. Per-call dispatch observations
 and private handler counters verify whether dispatch occurred. Existing
-syscall tests use operation 3 as the unknown small number, since 2 is IPC.
+syscall tests use operation 4 as the unknown small number; 3 is EXIT.
 
 Kernel-only fixtures exercise admission denial, handler errors after staging
 writes, malformed status/length, shorter and zero replies, zero-initialized

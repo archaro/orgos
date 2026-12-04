@@ -21,9 +21,17 @@ typedef enum {
   EL0_WORKLOAD_APPLICATION
 } el0_workload_t;
 
+typedef enum {
+  EL0_COMPLETION_NONE,
+  EL0_COMPLETION_LEGACY_DIAGNOSTIC,
+  EL0_COMPLETION_APPLICATION_EXIT
+} el0_completion_reason_t;
+
 typedef struct {
   el0_context_state_t state;
   el0_workload_t workload; // Trusted admission identity, independent of PC.
+  el0_completion_reason_t completion_reason;
+  int32_t exit_status; // Meaningful only for APPLICATION_EXIT.
   uint64_t instance; // Nonzero start identity; zero for EMPTY.
   uint64_t resumptions;
   uint64_t yields;
@@ -92,4 +100,9 @@ bool el0_context_syscall_owned(unsigned int id);
 // Nonzero status forces result zero. ELR/SP/SPSR remain untouched.
 bool el0_context_syscall_complete(unsigned int id, int64_t status,
     uint64_t result);
+// APPLICATION only, same owned claim: SYSCALL -> EXITED, release once.
+// Retains the complete frame, legacy result and identity until reset/start.
+// EXITED releases backing ownership: serial el0 may overwrite slot 0's
+// pages without changing this record. Saved SP does not retain its bytes.
+bool el0_context_syscall_exit(unsigned int id, int32_t status);
 bool el0_context_handle_exception(exception_frame_t *frame);

@@ -42,6 +42,9 @@ uptime
 el0
 el0ctx [start [0|1] [fault|cross|alias] | resume [0|1] |
         status [0|1] | reset [0|1]]
+el0ctx application test [0|1]
+el0ctx application execution
+el0ctx application termination
 usermem test
 syscall test
 ipc test

@@ -5,6 +5,8 @@
 // Trusted foreground callers only. Service one pending request in idle
 // kernel mappings, then return without re-entering EL0. A bad operation
 // is a completed ABI error, not a false return from this interface.
+// A handled EXIT also returns true, for any signed application status;
+// inspect the context snapshot. Admitted completion failures are fatal.
 bool syscall_service(unsigned int id);
 
 // One explicit bounded entry followed by service if it trapped svc #0.

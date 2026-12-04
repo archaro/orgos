@@ -1214,5 +1214,151 @@ Local queue acceptance does not establish physical delivery.
 Record build/static, native mocks, on-device transport, hardware
 translation, actual C execution/IPC, actual protection faults, observed IRQ
 and physical MIDI results separately. Final H2.9.1 closure remains pending
-successful developer-executed acceptance of this image. No H2.9.2 runtime,
-normal termination, wrapper library or console service is implemented.
+successful developer-executed acceptance of this image. No reusable runtime, startup, wrapper library or console service is
+implemented. Normal EXIT has a separate procedure below.
+
+## Normal application termination
+
+Build and record the installed image:
+
+```sh
+make clean
+make -j4 all userspace
+make userspace-check
+sha256sum kernel8.img
+```
+
+Cold boot the Pi using the existing installation procedure. Require normal
+USB initialization and `Console ready.`. Record the boot memory report;
+compare the actual reservation end with the build measurement, below the
+unchanged `0x200000` limit. Do not discard unrelated retained workloads.
+Both slots must be EMPTY before aggregates.
+
+```text
+physmem
+page
+usb devices
+usb resources
+el0ctx status
+kmap
+kmap test
+svc
+el0
+el0ctx application termination
+el0ctx status
+kmap
+el0ctx application test 0
+el0ctx application test 1
+el0ctx application execution
+usermem test
+syscall test
+ipc test
+ipc integration
+el0ctx status
+kmap
+svc
+el0
+```
+
+Require `Application termination test: PASS` with zero failures and status
+lines for both IDs with 0, 1, -1, 2147483647 and -2147483648. The aggregate
+checks actual application rejection/resumption/exit, diagnostic EACCES
+precedence, asymmetric peer progress, exact frame/status retention,
+resumption/copy rejection, direct restart, initialized memory, serial
+backing reuse and legacy/fault distinction. No unexpected-return phase or
+contained fault may substitute for successful application exit. It resets
+only its test-owned instances. Repeat the aggregate to check reuse.
+
+Require both existing admission PASS markers, application execution PASS
+with every protection phase, user-memory and syscall PASS, IPC transport
+PASS and all six IPC integration scenarios PASS (`31/31 verified` normal
+clients, `328/328 steps`). Require EMPTY slots after aggregates and verified
+idle TTBR0/permanent higher-half mappings. Numeric check totals may grow;
+zero failures and complete mandatory phases remain required.
+
+Exercise legacy calculation and all contained negative variants:
+
+```text
+el0ctx start 0
+el0ctx start 1
+el0ctx resume 0
+el0ctx resume 1
+el0ctx resume 0
+el0ctx resume 1
+el0ctx resume 0
+el0ctx resume 1
+el0ctx resume 0
+el0ctx resume 1
+el0ctx resume 0
+el0ctx resume 1
+el0ctx resume 0
+el0ctx resume 1
+el0ctx status
+el0ctx reset 0
+el0ctx reset 1
+el0ctx start 0 fault
+el0ctx start 1 fault
+el0ctx resume 0
+el0ctx resume 1
+el0ctx resume 0
+el0ctx resume 1
+el0ctx status
+el0ctx reset 0
+el0ctx reset 1
+el0ctx start 0 cross
+el0ctx start 1 cross
+el0ctx resume 0
+el0ctx resume 1
+el0ctx resume 0
+el0ctx resume 1
+el0ctx status
+el0ctx reset 0
+el0ctx reset 1
+el0ctx start 0 alias
+el0ctx start 1 alias
+el0ctx resume 0
+el0ctx resume 1
+el0ctx resume 0
+el0ctx resume 1
+el0ctx status
+el0ctx reset 0
+el0ctx reset 1
+kmap
+uptime
+irq
+usb devices
+usb resources
+page
+```
+
+Normal contexts must show legacy completion, result 42, five yields and
+cooperative PASS. Each negative must be FAULTED with its protection PASS
+and raw fault, never an application exit status. The established
+[independent/interleaved procedure](#independent-contexts-and-return-continuations)
+also exercises each faulting ID with a surviving normal peer.
+
+Arrange asynchronous UART or supported USB-MIDI input, then run:
+
+```text
+irq arm
+el0ctx application termination
+irq
+```
+
+Only a valid sample with interrupted PC inside actual application text
+establishes application IRQ observation. NOT OBSERVED remains unobserved.
+Require responsive console, advancing uptime, stable equivalent-state
+page/resource counts and no orphan waiters or dispatch/controller fault.
+Keep the established ten-minute service and repeated cold-boot checks.
+
+Use the [bidirectional raw-MIDI procedure](testing.md#integrated-pi-check)
+with the observed device generation and logical ports, before and after
+the diagnostics. On an independent peer use `amidi`; drain older/startup
+traffic separately. Require physical Pi-to-peer bytes
+`BF 66 2A F0 7D 66 2A F7`, then send `BF 66 2B F0 7D 66 2B F7` back and
+verify ordered CC/SysEx events with `midi port read 1` (substitute the actual
+input port). Local queue acceptance is not delivery evidence.
+
+Build/static, native simulation, actual target execution/protection,
+observed IRQ and physical MIDI results must be recorded separately.
+Termination hardware acceptance is pending execution on the physical Pi.

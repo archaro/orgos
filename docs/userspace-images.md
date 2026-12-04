@@ -7,7 +7,8 @@ that checked payload and constructs its mappings in both sealed user roots.
 Trusted [image-aware admission](application-admission.md) can execute it
 through a default NOP suspension or the private
 [execution acceptance protocol](application-execution.md). Reusable runtime
-and normal termination remain unimplemented.
+remains unimplemented. Normal [termination](application-termination.md) is
+available through a separate private diagnostic mode.
 
 ## Build boundary
 
@@ -224,8 +225,9 @@ The assembly entry is diagnostic only. After the C function returns, it
 issues the existing NOP `svc #0` with zero arguments. The admission diagnostic
 inspects the suspended workload and explicitly resets it without
 resuming the following BRK. This supplies no normal application termination
-convention, reusable C startup, wrapper library or new syscall. Runtime
-and lifecycle support belong to H2.9.2.
+convention, reusable C startup or wrapper library. The separate EXIT
+diagnostic exercises normal application termination without replacing this
+default entry behaviour.
 
 The extended diagnostic mode resumes C across actual IPC_CALLs, consumes
 replies and executes explicit protection negatives. Its separate derived

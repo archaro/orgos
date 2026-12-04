@@ -15,5 +15,6 @@ with tempfile.TemporaryDirectory(prefix="orgos-admission-") as temporary:
                   "-fdata-sections", "-Isrc", "tests/context_admission_host.c",
                   "src/el0_context_diag.c", "src/kernel_user_code.c",
                   "src/user_memory.c", "src/syscall.c", "-Wl,--gc-sections",
+                  "src/el0_diag_support.c",
                   "-o", executable], cwd=ROOT, check=True)
   subprocess.run([executable], check=True)

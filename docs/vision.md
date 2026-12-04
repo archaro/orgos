@@ -316,8 +316,9 @@ private data and stack layout, C startup and ABI wrappers, and an explicit
 application-lifecycle contract. The fixed diagnostic executable page and
 separate 4 KiB writable data and stack pages per application constrain
 this work. The static application environment is the basis for minimal C
-startup, normal termination and ABI wrappers in the next runtime package;
-these remain unimplemented and do not imply protected system services.
+startup and ABI wrappers in a future runtime package; these remain
+unimplemented. Normal APPLICATION termination is available through the
+general EXIT syscall. It does not imply protected system services.
 
 A console endpoint needs explicit operations, admission and side-effect
 contracts. Interactive input must allow bounded foreground USB/MIDI

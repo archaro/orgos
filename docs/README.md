@@ -37,6 +37,7 @@ execution](higher-half-kernel.md)
 - [EL0 IPC client integration and isolation](ipc-integration.md)
 - [Independent userspace application images](userspace-images.md)
 - [Trusted image-aware context admission](application-admission.md)
+- [Normal application termination and retained evidence](application-termination.md)
 - [Application MIDI API and examples](midi-api.md)
 - [USB-MIDI architecture, lifecycle and ownership](midi-architecture.md)
 

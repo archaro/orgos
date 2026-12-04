@@ -127,7 +127,10 @@ passing target build or host fixture does not establish successful EL0
 execution; that requires running the commands on the Pi.
 
 The application can now run through trusted admission, but there is no
-reusable userspace runtime, normal termination, scheduler or console service.
+reusable userspace runtime, scheduler or console service. Normal
+[application termination](application-termination.md) uses the same owner;
+direct restart from EXITED clears completion observations and restores
+the original deterministic frame and private memory.
 The separate [execution diagnostic](application-execution.md) verifies C
 persistence, genuine application IPC and actual protection faults. Kernel
 mechanism code does not inspect application C symbols or calculation results.

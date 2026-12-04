@@ -65,7 +65,7 @@ static el0_syscall_request_t test_case(unsigned int id, unsigned int n,
       }
     }
   } else if (n >= 2 && n <= 5) {
-    const uint64_t unknown[] = {3, UINT64_MAX, 1ULL << 32,
+    const uint64_t unknown[] = {4, UINT64_MAX, 1ULL << 32,
       (1ULL << 32) | SYSCALL_GET_CONTEXT_ID};
     call.operation = unknown[n - 2];
     *status = SYSCALL_ENOSYS;

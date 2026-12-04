@@ -97,6 +97,7 @@ el0ctx status [0|1]
 el0ctx reset [0|1]
 el0ctx application test [0|1]
 el0ctx application execution
+el0ctx application termination
 ```
 
 Mutation commands without an ID select context 0. Bare `el0ctx` or
@@ -107,6 +108,11 @@ user instructions. Invalid IDs and mutation during a switch are rejected.
 state and fault record. Starting clears its reserved stack and
 application-data pages; a yield,
 exit or fault leaves backing available for trusted inspection until reuse.
+Normal application exit retains a separate completion reason and signed
+status; legacy exits retain their diagnostic reason and result. Saved
+frames and completion observations survive until reset or successful start,
+even if serial diagnostics overwrite released backing. Saved SP therefore
+does not imply preserved stack contents.
 EXITED no longer owns its stack; the serial `el0` diagnostic can reuse
 context 0's backing while its EXITED execution record is retained.
 
@@ -188,8 +194,8 @@ writes only status/result before a later explicit resumption. Owned faults
 retain their records and require reset; arbitrary instructions are never
 skipped to recover an application.
 
-There is no userspace C runtime, wrapper library, loader or general
-application termination call. Restricted legacy exits and console stepping
+APPLICATION instances can terminate through [EXIT](application-termination.md).
+There is no userspace C runtime, wrapper library or general loader. Restricted legacy exits and console stepping
 are diagnostic policy, not a permanent user scheduling or lifecycle ABI.
 The diagnostic-frame API admits only the diagnostic executable page.
 Image-aware application admission separately selects its trusted entry.

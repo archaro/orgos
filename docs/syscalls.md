@@ -1,8 +1,8 @@
 # EL0 system calls
 
 OrgOS provides a synchronous AArch64 system-call ABI for owned static EL0
-contexts. NOP, GET_CONTEXT_ID and bounded IPC_CALL to static EL1 endpoints
-are implemented. There is no scheduler, dynamic loading, service discovery
+contexts. NOP, GET_CONTEXT_ID, bounded IPC_CALL to static EL1 endpoints
+and APPLICATION-only EXIT are implemented. There is no scheduler, dynamic loading, service discovery
 or hardware/application service binding.
 
 ## ABI
@@ -31,6 +31,7 @@ including the inherited DAIF masks. No FP/SIMD context is supported.
 | `SYSCALL_NOP` | 0 | All six zero | 0 |
 | `SYSCALL_GET_CONTEXT_ID` | 1 | All six zero | Trusted caller ID, 0 or 1 |
 | `SYSCALL_IPC_CALL` | 2 | [IPC arguments](ipc.md) | Reply length |
+| `SYSCALL_EXIT` | 3 | Canonical signed-32 x0; x1-x5 zero | No EL0 return |
 
 `SYSCALL_OK` is 0, `SYSCALL_ENOSYS` is -1 and `SYSCALL_EINVAL` is -2.
 NOP/GET_CONTEXT_ID reject any nonzero argument with EINVAL. IPC_CALL adds
@@ -115,6 +116,21 @@ switch. RUNNING and any active transition still reject access. IPC_CALL
 uses this same path for its bounded request/reply buffers; NOP and caller
 identification transfer no buffers.
 
+## Application termination
+
+EXIT first rejects non-APPLICATION identity with EACCES, then invalid
+status encoding or nonzero unused arguments with EINVAL. Rejections use
+ordinary returning completion. Successful EXIT preserves the captured
+frame and completes directly to EXITED through the context owner. Signed
+application status is separate from syscall status and legacy result.
+See [the complete termination contract](application-termination.md).
+
+The dispatcher represents returning and terminating outcomes explicitly;
+`syscall_service()` invokes exactly one corresponding completion operation.
+Failure after admitted dispatch is a fatal kernel invariant violation.
+A handled exit returns true from service/resume, including nonzero status;
+no automatic EL0 re-entry occurs.
+
 ## Diagnostic and acceptance
 
 `syscall test` requires both slots EMPTY and healthy idle mappings. It
@@ -127,7 +143,7 @@ The actual finite EL0 workload invokes 21 successive `svc #0` calls per
 context, independently and interleaved, before its narrowly admitted exit:
 
 - NOP and GET_CONTEXT_ID, with successful calls after rejected calls.
-- Unknown operation 3, UINT64_MAX and NOP/GET_CONTEXT_ID with bit 32 set.
+- Unknown operation 4, UINT64_MAX and NOP/GET_CONTEXT_ID with bit 32 set.
 - Each of six argument positions nonzero, separately for both operations.
 - Attempted peer identity: nonzero is EINVAL; zero still returns the real
   caller identity and never selects context 0 for caller 1.
@@ -158,9 +174,8 @@ independent delivery checks. See the
 
 ## Application lifecycle constraints
 
-The general ABI provides NOP, GET_CONTEXT_ID and IPC_CALL only. Normal
-termination of the fixed workloads uses restricted legacy diagnostic exit
+The general ABI provides NOP, GET_CONTEXT_ID, IPC_CALL and APPLICATION-only
+EXIT. Fixed diagnostic workloads retain their restricted legacy exit
 sites. An application cannot treat an arbitrary legacy exit SVC as a
-termination service. There is no general EXIT operation, userspace runtime
-or C wrapper library. Foreground stepping and diagnostic termination are
-kernel test policy, not a user-visible scheduler ABI.
+termination service. There is no userspace runtime or C wrapper library.
+Foreground stepping remains kernel policy, not a user-visible scheduler ABI.

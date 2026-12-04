@@ -86,6 +86,23 @@ __attribute__((noipa)) static unsigned long multiply(unsigned long value) {
   return local * constants[1];
 }
 
+// Private diagnostic mode only: target contains the full raw status bits.
+// No reusable termination or startup interface is supplied here.
+__attribute__((noipa, noreturn)) static void terminate(void) {
+  acceptance_control.phase = 1;
+  if (acceptance_control.mode == ACCEPTANCE_EXIT_REJECT) {
+    struct acceptance_reply r = acceptance_call(SYSCALL_EXIT,
+        0x00000000ffffffffUL, 0, 0, 0, 0, 0);
+    verify(0, r.status == SYSCALL_EINVAL && r.length == 0);
+  }
+  acceptance_control.phase = 2;
+  acceptance_call(SYSCALL_EXIT, acceptance_control.target, 0, 0, 0, 0, 0);
+  // Identifiable unexpected-return evidence; neither NOP nor BRK is exit.
+  acceptance_control.phase = ACCEPTANCE_EXIT_RETURNED;
+  acceptance_control.failures++;
+  acceptance_finish();
+}
+
 unsigned long acceptance_run(void) {
   const volatile unsigned long *constants = acceptance_constants;
   volatile unsigned long local = constants[0];
@@ -95,6 +112,9 @@ unsigned long acceptance_run(void) {
   acceptance_zero = acceptance_zero + result + acceptance_initialised;
   acceptance_initialised++;
   acceptance_control.result = acceptance_zero;
+  if (acceptance_control.mode == ACCEPTANCE_EXIT ||
+      acceptance_control.mode == ACCEPTANCE_EXIT_REJECT)
+    terminate();
   if (acceptance_control.mode == ACCEPTANCE_EXECUTE)
     exercise();
   if (acceptance_control.mode)

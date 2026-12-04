@@ -56,8 +56,9 @@ when needed. The build compiles `src/*.c` and `src/*.S`, links
 `obj/kernel8.elf` using `link.ld`, and converts it to `kernel8.img`.
 The kernel uses a static large code model, with no PIC/PIE or runtime
 relocation. Compiler warnings, exception-frame layout assertions and
-linker bounds remain enabled. The repository has no host test suite
-or build-audit target. See the [build guide](docs/testing.md).
+linker bounds remain enabled. Focused native and disposable-build fixtures
+live in `tests/`; they do not establish physical behaviour. See the
+[build guide](docs/testing.md).
 
 See the [Pi validation procedure](docs/higher-half-testing.md) for
 hardware checks and expected diagnostic outcomes.
