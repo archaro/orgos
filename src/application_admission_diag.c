@@ -356,7 +356,7 @@ cleanup:
 // Execution acceptance shares this command family's fixed snapshots and
 // ownership bookkeeping; it adds no backing or translation-table storage.
 #include "application.acceptance.h"
-#include "../userspace/acceptance.h"
+#include "../userspace/applications/acceptance/acceptance.h"
 #include "ipc_abi.h"
 #include "usb.h"
 #include "console_midi.h"

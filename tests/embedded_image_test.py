@@ -10,16 +10,19 @@ import subprocess
 import sys
 import tempfile
 
+from build_support import build_dir, kernel_dir, user_dir
+
 ROOT = Path(__file__).resolve().parents[1]
+kernel_link = "-o " + str(build_dir() / "kernel8.elf")
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "tools"))
 from user_image import Elf  # noqa: E402
 
 
 def audit(work):
-  kernel = Elf(work / "obj/kernel8.elf", 2)
-  meta = json.loads((work / "obj/userspace/application.json").read_text())
-  payload = (work / "obj/userspace/application.bin").read_bytes()
+  kernel = Elf(work / build_dir() / "kernel8.elf", 2)
+  meta = json.loads((work / user_dir() / "application.json").read_text())
+  payload = (work / user_dir() / "application.bin").read_bytes()
   start = kernel.symbol("__app_payload_start")
   end = kernel.symbol("__app_payload_end")
   rodata = kernel.named[".rodata"]
@@ -111,19 +114,19 @@ def main():
 
     make("-j4", "all", "userspace")
     audit(work)
-    image = work / "kernel8.img"
+    image = work / build_dir() / "kernel8.img"
     modified = image.stat().st_mtime_ns
     log = make("-j4", "all", "userspace")
-    assert image.stat().st_mtime_ns == modified and "-o obj/kernel8.elf" \
+    assert image.stat().st_mtime_ns == modified and kernel_link \
         not in log
     print("PASS: unchanged build performs no kernel relink")
-    for path in ("userspace/acceptance.c", "src/el0_layout.h",
+    for path in ("userspace/applications/acceptance/acceptance.c", "src/el0_layout.h",
                  "src/syscall_abi.h"):
       source = work / path
       original = source.read_text()
       source.write_text(original + "\n// Dependency probe.\n")
       log = make("-j4", "all", "userspace")
-      assert "-o obj/kernel8.elf" in log, log
+      assert kernel_link in log, log
       assert image.stat().st_mtime_ns != modified
       modified = image.stat().st_mtime_ns
       audit(work)
@@ -132,30 +135,30 @@ def main():
       print("PASS: application-to-kernel dependency:", path)
     for suffix, contents in (("bin", b"bad payload"),
                              ("json", b'{"entry":0}')):
-      (work / ("obj/userspace/application." + suffix)).write_bytes(contents)
+      (work / user_dir() / ("application." + suffix)).write_bytes(contents)
       log = make("-j4", "all", "userspace", succeeds=False)
       assert "Userspace image rejected" in log
-      assert not (work / "obj/application.embed.o").exists()
-      assert not (work / "obj/userspace/application.image.inc").exists()
-      assert "-o obj/kernel8.elf" not in log
+      assert not (work / kernel_dir() / "application.embed.o").exists()
+      assert not (work / user_dir() / "application.image.inc").exists()
+      assert kernel_link not in log
       make("-j4")
       audit(work)
       print("PASS: corrupt", suffix, "prevents kernel embedding/link")
     for generated in ("application.image.inc", "application.acceptance.h"):
-      (work / "obj/userspace" / generated).write_text("{0}\n")
+      (work / user_dir() / generated).write_text("{0}\n")
       log = make("-j4", succeeds=False)
       assert "generated embedding inconsistent" in log
-      assert not (work / "obj/application.embed.o").exists()
-      assert "-o obj/kernel8.elf" not in log
+      assert not (work / kernel_dir() / "application.embed.o").exists()
+      assert kernel_link not in log
       make("-j4")
       audit(work)
       print("PASS: corrupted", generated, "prevents kernel link")
-    source = work / "userspace/acceptance.c"
+    source = work / "userspace/applications/acceptance/acceptance.c"
     source.write_text(source.read_text() + "\ninvalid C!\n")
     log = make("-j4", succeeds=False)
-    assert "error:" in log and "-o obj/kernel8.elf" not in log
-    assert not (work / "obj/application.embed.o").exists()
-    assert not (work / "obj/userspace/application.bin").exists()
+    assert "error:" in log and kernel_link not in log
+    assert not (work / kernel_dir() / "application.embed.o").exists()
+    assert not (work / user_dir() / "application.bin").exists()
     print("PASS: application compilation failure invalidates embedding inputs")
     make("clean")
     assert not (work / "obj").exists()

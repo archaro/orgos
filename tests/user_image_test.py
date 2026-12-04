@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 
 
+from build_support import user_dir
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -35,7 +37,7 @@ def main():
       assert (result.returncode == 0) == succeeds, output
       return output
 
-    products = [work / "obj/userspace" / ("application." + extension)
+    products = [work / user_dir() / ("application." + extension)
                 for extension in ("elf", "bin", "json")]
 
     def rejected(label, expected, *targets):
@@ -51,10 +53,10 @@ def main():
     assert "-c userspace/" not in make("userspace")
     print("PASS: clean parallel and unchanged incremental build")
     for path, expected in (
-        ("userspace/acceptance.c", "-c userspace/acceptance.c"),
-        ("userspace/acceptance.h", "-c userspace/acceptance.c"),
-        ("src/syscall_abi.h", "-c userspace/entry.S"),
-        ("src/ipc_abi.h", "-c userspace/acceptance.c"),
+        ("userspace/applications/acceptance/acceptance.c", "-c userspace/applications/acceptance/acceptance.c"),
+        ("userspace/applications/acceptance/acceptance.h", "-c userspace/applications/acceptance/acceptance.c"),
+        ("src/syscall_abi.h", "-c userspace/applications/acceptance/entry.S"),
+        ("src/ipc_abi.h", "-c userspace/applications/acceptance/acceptance.c"),
         ("src/el0_layout.h", "-include src/el0_layout.h"),
         ("userspace/application.ld.S", "-include src/el0_layout.h")):
       source = work / path
@@ -65,7 +67,7 @@ def main():
       make("userspace")
       print("PASS: dependency rebuild:", path)
 
-    source = work / "userspace/acceptance.c"
+    source = work / "userspace/applications/acceptance/acceptance.c"
     original = source.read_text()
     fixtures = (
         ("unresolved kernel symbol", "undefined reference", original.replace(
@@ -81,7 +83,7 @@ def main():
         ("private data/BSS capacity", "Application data/BSS capacity",
          original + '\nchar excessive[4097];\n'),
         ("kernel header boundary", "unapproved kernel header dependency",
-         original + '\n#include "../src/el0_layout.h"\n'),
+         original + '\n#include "../../../src/el0_layout.h"\n'),
         ("absolute kernel export", "unapproved absolute symbol/export",
          original + '\nasm(".global privileged_export\\n"\n'
          '    ".set privileged_export, 0xffffff8000000000");\n'),
@@ -92,7 +94,7 @@ def main():
       source.write_text(original)
       make("userspace")
 
-    header = work / "userspace/acceptance.h"
+    header = work / "userspace/applications/acceptance/acceptance.h"
     original_header = header.read_bytes()
     header.unlink()
     rejected("missing prerequisite cleanup", "acceptance.h", "userspace")
@@ -107,7 +109,7 @@ def main():
       rejected(name, "Userspace image rejected", "userspace-check")
       make("userspace")
 
-    unchecked = work / "obj/userspace/application.unchecked.elf"
+    unchecked = work / user_dir() / "application.unchecked.elf"
     original_elf = unchecked.read_bytes()
     metadata = json.loads(products[2].read_text())
     # Architecture, ET_EXEC and entry-in-page-padding must all fail even

@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include "../userspace/acceptance.c"
+#include "../userspace/applications/acceptance/acceptance.c"
 
 const unsigned char acceptance_entry[4];
 __asm__(".global __app_rodata_end\n"

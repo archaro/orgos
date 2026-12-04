@@ -41,7 +41,8 @@ make CROSS=aarch64-none-elf-
 
 The compiler targets Cortex-A72, GNU17, freestanding C, a static large
 code model and general registers only. The linker uses `link.ld` to
-produce `obj/kernel8.elf`; GNU objcopy converts its load addresses into
+produce `obj/acceptance/kernel8.elf`; GNU objcopy converts its load
+addresses into
 `kernel8.img`. Python 3.9+ validates the embedded application; GNU Make
 4.3+ is required.
 No native C compiler is needed.
@@ -54,7 +55,16 @@ make -j4
 sha256sum kernel8.img
 ```
 
-`make clean` removes generated objects and the image. `make -B kernel8.img`
+`make APP=acceptance` explicitly selects the default and sole permanent
+application. Its trusted configuration and sources live under
+`userspace/applications/acceptance/`. Kernel objects/dependencies are in
+`obj/acceptance/kernel/`; application artifacts are in
+`obj/acceptance/userspace/`. `obj/acceptance/kernel8.img` is compared and
+atomically published to top-level `kernel8.img`, including when selecting
+older cached bytes. Equal bytes preserve the published timestamp.
+
+`make clean` removes all application build trees, obsolete flat artifacts
+and the published image. `make -B kernel8.img`
 forces recompilation without first removing the object directory. The
 normal kernel build also builds and validates its independent application
 input before generating embedding and descriptor objects.
@@ -66,12 +76,15 @@ make userspace
 make userspace-check
 python3 tests/user_image_test.py
 python3 tests/embedded_image_test.py
+python3 tests/application_selection_test.py
+python3 tests/generic_image_test.py
 python3 tests/context_admission_test.py
 python3 tests/user_memory_test.py
 python3 tests/application_execution_test.py
 ```
 
-The explicit userspace target produces `obj/userspace/application.elf`,
+The explicit userspace target produces
+`obj/acceptance/userspace/application.elf`,
 `application.bin` and `application.json`, plus a link map and `.su` stack
 reports. It requires Python 3.9 or later with only its standard library.
 `make -j4 all userspace` builds both independent artifacts in parallel.
@@ -272,3 +285,24 @@ adds real application IPC and explicit protection instructions to the
 existing regression sequence. Host tests do not establish hardware results.
 
 [c-execution]: higher-half-testing.md#independent-c-execution
+
+## Build selection and concurrency
+
+`make APP=acceptance profile` builds and validates only the isolated
+`obj/acceptance/kernel8.img`. It leaves the top-level image untouched.
+Separate different-application invocations may build `profile` concurrently;
+concurrent same-application builds and simultaneous top-level publishers
+are unsupported. No other permanent application name is currently allowed.
+
+Ordinary parallel targets within one invocation remain supported, including
+`make -j4 all userspace`. A failed build stops before top-level publication;
+retained firmware is the previous successful result. A successful unchanged
+build validates without relinking or rewriting identical publication bytes.
+`userspace-check` checks existing selected products and never regenerates
+missing or invalid metadata. See [application selection][app-selection]
+for configuration and artifact details, and the [focused Pi check][app-pi]
+for physical acceptance. Static selection switching is tested in temporary
+trees and needs no disposable fixture installation on the Pi.
+
+[app-selection]: userspace-images.md#build-time-application-selection
+[app-pi]: higher-half-testing.md#application-selection-regression

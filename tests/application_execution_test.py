@@ -7,12 +7,14 @@ import subprocess
 import sys
 import tempfile
 
+from build_support import user_dir
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "tools"))
 from user_image import Elf, acceptance_symbols  # noqa: E402
 
-elf = Elf(ROOT / "obj/userspace/application.elf", 2)
+elf = Elf(ROOT / user_dir() / "application.elf", 2)
 symbols = acceptance_symbols(elf)
 text = elf.named[".text"]
 code = elf.contents(text)

@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from build_support import build_dir, kernel_dir
+
 from capacity_fixtures import build, copy_source, measurements
 
 with tempfile.TemporaryDirectory(prefix="orgos-capacity-build-") as temp:
@@ -12,9 +14,10 @@ with tempfile.TemporaryDirectory(prefix="orgos-capacity-build-") as temp:
   copy_source(work)
   build(work)
   original = measurements(work)
-  watched = ("obj/kernel8.elf", "kernel8.img", "obj/kernel.ld",
-             "obj/boot.S.o", "obj/mmu.o", "obj/kernel_map.o", "obj/main.o",
-             "obj/console_mmu.o")
+  watched = [build_dir() / "kernel8.elf", Path("kernel8.img"),
+             build_dir() / "kernel.ld"]
+  watched += [kernel_dir() / name for name in
+              ("boot.S.o", "mmu.o", "kernel_map.o", "main.o", "console_mmu.o")]
   before = {n: (work / n).stat().st_mtime_ns for n in watched}
   build(work)
   assert before == {n: (work / n).stat().st_mtime_ns for n in watched}
@@ -26,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix="orgos-capacity-build-") as temp:
   reduced = measurements(work)
   assert int(reduced["symbols"]["__image_capacity"], 16) == 0x800000
   assert all((work / n).stat().st_mtime_ns != before[n] for n in watched)
-  assert "#include" not in (work / "obj/kernel.ld").read_text()
+  assert "#include" not in (work / build_dir() / "kernel.ld").read_text()
   print("PASS: capacity change rebuilds bootstrap, C, linker and firmware")
   header.write_text(source)
   build(work)
@@ -36,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix="orgos-capacity-build-") as temp:
     old_image = (work / "kernel8.img").read_bytes()
     log = build(work, succeeds=False)
     assert expected in log, log[-8000:]
-    assert not (work / "obj/kernel8.elf").exists()
+    assert not (work / build_dir() / "kernel8.elf").exists()
     assert (work / "kernel8.img").read_bytes() == old_image
     print("PASS:", label, "rejects link; no new firmware published")
 

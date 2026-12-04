@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 
+from build_support import APP_SOURCES, application_config, build_dir, user_dir
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "tools"))
@@ -25,12 +27,10 @@ def main():
       shutil.copyfile(ROOT / name, work / name)
     for name in ("src", "tools", "userspace"):
       shutil.copytree(ROOT / name, work / name)
-    original_make = (work / "Makefile").read_text()
-    generic_make = original_make.replace(
-        "USER_ENTRY := acceptance_entry", "USER_ENTRY := generic_entry").replace(
-        "USER_DIAGNOSTICS := acceptance", "USER_DIAGNOSTICS := none").replace(
-        " $(USER_DIR)/acceptance.o", "")
-    (work / "Makefile").write_text(generic_make)
+    config = work / APP_SOURCES / "application.mk"
+    original_config = config.read_text()
+    generic_config = application_config("acceptance", "generic_entry", "none")
+    config.write_text(generic_config)
     env = dict(os.environ)
     for key in ("MAKEFLAGS", "MFLAGS"):
       env.pop(key, None)
@@ -44,7 +44,7 @@ def main():
         assert "warning:" not in log.lower(), log
       return log
 
-    out = work / "obj/userspace"
+    out = work / user_dir()
     elf = None
     negative_count = 0
     for constants, data, bss in itertools.product((0, 1), repeat=3):
@@ -57,9 +57,9 @@ def main():
       if bss:
         entry += '.bss\n.balign 8\n.skip 8\n'
       entry += '.section .note.GNU-stack,"",%progbits\n'
-      (work / "userspace/entry.S").write_text(entry)
+      (work / APP_SOURCES / "entry.S").write_text(entry)
       make("all", "userspace") if not any((constants, data, bss)) else make(
-          "userspace", "obj/userspace/application.image.inc")
+          "userspace", str(user_dir() / "application.image.inc"))
       meta = json.loads((out / "application.json").read_text())
       elf = Elf(out / "application.elf", 2)
       layout = contract(out / "application.ld")
@@ -85,7 +85,7 @@ def main():
         assert meta["payload_size"] == regions["data"]["payload_offset"]
       if not any((constants, data, bss)):
         audit(work)
-        kernel = Elf(work / "obj/kernel8.elf", 2)
+        kernel = Elf(work / build_dir() / "kernel8.elf", 2)
         assert not any(n.startswith("acceptance_") for n in kernel.symbols)
         assert b"Application execution: UNAVAILABLE" in kernel.raw
         assert b"Application termination: UNAVAILABLE" in kernel.raw
@@ -193,22 +193,22 @@ def main():
 
     # Fill all capacities: logical full-page constants have no padding;
     # full private data can leave an absent/zero-size BSS reservation.
-    (work / "userspace/entry.S").write_text(
+    (work / APP_SOURCES / "entry.S").write_text(
         '.text\n.global generic_entry\n.type generic_entry,%function\n'
         'generic_entry: brk #0\n.skip 16380\n'
         '.size generic_entry,.-generic_entry\n'
         '.section .rodata,"a",%progbits\n.fill 4096,1,0x5a\n'
         '.data\n.fill 4096,1,0xa5\n'
         '.section .note.GNU-stack,"",%progbits\n')
-    make("userspace", "obj/userspace/application.image.inc")
+    make("userspace", str(user_dir() / "application.image.inc"))
     full = json.loads((out / "application.json").read_text())
     assert full["regions"]["bss"]["start"] == full["private_writable"]["end"]
     assert full["regions"]["bss"]["end"] == full["private_writable"]["end"]
     assert full["regions"]["rodata"]["end"] == full["regions"]["rodata"]["mapping_end"]
     assert full["payload_size"] == 24576
     print("PASS: full text/constants/private capacities and zero BSS reservation")
-    (work / "userspace/entry.S").write_text(entry)
-    make("userspace", "obj/userspace/application.image.inc")
+    (work / APP_SOURCES / "entry.S").write_text(entry)
+    make("userspace", str(user_dir() / "application.image.inc"))
     # A stale header/json must fail a generic check and be removed together
     # with publishable artifacts, regardless of coincidental symbol names.
     for name in ("application.acceptance.h", "application.acceptance.json"):
@@ -216,22 +216,22 @@ def main():
       assert "stale acceptance metadata" in make("userspace-check", ok=False)
       assert not (out / name).exists()
       assert not (out / "application.bin").exists()
-      make("userspace", "obj/userspace/application.image.inc")
+      make("userspace", str(user_dir() / "application.image.inc"))
     # Selection is tracked without clean; missing diagnostics cannot satisfy
     # the acceptance build. The normal objects are restored after this case.
-    (work / "Makefile").write_text(generic_make.replace(
+    config.write_text(generic_config.replace(
         "USER_DIAGNOSTICS := none", "USER_DIAGNOSTICS := acceptance"))
     assert "acceptance entry selection" in make("userspace", ok=False)
     assert not (out / "application.acceptance.h").exists()
-    (work / "Makefile").write_text(generic_make.replace(
+    config.write_text(generic_config.replace(
         "USER_DIAGNOSTICS := none", "USER_DIAGNOSTICS := acceptance").replace(
         "USER_ENTRY := generic_entry", "USER_ENTRY := acceptance_entry"))
-    (work / "userspace/entry.S").write_text(entry.replace(
+    (work / APP_SOURCES / "entry.S").write_text(entry.replace(
         "generic_entry", "acceptance_entry"))
     assert "invalid acceptance symbol acceptance_call_resume" in make(
         "userspace", ok=False)
-    (work / "Makefile").write_text(original_make)
-    shutil.copyfile(ROOT / "userspace/entry.S", work / "userspace/entry.S")
+    config.write_text(original_config)
+    shutil.copyfile(ROOT / APP_SOURCES / "entry.S", work / APP_SOURCES / "entry.S")
     make("all", "userspace")
     audit(work)
     for name in ("application.image.inc", "application.acceptance.h",
@@ -250,8 +250,8 @@ def main():
     make("all", "userspace")
     # Switch back without cleaning: conditional .d prerequisites from the
     # prior acceptance build must not retain the generated acceptance header.
-    (work / "Makefile").write_text(generic_make)
-    (work / "userspace/entry.S").write_text(entry)
+    config.write_text(generic_config)
+    (work / APP_SOURCES / "entry.S").write_text(entry)
     make("all", "userspace")
     assert not (out / "application.acceptance.h").exists()
     print("PASS:", negative_count, "generic ELF negatives; diagnostic selection, "

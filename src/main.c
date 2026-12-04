@@ -19,6 +19,7 @@
 #include "console.h"
 #include "console_midi.h"
 #include "application_image.h"
+#include "application.identity.h"
 #include "kernel_map.h"
 
 #define UART_BAUD 115200U
@@ -37,6 +38,7 @@ static void kernel_memory_report(void) {
   uint64_t data = (uintptr_t)__kernel_data_bytes;
   uint64_t reserved = (uintptr_t)__image_phys_end -
       (uintptr_t)__image_phys_start;
+  console_printf("\nEmbedded application: %s\n", EMBEDDED_APPLICATION_NAME);
   console_puts("\nKernel memory:\n");
   memory_value("Code used        ", code);
   memory_value("Data used        ", data);

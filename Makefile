@@ -6,11 +6,25 @@ LD      := $(CROSS)ld
 OBJCOPY := $(CROSS)objcopy
 PYTHON  ?= python3
 
+# Check the exact allowlist before expanding APP into any path or recipe.
+APP ?= acceptance
+SUPPORTED_APPS := acceptance
+ifneq ($(words $(value APP)),1)
+$(error APP must select exactly one supported application)
+endif
+ifneq ($(filter $(value APP),$(SUPPORTED_APPS)),$(value APP))
+$(error Unsupported APP selection; supported: $(SUPPORTED_APPS))
+endif
+include userspace/applications/$(APP)/application.mk
+
+.DEFAULT_GOAL := all
 SRC_DIR := src
-OBJ_DIR := obj
+BUILD_DIR := obj/$(APP)
+OBJ_DIR := $(BUILD_DIR)/kernel
 
 TARGET  := kernel8.img
-ELF     := $(OBJ_DIR)/kernel8.elf
+ELF     := $(BUILD_DIR)/kernel8.elf
+PROFILE_IMAGE := $(BUILD_DIR)/kernel8.img
 
 C_SRCS := $(wildcard $(SRC_DIR)/*.c)
 S_SRCS := $(wildcard $(SRC_DIR)/*.S)
@@ -47,15 +61,25 @@ ASFLAGS := \
   -fno-pie \
   -MMD -MP
 
-KERNEL_SCRIPT := $(OBJ_DIR)/kernel.ld
+KERNEL_SCRIPT := $(BUILD_DIR)/kernel.ld
 LDFLAGS := -T $(KERNEL_SCRIPT)
 
-.PHONY: all clean
+.PHONY: all profile clean publish-force
 .DELETE_ON_ERROR:
 
 all: $(TARGET)
 
-$(TARGET): $(ELF)
+# Different applications may build this target concurrently. It never
+# publishes to the shared top-level destination.
+profile: $(PROFILE_IMAGE)
+
+# Always compare bytes: an older cached selection must replace a newer
+# different image. One writer per Make invocation; concurrent top-level
+# publishers and concurrent same-application builds are unsupported.
+$(TARGET): $(PROFILE_IMAGE) tools/publish_image.py publish-force
+	$(PYTHON) tools/publish_image.py $(PROFILE_IMAGE) $@
+
+$(PROFILE_IMAGE): $(ELF)
 	$(OBJCOPY) -O binary $< $@
 
 $(ELF): $(OBJS) $(OBJ_DIR)/application.embed.o $(KERNEL_SCRIPT) | user-checked
@@ -74,15 +98,15 @@ $(OBJ_DIR):
 	mkdir -p $@
 
 # Independent application link, followed by checked kernel embedding.
-USER_DIR := $(OBJ_DIR)/userspace
-# Trusted internal configuration; application selection is not a public API.
-USER_ENTRY := acceptance_entry
-USER_DIAGNOSTICS := acceptance
+USER_DIR := $(BUILD_DIR)/userspace
 USER_CONFIG := $(USER_DIR)/application.build
+USER_IDENTITY := $(USER_DIR)/application.identity.h
 USER_DIAG_VALUE := $(if $(filter acceptance,$(USER_DIAGNOSTICS)),1,0)
 USER_DIAG_FLAG := -DAPPLICATION_ACCEPTANCE_DIAGNOSTICS=$(USER_DIAG_VALUE)
-USER_OBJS := $(USER_DIR)/entry.S.o $(USER_DIR)/acceptance.o \
-  $(USER_DIR)/image_layout.S.o
+USER_INPUTS := $(USER_SOURCES) $(USER_SHARED_SOURCES) $(USER_RUNTIME_SOURCES)
+USER_OBJS := $(addprefix $(USER_DIR)/,$(patsubst userspace/%,%,$(USER_INPUTS)))
+USER_OBJS := $(USER_OBJS:.S=.S.o)
+USER_OBJS := $(USER_OBJS:.c=.o)
 USER_DEPS := $(USER_OBJS:.o=.d)
 USER_SCRIPT := $(USER_DIR)/application.ld
 USER_ELF := $(USER_DIR)/application.unchecked.elf
@@ -106,7 +130,8 @@ USER_ASFLAGS := $(ARCHFLAGS) -ffreestanding -fno-pic -fno-pie \
   -mgeneral-regs-only -mstrict-align -nostdinc -MMD -MP
 USER_CHECK := $(PYTHON) tools/user_image.py
 USER_CHECK_ARGS = --elf $(USER_ELF) --layout $(USER_SCRIPT) \
-  --output $(USER_DIR) --entry $(USER_ENTRY) \
+  --output $(USER_DIR) --kernel-output $(OBJ_DIR) \
+  --entry $(USER_ENTRY) \
   --diagnostics $(USER_DIAGNOSTICS) \
   --objects $(USER_OBJS) --dependencies $(USER_DEPS)
 
@@ -125,18 +150,20 @@ user-checked: $(USER_PRODUCTS)
 userspace-check:
 	$(USER_CHECK) check $(USER_CHECK_ARGS)
 
-$(USER_DIR)/acceptance.o: userspace/acceptance.c \
-    $(USER_DIR)/include/ipc_abi.h $(USER_DIR)/include/syscall_abi.h | $(USER_DIR)
+USER_HEADERS := $(USER_DIR)/include/syscall_abi.h $(USER_DIR)/include/ipc_abi.h
+
+$(USER_DIR)/%.o: userspace/%.c $(USER_HEADERS) | $(USER_DIR)
 	rm -f $(USER_INVALID)
+	mkdir -p $(@D)
 	$(CC) $(USER_CFLAGS) -I$(USER_DIR)/include -c $< -o $@
 
-$(USER_DIR)/entry.S.o: userspace/entry.S $(USER_DIR)/include/syscall_abi.h
+$(USER_DIR)/%.S.o: userspace/%.S $(USER_HEADERS) | $(USER_DIR)
 	rm -f $(USER_INVALID)
+	mkdir -p $(@D)
 	$(CC) $(USER_ASFLAGS) -I$(USER_DIR)/include -c $< -o $@
 
-# Explicit prerequisites above select only syscall_abi.h and ipc_abi.h.
+# Only syscall_abi.h and ipc_abi.h cross the staged header boundary.
 # Do not add -Isrc to application compilation.
-USER_HEADERS := $(USER_DIR)/include/syscall_abi.h $(USER_DIR)/include/ipc_abi.h
 $(USER_HEADERS): $(USER_DIR)/include/%.h: src/%.h | $(USER_DIR)
 	rm -f $(USER_INVALID)
 	mkdir -p $(USER_DIR)/include
@@ -154,22 +181,22 @@ $(USER_ELF): $(USER_OBJS) $(USER_SCRIPT)
 	$(LD) -T $(USER_SCRIPT) --orphan-handling=error --build-id=none \
 	  -z max-page-size=4096 $(USER_OBJS) -Map=$(USER_DIR)/application.map -o $@
 
-$(USER_DIR): | $(OBJ_DIR)
+$(USER_DIR):
 	mkdir -p $@
 
 $(USER_EMBED) &: $(USER_PRODUCTS) tools/user_image.py | user-checked
 	$(USER_CHECK) embed $(USER_CHECK_ARGS)
 
 $(OBJ_DIR)/application.embed.o: $(USER_DIR)/application.embed.S \
-    $(USER_PRODUCTS) | user-checked
+    $(USER_PRODUCTS) | user-checked $(OBJ_DIR)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
 $(OBJ_DIR)/application_image.o: src/application_image.c \
-    $(USER_DIR)/application.image.inc | user-checked
+    $(USER_DIR)/application.image.inc | user-checked $(OBJ_DIR)
 	$(CC) $(CFLAGS) -I$(USER_DIR) -c $< -o $@
 
 $(OBJ_DIR)/application_admission_diag.o: src/application_admission_diag.c \
-    $(USER_ACCEPTANCE_HEADER) $(USER_CONFIG) | user-checked
+    $(USER_ACCEPTANCE_HEADER) $(USER_CONFIG) | user-checked $(OBJ_DIR)
 	$(CC) $(CFLAGS) $(USER_DIAG_FLAG) -I$(USER_DIR) -c $< -o $@
 
 $(OBJ_DIR)/console_user_memory.o $(OBJ_DIR)/console_ipc.o: $(USER_CONFIG)
@@ -177,15 +204,21 @@ $(OBJ_DIR)/console_user_memory.o $(OBJ_DIR)/console_ipc.o: \
   CFLAGS += $(USER_DIAG_FLAG)
 
 .PHONY: user-config-force
-$(USER_CONFIG): user-config-force | $(USER_DIR)
-	@printf '%s\n' '$(USER_ENTRY)' '$(USER_DIAGNOSTICS)' > $@.tmp
-	@cmp -s $@.tmp $@ && rm $@.tmp || mv $@.tmp $@
+$(USER_CONFIG) $(USER_IDENTITY) &: user-config-force | $(USER_DIR)
+	@printf '%s\n' '$(USER_NAME)' '$(USER_ENTRY)' '$(USER_DIAGNOSTICS)' \
+	  '$(USER_INPUTS)' > $(USER_CONFIG).tmp
+	@cmp -s $(USER_CONFIG).tmp $(USER_CONFIG) && \
+	  rm $(USER_CONFIG).tmp || mv $(USER_CONFIG).tmp $(USER_CONFIG)
+	@printf '%s\n' '// Trusted build identity; not executable metadata.' \
+	  '#pragma once' '#define EMBEDDED_APPLICATION_NAME "$(USER_NAME)"' \
+	  > $(USER_IDENTITY).tmp
+	@cmp -s $(USER_IDENTITY).tmp $(USER_IDENTITY) && \
+	  rm $(USER_IDENTITY).tmp || mv $(USER_IDENTITY).tmp $(USER_IDENTITY)
 
-$(USER_DIR)/image_layout.S.o: userspace/image_layout.S | $(USER_DIR)
-	rm -f $(USER_INVALID)
-	$(CC) $(USER_ASFLAGS) -c $< -o $@
+$(OBJ_DIR)/main.o: src/main.c $(USER_IDENTITY) | $(OBJ_DIR)
+	$(CC) $(CFLAGS) -I$(USER_DIR) -c $< -o $@
 
 clean:
-	rm -rf $(OBJ_DIR) $(TARGET)
+	rm -rf obj $(TARGET)
 
 -include $(DEPS) $(USER_DEPS)

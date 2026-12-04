@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 
+from build_support import build_dir
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "tools"))
@@ -16,7 +18,7 @@ from user_image import Elf
 
 
 def measurements(work):
-  elf = Elf(work / "obj/kernel8.elf", 2)
+  elf = Elf(work / build_dir() / "kernel8.elf", 2)
   base = 0xffffff8000000000
   names = ("__image_phys_end", "__image_protected_blocks",
            "__image_protected_end", "__image_capacity", "__bootstrap_content_end",
@@ -117,12 +119,14 @@ def main():
         assert pa["__text_start"] < 0x200000 < pa["__text_end"]
       destination = args.output / ("kernel8-capacity-" + kind + ".img")
       shutil.copyfile(work / "kernel8.img", destination)
-      shutil.copyfile(work / "obj/kernel8.elf", destination.with_suffix(".elf"))
+      shutil.copyfile(work / build_dir() / "kernel8.elf",
+                      destination.with_suffix(".elf"))
       shutil.copyfile(work / "build.log", destination.with_suffix(".log"))
       result["firmware"] = str(destination.resolve())
       manifest["images"][kind] = result
       print("PASS:", kind, "placement/build", result["sha256"], flush=True)
-  if (ROOT / "obj/kernel8.elf").exists() and (ROOT / "kernel8.img").exists():
+  if ((ROOT / build_dir() / "kernel8.elf").exists() and
+      (ROOT / "kernel8.img").exists()):
     normal = measurements(ROOT)
     normal["configuration"] = {"kind": "normal", "command":
         "make clean && make -j4 all userspace && make userspace-check"}

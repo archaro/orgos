@@ -53,7 +53,11 @@ make
 
 The default toolchain prefix is `aarch64-linux-gnu-`; override `CROSS`
 when needed. The build compiles `src/*.c` and `src/*.S`, links
-`obj/kernel8.elf` using `link.ld`, and converts it to `kernel8.img`.
+`obj/acceptance/kernel8.elf` using `link.ld`, and produces
+`obj/acceptance/kernel8.img`. It then compares and atomically publishes the
+selected bytes to `kernel8.img`. `make APP=acceptance` selects the same
+application explicitly; acceptance is the only permanent supported name.
+Boot reporting identifies it as `Embedded application: acceptance`.
 The kernel uses a static large code model, with no PIC/PIE or runtime
 relocation. Compiler warnings, exception-frame layout assertions and
 linker bounds remain enabled. Focused native and disposable-build fixtures

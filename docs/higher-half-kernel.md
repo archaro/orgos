@@ -151,7 +151,8 @@ See [address contracts](address-spaces.md),
 
 ## Build and validation
 
-`make` compiles `src/*.c` and `src/*.S`, links `obj/kernel8.elf` using
+`make` compiles `src/*.c` and `src/*.S`, links
+`obj/acceptance/kernel8.elf` using
 `link.ld`, then converts it to `kernel8.img`. Compiler warnings, C layout
 assertions and linker bounds remain enabled. The linker requires the
 firmware entry at `0x80000`, a one-page bootstrap and user-code page,

@@ -337,12 +337,12 @@ def embedding_sources(metadata, output, diagnostic=None):
   return result
 
 
-def invalidate_embedding(output):
+def invalidate_embedding(output, kernel_output):
   for path in (output / "application.embed.S",
                output / "application.image.inc",
                output / "application.acceptance.h",
-               output.parent / "application.embed.o",
-               output.parent / "application_image.o"):
+               kernel_output / "application.embed.o",
+               kernel_output / "application_image.o"):
     path.unlink(missing_ok=True)
 
 
@@ -365,11 +365,18 @@ def main():
   parser.add_argument("--elf", required=True)
   parser.add_argument("--layout", required=True)
   parser.add_argument("--output", required=True)
+  parser.add_argument("--kernel-output", required=True)
   parser.add_argument("--objcopy", default="aarch64-linux-gnu-objcopy")
   parser.add_argument("--objects", nargs="+", required=True)
   parser.add_argument("--dependencies", nargs="+", required=True)
   args = parser.parse_args()
   output = Path(args.output)
+  kernel_output = Path(args.kernel_output)
+  # Explicit sibling directories bound invalidation to the selected build.
+  # Reject a broken path contract before deleting any generated artifacts.
+  if (output.name != "userspace" or kernel_output.name != "kernel" or
+      output.resolve().parent != kernel_output.resolve().parent):
+    parser.exit(1, "Invalid application/kernel artifact directories\n")
   products = [output / ("application." + suffix)
               for suffix in ("elf", "bin", "json")]
   diagnostic_path = output / "application.acceptance.json"
@@ -379,7 +386,7 @@ def main():
     if args.mode == "package":
       for path in products:
         path.unlink(missing_ok=True)
-      invalidate_embedding(output)
+      invalidate_embedding(output, kernel_output)
       diagnostic_path.unlink(missing_ok=True)
     check_inputs(args.objects, args.dependencies)
     elf = Elf(args.elf, 2)
@@ -431,7 +438,7 @@ def main():
     for path in products:
       path.unlink(missing_ok=True)
     diagnostic_path.unlink(missing_ok=True)
-    invalidate_embedding(output)
+    invalidate_embedding(output, kernel_output)
     parser.exit(1, "Userspace image rejected: " + str(error) + "\n")
 
 

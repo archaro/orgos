@@ -44,7 +44,8 @@ increments the initialised global to 6.
 
 Only the trusted execution verifier writes a nonzero mode through
 `user_memory_copy_to()` before first execution. The private
-`userspace/acceptance.h` record contains mode, negative target, phase,
+`userspace/applications/acceptance/acceptance.h` record contains mode,
+negative target, phase,
 failures, verified bits, initial observations, result, live stack-buffer VA,
 writable end and a 64-byte global buffer. This is a diagnostic protocol,
 not an application startup ABI. Admission still accepts only the fixed
@@ -54,7 +55,8 @@ The checker derives the control, constants, individual globals and exact
 instruction-site addresses from the independent ELF. It validates symbol
 type, size, alignment, section identity and containment in actual content.
 Diagnostic addresses are emitted separately as
-`obj/userspace/application.acceptance.h`, with their own JSON metadata;
+`obj/acceptance/userspace/application.acceptance.h`, with their own JSON
+metadata;
 the generic image descriptor is unchanged. The verifier uses individual
 symbols and `offsetof` within the shared record, never declaration ordering.
 Normal result inspection uses controlled copies. Ineligible fault evidence

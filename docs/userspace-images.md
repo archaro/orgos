@@ -2,7 +2,8 @@
 
 `make userspace` builds a separately compiled and linked freestanding GNU17
 diagnostic application. It produces a checked ELF, compact payload and
-derived JSON metadata in `obj/userspace/`. The normal kernel build embeds
+derived JSON metadata in `obj/acceptance/userspace/`. The normal kernel
+build embeds
 that checked payload and constructs its mappings in both sealed user roots.
 Trusted [image-aware admission](application-admission.md) can execute it
 through a default NOP suspension or the private
@@ -12,7 +13,10 @@ available through a separate private diagnostic mode.
 
 ## Build boundary
 
-`userspace/entry.S` calls the C workload in `userspace/acceptance.c`.
+`userspace/applications/acceptance/entry.S` calls the C workload in
+`userspace/applications/acceptance/acceptance.c`; its private protocol header
+lives beside these sources. Shared linker and image-layout inputs remain
+at the userspace root.
 The workload retains a non-inlined call, volatile automatic variables,
 constant reads, initialised writable storage and BSS reads/writes.
 
@@ -20,7 +24,8 @@ Application objects and dependency files are separate from kernel objects.
 The compiler uses Cortex-A72, GNU17, `-O2`, freestanding compilation,
 no builtins, stack protector, PIC or PIE, general registers only, strict
 alignment and the small code model. Unwind-table generation is disabled.
-`-fstack-usage` retains C frame reports in `obj/userspace/*.su`.
+`-fstack-usage` retains C frame reports alongside their application objects
+under `obj/acceptance/userspace/applications/acceptance/`.
 
 The link passes the two workload objects and the zero-byte
 `userspace/image_layout.S` layout marker to GNU ld.
@@ -68,13 +73,13 @@ and support assembly must also avoid FP/SIMD; no such context is saved.
 
 ## ELF and payload contract
 
-The ELF is a little-endian AArch64 ET_EXEC. Trusted internal Makefile
-inputs select `USER_ENTRY := acceptance_entry` and
+The ELF is a little-endian AArch64 ET_EXEC. The selected trusted
+application configuration supplies `USER_ENTRY := acceptance_entry` and
 `USER_DIAGNOSTICS := acceptance` for the normal build. The preprocessed
 linker script selects that entry; the checker independently requires the
 ELF entry to match the selected symbol and lie in actual executable content.
 Disposable fixtures use their own entry and `none` diagnostics. This is not
-a public application/profile selector or a runtime entry mechanism.
+a public entry override or runtime entry mechanism.
 Its three LOAD segments contain RX text, R constants and RW data/BSS.
 Load addresses are compact payload offsets beginning at zero, not CPU
 physical backing addresses. Runtime VMAs remain fixed independently of
@@ -106,7 +111,8 @@ still equals the payload end. BSS is NOBITS and contributes no payload bytes.
 start to the private capacity end as deterministic reservation padding.
 That padding is not logical BSS. A fully occupied data region may leave no
 BSS section or reservation. The checker verifies these exact
-representations. Alignment gaps before BSS belong to the private region and must be cleared at admission.
+representations. Alignment gaps before BSS belong to the private region
+and must be cleared at admission.
 
 The kernel link aligns the payload's base to 4 KiB and preserves
 exclusive ownership of every mapped immutable page, including final-page
@@ -123,7 +129,7 @@ are not silently discarded.
 
 ## Published artifacts and validation
 
-| Path below `obj/userspace/` | Meaning |
+| Path below `obj/acceptance/userspace/` | Meaning |
 | --- | --- |
 | `application.elf` | Validated independent ELF for inspection |
 | `application.bin` | Validated compact payload |
@@ -159,8 +165,12 @@ publish the validated artifacts once; another grouped rule generates
 `application.embed.S` and `application.image.inc` using the same checker
 and derived metadata, plus the acceptance header only when selected.
 `application.build` tracks trusted entry and diagnostic selection with a
-content-stable prerequisite for linkage and diagnostic consumers.
-Compilation of the embedding object and descriptor waits for validation. Kernel linking also requires a fresh validation check,
+content-stable prerequisite for linkage and diagnostic consumers. It records
+the selected name, entry, diagnostic contract and explicit input list.
+`application.identity.h` supplies the trusted boot name independently of the
+image descriptor.
+Compilation of the embedding object and descriptor waits for validation.
+Kernel linking also requires a fresh validation check,
 even when no inputs need rebuilding. An unchanged build neither recompiles
 nor relinks the kernel.
 
@@ -185,7 +195,8 @@ application VAs are never cast to kernel pointers. Descriptor and physical
 layout consistency are validated before user-root construction.
 
 Physical payload and private backing addresses follow the actual kernel
-link; inspect `obj/kernel8.elf` and boot memory reporting for this build.
+link; inspect `obj/acceptance/kernel8.elf` and boot memory reporting for
+this build.
 Both contexts share the mapped text and constants extents from the generated
 descriptor. Their complete private data pages remain distinct RW/XN backing.
 
@@ -226,7 +237,8 @@ restores its initialised-data template only when nonempty. For a zero-size
 template the pointer is a payload-end marker; it denotes no accessible byte.
 No template extent conversion, copy, comparison or physical alias probe is
 performed in that case. Complete private-page scrubbing still occurs. See
-the [admission contract](application-admission.md) for validation and workload ownership.
+the [admission contract](application-admission.md) for validation and
+workload ownership.
 
 The boot code/data totals count actual application instructions as code,
 constants and retained template bytes as data, and both full private data
@@ -312,3 +324,104 @@ skips zero-size template conversion/copy; `user_memory.c` already bounds
 constant reads by logical content. Neither mechanism needs acceptance
 symbols. `kernel_map.c` and `mmu.c` use immutable mapped extents, never
 logical nonemptiness or calculation behaviour, and retain their topology.
+
+## Build-time application selection
+
+The public selector is `APP`; acceptance is the only permanent supported
+application:
+
+```sh
+make
+make APP=acceptance
+make -j4 APP=acceptance all userspace
+make APP=acceptance userspace-check
+```
+
+Default and explicit acceptance builds use the same outputs. Unknown names,
+empty values, multiple words, paths, unsupported punctuation and Make
+expressions reject against the exact allowlist before deriving paths or
+recipes. This validates selection, not arbitrary Makefile overrides.
+There is no separate public PROFILE, source-list, entry or diagnostic knob.
+
+`userspace/applications/acceptance/application.mk` is trusted build source.
+It explicitly lists the name, sources, entry, diagnostic contract, shared
+image objects and an empty future runtime source list. Entry and diagnostic
+settings retain their established meanings. The build performs no dynamic
+discovery. Adding an application requires a reviewed allowlist/configuration
+change; runtime-test and console applications are not implemented.
+
+Every selected build has this structure:
+
+```text
+obj/<application>/
+  kernel/                 C/assembly objects, dependencies, embedding object
+  userspace/
+    applications/<name>/  application objects, dependencies, stack reports
+    include/              staged ABI headers
+    image_layout.S.o      shared image input, separately compiled
+    application.build     stable configuration observation
+    application.identity.h
+    application.ld        preprocessed linker script
+    application.map
+    application.unchecked.elf
+    application.elf
+    application.bin
+    application.json
+    application.embed.S
+    application.image.inc
+    application.acceptance.json  acceptance contract only
+    application.acceptance.h     acceptance contract only
+  kernel.ld
+  kernel8.elf
+  kernel8.img
+kernel8.img                selected top-level publication
+```
+
+Kernel objects are separately compiled per application, including diagnostic
+consumers. No profile consumes another profile's generated headers or
+metadata. The image tool receives explicit userspace and kernel directories,
+requires sibling `userspace/` and `kernel/` directories within the same build,
+and rejects mismatches before mutation. Validation failures invalidate only
+that application's embedding inputs and dependent kernel objects. Generic
+metadata remains version 2 and the execution descriptor is unchanged.
+
+A normal build first validates and produces its profile-specific firmware.
+`tools/publish_image.py` then compares its bytes with top-level `kernel8.img`.
+Equal bytes leave the destination and timestamp unchanged. Different bytes
+are written to a temporary sibling file and atomically replace the old file.
+This runs even when a cached selection is older than the current top-level
+image. Unchanged selections do not recompile or relink cached products.
+
+A failed build or validation stops before publication. A failed atomic
+replacement preserves the previous destination. Last successful profile and
+top-level images may remain on disk; an error does not identify either as
+a successful product of the current invocation. Do not install retained
+firmware as the result of a failed build.
+
+Ordinary `make -j4` and `make -j4 all userspace` have one writer for each
+grouped publication target. `make APP=acceptance profile` builds and checks
+only the profile-specific firmware, without publishing the top-level file.
+Separate different-application builds may run concurrently using `profile`
+and isolated output paths. Concurrent builds of the same application and
+simultaneous top-level publishers are unsupported. There is no build-locking
+framework. Only one application is embedded in any resulting firmware.
+
+`make userspace` builds and checks the selected independent image.
+`make userspace-check` validates existing products without regenerating
+missing or invalid artifacts. Ordinary builds regenerate missing required
+metadata, embedding sources, identity headers and objects. Configuration
+observations are compared before replacement so unchanged files do not
+force recompilation. `make clean` removes all application build trees,
+obsolete flat `obj/` outputs and top-level firmware; source trees remain.
+
+Boot memory reporting prints `Embedded application: acceptance` from trusted
+build configuration. It does not interpret application data or expand the
+generic execution descriptor. Confirm this field after installing firmware.
+
+`tests/application_selection_test.py` adds a second own-entry generic
+application only within a disposable source tree. It exercises malformed
+selections, cached switching, private/shared dependencies, failure retention,
+missing products, concurrent profile builds and atomic replacement failure.
+It creates no permanent application or extra Pi installation requirement.
+The existing generic-image test independently retains the complete eight-case
+empty-region matrix through the selected build paths.

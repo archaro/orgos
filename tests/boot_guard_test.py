@@ -5,6 +5,8 @@ import struct
 import subprocess
 import sys
 
+from build_support import build_dir
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "tools"))
@@ -47,18 +49,18 @@ assert not model(0x300000, header - 1)
 assert not model(0x300000, maximum + 1)
 assert not model(0x300000, tag=0xedfe0dd0)
 assert not model((1 << 64) - 8)
-elf = Elf(ROOT / "obj/kernel8.elf", 2)
+elf = Elf(ROOT / build_dir() / "kernel8.elf", 2)
 for boundary in range(0x200000, elf.symbol("__image_capacity") + 1, 0x200000):
   assert model(boundary, image_end=boundary)
   assert not model(boundary - 8, image_end=boundary)
-elf = Elf(ROOT / "obj/kernel8.elf", 2)
+elf = Elf(ROOT / build_dir() / "kernel8.elf", 2)
 start, checked, content = [elf.symbol(n) for n in
     ("_start", "boot_fdt_checked", "__bootstrap_content_end")]
 assert start < checked < content <= start + 4096
 # The first BSS store occurs after the checked label, as verified in disassembly.
 disassembly = subprocess.check_output([
     "aarch64-linux-gnu-objdump", "-d", "--section=.bootstrap",
-    str(ROOT / "obj/kernel8.elf")], text=True)
+    str(ROOT / build_dir() / "kernel8.elf")], text=True)
 first_clear = next(line for line in disassembly.splitlines()
                    if "str\txzr" in line)
 assert int(first_clear.split(":", 1)[0], 16) >= checked

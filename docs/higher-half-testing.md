@@ -1438,3 +1438,65 @@ Queue acceptance alone does not establish physical delivery.
 
 Record static validation, native simulation and developer Pi results
 separately. This procedure does not assert hardware acceptance has occurred.
+
+## Application selection regression
+
+Build the normal acceptance firmware and record its identity:
+
+```sh
+make clean
+make -j4 APP=acceptance all userspace
+make APP=acceptance userspace-check
+cmp kernel8.img obj/acceptance/kernel8.img
+sha256sum kernel8.img
+```
+
+Install top-level `kernel8.img` using the existing procedure and cold boot.
+Require `Embedded application: acceptance`, normal USB initialization and
+`Console ready.`. Record the memory report and compare actual physical
+reservation with `obj/acceptance/kernel8.elf`. Run with both slots EMPTY:
+
+```text
+physmem
+usb devices
+usb resources
+el0ctx status
+kmap
+el0ctx application execution
+el0ctx application termination
+usermem test
+ipc integration
+el0ctx status
+kmap
+page
+```
+
+Require verified mappings, complete application execution and termination
+PASS, user-memory PASS and all six IPC integration scenarios PASS, with no
+unavailable or generic-only substitutions. Finish with both slots EMPTY,
+empty idle TTBR0 and valid permanent higher-half mappings. Require responsive
+console/USB foreground service, stable page/resource observations and no
+controller fault or orphan waiter.
+
+Perform the existing [bidirectional MIDI smoke check][selection-midi]
+using observed device generation and logical ports.
+With ports already opened, capture on the independent peer and send:
+
+```text
+midi port write 2 bf 66 2a
+midi port sysex begin 2
+midi port sysex write 2 7d 66 2a
+midi port sysex end 2
+```
+
+Require peer bytes `BF 66 2A F0 7D 66 2A F7`; send
+`BF 66 2B F0 7D 66 2B F7` back and verify ordered CC/SysEx with
+`midi port read 1`. Substitute actual ports and drain previous traffic.
+Local queue acceptance alone does not establish delivery.
+
+No disposable second-application installation or repeated physical-capacity
+fixture procedure is required. Those build-selection properties are tested
+automatically; execution, mapping and protection mechanisms are unchanged.
+Record developer hardware results separately from static/native validation.
+
+[selection-midi]: testing.md#integrated-pi-check
