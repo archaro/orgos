@@ -325,10 +325,6 @@ midi_status_t midi_port_close(midi_port_handle_t *handle);
 midi_status_t midi_port_write(const midi_port_handle_t *handle,
     const midi_short_message_t *message);
 
-// Compatibility spelling for midi_port_write; identical status semantics.
-midi_status_t midi_port_send_short(const midi_port_handle_t *handle,
-    const midi_short_message_t *message);
-
 // Read one event belonging to the logical IN port.
 // Other virtual cables retain their queued events.
 // A revoked binding can drain its own retired events before DISCONNECTED,

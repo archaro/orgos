@@ -192,54 +192,16 @@ private data directly through [controlled copies](user-memory.md).
 These are application-enabling constraints, not facilities supplied by the
 diagnostic execution model.
 
-## Image and diagnostic resource bounds
+## Resource bounds
 
-The following table preserves historical Cortex-A72 GNU17 `-O2` image
-measurements. Its physical addresses and headroom are not current. Current
-capacity and acceptance are in [protected image capacity](protected-image.md).
-Sizes are
-bytes unless specified. Recheck them when executable or static data changes
-using the linker map, `nm`, `readelf`, object `size -A` and compiler
-`-fstack-usage` output; section padding is not occupied instruction space.
+The kernel stack is 16 KiB. Each of the two contexts has a 4 KiB private
+stack and a distinct 4 KiB private application-data page. Each user root
+uses five translation-table pages. The physical image has a maximum
+exclusive end of 16 MiB; [protected image capacity](protected-image.md)
+describes the reserved table storage and active mapping extent.
 
-| Resource | Historical measurement or unchanged invariant |
-| --- | --- |
-| Firmware entry | PA `0x80000` |
-| Physical image end, exclusive | `0x1fd000`; limit `0x200000` |
-| Physical mapping headroom | 12288 bytes to the image limit |
-| Kernel VMA minus physical address | `0xffffff8000000000` |
-| Exception vectors | VA `0xffffff800008f800`, 2048-byte aligned |
-| Shared EL0 executable page | PA/VA `0xda000`, 4096 bytes |
-| Occupied EL0 input extent | 1976; 2120 bytes remaining |
-| IPC client instructions | 804 bytes within the shared extent |
-| Permanent EL1 stack | 16384 bytes, reserved NOLOAD |
-| Private stacks | Two distinct 4096-byte NOLOAD reservations |
-| Private application data | Two additional 4096-byte NOLOAD pages |
-| Embedded application payload | 8200 bytes, including immutable padding |
-| Application text backing | PA `0xec000..0xed000`; 1152 content bytes |
-| Application constant backing | PA `0xed000..0xee000`; 16 content bytes |
-| Application template | PA `0xee000..0xee008`; not user mapped |
-| IPC automatic staging arrays | 256 request + 256 reply bytes |
-| IPC transfer compiler frame | 640; checked wrapper 64; public call 80 |
-| Largest integration C frame | 1360; step 1056; entry helper 1024 |
-| Application IPC-buffer diagnostic frame | 1488 |
-| C execution diagnostic service frame | 4704 |
-| User-memory diagnostic BSS | 21456 |
-| Syscall diagnostic BSS | 5952 |
-| Transport diagnostic BSS | 21128 |
-| Integration diagnostic BSS | 13760 |
-| Application admission diagnostic BSS | 17368 |
-
-The user-memory, syscall, transport and integration diagnostic BSS
-sections total 62296 bytes; admission diagnostics add 17368 bytes. These
-exclude read-only tables/strings and inter-object linker alignment. Integration
-vectors additionally occupy 1984 bytes of read-only data. They are fixed
-image storage, not allocator leaks. Compiler frame sizes include spills
-and alignment; they are per-function values, not a measured whole-call-chain
-or interrupt stack high-water mark. IPC staging does not allocate pages.
-
-The ELF has six LOAD segments with RX, RW or R permissions and no writable
-executable segment or remaining relocations. Bootstrap, executable page,
-private pages and stack retain their existing reservations and linker
-assertions. ELF permissions complement the runtime MMU checks; static
-inspection does not establish that hardware has exercised those mappings.
+Actual code/data sizes and physical addresses come from the selected
+kernel ELF, linker symbols and boot memory report. Page padding is
+reservation overhead. Compiler stack reports describe individual frames,
+not complete interrupt or call-chain usage. IPC stages at most 256 request
+and 256 reply bytes without allocating pages.

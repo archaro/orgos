@@ -7,32 +7,6 @@ requires both static slots EMPTY and valid idle mappings, owns only the
 instances it admits, and explicitly resets them on completion or failure.
 It adds no production process, runtime, syscall or endpoint interface.
 
-## Coverage and existing tests
-
-The consolidated command covers the remaining execution properties; it
-does not repeat the comprehensive admission, copy or transport matrices.
-
-| Requirement | Host evidence | Pi acceptance pending |
-| --- | --- | --- |
-| Independent artifact | Build/static audits | Boot embedded image |
-| C calls and accesses | Disassembly/opcodes | Execution command |
-| Admission/ownership | Native fixture | Application tests 0/1 |
-| Copy policy/bounds | Native fixture | `usermem test` |
-| IPC staging/rejection | Native fixture | `ipc test` |
-| C byte checks | Actual C/mock bridge | Execution command |
-| Asymmetric instances | Source inspected | Execution command |
-| Application IPC | Linked C inspected | Execution command |
-| Protection instructions | Opcodes inspected | Execution command |
-| Diagnostic IPC clients | Existing tests | `ipc integration` |
-| Application IRQ | Existing observer | Asynchronous activity |
-| Physical USB-MIDI | Unchanged services | Independent peer |
-| Runtime/loader/services | Outside scope | Outside scope |
-
-Native mocks do not execute AArch64 instructions, deliver exceptions or
-establish MMU protection. Translation probes observe hardware translations
-but do not substitute for actual faulting instructions. All new hardware
-execution results remain pending developer acceptance on the Pi.
-
 ## Private control and observation
 
 The entry still calls `acceptance_run()`, then issues a zero-argument NOP
@@ -72,7 +46,7 @@ and immutable/private page comparisons use trusted diagnostic oracles.
 | 5 | Branch to aligned private writable data |
 | 6 | Branch to aligned immutable constants |
 | 7 | Load from the peer private-data PA through its absent lower alias |
-| 8 | Branch to an existing valid diagnostic legacy yield SVC |
+| 8 | Branch to an existing valid diagnostic diagnostic yield SVC |
 
 Physical/diagnostic targets are supplied only through the test-owned
 private control record. No general physical-address application interface
@@ -100,8 +74,7 @@ The echo sender mask permits both static context IDs; it is unchanged.
 For every successful reply C checks all 16 bytes after resumption, not just
 kernel status. It checks status/result and persistent globals for every
 call, plus a stack guard byte beyond the reply. Overlap expectations use
-original constants, independent of the overwritten request. A native
-corrupted-reply calibration must produce application failure.
+original constants, independent of the overwritten request.
 
 `acceptance_call` is a diagnostic-only AAPCS64 assembly bridge. Seven
 integer C arguments arrive in x0..x6; it moves the operation into x8 and
@@ -151,7 +124,7 @@ Each mode is tested with both faulting IDs and a suspended application peer.
 | Guard load | 0x24 | 0x05, WnR=0 | Load / guard |
 | Data/constant fetch | 0x20 | 0x0f | Fetch target / target |
 | Peer data PA load | 0x24 | 0x07, WnR=0 | Load / peer PA |
-| Legacy SVC | 0x15 | ESR 0x56000040 | Post-SVC / invalid FAR |
+| Diagnostic SVC | 0x15 | ESR 0x56000040 | Post-SVC / invalid FAR |
 
 EC 0x24 is a lower-EL data abort; 0x20 is a lower-EL instruction abort.
 FSC 0x0f is L3 permission, 0x05 L1 translation and 0x07 L3 translation.
@@ -161,7 +134,7 @@ inside the linked image. Low aliases in the diagnostic code block have
 no L3 leaf; aliases outside it have no L2 entry. Expected fault levels
 come from linked layout, not from walking the tables under test. Permission
 cases target aligned mapped addresses. Instruction abort PC is the failed
-fetch target, not the preceding branch. The legacy site is checked against
+fetch target, not the preceding branch. The diagnostic site is checked against
 the unchanged classifier: DIAGNOSTIC would yield, APPLICATION must fault.
 The sealed mapping superset does not isolate executable regions from one
 another; software workload authority remains distinct.
@@ -174,77 +147,13 @@ checks. Faulted instances are never resumed. The peer then consumes its
 NOP and reaches an actual IPC suspension, proving continued progress;
 the faulted owner is explicitly reset/restarted and its template checked.
 
-## Resource and execution limits
+## Resource and command boundaries
 
-The current application has 1152 text-content bytes in one 4096-byte text
-mapping, 16 constant bytes in one 4096-byte mapping, 8 initialised-data
-bytes, 152 BSS bytes, 4096 private writable bytes and a 4096-byte stack.
-The compact payload remains 8200 bytes, with changed executable content.
-
-GCC reports C frames of 32 bytes for `acceptance_run`, 16 for `multiply`
-and 144 for `exercise`. Disassembly confirms the non-inlined multiplication
-call, volatile loads/stores and stack frame. The deepest inspected C path
-is `acceptance_run` plus `exercise`, 176 bytes; multiplication is on a
-separate 48-byte path. Entry, bridge and fault stubs add no stack storage.
-These are inspected call-chain estimates, not measured hardware high-water
-marks or a general guarantee for future application changes.
-
-The verifier reuses the admission diagnostic's 17368 bytes of static
-snapshots. Its service helper uses one automatic 4096-byte data snapshot;
-GCC reports a 4704-byte helper frame. The 720-byte command and 688-byte step
-frames and production
-IPC staging bring the inspected deepest service path to roughly 7 KiB,
-below the permanent 16 KiB stack. USB/MIDI servicing runs after that helper
-returns, using main's existing bounded foreground service pattern. No
-multiple full private-page snapshots are placed on the kernel stack.
-
-Each slice reaches a bounded syscall or contained fault. This cooperative
-workload does not prevent starvation by arbitrary EL0 code. There is no
-scheduler or preemption. IRQ observer results are valid only when actually
-observed, with a PC in actual application text; absence is not failure.
-
-Historical image measurements were 458752 raw bytes and a complete
-physical reservation of
-1560576 bytes. The physical reservation ends at `0x1fd000`, leaving 12288 bytes
-below the
-then-current 2 MiB limit. Those values predate protected-prefix
-expansion and are not current artifact addresses. See the current accounting in
-[higher-half kernel][kernel-bounds].
-
-[kernel-bounds]: higher-half-kernel.md#image-and-diagnostic-resource-bounds
-
-## Build and acceptance
-
-Run from the repository root:
-
-```sh
-make clean
-make -j4 all userspace
-make userspace-check
-make -j4 all userspace
-python3 tests/context_admission_test.py
-python3 tests/user_memory_test.py
-python3 tests/application_execution_test.py
-python3 tests/user_image_test.py
-python3 tests/embedded_image_test.py
-```
-
-The execution script audits linked instructions and diagnostic metadata,
-including negative metadata cases, and runs actual C under a synchronous
-mock bridge. The other fixtures retain their distinct admission, copy,
-IPC, artifact and embedding scopes. The checker rejects generated
-acceptance-header corruption before kernel link. GNU ld's synthesised
-empty text-relocation section is explicitly named and asserted empty;
-the final ELF must still contain no relocations.
-
-Use the [final Pi procedure](higher-half-testing.md#independent-c-execution)
-for hardware evidence. Closure of this static execution environment remains
-subject to successful developer-executed Pi acceptance.
-[Reusable startup](application-startup.md), normal return from main and
-typed wrappers are available separately from this private acceptance
-protocol. A [termination diagnostic](application-termination.md) exercises
-the same EXIT syscall through that protocol. Console services, dynamic
-loading, scheduling, preemption and protected services remain separate work.
+The application uses the fixed text/constants/private-data/stack layout.
+Its C workload runs through bounded foreground entries; a step limit does
+not preempt an application that never traps. USB and MIDI are serviced
+between entries. The [build](testing.md) and [console](console.md) guides
+provide application selection and command usage.
 
 The symbol metadata is published separately as
 `application.acceptance.json`, tied to the validated ELF hash. Only the

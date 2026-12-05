@@ -59,11 +59,11 @@ stack capacity remain unchanged.
 ## Exceptions, copies and IRQ observations
 
 General `svc #0` is available to both workload types through the existing
-owned trap, foreground service claim and dispatcher. Legacy yield/exit
+owned trap, foreground service claim and dispatcher. Diagnostic yield/exit
 classification requires DIAGNOSTIC identity before applying all existing
 syndrome, range and exact-site restrictions. An application cannot acquire
-legacy SVC authority by branching into shared diagnostic instructions;
-an unadmitted legacy SVC follows ordinary owned fault containment.
+diagnostic SVC authority by branching into shared diagnostic instructions;
+an unadmitted diagnostic SVC follows ordinary owned fault containment.
 
 This is software admission policy. Both executable regions remain mapped
 in each root, so identity is not hardware isolation between those regions.
@@ -82,7 +82,7 @@ WB/shareability and the established processor/vector/stack/dispatch state.
 Retrospective verification walks the recorded TTBR0's static root rather
 than consulting a current workload. The immutable image and sealed roots
 outlive reset/reuse; no live workload identity is needed for this mapping
-observation. A diagnostic-region IRQ PC grants no legacy SVC authority.
+observation. A diagnostic-region IRQ PC grants no diagnostic SVC authority.
 
 ## Focused admission diagnostic
 
@@ -112,28 +112,16 @@ The diagnostic first captures a real NOP using raw resume, inspects its
 request and tests a foreground claim, then completes that claim explicitly.
 A fresh application instance separately uses `syscall_resume()` for normal
 production dispatch and completion. Each NOP completes to YIELDED with no
-legacy yield count or application exit; the test explicitly resets it.
+diagnostic yield count or application exit; the test explicitly resets it.
 
-Legacy-site classification tests are synthetic frames carrying an actual
-APPLICATION identity. They are not execution of a cross-region branch.
-Active-transition and immutable-descriptor corruption cases are not injected
-on the Pi. Host tests exercise production C admission/policy/dispatch with
-synthetic MMU/traps, including exhaustion, rejected environments, bad entry
-permissions/PA, corrupted ownership and application-padding rejection.
-
-Expected output is `Application admission context ID: PASS` with zero
-failures, both slots EMPTY and the idle higher-half regime restored. A
-passing target build or host fixture does not establish successful EL0
-execution; that requires running the commands on the Pi.
-
-The application can now run through trusted admission, but there is no
-reusable userspace runtime, scheduler or console service. Normal
-[application termination](application-termination.md) uses the same owner;
-direct restart from EXITED clears completion observations and restores
-the original deterministic frame and private memory.
-The separate [execution diagnostic](application-execution.md) verifies C
-persistence, genuine application IPC and actual protection faults. Kernel
-mechanism code does not inspect application C symbols or calculation results.
+Diagnostic-site classification uses synthetic frames carrying APPLICATION
+identity. The command reports `Application admission context ID: PASS`
+with zero failures, resets its instances and restores idle mappings.
+[Ordinary startup](application-startup.md), [typed calls](application-runtime.md)
+and [termination](application-termination.md) consume the same admission
+contract. The [execution diagnostic](application-execution.md) exercises
+resumed C, application IPC and protection instructions. Kernel mechanism
+code does not inspect application C symbols or calculation results.
 
 ## Generic image diagnostics
 

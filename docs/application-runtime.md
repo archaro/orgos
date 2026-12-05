@@ -82,12 +82,9 @@ for its ordinary RET. It uses no FP/SIMD state or stack storage. Its private
 resume-site symbol supplies acceptance-specific observation metadata, not
 generic image validity or a public runtime interface.
 
-Target assertions establish int32, LP64 pointer/size widths, internal and
-public aggregate sizes of 16 bytes, alignment 8 and field offsets 0/8.
-Instruction checks verify the actual register moves, SVC/RET, C use of x0/x1
-and EXIT sign extension. The [compiler trap facility][gcc-trap] is verified
-against linked instructions; its target encoding is not inferred from a
-host-native trap.
+The private runtime header asserts the int32/LP64 model, register-width
+types and internal aggregate layout. The [compiler trap facility][gcc-trap]
+implements defensive termination failure.
 
 [aapcs]: https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst
 [gcc-trap]: https://gcc.gnu.org/onlinedocs/gcc/Other-Builtins.html
@@ -95,10 +92,8 @@ host-native trap.
 ## Build, ownership and namespace
 
 The runtime sources are independently implemented MIT-licensed OrgOS code,
-using the existing MIT acceptance bridge as the model and documented ABI
-and compiler contracts. No third-party wrapper, compiler-header source or
-support archive is incorporated. New wrapper fixtures are independently
-written MIT source as well.
+using documented ABI and compiler contracts. No third-party wrapper, compiler-header source or
+support archive is incorporated.
 
 The acceptance configuration explicitly lists `common/memory.c`,
 `userspace/runtime/syscall.S`, `syscall.c` and `ipc.c` in
@@ -148,39 +143,3 @@ trusted backing oracle; controlled-copy policy for EXITED is unchanged.
 This mode also exercises common memset/memcpy/memcmp as part of ordinary
 buffer preparation and checking. It is not comprehensive memory-library
 acceptance. USB/MIDI foreground services run between bounded syscall slices.
-
-## Verification and limits of evidence
-
-```sh
-python3 tests/runtime_test.py
-```
-
-Native fixtures compile the production wrappers against a substitute raw
-bridge, checking 151 encoded calls, full-width values, zero IDs, empty
-canonicalisation, signed boundaries and nonvolatile reply publication.
-An isolated returning-bridge child reaches the production nonreturning trap.
-The real acceptance C mode is also executed with a substitute bridge for both
-IDs, including wrong-ID and corrupt-reply calibration. These are native C
-results, not AArch64 exception-transition evidence.
-
-Target checks inspect the independently linked ELF and exact bridge
-instructions, public/internal layouts, wrapper call destinations, defensive
-BRK, permissions, absence of dynamic/unresolved helpers and FP/SIMD use.
-Disposable builds verify runtime-header dependencies and private-header
-rejection. Existing raw syscall, IPC, application execution/termination,
-controlled-memory and image-selection tests remain distinct coverage.
-
-Physical wrapper execution requires the normal firmware's
-[Pi acceptance procedure][runtime-pi]. It does not require a second
-application installation or repeated physical-capacity fixtures. Compiler
-per-function stack reports do not establish measured complete call-chain
-high-water marks. Ordinary main() startup has its own focused
-[acceptance](application-startup.md), separate from this wrapper mode.
-
-[runtime-pi]: higher-half-testing.md#reusable-wrapper-acceptance
-
-The ordinary runtime_test application exercises all supported calls and
-memory functions together, with independent private state, negative main
-return and explicit zero exit. Its [integrated acceptance matrix](
-runtime-acceptance.md) separates linked/native checks, prior developer
-hardware evidence and the expanded Pi procedure.

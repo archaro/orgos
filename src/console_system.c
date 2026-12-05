@@ -56,7 +56,7 @@ void cmd_memory(const char *args) {
         console_puts("Unknown\n");
       }
     } else {
-      console_puts("  Legacy revision encoding\n");
+      console_puts("  Unrecognised revision encoding\n");
     }
   } else {
     console_puts("  Board revision query failed.\n");

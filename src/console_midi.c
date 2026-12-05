@@ -155,7 +155,7 @@ static void cmd_midi_input(const char *args) {
         info.queue_depth, MIDI_INPUT_QUEUE_CAPACITY * info.cables);
     console_printf("  Queue peak  : %u\n", info.queue_peak);
     console_printf("  Pending end : %u aborts\n", info.pending_aborts);
-    console_printf("  FIFO losses : %llu\n", (unsigned long long)info.stalls);
+    console_printf("  FIFO losses : %llu\n", (unsigned long long)info.fifo_losses);
     for (unsigned int cable = 0U; cable < info.cables; cable++) {
       const midi_input_cable_info_t *c = &info.cable[cable];
       console_printf("  Cable %u: queue %u / %u, lost %s, "

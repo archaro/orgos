@@ -163,7 +163,7 @@ selected buffer; also require completed lifecycle and equivalent-state
 resource accounting before another session. A replacement generation may
 supersede the old lifecycle record. See the [compact Pi check][pi-check].
 
-[pi-check]: testing.md#integrated-pi-check
+[pi-check]: midi-testing.md#bidirectional-traffic-check
 
 ## PCIe and MSI
 
@@ -302,8 +302,7 @@ midi port generate [status | stop | reset]
 `output` batching/completion/loss accounting, and `port` the logical
 capability visible to an application. They answer different ownership
 and loss questions. `write` accepts one short message locally; it is not
-external delivery confirmation. The C API has spelling aliases; the
-console uses `write` consistently with SysEx writes.
+external delivery confirmation. The API and console use `write` for short messages and SysEx payloads.
 
 Bare `midi auto`, `usb auto` and `el0ctx` are status defaults. Explicit
 status spellings also support interactive inspection.

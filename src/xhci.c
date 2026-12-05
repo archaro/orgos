@@ -4408,8 +4408,7 @@ xhci_address_result_t xhci_address_downstream(
   if (device->context_size != 32U && device->context_size != 64U)
     return XHCI_ADDRESS_NOT_READY;
 
-  // The contexts were prepared in the previous sprint.
-  // Check their essential topology fields before use.
+  // Check the prepared contexts' essential topology fields before use.
   uint32_t size = device->context_size;
   uint8_t *input = device->input.virtual;
   uint32_t *control = (uint32_t *)input;

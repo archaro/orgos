@@ -45,14 +45,14 @@ of the existing context owner completes the claim:
 | --- | --- | --- |
 | Returning call/rejected EXIT | SYSCALL to YIELDED | Only x0/x1 change |
 | Successful EXIT | SYSCALL to EXITED | Entire frame retained |
-| Approved legacy exit | RUNNING to EXITED | Existing legacy frame |
+| Approved diagnostic exit | RUNNING to EXITED | Existing diagnostic frame |
 | Owned synchronous fault | RUNNING to FAULTED | Raw fault retained |
 
 `el0_context_syscall_exit(id, status)` requires the current claim, SYSCALL
 state, original admitted environment and APPLICATION identity. It records
 `EL0_COMPLETION_APPLICATION_EXIT` and `int32_t exit_status`, transitions
 straight to EXITED and clears the claim exactly once. It preserves image,
-backing association, instance, saved frame, legacy result and yields.
+backing association, instance, saved frame, diagnostic result and yields.
 No peer state or memory changes. No automatic reset or resumption occurs.
 
 Wrong IDs, absent/wrong/duplicate claims, ineligible workloads and other
@@ -64,9 +64,9 @@ ineligible entry/service request. They do not re-enter after service.
 
 The copied context snapshot exposes completion reason and signed status.
 Only APPLICATION_EXIT makes exit_status meaningful. The existing result
-field remains the legacy diagnostic value. Context status displays signed
+field remains the diagnostic diagnostic value. Context status displays signed
 application exit status only with the application completion reason;
-legacy results and owned faults retain their distinct reporting.
+diagnostic results and owned faults retain their distinct reporting.
 
 ## Retention and reuse
 
@@ -86,9 +86,9 @@ Direct start from EXITED assigns a fresh nonzero instance, clears old
 completion observations, scrubs both private pages, restores initialized
 data and publishes the deterministic READY frame. Reset clears retained
 observations without an immediate-scrub promise. FAULTED still requires
-explicit reset before restart. Legacy SVC admission is unchanged.
+explicit reset before restart. Diagnostic SVC admission is unchanged.
 
-## Diagnostics and evidence
+## On-device diagnostic
 
 Run `el0ctx application termination` with both slots EMPTY and idle
 mappings. The command uses the existing acceptance control protocol,
@@ -105,33 +105,10 @@ frames, signed statuses, released claims, blocked resumption and copies,
 rejected-start preservation, serial backing reuse, direct restart and
 memory initialization. Diagnostic-page callers execute EXIT with invalid
 arguments and must receive EACCES before becoming a distinct contained
-BRK fault on deliberate resumption. Legacy calculation exits retain result
-42 and the legacy completion reason. Only test-owned instances are reset.
+BRK fault on deliberate resumption. Diagnostic calculation exits retain result
+42 and the diagnostic completion reason. Only test-owned instances are reset.
 
 Expected final marker: `Application termination test: PASS`, zero failures,
 both slots EMPTY and idle higher-half mappings intact. Per-status lines
 identify each context and signed status. USB/MIDI foreground service runs
 between application steps. A nontrapping application can still starve it.
-
-Host checks, from the repository root:
-
-```sh
-python3 -B tests/application_exit_test.py
-python3 -B tests/context_admission_test.py
-python3 -B tests/user_memory_test.py
-python3 -B tests/application_execution_test.py
-python3 -B tests/user_image_test.py
-python3 -B tests/embedded_image_test.py
-```
-
-The exit fixture exercises production dispatch/context code with simulated
-MMU and traps under undefined-behaviour sanitization. It covers signed
-boundaries and a deterministic domain sample, invalid high bits, every
-unused argument, admission precedence, wrong/absent/peer/duplicate claims,
-completion ordering, frame/peer retention, restart and the admitted
-completion-failure panic path. It does not exhaust all 2^32 statuses.
-The C workload fixture calibrates unexpected-return detection. Linked
-instruction checks establish bridge/SVC and diagnostic marker presence.
-None establishes actual AArch64 execution or physical protection.
-Use the [Pi procedure](higher-half-testing.md#normal-application-termination)
-for target acceptance. Hardware results remain pending developer execution.

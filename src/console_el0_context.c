@@ -89,8 +89,8 @@ static void show_context(unsigned int id) {
   if (execution->completion_reason == EL0_COMPLETION_APPLICATION_EXIT) {
     console_printf("  Application exit   : %d\n", (int)execution->exit_status);
   } else {
-    if (execution->completion_reason == EL0_COMPLETION_LEGACY_DIAGNOSTIC)
-      console_puts("  Completion         : legacy diagnostic exit\n");
+    if (execution->completion_reason == EL0_COMPLETION_DIAGNOSTIC)
+      console_puts("  Completion         : diagnostic exit\n");
     console_printf(execution->state == EL0_CONTEXT_FAULTED ?
         "  Last yield result  : %llu\n" : "  Last return value  : %llu\n",
         (unsigned long long)execution->result);

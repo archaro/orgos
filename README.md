@@ -43,8 +43,7 @@ into the EL1 kernel uses that interface and foreground integration in
 - [Freestanding types and memory support](docs/freestanding-support.md)
 - [Application-facing runtime interfaces](docs/application-runtime.md)
 - [Ordinary C application startup](docs/application-startup.md)
-- [Minimal runtime acceptance and evidence](docs/runtime-acceptance.md)
-- [Kernel diagnostics and Pi procedure](docs/higher-half-testing.md)
+- [Raspberry Pi diagnostics](docs/higher-half-testing.md)
 - [Application MIDI API and GNU17 examples](docs/midi-api.md)
 - [MIDI architecture and ownership](docs/midi-architecture.md)
 - [MIDI diagnostics and physical tests](docs/midi-testing.md)
@@ -62,13 +61,11 @@ when needed. The build compiles `src/*.c` and `src/*.S`, links
 `obj/acceptance/kernel8.elf` using `link.ld`, and produces
 `obj/acceptance/kernel8.img`. It then compares and atomically publishes the
 selected bytes to `kernel8.img`. `make APP=acceptance` selects the same
-application explicitly; acceptance is the only permanent supported name.
-Boot reporting identifies it as `Embedded application: acceptance`.
+application explicitly; runtime_test selects the ordinary C runtime
+workload. Boot reporting identifies the selected application.
 The kernel uses a static large code model, with no PIC/PIE or runtime
 relocation. Compiler warnings, exception-frame layout assertions and
-linker bounds remain enabled. Focused native and disposable-build fixtures
-live in `tests/`; they do not establish physical behaviour. See the
-[build guide](docs/testing.md).
+linker bounds remain enabled. See the [build guide](docs/testing.md).
 
 See the [Pi validation procedure](docs/higher-half-testing.md) for
 hardware checks and expected diagnostic outcomes.

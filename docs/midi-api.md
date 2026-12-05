@@ -334,11 +334,9 @@ OUT with an active SysEx session; cancel the pinned claim first.
 ```c
 midi_status_t midi_port_write(const midi_port_handle_t *handle,
     const midi_short_message_t *message);
-midi_status_t midi_port_send_short(const midi_port_handle_t *handle,
-    const midi_short_message_t *message);
 ```
 
-`send_short` has identical behaviour. Both pointers are
+Both pointers are
 required and only OUT handles may send. `OK` accepts the whole message;
 `QUEUE_FULL` accepts none of it. Retry the same message after service progress.
 A shared output SysEx claim blocks short output on **all cables of that device**

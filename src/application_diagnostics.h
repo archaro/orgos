@@ -9,9 +9,10 @@
 #error "Invalid application diagnostic contract"
 #endif
 
-// Undefined means unavailable in native fixtures without a selected build.
-#if defined(APPLICATION_STARTUP_DIAGNOSTICS) && \
-    APPLICATION_STARTUP_DIAGNOSTICS != 0 && \
+#ifndef APPLICATION_STARTUP_DIAGNOSTICS
+#error "Select the startup diagnostic contract explicitly"
+#endif
+#if APPLICATION_STARTUP_DIAGNOSTICS != 0 && \
     APPLICATION_STARTUP_DIAGNOSTICS != 1
 #error "Invalid startup diagnostic contract"
 #endif

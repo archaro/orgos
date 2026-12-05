@@ -114,7 +114,7 @@ static void input_overflow(midi_input_record_t *input, unsigned int cable) {
   info->overflow_packets++;
   info->dropped_packets++;
   info->data_lost = true;
-  input->info.stalls++;
+  input->info.fifo_losses++;
   // Cancel the committed parser, never the rejected packet's proposed state.
   input_cancel_cable(input, cable);
 }

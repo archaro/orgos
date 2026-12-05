@@ -28,7 +28,7 @@ input and SD configuration loading remain planned.
 - [Kernel loading, linking, bootstrap and normal
 execution](higher-half-kernel.md)
 - [Address spaces, physical memory, MMIO and DMA](address-spaces.md)
-- [Protected image capacity and cross-boundary acceptance](protected-image.md)
+- [Protected physical image capacity](protected-image.md)
 - [Exception frames, dispatch, IRQs and return](exceptions.md)
 - [Serial EL0 execution and isolation diagnostic](el0-testing.md)
 - [Two cooperative EL0 contexts and private stacks](el0-contexts.md)
@@ -38,10 +38,9 @@ execution](higher-half-kernel.md)
 - [EL0 IPC client integration and isolation](ipc-integration.md)
 - [Independent userspace application images](userspace-images.md)
 - [Ordinary C application startup](application-startup.md)
-- [Minimal runtime acceptance and evidence](runtime-acceptance.md)
 - [Application-facing runtime interfaces](application-runtime.md)
 - [Trusted image-aware context admission](application-admission.md)
-- [Normal application termination and retained evidence](application-termination.md)
+- [Normal application termination](application-termination.md)
 - [Application MIDI API and examples](midi-api.md)
 - [USB-MIDI architecture, lifecycle and ownership](midi-architecture.md)
 
@@ -61,11 +60,11 @@ compilation/linkage. The image is statically linked, with no PIC/PIE or
 runtime relocation. `make userspace` separately builds a checked application
 image; the normal kernel build embeds it and seals its mappings without
 automatically starting it. A focused diagnostic tests trusted admission
-and NOP suspension. Focused host tests check these contracts;
-on-device diagnostics remain available.
+and NOP suspension. On-device diagnostics exercise the current execution,
+IPC, memory and lifecycle interfaces.
 
 - [Build and validation](testing.md)
-- [Kernel diagnostics and Pi procedure](higher-half-testing.md)
+- [Raspberry Pi diagnostics](higher-half-testing.md)
 - [MIDI receive verifier and physical procedure](midi-testing.md)
 
 The validation guides describe commands and expected outcomes. A

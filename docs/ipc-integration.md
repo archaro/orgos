@@ -117,15 +117,8 @@ assertions cover record fields, vector sizes and nonoverlapping extents.
 SP remains at the page base; this leaf assembly workload makes no calls
 or additional stack allocations. Only IPC request/reply extents overlap
 deliberately. Whole-page C oracles use static storage, not the EL1 stack.
-The largest integration C frame is 1360 bytes in the Cortex-A72 target
-build; the permanent EL1 stack is 16384 bytes.
-
-The client payload occupies 804 bytes. The complete occupied EL0 input
-extent is 1976 bytes, with 2120 bytes free in the 4096-byte page. The padded
-output section alone does not measure occupied code. See
-[image resource bounds][resources].
-
-[resources]: higher-half-kernel.md#image-and-diagnostic-resource-bounds
+All workload storage fits the fixed diagnostic code/private pages and the
+16 KiB kernel stack. Compiler stack reports describe individual frames.
 
 Normal clients take exactly 32 foreground entries. Fault variants take
 three entries before containment; calibration takes two. The complete
@@ -154,8 +147,6 @@ SP, NZCV, status, length, arena-byte or vector failures, respectively.
 The harness case names the entry being attempted; the client record names
 the call being verified, which can be the preceding call.
 
-Source/build checks cannot establish actual EL0 verification. The command
-must execute on the physical Pi for that evidence. RUNNING/active-state
-guards and fatal kernel-invariant paths remain source-inspected; no such
-conditions are injected. Physical USB-MIDI delivery is a separate check.
-See [exact Pi acceptance commands](higher-half-testing.md#el0-ipc-integration).
+The command uses actual EL0 transitions. Its result describes the bounded
+IPC client workload; physical USB-MIDI operation is independent. See the
+[console guide](console.md) for use alongside other diagnostics.

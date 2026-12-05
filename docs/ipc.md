@@ -172,7 +172,7 @@ unclaimed calls, wrong claims, completed calls and reset/reuse. RUNNING,
 active-transition and impossible post-validation copy failures are
 source-inspected only, with no exception-handler test hook. Build results,
 target synthetic results and physical USB-MIDI delivery remain separate.
-See [exact Pi commands](higher-half-testing.md#ipc-transport).
+See [exact Pi commands](higher-half-testing.md#acceptance-application).
 
 ## Application buffer transport cases
 

@@ -2056,7 +2056,7 @@ bool usb_enum_port_inspect(uint8_t port, usb_enum_port_info_t *info) {
       return true;
     }
 
-    // A retained historical record is acceptable
+    // A retained device record is acceptable
     // only after detachment and rearm.
     if (matching.state != USB_DEVICE_DETACHED || matching.slot_id != 0U) {
       info->result = USB_ENUM_PORT_DEVICE_OWNED;

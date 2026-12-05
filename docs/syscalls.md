@@ -59,7 +59,7 @@ The handler restores idle TTBR0, installs only the trusted EL1 return
 frame and expires both transient transition pointers before returning.
 No operation handler runs in the exception handler.
 
-Unsupported SVC immediates remain contained owned faults. Legacy 0x40 and
+Unsupported SVC immediates remain contained owned faults. Diagnostic 0x40 and
 0x41 additionally require DIAGNOSTIC workload identity and retain their
 diagnostic syndrome/program-range restrictions. Branching into a diagnostic
 site cannot grant an APPLICATION instance this authority. Only
@@ -110,9 +110,8 @@ reject sealed spaces. Returning completion and EXIT both require another
 full audit before changing saved results or lifecycle state. Failure retains
 the request/claim and the production dispatcher takes its invariant-failure
 path. No result is cached across claims, EL0 entries or root changes.
-A nonempty echo service therefore performs two full readiness audits rather
-than seven. Root-switch audits and explicit kmap audits remain unchanged;
-this does not establish a measured Pi latency improvement.
+A nonempty echo service performs two full readiness audits. Root-switch
+audits and explicit kmap audits are separate from these service checks.
 
 An unclaimed pending call may be explicitly reset; reset discards both
 the saved frame and pending state. EMPTY, READY, EXITED and FAULTED cannot
@@ -134,7 +133,7 @@ EXIT first rejects non-APPLICATION identity with EACCES, then invalid
 status encoding or nonzero unused arguments with EINVAL. Rejections use
 ordinary returning completion. Successful EXIT preserves the captured
 frame and completes directly to EXITED through the context owner. Signed
-application status is separate from syscall status and legacy result.
+application status is separate from syscall status and diagnostic result.
 See [the complete termination contract](application-termination.md).
 
 The dispatcher represents returning and terminating outcomes explicitly;
@@ -176,19 +175,15 @@ Unsupported immediates 0x42, 0x40/0x41 at unapproved sites and an unexpected
 BRK are contained; the peer remains usable. Each independent fault case
 uses the production ownership path rather than synthetic exception input.
 
-RUNNING/active-transition rejection and unowned/EL1/SError fatal paths are
-source-inspected, not dynamically provoked or reported as dynamic PASS.
-There is no permanent exception-handler test hook. A clean image build
-proves compilation/linkage; the diagnostic must run on the Pi to establish
-synthetic target results. Physical USB-MIDI compatibility requires its own
-independent delivery checks. See the
-[exact Pi procedure](higher-half-testing.md#el0-system-calls).
+RUNNING/active-transition calls are rejected. Unowned exceptions, EL1
+faults and SError use the fatal path. The [console guide](console.md)
+describes command setup and expected cleanup.
 
 ## Application lifecycle constraints
 
 The general ABI provides NOP, GET_CONTEXT_ID, IPC_CALL and APPLICATION-only
-EXIT. Fixed diagnostic workloads retain their restricted legacy exit
-sites. An application cannot treat an arbitrary legacy exit SVC as a
+EXIT. Fixed diagnostic workloads retain their restricted diagnostic exit
+sites. An application cannot treat an arbitrary diagnostic exit SVC as a
 termination service. The [application-facing C interfaces](
 application-runtime.md) wrap this ABI without changing it.
 [Reusable startup](application-startup.md) calls ordinary main() and passes

@@ -205,7 +205,7 @@ this build.
 Both contexts share the mapped text and constants extents from the generated
 descriptor. Their complete private data pages remain distinct RW/XN backing.
 
-Static backing is a bounded H2.9 choice. Both user roots use the same
+Backing is statically reserved. Both user roots use the same
 immutable payload text/constants pages, one distinct private data/BSS page
 per context and the existing separate stack pages. The five-page table
 layout is unchanged: application leaves use the stack window's existing L3.
@@ -234,7 +234,7 @@ Every successful existing context start scrubs its own stack and application
 data page after admission checks. The separate serial `el0` path likewise
 scrubs context 0's data before entering its root, and refuses to borrow an
 owned context 0. Neither path clears the peer. Rejected starts preserve
-retained evidence; reset alone need not clear backing.
+retained state; reset alone need not clear backing.
 
 Every successful context start scrubs **all privately backed user-accessible
 memory, irrespective of workload type**. Application admission additionally
@@ -265,7 +265,7 @@ cold boot the pre-test backing report should show zero for both pages;
 nonzero retained bytes after a later reset are permitted. These checks do
 not execute the independent application or demonstrate instruction-fetch
 permissions. See the [Pi
-procedure](higher-half-testing.md#embedded-application-mappings).
+procedure](higher-half-testing.md#acceptance-application).
 
 The assembly entry is diagnostic only. After the C function returns, it
 issues the existing NOP `svc #0` with zero arguments. The admission diagnostic
@@ -281,7 +281,7 @@ The extended diagnostic mode resumes C across actual IPC_CALLs, consumes
 replies and executes explicit protection negatives. Its separate derived
 symbol metadata and completion convention are documented in
 [execution acceptance](application-execution.md). The zero-mode entry
-remains compatible with the default NOP diagnostics.
+uses the default NOP diagnostic path.
 
 ## Diagnostic availability
 
@@ -300,14 +300,7 @@ Without that contract, execution/termination commands report UNAVAILABLE;
 admission, user-memory and IPC aggregates label their generic coverage and
 explicitly report unavailable workload cases. Diagnostic IPC integration
 remains independently available. See the [focused validation
-procedure](higher-half-testing.md#generic-image-validation-regression).
-
-`tests/generic_image_test.py` checks all eight logical constants/data/BSS
-combinations in temporary trees, including a minimal own-entry image with
-all three empty. It checks generic kernel linkage, generated descriptors,
-real section/LOAD shapes, malformed inputs and diagnostic publication.
-Native checks use the production descriptor validator, admission and copies
-with simulated backing/root operations; they execute no AArch64 workload.
+procedure](higher-half-testing.md#kernel-and-mappings).
 
 | Property | Generic requirement | Acceptance contract |
 | --- | --- | --- |
@@ -425,19 +418,11 @@ missing or invalid artifacts. Ordinary builds regenerate missing required
 metadata, embedding sources, identity headers and objects. Configuration
 observations are compared before replacement so unchanged files do not
 force recompilation. `make clean` removes all application build trees,
-obsolete flat `obj/` outputs and top-level firmware; source trees remain.
+top-level firmware; source trees remain.
 
 Boot memory reporting prints `Embedded application: acceptance` from trusted
 build configuration. It does not interpret application data or expand the
 generic execution descriptor. Confirm this field after installing firmware.
-
-`tests/application_selection_test.py` adds a second own-entry generic
-application only within a disposable source tree. It exercises malformed
-selections, cached switching, private/shared dependencies, failure retention,
-missing products, concurrent profile builds and atomic replacement failure.
-It creates no permanent application or extra Pi installation requirement.
-The existing generic-image test independently retains the complete eight-case
-empty-region matrix through the selected build paths.
 
 [support-interface]: freestanding-support.md
 

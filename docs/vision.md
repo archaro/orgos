@@ -384,22 +384,6 @@ exercised.
 
 The resulting authority should be appropriately constrained by both.
 
-This reflects an interest in ICL VME's hierarchical access-layer approach, not
-a requirement to reproduce its historical implementation.
-
-### Broader architectural influences
-
-The developer's experience includes OpenVMS, ICL VME and Acorn RISC OS,
-together with an appreciation of Plan 9's design philosophy.
-
-These influences concern interface coherence, system organization,
-transparency and clarity.
-
-They should not be interpreted as instructions to copy historical kernel
-architectures or programming practices.
-
-Use modern designs where they are better supported by evidence.
-
 ## 7. Existing engineering debt and deferred investigations
 
 Some technical questions remain intentionally unresolved.

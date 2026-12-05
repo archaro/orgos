@@ -39,7 +39,7 @@ el0_context_trap_t el0_context_classify_svc(el0_workload_t workload,
   if (workload != EL0_WORKLOAD_DIAGNOSTIC || !frame)
     return EL0_CONTEXT_TRAP_FAULT;
   // Finite additional workloads terminate only at these exact sites.
-  // Other legacy SVC sites remain faults; general svc #0 is mechanism.
+  // Other diagnostic SVC sites remain faults; general svc #0 is mechanism.
   if ((frame->elr == (uintptr_t)syscall_diag_exit_resume ||
        frame->elr == (uintptr_t)ipc_client_exit_resume) &&
       frame->esr == ((0x15ULL << 26) | (1ULL << 25) |

@@ -40,7 +40,7 @@ typedef struct {
   uint64_t sysex_bytes;
   uint64_t sysex_ends;
   uint64_t sysex_aborts;
-  uint64_t stalls; // Legacy aggregate: cable FIFO loss episodes.
+  uint64_t fifo_losses; // Aggregate cable FIFO loss episodes.
 
   unsigned int queue_depth;
   unsigned int queue_peak;

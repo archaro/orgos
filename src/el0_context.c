@@ -302,7 +302,7 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
       ctx->info.yields++;
     ctx->info.result = frame->x[0];
     if (exit)
-      ctx->info.completion_reason = EL0_COMPLETION_LEGACY_DIAGNOSTIC;
+      ctx->info.completion_reason = EL0_COMPLETION_DIAGNOSTIC;
   } else {
     // Ownership is established by RUNNING + live kernel continuation +
     // vector 8 + saved EL0t, not by the user PC, SP, or an expected site.

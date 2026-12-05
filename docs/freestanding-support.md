@@ -13,14 +13,11 @@ facilities remain unimplemented.
 The five headers are independently implemented OrgOS source under the
 project's MIT licence (`LICENSES/MIT.txt`). No GCC, glibc, Linux, LLVM,
 musl or other library header implementation is copied, adapted or staged.
-The common memory bodies are the existing MIT-licensed OrgOS implementation,
-relocated from `src/string.c` without changing their statements. New ABI,
-header, dependency and memory fixtures are independently written MIT source.
+The common memory bodies are independently implemented MIT-licensed OrgOS
+source compiled separately for the kernel and application.
 
 The supported contract is GCC GNU17 on little-endian AArch64 LP64, compiled
-for Cortex-A72 with general registers only and strict alignment. The tests
-currently establish GCC 15.2.0 behaviour. Compiler/ABI changes require the
-same target checks; these headers do not promise every compiler or target.
+for Cortex-A72 with general registers only and strict alignment. These headers target that compiler/ABI contract.
 
 The definitions use GCC's documented [predefined type and limit
 macros and integer constant constructors][gcc-types],
@@ -60,10 +57,7 @@ long long, and 64-bit pointers.
 
 `max_align_t` is an independently chosen aggregate with a byte array aligned
 to `__BIGGEST_ALIGNMENT__`. Its size and alignment are both 16 bytes on this
-target. No particular library's representation is reproduced. Target
-assertions establish coverage of ordinary scalar types, long double,
-complex long double and GNU `__int128`; the type contains no FP value and
-requires no executable FP instructions. `offsetof` uses the builtin for
+target. No particular library's representation is reproduced. The type contains no FP value and requires no executable FP instructions. `offsetof` uses the builtin for
 padded, nested and array-member designators. `NULL` is a C void-pointer
 null constant. There is no C++ or C23 compatibility layer.
 
@@ -82,7 +76,7 @@ The wchar, wint and signal-atomic limits do not introduce `wint_t`,
 `sig_atomic_t`, wide-character functions or signal handling. Those typedefs
 belong to interfaces not supplied here. `MB_LEN_MAX` is deliberately absent
 because OrgOS establishes no locale or multibyte encoding contract.
-`string.h` advertises no unimplemented string functions. These verified
+`string.h` advertises no unimplemented string functions. These
 subsets do not establish full standard-header or ISO C library conformance.
 
 ## Memory contracts and compilation
@@ -97,7 +91,7 @@ addresses and round-trippable pointer-sized integers.
 `memcmp` reads unsigned bytes, returns zero for equality, and otherwise
 subtracts the first differing byte pair as int. Only the sign of a nonzero
 result is a general C-library guarantee. All four routines preserve bytes
-outside their requested extents. Zero-length tests use valid arguments,
+outside their requested extents. Zero-length calls require valid arguments,
 including valid one-past markers; no general null/invalid-pointer extension
 is promised.
 
@@ -113,14 +107,11 @@ obj/<application>/userspace/common/memory.o
 
 The acceptance configuration explicitly includes `common/memory.c` in its
 support source list. There is no shared linked kernel object, library search
-path, runtime archive or automatic libgcc linkage. Existing acceptance
-source and protocol remain unchanged; the linked memory functions occupy
-previous executable-page padding in the compact application payload.
+path, runtime archive or automatic libgcc linkage.
 
 Both memory compilations alone add
 `-fno-tree-loop-distribute-patterns`. GCC documents that the [loop-pattern
-pass][gcc-patterns] can generate library calls. Current object inspection
-shows no recursive call or helper reference; the scoped guard avoids
+pass][gcc-patterns] can generate library calls. The scoped guard prevents loop-to-library substitution rather than
 relying on `-fno-builtin` as a complete prohibition of generated calls.
 Other objects retain their optimization settings. Both common objects keep
 existing freestanding, general-register-only and strict-alignment flags.
@@ -143,37 +134,3 @@ and memory sources. Kernel-private and other external dependencies reject.
 Input objects must belong to the selected userspace output tree. Existing
 ELF, section, relocation, namespace and artifact-publication checks remain.
 Missing public headers cannot silently fall back to system headers.
-
-## Automated evidence and remaining execution evidence
-
-```sh
-python3 tests/freestanding_test.py
-python3 tests/memory_test.py
-```
-
-The first test compiles `tests/freestanding_abi.c` with the target compiler,
-checks every header independently, repeated/rotated/reversed include orders,
-dependency closure, missing-header failures and signed-char behaviour. Its
-disposable selected application includes all headers and calls all four
-routines through production build/link rules. ELF/disassembly checks verify
-local definitions/call targets, RX/R/RW permissions, no dynamic dependencies
-or retained relocations, and no FP/SIMD or memory-object helper calls.
-Header and common-source edits verify actual consumer rebuilds and isolation.
-
-The native test compiles the exact common source with renamed `orgos_`
-symbols so compiler builtins and host libc cannot substitute the tested
-entry points. It checks deterministic bytes, guards, overlap, unsigned
-comparisons, unaligned ranges and return identities under AddressSanitizer
-and UndefinedBehaviorSanitizer. Leak checking is disabled for the ptraced
-runner; the fixture allocates no dynamic storage.
-
-Memory function target stack reports are zero bytes; the support fixture's
-caller reports 32 bytes. These are per-function compiler estimates, not
-measured call-chain or interrupt stack consumption. Capacities and user
-table counts are unchanged. Static linkage and native semantics do not
-establish actual AArch64 userspace memory-routine execution. The separate
-wrapper acceptance mode exercises memset/memcpy/memcmp during target reply
-verification; it does not replace complete memory-library acceptance. Use only the normal firmware for
-the [focused kernel-memory Pi regression][pi-check].
-
-[pi-check]: higher-half-testing.md#freestanding-memory-support-regression

@@ -593,11 +593,6 @@ midi_status_t midi_port_write(const midi_port_handle_t *handle,
       MIDI_STATUS_OK : output_rejected(generation);
 }
 
-midi_status_t midi_port_send_short(const midi_port_handle_t *handle,
-    const midi_short_message_t *message) {
-  return midi_port_write(handle, message);
-}
-
 midi_status_t midi_port_read(const midi_port_handle_t *handle,
     midi_port_event_t *event) {
   if (!event)

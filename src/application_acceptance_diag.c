@@ -230,7 +230,7 @@ static bool execution_fault(unsigned int id, unsigned long mode) {
   bool store = mode == ACCEPTANCE_STORE_TEXT ||
       mode == ACCEPTANCE_STORE_CONSTANT;
   vaddr_t pc = fetch ? target : store ? APP_ACCEPTANCE_STORE :
-      mode == ACCEPTANCE_LEGACY ? target + 4 : APP_ACCEPTANCE_LOAD;
+      mode == ACCEPTANCE_DIAGNOSTIC_SVC ? target + 4 : APP_ACCEPTANCE_LOAD;
   app_diag_check(ok && got && info.state == EL0_CONTEXT_FAULTED &&
         info.workload == EL0_WORKLOAD_APPLICATION &&
             info.instance == instance &&
@@ -253,7 +253,7 @@ static bool execution_fault(unsigned int id, unsigned long mode) {
         (unsigned long long)fault.frame.esr,
             (unsigned long long)fault.frame.far,
         (unsigned long long)target);
-  if (got && mode == ACCEPTANCE_LEGACY) {
+  if (got && mode == ACCEPTANCE_DIAGNOSTIC_SVC) {
     app_diag_check(fault.frame.esr == 0x56000040 && !fault.far_valid &&
           el0_context_classify_svc(EL0_WORKLOAD_DIAGNOSTIC, &fault.frame) ==
               EL0_CONTEXT_TRAP_YIELD &&
@@ -332,7 +332,7 @@ void application_execution_test(void) {
   execution_phase("successful reset/restart/template restoration", previous);
   const char *names[] = {"text store", "constant store", "stack guard",
       "private data XN", "constant XN", "peer data alias", "workload policy"};
-  for (unsigned int mode = ACCEPTANCE_STORE_TEXT; mode <= ACCEPTANCE_LEGACY;
+  for (unsigned int mode = ACCEPTANCE_STORE_TEXT; mode <= ACCEPTANCE_DIAGNOSTIC_SVC;
        mode++) {
     previous = app_diag.failures;
     for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
@@ -523,13 +523,13 @@ void application_termination_test(void) {
     if (!app_diag_remember(id, el0_context_diag_start(id,
         EL0_CONTEXT_DIAG_NORMAL)))
       goto cleanup;
-    bool legacy = true;
-    for (unsigned int n = 0; n < EL0_CONTEXT_SLICES && legacy; n++)
-      legacy = el0_context_diag_resume(id);
-    app_diag_check(legacy && el0_context_get_info(id, &info) &&
+    bool diagnostic = true;
+    for (unsigned int n = 0; n < EL0_CONTEXT_SLICES && diagnostic; n++)
+      diagnostic = el0_context_diag_resume(id);
+    app_diag_check(diagnostic && el0_context_get_info(id, &info) &&
           info.state == EL0_CONTEXT_EXITED && info.result == 42 &&
-          info.completion_reason == EL0_COMPLETION_LEGACY_DIAGNOSTIC, id,
-          "legacy diagnostic exit remains distinct");
+          info.completion_reason == EL0_COMPLETION_DIAGNOSTIC, id,
+          "diagnostic exit remains distinct");
     if (!app_diag_reset(id))
       goto cleanup;
   }

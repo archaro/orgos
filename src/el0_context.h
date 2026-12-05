@@ -23,7 +23,7 @@ typedef enum {
 
 typedef enum {
   EL0_COMPLETION_NONE,
-  EL0_COMPLETION_LEGACY_DIAGNOSTIC,
+  EL0_COMPLETION_DIAGNOSTIC,
   EL0_COMPLETION_APPLICATION_EXIT
 } el0_completion_reason_t;
 
@@ -101,7 +101,7 @@ bool el0_context_syscall_owned(unsigned int id);
 bool el0_context_syscall_complete(unsigned int id, int64_t status,
     uint64_t result);
 // APPLICATION only, same owned claim: SYSCALL -> EXITED, release once.
-// Retains the complete frame, legacy result and identity until reset/start.
+// Retains the complete frame, diagnostic result and identity until reset/start.
 // EXITED releases backing ownership: serial el0 may overwrite slot 0's
 // pages without changing this record. Saved SP does not retain its bytes.
 bool el0_context_syscall_exit(unsigned int id, int32_t status);

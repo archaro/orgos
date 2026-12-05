@@ -30,7 +30,7 @@ out of the diagnostic interface. `el0_stack.c` supplies trusted static
 backing aliases and mapping probes, never aliases derived from user SP.
 
 The console calls the diagnostic interface. `el0_context_policy.h` is a
-single direct, statically linked legacy SVC-classification interface
+single direct, statically linked diagnostic SVC-classification interface
 implemented by that diagnostic; there is no callback registry. General
 `svc #0` admission belongs to the execution mechanism, with
 [foreground system-call dispatch](syscalls.md) after the trusted return.
@@ -111,7 +111,7 @@ state and fault record. Starting clears its reserved stack and
 application-data pages; a yield,
 exit or fault leaves backing available for trusted inspection until reuse.
 Normal application exit retains a separate completion reason and signed
-status; legacy exits retain their diagnostic reason and result. Saved
+status; diagnostic exits retain their diagnostic reason and result. Saved
 frames and completion observations survive until reset or successful start,
 even if serial diagnostics overwrite released backing. Saved SP therefore
 does not imply preserved stack contents.
@@ -143,12 +143,12 @@ that switch's trusted frame on the high EL1 stack. Neither is persistent
 user state; both expire before the switch returns. Saved kernel PC, FP,
 LR, SP and mode are restored from trusted EL1 storage.
 
-Legacy yield and exit SVCs require DIAGNOSTIC workload identity, then the
+Diagnostic yield and exit SVCs require DIAGNOSTIC workload identity, then the
 fixed diagnostic immediates, exact
 SVC syndrome and an aligned PC within the linked diagnostic program range.
 The system-call diagnostic additionally admits only its exact exit site.
 The IPC client integration workload has an equivalent exact exit site;
-its normal and diagnostic-failure exits do not admit other legacy SVCs.
+its normal and diagnostic-failure exits do not admit other diagnostic SVCs.
 General `svc #0` has no diagnostic-site restriction and suspends rather
 than executing a handler inside the exception path.
 The diagnostic verifier separately checks the exact expected return labels.
@@ -201,7 +201,7 @@ skipped to recover an application.
 APPLICATION instances can terminate through [EXIT](application-termination.md).
 [Reusable startup](application-startup.md) and typed syscall/IPC wrappers
 serve ordinary C applications. There is no general loader or full libc.
-Restricted legacy exits and console stepping remain diagnostic policy.
+Restricted diagnostic exits and console stepping remain diagnostic policy.
 The diagnostic-frame API admits only the diagnostic executable page.
 Image-aware application admission separately selects its trusted entry.
 Workload identity and image/backing association persist across suspension

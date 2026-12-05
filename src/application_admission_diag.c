@@ -14,7 +14,7 @@
 
 #include "application_diag_support.h"
 
-static void legacy_policy(unsigned int id) {
+static void diagnostic_svc_policy(unsigned int id) {
   extern char el0_context_program_resume[], syscall_diag_exit_resume[];
   el0_context_info_t info;
   el0_context_get_info(id, &info);
@@ -23,12 +23,12 @@ static void legacy_policy(unsigned int id) {
   app_diag_check(el0_context_classify_svc(EL0_WORKLOAD_DIAGNOSTIC, &frame) ==
             EL0_CONTEXT_TRAP_YIELD &&
         el0_context_classify_svc(info.workload, &frame) ==
-            EL0_CONTEXT_TRAP_FAULT, id, "synthetic legacy yield identity");
+            EL0_CONTEXT_TRAP_FAULT, id, "synthetic diagnostic yield identity");
   frame.esr = 0x56000041;
   app_diag_check(el0_context_classify_svc(EL0_WORKLOAD_DIAGNOSTIC, &frame) ==
             EL0_CONTEXT_TRAP_EXIT &&
         el0_context_classify_svc(info.workload, &frame) ==
-            EL0_CONTEXT_TRAP_FAULT, id, "synthetic legacy exit identity gate");
+            EL0_CONTEXT_TRAP_FAULT, id, "synthetic diagnostic exit identity gate");
   frame.elr = (uintptr_t)syscall_diag_exit_resume;
   app_diag_check(el0_context_classify_svc(EL0_WORKLOAD_DIAGNOSTIC, &frame) ==
             EL0_CONTEXT_TRAP_EXIT &&
@@ -49,7 +49,7 @@ static void completed(unsigned int id) {
       info.entered_root == info.address_space_root &&
       info.trapped_root == info.address_space_root &&
       info.restored_root == app_diag.initial_mmu.ttbr0, id,
-      "one application entry and syscall suspension, not legacy yield/exit");
+      "one application entry and syscall suspension, not diagnostic yield/exit");
   app_diag_check(el0_context_get_frame(id, &frame) &&
       frame.x[0] == SYSCALL_OK &&
       frame.x[1] == 0 && frame.x[8] == SYSCALL_NOP &&
@@ -108,7 +108,7 @@ void application_admission_test(unsigned int id) {
     goto cleanup;
   app_diag_initialised(id);
   app_diag_unchanged(peer);
-  legacy_policy(id);
+  diagnostic_svc_policy(id);
   app_diag_snapshot();
   app_diag_check(!el0_context_start_application(id) &&
         !el0_context_start(id, &diagnostic) &&
@@ -235,7 +235,7 @@ cleanup:
     if (app_diag.owned[slot])
       app_diag_reset(slot);
   app_diag_idle();
-  console_puts("Legacy SVC checks: synthetic classification; no executed "
+  console_puts("Diagnostic SVC checks: synthetic classification; no executed "
                "cross-region branch. Transition guards: source-inspected.\n");
 #if !APPLICATION_ACCEPTANCE_DIAGNOSTICS
   console_puts("Acceptance admission execution: UNAVAILABLE (no contract).\n");

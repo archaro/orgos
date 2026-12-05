@@ -153,7 +153,7 @@ The command reports aggregate `User-memory test: PASS` or `FAIL`, assertion
 counts and specific failed phase/context/operation and rejection case.
 These are synthetic on-device results, separate from build validation or
 physical USB-MIDI delivery. See the
-[Pi acceptance commands](higher-half-testing.md#controlled-user-memory).
+[Pi acceptance commands](higher-half-testing.md#acceptance-application).
 
 ## Application diagnostic coverage
 
@@ -174,11 +174,6 @@ Reset/restart restores the template; reuse as DIAGNOSTIC scrubs the data
 page and loses application copy authority while the peer remains unchanged.
 The command starts only when both slots are EMPTY, owns every subsequent
 instance, releases only its own claims and cleans up its owned slots.
-
-The native `tests/user_memory_test.py` fixture exercises production copies
-and IPC with simulated MMU/traps, including invalid environments, identity,
-backing and lifecycle guard inputs. These are synthetic host results, not
-on-device transition/fault or physical memory evidence.
 
 ## Application IPC buffers
 

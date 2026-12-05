@@ -61,7 +61,7 @@ syscall_diag_exit_resume:
   brk #0
 .size syscall_diag_program, . - syscall_diag_program
 
-// Owned faults, not added legacy admission sites.
+// Owned faults, not added diagnostic admission sites.
 .global syscall_diag_bad_svc
 syscall_diag_bad_svc:
   svc #0x42
