@@ -4,8 +4,9 @@
 OrgOS supplies a small GNU17 C interface under `userspace/include/` and
 four byte-oriented memory routines in `common/memory.c`. This is not a
 complete C library. [Syscall/IPC and termination wrappers](
-application-runtime.md) are available. Reusable startup, allocation, streams,
-formatting, locale and multibyte facilities remain unimplemented.
+application-runtime.md) and [ordinary C startup](application-startup.md)
+are available. Allocation, streams, formatting, locale and multibyte
+facilities remain unimplemented.
 
 ## Ownership and requirements
 

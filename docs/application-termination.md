@@ -2,9 +2,10 @@
 
 APPLICATION instances terminate through `SYSCALL_EXIT` (3), using the
 existing `svc #0` ABI and foreground service claim. The acceptance image
-remains the sole embedded application. Its default calculation/NOP/BRK,
-IPC and protection modes are unchanged. There is no reusable startup,
-`main()` convention, userspace exit wrapper, scheduler or loader.
+remains the default selection. Its calculation/NOP/BRK, IPC and protection
+modes are unchanged. [Reusable startup](application-startup.md) sends main()
+returns through the same `orgos_exit(int)` wrapper and EXIT service used by
+explicit application completion. There is no scheduler or general loader.
 
 ## Argument and rejection contract
 

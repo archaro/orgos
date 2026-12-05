@@ -10,8 +10,9 @@ through a default NOP suspension or the private
 [execution acceptance protocol](application-execution.md).
 [Freestanding types and memory support][support-interface] and
 [syscall/IPC and termination wrappers][runtime-interface] are available.
-Reusable startup remains unimplemented. Normal
-[termination](application-termination.md) retains its private diagnostic mode.
+[Reusable startup](application-startup.md) supports int main(void) in the
+runtime_test selection. Normal [termination](application-termination.md)
+also retains its private acceptance diagnostic mode.
 
 ## Build boundary
 
@@ -29,14 +30,13 @@ alignment and the small code model. Unwind-table generation is disabled.
 `-fstack-usage` retains C frame reports alongside their application objects
 under `obj/acceptance/userspace/applications/acceptance/`.
 
-The link passes the two workload objects, the zero-byte
-`userspace/image_layout.S` layout marker and the separately compiled
-`common/memory.c` userspace object to GNU ld.
+The link passes the explicit workload, layout, memory and runtime objects
+listed by the selected application to GNU ld.
 There are no implicit startup objects, standard libraries, libgcc, kernel
 objects or kernel symbol exports. Compiler-generated support references
 must resolve within those objects or fail the independent link. The
-acceptance workload does not call these memory helpers, but its explicit
-support object supplies them within the independent application namespace.
+acceptance wrapper mode uses the memory helpers within that independent
+application namespace.
 
 Application compilation retains `-nostdinc`, with explicit paths to the
 OrgOS-owned `userspace/include/` headers and staged approved
@@ -81,7 +81,9 @@ application configuration supplies `USER_ENTRY := acceptance_entry` and
 `USER_DIAGNOSTICS := acceptance` for the normal build. The preprocessed
 linker script selects that entry; the checker independently requires the
 ELF entry to match the selected symbol and lie in actual executable content.
-Disposable fixtures use their own entry and `none` diagnostics. This is not
+Runtime_test selects `_start` and `runtime_test` diagnostics, with generic
+image metadata and no acceptance symbols. Disposable fixtures use their own
+entry and `none` diagnostics. This is not
 a public entry override or runtime entry mechanism.
 Its three LOAD segments contain RX text, R constants and RW data/BSS.
 Load addresses are compact payload offsets beginning at zero, not CPU
@@ -269,7 +271,8 @@ The assembly entry is diagnostic only. After the C function returns, it
 issues the existing NOP `svc #0` with zero arguments. The admission diagnostic
 inspects the suspended workload and explicitly resets it without
 resuming the following BRK. This supplies no normal application termination
-convention or reusable C startup. The separate reusable wrapper bridge
+convention for acceptance. Ordinary C applications select reusable startup
+separately. The reusable wrapper bridge
 does not replace this raw acceptance entry. The separate EXIT
 diagnostic exercises normal application termination without replacing this
 default entry behaviour.
@@ -331,14 +334,16 @@ logical nonemptiness or calculation behaviour, and retain their topology.
 
 ## Build-time application selection
 
-The public selector is `APP`; acceptance is the only permanent supported
-application:
+The public selector is `APP`. The permanent supported applications are
+acceptance (the default) and runtime_test:
 
 ```sh
 make
 make APP=acceptance
 make -j4 APP=acceptance all userspace
 make APP=acceptance userspace-check
+make APP=runtime_test
+make APP=runtime_test userspace-check
 ```
 
 Default and explicit acceptance builds use the same outputs. Unknown names,
@@ -349,10 +354,13 @@ There is no separate public PROFILE, source-list, entry or diagnostic knob.
 
 `userspace/applications/acceptance/application.mk` is trusted build source.
 It explicitly lists the name, sources, entry, diagnostic contract, shared
-image objects and explicit common-memory/runtime wrapper sources. Entry and diagnostic
-settings retain their established meanings. The build performs no dynamic
-discovery. Adding an application requires a reviewed allowlist/configuration
-change; runtime-test and console applications are not implemented.
+image objects and explicit common-memory/runtime wrapper sources. Entry
+and diagnostic settings retain their established meanings. The build
+performs no dynamic discovery. Adding an application requires a reviewed
+allowlist/configuration change. Runtime_test selects _start, ordinary main.c and the trusted
+runtime_test diagnostic contract, without acceptance metadata. Its explicit
+support list includes reusable start.S and wrappers. No console application
+is implemented.
 
 Every selected build has this structure:
 

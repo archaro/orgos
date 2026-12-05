@@ -181,9 +181,9 @@ provides a fixed userspace linker layout, checked payload and metadata.
 The kernel embeds the payload in rodata and maps it in both sealed roots.
 Trusted application admission, default NOP diagnostics and independent C
 [execution acceptance](application-execution.md) are available; see also
-[admission](application-admission.md). There is no
-application loader, reusable C startup/runtime or wrapper
-library. The existing
+[admission](application-admission.md). [Reusable startup](
+application-startup.md) supports ordinary main() and typed syscall/IPC
+wrappers, without a general application loader. The existing
 diagnostics' private writable page must accommodate their data, buffers and
 stack; ordinary high globals are not user storage.
 Diagnostic code constants still need copying into that private page before

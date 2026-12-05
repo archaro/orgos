@@ -81,6 +81,7 @@ python3 tests/generic_image_test.py
 python3 tests/freestanding_test.py
 python3 tests/memory_test.py
 python3 tests/runtime_test.py
+python3 tests/startup_test.py
 python3 tests/context_admission_test.py
 python3 tests/user_memory_test.py
 python3 tests/application_execution_test.py
@@ -332,3 +333,18 @@ public/internal header dependencies, no FP/SIMD and unchanged builds.
 These static/native results are separate from actual EL0 requests observed
 by `el0ctx application runtime` on the Pi. See the
 [public runtime contract](application-runtime.md) and its focused procedure.
+
+## Ordinary C startup checks
+
+`tests/startup_test.py` checks both permanent builds, parallel isolated
+profiles, cached switching/publication, standalone validation, unchanged
+increments and start.S dependency isolation. It checks ordinary startup
+against the eight empty logical-region combinations and six signed return
+variants, and inspects the real target call sequence and C accesses. Native
+fixtures exercise production C wrappers/workload and the bounded trusted
+runner with simulated transitions and failure calibration. These checks
+do not execute AArch64 on the host. See [startup contracts][startup] and
+the [two-installation Pi procedure][startup-pi].
+
+[startup]: application-startup.md
+[startup-pi]: higher-half-testing.md#ordinary-c-startup-acceptance

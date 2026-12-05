@@ -8,7 +8,7 @@ PYTHON  ?= python3
 
 # Check the exact allowlist before expanding APP into any path or recipe.
 APP ?= acceptance
-SUPPORTED_APPS := acceptance
+SUPPORTED_APPS := acceptance runtime_test
 ifneq ($(words $(value APP)),1)
 $(error APP must select exactly one supported application)
 endif
@@ -103,7 +103,9 @@ USER_DIR := $(BUILD_DIR)/userspace
 USER_CONFIG := $(USER_DIR)/application.build
 USER_IDENTITY := $(USER_DIR)/application.identity.h
 USER_DIAG_VALUE := $(if $(filter acceptance,$(USER_DIAGNOSTICS)),1,0)
-USER_DIAG_FLAG := -DAPPLICATION_ACCEPTANCE_DIAGNOSTICS=$(USER_DIAG_VALUE)
+USER_STARTUP_VALUE := $(if $(filter runtime_test,$(USER_DIAGNOSTICS)),1,0)
+USER_DIAG_FLAG := -DAPPLICATION_ACCEPTANCE_DIAGNOSTICS=$(USER_DIAG_VALUE) \
+  -DAPPLICATION_STARTUP_DIAGNOSTICS=$(USER_STARTUP_VALUE)
 # Each memory object is compiled for its own execution environment.
 MEMORY_CFLAGS := -fno-tree-loop-distribute-patterns
 

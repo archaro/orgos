@@ -178,6 +178,7 @@ The general ABI provides NOP, GET_CONTEXT_ID, IPC_CALL and APPLICATION-only
 EXIT. Fixed diagnostic workloads retain their restricted legacy exit
 sites. An application cannot treat an arbitrary legacy exit SVC as a
 termination service. The [application-facing C interfaces](
-application-runtime.md) wrap this ABI without changing it. Reusable startup
-and a main() convention remain unimplemented.
+application-runtime.md) wrap this ABI without changing it.
+[Reusable startup](application-startup.md) calls ordinary main() and passes
+its signed int result through orgos_exit.
 Foreground stepping remains kernel policy, not a user-visible scheduler ABI.

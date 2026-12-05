@@ -46,6 +46,7 @@ el0ctx application test [0|1]
 el0ctx application execution
 el0ctx application termination
 el0ctx application runtime
+el0ctx application startup
 usermem test
 syscall test
 ipc test
@@ -318,3 +319,11 @@ signed EXIT calls through the reusable C interfaces. Expected output is
 context 1 EXITED status 23, each verified 0xff, followed by EMPTY cleanup.
 Generic builds without the acceptance contract report UNAVAILABLE.
 See the [runtime interface](application-runtime.md).
+
+`el0ctx application startup` requires the trusted runtime_test selection,
+idle mappings and both slots EMPTY. It checks ordinary main return (status
+0), explicit exit (status -17), asymmetric peer preservation and direct
+EXITED restart, then leaves both EMPTY. Expect `Application startup test:
+PASS` with zero failures. It reports UNAVAILABLE in acceptance builds;
+runtime_test reports the acceptance-only execution/termination/runtime
+commands UNAVAILABLE. See [ordinary startup](application-startup.md).

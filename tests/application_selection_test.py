@@ -55,7 +55,7 @@ def main():
       make("APP=" + app, "all", "userspace")
       assert snapshot(app) == before and top.stat().st_mtime_ns == stamp
 
-    for value in ("", "unknown", "runtime_test", "console", "%", "*",
+    for value in ("", "unknown", "runtime-test", "console", "%", "*",
                   "acceptance fixture", "../acceptance", "/acceptance",
                   "acceptance/../fixture", "acceptance;touch bad", "a'b",
                   "acceptance\nfixture", "acceptance`touchbad`", "acceptance ",

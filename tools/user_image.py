@@ -143,7 +143,7 @@ def check_inputs(objects, dependencies, output):
   public_headers |= {(output / "include" / name).resolve()
                      for name in ("syscall_abi.h", "ipc_abi.h")}
   runtime_sources = {Path("userspace/runtime", name).resolve()
-                     for name in ("syscall.S", "syscall.c", "ipc.c")}
+                     for name in ("start.S", "syscall.S", "syscall.c", "ipc.c")}
   runtime_header = Path("userspace/runtime/internal.h").resolve()
   shared_sources = runtime_sources | {Path(name).resolve() for name in
                     ("common/memory.c", "userspace/image_layout.S")}
@@ -386,7 +386,7 @@ def main():
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument("mode", choices=("package", "check", "embed"))
   parser.add_argument("--entry", required=True)
-  parser.add_argument("--diagnostics", choices=("none", "acceptance"),
+  parser.add_argument("--diagnostics", choices=("none", "acceptance", "runtime_test"),
                       required=True)
   parser.add_argument("--elf", required=True)
   parser.add_argument("--layout", required=True)
@@ -417,6 +417,8 @@ def main():
     check_inputs(args.objects, args.dependencies, output)
     elf = Elf(args.elf, 2)
     payload, metadata = inspect(elf, contract(args.layout), args.entry)
+    if args.diagnostics == "runtime_test":
+      require(args.entry == "_start", "runtime_test entry selection")
     diagnostic = None
     if args.diagnostics == "acceptance":
       require(args.entry == "acceptance_entry", "acceptance entry selection")

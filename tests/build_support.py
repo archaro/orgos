@@ -31,9 +31,10 @@ def application_config(name, entry, diagnostics, sources=("entry.S",)):
 def add_fixture(work, name="fixture"):
   makefile = work / "Makefile"
   text = makefile.read_text()
-  assert "SUPPORTED_APPS := acceptance\n" in text
-  makefile.write_text(text.replace("SUPPORTED_APPS := acceptance\n",
-                                  "SUPPORTED_APPS := acceptance " + name + "\n"))
+  assert "SUPPORTED_APPS := acceptance runtime_test\n" in text
+  makefile.write_text(text.replace("SUPPORTED_APPS := acceptance runtime_test\n",
+                                  "SUPPORTED_APPS := acceptance runtime_test " +
+                                  name + "\n"))
   directory = work / "userspace/applications" / name
   directory.mkdir(parents=True)
   (directory / "application.mk").write_text(application_config(

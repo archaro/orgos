@@ -42,6 +42,7 @@ into the EL1 kernel uses that interface and foreground integration in
 - [Build and validation](docs/testing.md)
 - [Freestanding types and memory support](docs/freestanding-support.md)
 - [Application-facing runtime interfaces](docs/application-runtime.md)
+- [Ordinary C application startup](docs/application-startup.md)
 - [Kernel diagnostics and Pi procedure](docs/higher-half-testing.md)
 - [Application MIDI API and GNU17 examples](docs/midi-api.md)
 - [MIDI architecture and ownership](docs/midi-architecture.md)
@@ -50,7 +51,9 @@ into the EL1 kernel uses that interface and foreground integration in
 Build the Pi image with GNU Make and an AArch64 GNU toolchain:
 
 ```sh
-make
+make                       # Default acceptance image
+make APP=runtime_test      # Ordinary main() startup workload
+make APP=acceptance        # Restore normal firmware
 ```
 
 The default toolchain prefix is `aarch64-linux-gnu-`; override `CROSS`

@@ -4,8 +4,9 @@
 OrgOS applications can use typed C calls through `userspace/include/orgos/`.
 These interfaces encapsulate the existing [register-level ABI](syscalls.md);
 they do not add operations, endpoints, scheduling or lifecycle mechanisms.
-They are not a complete C runtime. General startup, an ordinary `main()`
-convention, argument processing and console services remain unimplemented.
+[Reusable startup](application-startup.md) supports ordinary `int main(void)`
+and completion through EXIT. Argument processing, console services and a
+complete C runtime remain unimplemented.
 
 ## Public interface
 
@@ -107,9 +108,10 @@ strict-alignment compilation, and independent ELF linking. No kernel object,
 privileged function address, library-search path or libgcc archive resolves
 application calls. The existing selected-image publication contract remains.
 
-The input validator admits the three public headers and three exact runtime
-sources. It admits `internal.h` only for those runtime inputs. Kernel-private
-and unrelated external dependencies still reject. Dependency files track
+The input validator admits the three public headers and exact runtime
+sources, including optional start.S. It admits `internal.h` only for those
+runtime inputs. Kernel-private and unrelated external dependencies still
+reject. Dependency files track
 public and internal headers; unchanged builds do not relink. Generic image
 metadata remains independent of wrapper names and acceptance behaviour.
 
@@ -172,6 +174,7 @@ Physical wrapper execution requires the normal firmware's
 [Pi acceptance procedure][runtime-pi]. It does not require a second
 application installation or repeated physical-capacity fixtures. Compiler
 per-function stack reports do not establish measured complete call-chain
-high-water marks. Startup and the ordinary main() convention remain deferred.
+high-water marks. Ordinary main() startup has its own focused
+[acceptance](application-startup.md), separate from this wrapper mode.
 
 [runtime-pi]: higher-half-testing.md#reusable-wrapper-acceptance

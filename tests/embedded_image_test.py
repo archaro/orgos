@@ -19,10 +19,10 @@ sys.path.insert(0, str(ROOT / "tools"))
 from user_image import Elf  # noqa: E402
 
 
-def audit(work):
-  kernel = Elf(work / build_dir() / "kernel8.elf", 2)
-  meta = json.loads((work / user_dir() / "application.json").read_text())
-  payload = (work / user_dir() / "application.bin").read_bytes()
+def audit(work, app="acceptance"):
+  kernel = Elf(work / build_dir(app) / "kernel8.elf", 2)
+  meta = json.loads((work / user_dir(app) / "application.json").read_text())
+  payload = (work / user_dir(app) / "application.bin").read_bytes()
   start = kernel.symbol("__app_payload_start")
   end = kernel.symbol("__app_payload_end")
   rodata = kernel.named[".rodata"]

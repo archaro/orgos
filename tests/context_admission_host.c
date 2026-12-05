@@ -34,7 +34,11 @@ __asm__(".global __el0_text_start, __el0_text_end\n"
 
 static unsigned char stacks[2][4096], data_pages[2][4096], code[4096];
 static const unsigned char template[] = {0x12, 0x34, 0x56};
-static const unsigned char immutable[] = {
+static const unsigned char immutable[
+#ifdef TEST_STARTUP
+    4096
+#endif
+] = {
   0x61, 0, 0x73, 0x84, 0x95, 0xa6, 0xb7, 0xc8,
   0xd9, 0xea, 0xfb, 0x1c, 0x2d, 0x3e, 0x4f, 0x50
 };
@@ -179,6 +183,9 @@ uint64_t el0_context_switch(void) {
   exception_frame_t event = *user;
   event.vector = 8;
   event.esr = trap_esr;
+#ifdef TEST_STARTUP
+  startup_transition(user, &event, (unsigned int)(active - contexts));
+#else
   if (active->info.workload == EL0_WORKLOAD_APPLICATION &&
 #ifdef TEST_EXIT
       !custom_call &&
@@ -198,6 +205,7 @@ uint64_t el0_context_switch(void) {
     }
 #endif
   }
+#endif
   assert(active == &contexts[current_root == spaces[0].root_physical ? 0 : 1]);
   assert(el0_context_handle_exception(&event));
   return 0;

@@ -352,23 +352,9 @@ cleanup:
       checks, failures);
 }
 
-#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
-// Execution acceptance shares this command family's fixed snapshots and
-// ownership bookkeeping; it adds no backing or translation-table storage.
-#include "application.acceptance.h"
-#include "../userspace/applications/acceptance/acceptance.h"
-#include "ipc_abi.h"
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS || APPLICATION_STARTUP_DIAGNOSTICS
 #include "usb.h"
 #include "console_midi.h"
-
-_Static_assert(APP_ACCEPTANCE_CONTROL_SIZE == sizeof(struct acceptance_control),
-               "Acceptance control layout");
-_Static_assert(APP_ORGOS_SYSCALL_RESUME_SIZE == 4 &&
-               APP_ACCEPTANCE_WRAPPER_BUFFER_SIZE == 32,
-               "Reusable-wrapper diagnostic sites and buffer");
-_Static_assert(APP_ACCEPTANCE_CONSTANTS_SIZE == 16 &&
-               APP_ACCEPTANCE_INITIALISED_SIZE == 8 &&
-               APP_ACCEPTANCE_ZERO_SIZE == 8, "Acceptance object sizes");
 
 static void execution_snapshot(unsigned int id) {
   snapshot();
@@ -396,6 +382,24 @@ static void execution_preserved(unsigned int id) {
                EL0_APP_PAGE_SIZE) == 0, id, "immutable pages unchanged");
   execution_environment();
 }
+
+#endif
+
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
+// Execution acceptance shares this command family's fixed snapshots and
+// ownership bookkeeping; it adds no backing or translation-table storage.
+#include "application.acceptance.h"
+#include "../userspace/applications/acceptance/acceptance.h"
+#include "ipc_abi.h"
+
+_Static_assert(APP_ACCEPTANCE_CONTROL_SIZE == sizeof(struct acceptance_control),
+               "Acceptance control layout");
+_Static_assert(APP_ORGOS_SYSCALL_RESUME_SIZE == 4 &&
+               APP_ACCEPTANCE_WRAPPER_BUFFER_SIZE == 32,
+               "Reusable-wrapper diagnostic sites and buffer");
+_Static_assert(APP_ACCEPTANCE_CONSTANTS_SIZE == 16 &&
+               APP_ACCEPTANCE_INITIALISED_SIZE == 8 &&
+               APP_ACCEPTANCE_ZERO_SIZE == 8, "Acceptance object sizes");
 
 static bool execution_start(unsigned int id, unsigned long mode,
     vaddr_t target) {
@@ -1079,5 +1083,166 @@ void application_execution_test(void) {
 
 void application_termination_test(void) {
   console_puts("Application termination: UNAVAILABLE (acceptance contract).\n");
+}
+#endif
+
+#if APPLICATION_STARTUP_DIAGNOSTICS
+// No application-specific metadata or writable workload protocol is needed.
+// Four EL0 returns per run bound steps, not time spent before a trap.
+enum { STARTUP_STEPS = 4 };
+
+static bool startup_admit(unsigned int id) {
+  execution_snapshot(id);
+  bool ok = remember(id, el0_context_start_application(id));
+  execution_preserved(id);
+  if (!ok)
+    return false;
+  initialised(id);
+  el0_context_info_t info;
+  check(el0_context_get_info(id, &info) && !info.resumptions && !info.yields &&
+        !info.result && !info.kernel_failures && !info.entered_root &&
+        !info.trapped_root && !info.restored_root, id,
+        "fresh startup counters and cleared completion observations");
+  return true;
+}
+
+static bool startup_step(unsigned int id, unsigned int step) {
+  if (step < 1 || step > STARTUP_STEPS)
+    return false;
+  execution_snapshot(id);
+  bool entered = el0_context_resume(id);
+  execution_preserved(id);
+  el0_context_info_t info;
+  exception_frame_t pending, after;
+  bool observed = el0_context_get_info(id, &info) &&
+      el0_context_get_frame(id, &pending);
+  bool valid = entered && observed && info.state == EL0_CONTEXT_SYSCALL &&
+      info.workload == EL0_WORKLOAD_APPLICATION && info.instance == owned[id] &&
+      info.resumptions == step && !info.yields && !info.result &&
+      !info.kernel_failures && info.address_space_ok &&
+      info.entered_root == info.address_space_root &&
+      info.trapped_root == info.address_space_root &&
+      info.restored_root == initial_mmu.ttbr0 &&
+      pending.vector == 8 && pending.esr == 0x56000000 &&
+      (pending.spsr & 0x1fU) == 0 &&
+      (pending.spsr & 0x3c0U) == info.expected_daif &&
+      pending.sp == pending.sp_el0 && !(pending.sp & 15U) &&
+      pending.sp >= application_image.stack.start &&
+      pending.sp < application_image.stack.end &&
+      pending.elr >= application_image.text.start + 4 &&
+      pending.elr < application_image.text.end && !(pending.elr & 3U);
+  check(valid, id, "startup SVC frame, instance, bounded step, stack and roots");
+  if (!valid)
+    return false;
+  uint32_t instruction;
+  memcpy(&instruction, application_image.text.backing +
+      (pending.elr - 4 - application_image.text.start), sizeof(instruction));
+  bool exiting = step == STARTUP_STEPS;
+  int32_t status = id ? -17 : 0;
+  uint64_t operation = exiting ? SYSCALL_EXIT :
+      step == 2 ? SYSCALL_GET_CONTEXT_ID : SYSCALL_NOP;
+  uint64_t arguments[6] = {0};
+  if (exiting)
+    arguments[0] = (uint64_t)(int64_t)status;
+  valid = instruction == 0xd4000001 && pending.x[8] == operation &&
+      memcmp(pending.x, arguments, sizeof(arguments)) == 0;
+  check(valid, id, "actual runtime SVC and expected operation/arguments");
+  if (!valid)
+    return false;
+  execution_snapshot(id);
+  bool serviced = syscall_service(id);
+  execution_preserved(id);
+  valid = serviced && el0_context_get_info(id, &info) &&
+      el0_context_get_frame(id, &after) && !el0_context_syscall_owned(id) &&
+      info.state == (exiting ? EL0_CONTEXT_EXITED : EL0_CONTEXT_YIELDED) &&
+      info.completion_reason == (exiting ? EL0_COMPLETION_APPLICATION_EXIT :
+          EL0_COMPLETION_NONE) && info.exit_status == (exiting ? status : 0) &&
+      info.instance == owned[id] && info.resumptions == step &&
+      !info.yields && !info.result && !info.kernel_failures &&
+      info.address_space_ok;
+  check(valid, id, "production completion, exact signed status and claim release");
+  if (!valid)
+    return false;
+  if (!exiting) {
+    check(after.x[0] == SYSCALL_OK && after.x[1] == (step == 2 ? id : 0), id,
+          "NOP and independently identified caller results");
+    after.x[0] = pending.x[0]; after.x[1] = pending.x[1];
+  }
+  check(memcmp(&after, &pending, sizeof(after)) == 0, id,
+        "saved frame retained outside returning x0/x1");
+  if (exiting) {
+    unsigned char byte;
+    snapshot();
+    check(!el0_context_resume(id) && !syscall_resume(id) &&
+          !syscall_service(id) && !el0_context_owns_stack(id) &&
+          !user_memory_copy_from(id, &byte, application_image.writable.start, 1),
+          id, "EXITED rejects resumption/service and controlled reads");
+    unchanged(id); unchanged(1U - id);
+    console_printf("  Startup context %u: EXITED status %d (%s)\n", id,
+        (int)status, id ? "explicit exit" : "main return");
+  }
+  usb_service();
+  console_midi_service();
+  execution_environment();
+  return true;
+}
+
+void application_startup_test(void) {
+  if (!el0_diag_idle_ready() || !el0_diag_contexts_empty()) {
+    console_puts("Application startup test refused: require idle mappings "
+                 "and both contexts EMPTY.\n");
+    return;
+  }
+  checks = failures = 0;
+  memset(owned, 0, sizeof(owned));
+  mmu_get_info(&initial_mmu);
+  if (!startup_admit(0) || !startup_admit(1))
+    goto cleanup;
+  el0_context_info_t first, second;
+  check(el0_context_get_info(0, &first) &&
+        el0_context_get_info(1, &second) &&
+        first.instance != second.instance &&
+        first.physical_data != second.physical_data &&
+        first.physical_stack != second.physical_stack &&
+        first.address_space_root != second.address_space_root, 0,
+        "independent instance identities, writable/stack backing and roots");
+  if (!startup_step(0, 1))
+    goto cleanup;
+  for (unsigned int step = 1; step < STARTUP_STEPS; step++)
+    if (!startup_step(1, step))
+      goto cleanup;
+  for (unsigned int step = 2; step <= STARTUP_STEPS; step++)
+    if (!startup_step(0, step))
+      goto cleanup;
+  uint64_t previous = owned[0];
+  if (!startup_admit(0)) // Direct EXITED restart, peer remains YIELDED.
+    goto cleanup;
+  check(owned[0] > previous, 0, "direct EXITED restart has fresh identity");
+  for (unsigned int step = 1; step <= STARTUP_STEPS; step++)
+    if (!startup_step(0, step))
+      goto cleanup;
+  if (!startup_step(1, STARTUP_STEPS))
+    goto cleanup;
+cleanup:
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    el0_context_info_t info;
+    if (owned[id] && el0_context_get_info(id, &info) &&
+        info.instance == owned[id]) {
+      if (el0_context_syscall_owned(id))
+        check(el0_context_syscall_complete(id, SYSCALL_EINVAL, 0), id,
+              "release only this startup test's claim");
+      execution_snapshot(id);
+      reset(id);
+      execution_preserved(id);
+    }
+  }
+  execution_environment();
+  check(el0_diag_contexts_empty(), 0, "startup cleanup leaves both slots EMPTY");
+  console_printf("Application startup test: %s (%u checks, %u failures)\n",
+                 failures ? "FAIL" : "PASS", checks, failures);
+}
+#else
+void application_startup_test(void) {
+  console_puts("Application startup: UNAVAILABLE (runtime_test contract).\n");
 }
 #endif

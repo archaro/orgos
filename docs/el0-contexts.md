@@ -199,8 +199,9 @@ retain their records and require reset; arbitrary instructions are never
 skipped to recover an application.
 
 APPLICATION instances can terminate through [EXIT](application-termination.md).
-There is no userspace C runtime, wrapper library or general loader. Restricted legacy exits and console stepping
-are diagnostic policy, not a permanent user scheduling or lifecycle ABI.
+[Reusable startup](application-startup.md) and typed syscall/IPC wrappers
+serve ordinary C applications. There is no general loader or full libc.
+Restricted legacy exits and console stepping remain diagnostic policy.
 The diagnostic-frame API admits only the diagnostic executable page.
 Image-aware application admission separately selects its trusted entry.
 Workload identity and image/backing association persist across suspension

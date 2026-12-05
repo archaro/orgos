@@ -1223,8 +1223,9 @@ Local queue acceptance does not establish physical delivery.
 Record build/static, native mocks, on-device transport, hardware
 translation, actual C execution/IPC, actual protection faults, observed IRQ
 and physical MIDI results separately. Final H2.9.1 closure remains pending
-successful developer-executed acceptance of this image. No reusable runtime, startup, wrapper library or console service is
-implemented. Normal EXIT has a separate procedure below.
+successful developer-executed acceptance of the relevant procedure.
+Reusable startup and wrappers have separate procedures below. An EL0
+console service remains unimplemented.
 
 ## Normal application termination
 
@@ -1632,7 +1633,90 @@ Local queue acceptance is not physical delivery evidence.
 
 No second application installation or physical-capacity fixture repetition
 is required. Static/native wrapper checks do not establish these actual
-AArch64 transitions. Record developer hardware results separately; ordinary
-main() startup remains unimplemented.
+AArch64 transitions. Record developer hardware results separately. Ordinary
+main() startup has its own two-application procedure below.
 
 [wrapper-midi]: testing.md#integrated-pi-check
+
+## Ordinary C startup acceptance
+
+Two installations cover the two permanently supported applications. Do not
+install disposable return-status or capacity fixtures for this procedure.
+
+Build and publish runtime_test:
+
+```sh
+make -j4 APP=runtime_test all userspace
+make APP=runtime_test userspace-check
+sha256sum kernel8.img obj/runtime_test/kernel8.img
+```
+
+Copy the published `kernel8.img` to the Pi boot partition and cold boot.
+Require `Embedded application: runtime_test`, normal higher-half/USB startup
+and `Console ready.`. At the OrgOS prompt run:
+
+```text
+el0ctx status
+kmap
+kmap test
+el0ctx application test 0
+el0ctx application test 1
+el0ctx application startup
+el0ctx application execution
+el0ctx application termination
+el0ctx application runtime
+el0ctx status
+kmap
+page
+usb devices
+usb resources
+```
+
+Require generic mapping/admission PASS with zero failures. Startup must
+report `Application startup test: PASS` with zero failures, two context-0
+`EXITED status 0 (main return)` lines and one context-1
+`EXITED status -17 (explicit exit)` line. The second context-0 run verifies
+direct restart and renewed initialization with fresh identity. The runner
+checks post-exit rejection, independent backing/IDs, peer preservation and
+idle-root restoration. Final contexts must be EMPTY and kmap must show the
+idle lower root. Acceptance execution/termination/runtime must each report
+UNAVAILABLE. Page/USB reports must remain healthy; the bounded runner pumps
+foreground USB/MIDI services between entries. Its step limit is not a CPU
+watchdog or preemption guarantee.
+
+Switch back and publish acceptance:
+
+```sh
+make -j4 APP=acceptance all userspace
+make APP=acceptance userspace-check
+sha256sum kernel8.img obj/acceptance/kernel8.img
+```
+
+The hashes must match the selected cached/rebuilt firmware. Copy the new
+published image to the Pi and cold boot. Require
+`Embedded application: acceptance` and normal boot/USB startup. Run:
+
+```text
+el0ctx status
+el0ctx application execution
+el0ctx application termination
+el0ctx application runtime
+el0ctx application startup
+el0ctx status
+kmap
+page
+usb devices
+usb resources
+```
+
+Require the existing three aggregates PASS with zero failures, startup
+UNAVAILABLE, final EMPTY slots and idle root. Perform the existing
+[bidirectional MIDI smoke check](testing.md#integrated-pi-check), using the
+actual current ports and draining old traffic. No repeat of the physical
+capacity procedure or every individual protection negative is required.
+Leave acceptance as the published normal firmware.
+
+Record actual hardware results separately. This procedure executes zero
+main return and explicit negative EXIT; disposable negative main return and
+signed extrema have static/native verification, not a claimed Pi result.
+Comprehensive two-application runtime closure remains separate.

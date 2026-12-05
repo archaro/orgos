@@ -239,11 +239,12 @@ the final ELF must still contain no relocations.
 
 Use the [final Pi procedure](higher-half-testing.md#independent-c-execution)
 for hardware evidence. Closure of this static execution environment remains
-subject to successful developer-executed Pi acceptance. Reusable C startup,
-normal return from main and wrappers remain future runtime work. A
-separate [termination diagnostic](application-termination.md) exercises
-the implemented EXIT syscall through the private acceptance protocol. Console services, dynamic loading,
-scheduling, preemption and protected system services remain separate work.
+subject to successful developer-executed Pi acceptance.
+[Reusable startup](application-startup.md), normal return from main and
+typed wrappers are available separately from this private acceptance
+protocol. A [termination diagnostic](application-termination.md) exercises
+the same EXIT syscall through that protocol. Console services, dynamic
+loading, scheduling, preemption and protected services remain separate work.
 
 The symbol metadata is published separately as
 `application.acceptance.json`, tied to the validated ELF hash. Only the
