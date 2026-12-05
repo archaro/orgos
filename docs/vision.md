@@ -316,8 +316,11 @@ private data and stack layout, C startup and ABI wrappers, and an explicit
 application-lifecycle contract. The fixed diagnostic executable page and
 separate 4 KiB writable data and stack pages per application constrain
 this work. The static application environment supplies reusable C
-startup for int main(void), typed syscall/IPC wrappers and normal completion
-through EXIT. Build-time selection embeds acceptance or runtime_test,
+startup for int main(void), fundamental freestanding headers, four memory
+functions, typed syscall/IPC wrappers and normal completion through EXIT.
+The ordinary runtime_test workload verifies these together with independent
+private state and direct restart. Build-time selection embeds acceptance
+or runtime_test,
 without a general executable loader or application manager. Normal
 APPLICATION termination is available through the general EXIT syscall. It
 does not imply protected system services.

@@ -43,6 +43,7 @@ into the EL1 kernel uses that interface and foreground integration in
 - [Freestanding types and memory support](docs/freestanding-support.md)
 - [Application-facing runtime interfaces](docs/application-runtime.md)
 - [Ordinary C application startup](docs/application-startup.md)
+- [Minimal runtime acceptance and evidence](docs/runtime-acceptance.md)
 - [Kernel diagnostics and Pi procedure](docs/higher-half-testing.md)
 - [Application MIDI API and GNU17 examples](docs/midi-api.md)
 - [MIDI architecture and ownership](docs/midi-architecture.md)

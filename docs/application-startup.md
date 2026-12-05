@@ -72,18 +72,54 @@ acceptance image.
 
 The small deterministic main checks an initialized global of 37 and a zero
 BSS global, then changes both. These two globals are volatile so real
-accesses remain observable; ordinary locals are not volatile. Main calls
-NOP, obtains and checks its trusted context ID, then calls a non-inlined
-C helper with a local structure. The helper makes another NOP and checks
-globals and local state after resumption. Main checks the helper's local
-update before completion. Context 0 returns zero from main. Context 1
-explicitly calls orgos_exit(-17).
+accesses remain observable; ordinary locals and IPC buffers are not volatile.
+Main calls NOP, obtains and checks its trusted context ID, then calls a
+non-inlined C helper with a local structure. The helper makes another NOP
+and checks globals and local state after resumption. Main checks its local
+update, then calls the memory and IPC helpers before checking state again.
+Context 0 returns -23 from main. Context 1 explicitly calls orgos_exit(0).
+These are workload-specific expected statuses, not general success rules.
 
-Self-check failures return distinct positive statuses: 101 initialization,
-102 first NOP, 103 caller identification, 104 helper NOP, 105 resumed
-state, and 106 helper result. Such completion is normal EXIT but fails the
-known workload's trusted diagnostic expectations. No private control record,
-phase globals, application-specific assembly or mode configuration is used.
+The memory helper calls the separate production memset, memcpy, memmove
+and memcmp bodies. A guarded, aligned structure places its byte buffer at
+an unaligned offset of three. Checks cover memset conversion of 0x1a5 to
+0xa5, nonoverlapping copy, both overlapping move directions, return-pointer
+identity, equal and unequal comparisons with unsigned high bytes, guards
+and zero-length operations with valid pointers. This is a small actual-EL0
+exercise, not a repetition of the exhaustive native suite. Calls remain
+external under -fno-builtin without LTO.
+
+The IPC helper uses immutable 16-byte constants, a guarded private writable
+buffer and a guarded ordinary stack buffer. The first echo copies constants
+to private data; the second copies context-specific private bytes to the
+stack. Both instances use the same private VA but XOR their request bytes
+with different masks, 0xa5 for context 0 and 0x5a for context 1. Resumed C
+checks status, exact length, expected bytes and guards. A returning unknown
+operation must produce ENOSYS and no changed bytes. A final empty echo
+passes ignored non-NULL pointers; the typed wrapper transmits zero VAs and
+the application verifies successful zero length and unchanged buffers.
+Global and main-local state must survive all four calls. No userspace
+staging or duplicate kernel validation is added.
+
+Self-check failures return these distinct positive statuses:
+
+| Status | Check |
+| --- | --- |
+| 101 | Original initialized data and zero global |
+| 102 / 103 | Initial NOP / trusted caller identification |
+| 104 / 105 / 106 | Helper NOP / resumed state / helper result |
+| 107 / 108 | Memset conversion and return / memcpy, equality and guards |
+| 109 / 110 | Backward / forward overlapping memmove |
+| 111 / 112 | Unsigned unequal memcmp / zero-length memory operations |
+| 113 / 114 | Constants echo status/length / bytes and guards |
+| 115 / 116 | Private-to-stack echo status/length / expected private bytes |
+| 117 / 118 | Returning IPC error / preserved buffers |
+| 119 / 120 | Empty echo status/length / preserved buffers |
+| 121 | Global and main-local state after IPC |
+
+Such completion is normal EXIT but fails the known workload's expected
+outcome. No private control record, phase globals, application-specific
+assembly or mode configuration is used.
 
 ## Trusted startup aggregate
 
@@ -95,12 +131,13 @@ info/frame observations and reset. It reuses admission's static snapshot
 buffers and instance bookkeeping, without additional page storage or a
 service-ownership mechanism. It never writes application memory or frames.
 
-Each run has exactly four expected returns from EL0: NOP, GET_CONTEXT_ID,
-NOP, EXIT. Both slots are admitted before stepping. Context 0 first makes
-one call; context 1 progresses through its third call while context 0 is
+Each run has exactly eight expected returns from EL0: NOP, GET_CONTEXT_ID,
+NOP, constants echo, private-to-stack echo, invalid-operation IPC, empty
+echo, EXIT. Both slots are admitted before stepping. Context 0 first makes
+one call; context 1 progresses through its seventh call while context 0 is
 quiescent; context 0 completes and restarts directly from EXITED while
 context 1 remains quiescent; context 0 completes again, then context 1 exits.
-There are at most twelve entries across these three runs. A step bound does
+There are at most 24 entries across these three runs. A step bound does
 not bound execution time before a trap: there is no preemption or watchdog.
 USB and MIDI foreground service opportunities occur after each completed
 entry/service pair.
@@ -109,7 +146,10 @@ Initial observations check trusted entry PC, zero GPRs/NZCV/LR, aligned SP,
 exact template restoration, zero BSS/unused capacity and scrubbed stack.
 The runner checks distinct identities, data/stack backing and roots, actual
 SVC frames and arguments, caller-ID results, preserved peer frame/lifecycle/
-private pages, immutable pages and idle-root restoration. It checks
+private pages, immutable pages and idle-root restoration. Observed IPC
+addresses must be in the expected constants/private/live stack regions;
+returning status/length, error zero result and empty canonical arguments
+are checked independently of application self-verification. It checks
 APPLICATION_EXIT, exact signed status, released claim, retained frame and
 rejected post-exit resumption and controlled reads. Direct restart must
 have a fresh identity and cleared observations; the application rechecks
@@ -119,9 +159,9 @@ both EMPTY. Faults and unexpected operations fail the aggregate.
 Expected completion lines are:
 
 ```text
-  Startup context 0: EXITED status 0 (main return)
-  Startup context 0: EXITED status 0 (main return)
-  Startup context 1: EXITED status -17 (explicit exit)
+  Startup context 0: EXITED status -23 (main return)
+  Startup context 0: EXITED status -23 (main return)
+  Startup context 1: EXITED status 0 (explicit exit)
 Application startup test: PASS (... checks, 0 failures)
 ```
 
@@ -132,10 +172,12 @@ Acceptance reports startup UNAVAILABLE and retains all established tests.
 ## Verification and evidence
 
 `python3 tests/startup_test.py` compiles the real application C and production
-wrappers natively with a substitute bridge. It checks both caller paths,
-failure calibration and returned signed values including both extrema. A
-separate fixture executes the production runner, lifecycle and dispatcher
-with synthetic transitions, including fault, unexpected-operation,
+wrappers and all four production memory bodies natively with a substitute
+bridge. It checks both caller paths and 21 failure calibrations per ID,
+including memory, IPC bytes/guards/status/length, state and signed returns.
+A separate fixture executes the production runner, lifecycle, dispatcher
+and real IPC transport/echo with synthetic transitions, including fault,
+unexpected-operation,
 self-check-failure and peer-corruption calibration. These are not actual
 AArch64 startup execution.
 
@@ -149,50 +191,116 @@ variants check target W0 encodings for 0, 1, -1, -17 and both signed extrema,
 paired with the production wrapper's SXTW instruction. They are not
 additional developer firmware installations.
 
-Actual Pi acceptance is the [two-application procedure][pi]. The permanent
-workload executes ordinary zero return and explicit negative exit on the Pi
-when that procedure is performed. Negative ordinary return and signed
-extrema are covered by static/native checks; no hardware execution of those
-disposable variants is claimed. Comprehensive runtime closure remains
-separate. Startup does not provide a general loader, application manager,
-scheduler, console or protected services.
+Actual Pi acceptance is the [two-application procedure][pi]. It executes
+negative ordinary return and explicit zero exit after successful memory and
+IPC checks, including a direct restart. Signed extrema retain static/native
+coverage; no hardware execution of disposable variants is claimed. Evidence
+is recorded in the [runtime acceptance matrix](runtime-acceptance.md).
+Startup does not provide a general loader, application manager, scheduler,
+console or protected services.
 
 [pi]: higher-half-testing.md#ordinary-c-startup-acceptance
 
+## Adding an ordinary application
+
+A future application needs a reviewed name in SUPPORTED_APPS and a trusted
+`userspace/applications/<name>/application.mk`. Use the existing explicit
+source-list mechanism, for example:
+
+```make
+override USER_NAME := example
+override USER_SOURCES := userspace/applications/example/main.c
+override USER_ENTRY := _start
+override USER_DIAGNOSTICS := none
+override USER_SHARED_SOURCES := userspace/image_layout.S
+override USER_RUNTIME_SOURCES := common/memory.c userspace/runtime/start.S \
+  userspace/runtime/syscall.S userspace/runtime/syscall.c \
+  userspace/runtime/ipc.c
+```
+
+This is a configuration example, not an installed third supported selector.
+After the reviewed allowlist/configuration addition, `make APP=example`
+uses independent artifacts and generic validation without workload-specific
+acceptance metadata. Do not select the runtime_test diagnostic for a
+workload that does not implement its known contract. Keep application
+headers local or use the approved public/staged headers; no kernel-private
+include path is supplied. The generic layout marker permits empty logical
+constants/data/BSS without dummy globals. One static selected image is
+embedded; adding a build-time application is not runtime executable loading.
+
+A representative application using the actual public interface is:
+
+```c
+#include <orgos/syscall.h>
+#include <orgos/ipc.h>
+#include <string.h>
+
+static const unsigned char message[] = {0x80, 0x01, 0xff};
+
+int main(void) {
+  unsigned char reply[sizeof(message)];
+  if (orgos_nop() != SYSCALL_OK)
+    return 1;
+  orgos_context_result_t context = orgos_get_context_id();
+  if (context.status != SYSCALL_OK)
+    return 2;
+  orgos_ipc_result_t result = orgos_ipc_call(IPC_ENDPOINT_ECHO, IPC_ECHO,
+      message, sizeof(message), reply, sizeof(reply));
+  if (result.status != SYSCALL_OK || result.length != sizeof(message) ||
+      memcmp(message, reply, sizeof(message)))
+    return 3;
+  return 0;
+}
+```
+
+Context ID zero is valid. The endpoint remains a static EL1 echo service;
+this example does not provide console input/output or protected services.
+
 ## Memory and stack budget
 
-The current Cortex-A72 optimized builds have these logical sizes. Payload
-padding is included only in the compact payload row; private BSS, stack
-and table storage are NOLOAD.
+The current Cortex-A72 optimized builds have these sizes. Logical writable
+use includes initialized data, alignment gaps and BSS. Payload padding is
+counted only in mapped backing and compact payload rows; private BSS, stack
+and translation tables are NOLOAD.
 
 | Measurement (bytes) | acceptance | runtime_test |
 | --- | ---: | ---: |
 | Reusable startup | absent | 12 |
-| Application executable content | 2676 | 884 |
-| Immutable constants content | 16 | 0 |
+| Application executable content | 2676 | 2868 |
+| Mapped executable extent | 4096 | 4096 |
+| Available logical text capacity | 13708 | 13516 |
+| Immutable constants content | 16 | 16 |
+| Immutable constants backing | 4096 | 4096 |
 | Initialized-data template | 8 | 4 |
-| Logical BSS extent | 192 | 4 |
+| Logical BSS extent | 192 | 32 |
+| Total logical writable use | 200 | 40 |
+| Available private writable capacity | 3896 | 4056 |
 | Compact application payload | 8200 | 8196 |
 | Raw firmware | 499712 | 479232 |
 | Physical reservation from 0x80000 | 1630208 | 1601536 |
 | Physical image end | 0x20e000 | 0x207000 |
 | Headroom below protected 16 MiB maximum | 14622720 | 14651392 |
 
-Both applications map one 4 KiB text page and one constants page, with the
-latter minimum backing present even for zero logical constants. Capacities
-remain 16 KiB text, 4 KiB constants, 4 KiB private writable, 4 KiB private
-stack, 16 KiB kernel stack and five translation-table pages per user root.
-No new page snapshot storage is added. The runtime_test startup-specific
-kernel functions occupy 2788 executable bytes: admit 300, step 1552 and
-aggregate 936. Acceptance includes only the unavailable stub; shared command
-and stub additions increase its aggregate code accounting by 192 bytes.
+Capacities remain 16 KiB text, 4 KiB constants, 4 KiB private writable,
+4 KiB private stack, 16 KiB kernel stack and five translation-table pages
+per user root. The private IPC buffer is 24 bytes, with bytes starting at
+an unaligned offset of three. No new page snapshot storage is added: the
+17312-byte shared diagnostic snapshot object is reused. The runner adds
+only 48 bytes for observed public buffer addresses. Its startup-specific
+kernel functions occupy 3524 executable bytes: admit 300, step 2272 and
+aggregate 952. The integrated checks add 736 function bytes relative to
+the simpler startup runner. The aligned kernel text/rodata/BSS extents and
+complete physical reservation remain unchanged; the small additions fit
+existing padding. Acceptance's code/data accounting and firmware bytes
+remain unchanged.
 
-Compiler per-function stack reports are: runtime_test main 64, continued
-32, NOP 32, GET_CONTEXT_ID 48, EXIT 16 and IPC 48 bytes. The assembly entry
-and bridge do not change SP. Common memory functions report zero frames.
-Acceptance_run retains 32 bytes, exercise 144, wrappers 112,
-terminate 48, multiply 16 and buffer checking 16. The startup runner reports
-admit 208, step 928 and aggregate 528 bytes. Shared helpers include initial
-state verification 832 and peer comparison 512. Existing acceptance's
-largest service function remains 4720 bytes. These are compiler estimates
-for individual functions, not measured complete call-chain high-water marks.
+Compiler per-function stack reports are: runtime_test main 96, continued
+32, memory_check 112, exchange 112 and reply_ok 0 bytes. NOP uses 32,
+GET_CONTEXT_ID 48, IPC 48 and EXIT 16. The assembly entry and bridge do not
+change SP. Common memory functions report zero frames. Acceptance_run uses
+32 bytes, exercise 144, wrappers 112, terminate 48, multiply 16 and buffer
+checking 16. The startup runner reports admit 208, step 944 and aggregate
+528 bytes. Shared helpers include initial-state verification 832 and peer
+comparison 512. Existing acceptance's largest service function remains
+4720 bytes. These are compiler estimates for individual functions, not
+measured complete call-chain high-water marks.

@@ -340,9 +340,11 @@ by `el0ctx application runtime` on the Pi. See the
 profiles, cached switching/publication, standalone validation, unchanged
 increments and start.S dependency isolation. It checks ordinary startup
 against the eight empty logical-region combinations and six signed return
-variants, and inspects the real target call sequence and C accesses. Native
-fixtures exercise production C wrappers/workload and the bounded trusted
-runner with simulated transitions and failure calibration. These checks
+variants, and inspects the real target call sequence, all four memory
+call destinations, IPC wrapper calls and C accesses. Native fixtures exercise
+production C wrappers/workload/memory with 21 failure calibrations per ID,
+and the bounded trusted runner with simulated transitions and production
+IPC transport/echo. These checks
 do not execute AArch64 on the host. See [startup contracts][startup] and
 the [two-installation Pi procedure][startup-pi].
 

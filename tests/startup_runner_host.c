@@ -3,6 +3,7 @@
 #include "../src/exceptions.h"
 static void startup_transition(const exception_frame_t *user,
     exception_frame_t *event, unsigned int id);
+#define TEST_REAL_IPC
 #define TEST_STARTUP
 #define main admission_fixture_main
 #define checks admission_checks
@@ -41,16 +42,40 @@ static void startup_transition(const exception_frame_t *user,
   entries++;
   event->sp = event->sp_el0 = EL0_STACK_TOP - 128;
   event->elr = application_image.entry + 8;
-  event->x[8] = step == 4 ? SYSCALL_EXIT :
-      step == 2 ? SYSCALL_GET_CONTEXT_ID : SYSCALL_NOP;
+  event->x[8] = step == STARTUP_STEPS ? SYSCALL_EXIT :
+      step == 2 ? SYSCALL_GET_CONTEXT_ID :
+      step >= 4 ? SYSCALL_IPC_CALL : SYSCALL_NOP;
   memset(event->x, 0, 6 * sizeof(uint64_t));
-  if (step == 4)
-    event->x[0] = id ? (uint64_t)(int64_t)-17 : 0;
+  if (step >= 4 && step < STARTUP_STEPS) {
+    event->x[0] = IPC_ENDPOINT_ECHO;
+    event->x[1] = step == 6 ? UINT64_MAX : IPC_ECHO;
+    if (step != 7) {
+      event->x[2] = step == 4 ? EL0_APP_RODATA_VA :
+          step == 5 ? EL0_APP_DATA_VA + 67 : EL0_STACK_TOP - 61;
+      event->x[3] = event->x[5] = 16;
+      event->x[4] = step == 5 ? EL0_STACK_TOP - 61 : EL0_APP_DATA_VA + 67;
+    }
+    if (step == 5) {
+      assert(user->x[0] == 0 && user->x[1] == 16);
+      assert(!memcmp(data_pages[id] + 67, immutable, 16));
+      for (unsigned int n = 0; n < 16; n++)
+        data_pages[id][67 + n] ^= id ? 0x5a : 0xa5;
+    } else if (step == 6) {
+      assert(user->x[0] == 0 && user->x[1] == 16);
+      assert(!memcmp(stacks[id] + 4096 - 61, data_pages[id] + 67, 16));
+    } else if (step == 7) {
+      assert(user->x[0] == (uint64_t)(int64_t)SYSCALL_ENOSYS && user->x[1] == 0);
+    }
+  }
+  if (step == STARTUP_STEPS) {
+    assert(user->x[0] == 0 && user->x[1] == 0);
+    event->x[0] = id ? 0 : (uint64_t)(int64_t)-23;
+  }
   if (calibration == 1)
     event->esr = 0xf2000000; // Contained fault must fail.
   if (calibration == 2)
-    event->x[8] = SYSCALL_IPC_CALL; // Unexpected call must not be serviced.
-  if (calibration == 3 && step == 4)
+    event->x[8] = UINT64_MAX; // Unexpected call must not be serviced.
+  if (calibration == 3 && step == STARTUP_STEPS)
     event->x[0] = 101; // Application self-check failure is not a pass.
   if (calibration == 4)
     data_pages[1U - id][200] ^= 1; // Peer isolation oracle calibration.
@@ -65,9 +90,9 @@ int main(void) {
     assert(el0_diag_contexts_empty() && el0_diag_idle_ready());
     assert(!servicing && !active && !kernel_return);
     if (!calibration) {
-      assert(!failures && entries == 12 && pumps == 24);
+      assert(!failures && entries == 24 && pumps == 48);
     } else {
-      assert(failures && entries <= 12);
+      assert(failures && entries <= 24);
     }
   }
   calibration = 0;
@@ -82,7 +107,7 @@ int main(void) {
   application_startup_test();
   assert(entries == 0);
   environment = true;
-  puts("PASS: production startup runner, lifecycle and dispatcher; 12 synthetic "
+  puts("PASS: production startup runner, lifecycle, dispatcher and real IPC; 24 synthetic "
        "entries, direct restart, peer preservation, 4 failure calibrations "
        "and refusal without ownership");
   return 0;

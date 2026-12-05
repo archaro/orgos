@@ -1640,8 +1640,10 @@ main() startup has its own two-application procedure below.
 
 ## Ordinary C startup acceptance
 
-Two installations cover the two permanently supported applications. Do not
-install disposable return-status or capacity fixtures for this procedure.
+Use only the two permanent firmware selections for integrated runtime
+acceptance. No additional hardware is required by the memory/IPC extension:
+use the existing Pi and supported bidirectional USB-MIDI fixture/peer. Do
+not install disposable return-status or physical-capacity fixtures.
 
 Build and publish runtime_test:
 
@@ -1653,7 +1655,8 @@ sha256sum kernel8.img obj/runtime_test/kernel8.img
 
 Copy the published `kernel8.img` to the Pi boot partition and cold boot.
 Require `Embedded application: runtime_test`, normal higher-half/USB startup
-and `Console ready.`. At the OrgOS prompt run:
+and `Console ready.`. With ordinary incoming MIDI traffic where available,
+run this ordered sequence at the OrgOS prompt:
 
 ```text
 el0ctx status
@@ -1661,7 +1664,9 @@ kmap
 kmap test
 el0ctx application test 0
 el0ctx application test 1
+irq arm
 el0ctx application startup
+irq
 el0ctx application execution
 el0ctx application termination
 el0ctx application runtime
@@ -1672,17 +1677,38 @@ usb devices
 usb resources
 ```
 
-Require generic mapping/admission PASS with zero failures. Startup must
-report `Application startup test: PASS` with zero failures, two context-0
-`EXITED status 0 (main return)` lines and one context-1
-`EXITED status -17 (explicit exit)` line. The second context-0 run verifies
-direct restart and renewed initialization with fresh identity. The runner
-checks post-exit rejection, independent backing/IDs, peer preservation and
-idle-root restoration. Final contexts must be EMPTY and kmap must show the
-idle lower root. Acceptance execution/termination/runtime must each report
-UNAVAILABLE. Page/USB reports must remain healthy; the bounded runner pumps
-foreground USB/MIDI services between entries. Its step limit is not a CPU
-watchdog or preemption guarantee.
+Require generic mapping/admission PASS with zero failures, retaining their
+explicit generic/acceptance-UNAVAILABLE qualifications. Startup must report
+`Application startup test: PASS` with zero failures, two context-0
+`EXITED status -23 (main return)` lines and one context-1
+`EXITED status 0 (explicit exit)` line. Only these expected completions
+establish successful application self-verification; any positive failure
+status or contained fault fails the aggregate.
+
+Linked call inspection plus successful application checks supplies evidence
+for the actual four memory routines and ordinary IPC. The two contexts use
+the same private buffer VA with different expected contents. Each run makes
+eight calls: NOP, GET_CONTEXT_ID, NOP, two echoes, invalid-operation IPC,
+empty echo, EXIT. The second context-0 run verifies direct restart, restored
+data/BSS and repeated memory/IPC checks with fresh identity. The runner
+checks post-exit rejection, independent roots/backing, peer preservation,
+returning results and idle-root restoration without writing app state.
+
+An observed `EL0 IRQ: PASS` must show an interrupted PC in the ordinary
+application's actual text, high vector/handler/stack, the correct owned root
+and `Handler/EOI completed: YES`. A sample from mapping/admission diagnostics
+is not evidence of interruption of the ordinary application; arming directly
+before startup isolates this observation. EL1h PASS alone does not establish
+an EL0 sample. If EL0 is NOT OBSERVED, record missing timing evidence;
+optionally repeat arm/startup/query under existing incoming traffic. Do not
+report absent IRQ evidence as PASS or add a spinning workload to force it.
+Keep previously established IRQ coverage separate.
+
+Final contexts must be EMPTY and kmap must show the idle lower root.
+Acceptance execution/termination/runtime must each report UNAVAILABLE.
+Page/USB reports must remain healthy; the bounded runner pumps foreground
+USB/MIDI between entries. The 24-entry total limit bounds returns from EL0,
+not CPU time before a trap or preemption.
 
 Switch back and publish acceptance:
 
@@ -1692,7 +1718,7 @@ make APP=acceptance userspace-check
 sha256sum kernel8.img obj/acceptance/kernel8.img
 ```
 
-The hashes must match the selected cached/rebuilt firmware. Copy the new
+The hashes must match the selected cached/rebuilt firmware. Copy the newly
 published image to the Pi and cold boot. Require
 `Embedded application: acceptance` and normal boot/USB startup. Run:
 
@@ -1702,21 +1728,32 @@ el0ctx application execution
 el0ctx application termination
 el0ctx application runtime
 el0ctx application startup
+syscall test
+usermem test
+ipc test
+ipc integration
 el0ctx status
 kmap
 page
 usb devices
 usb resources
+midi port list
 ```
 
-Require the existing three aggregates PASS with zero failures, startup
-UNAVAILABLE, final EMPTY slots and idle root. Perform the existing
-[bidirectional MIDI smoke check](testing.md#integrated-pi-check), using the
-actual current ports and draining old traffic. No repeat of the physical
-capacity procedure or every individual protection negative is required.
+Require the existing application/syscall/copy/IPC aggregates PASS with zero
+failures, startup UNAVAILABLE, final EMPTY slots and idle root. Perform the
+existing [bidirectional MIDI smoke check](testing.md#integrated-pi-check)
+using the actual current ports and draining old traffic: send ordinary
+CC/SysEx from Pi to peer, verify the complete peer bytes, send CC/SysEx back
+and verify ordered application events without loss/ABORT. Queue acceptance
+alone is not physical delivery evidence. No repeat of every individual
+protection negative or temporary physical-capacity installation is required.
 Leave acceptance as the published normal firmware.
 
-Record actual hardware results separately. This procedure executes zero
-main return and explicit negative EXIT; disposable negative main return and
-signed extrema have static/native verification, not a claimed Pi result.
-Comprehensive two-application runtime closure remains separate.
+Record actual hardware results in the [runtime acceptance matrix](
+runtime-acceptance.md) separately from static/native results. The preceding
+startup package's zero main return and explicit negative exit were already
+developer-confirmed. This procedure adds negative ordinary main return and
+explicit zero exit after integrated memory/IPC verification. Signed extrema
+retain static/native coverage without a claimed Pi result. Runtime closure
+requires these new developer-run results; it does not start console work.

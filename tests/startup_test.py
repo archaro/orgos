@@ -66,9 +66,15 @@ def main():
     cc = os.environ.get("HOST_CC", "cc")
     native = [cc, "-std=gnu17", "-O2", "-Wall", "-Wextra", "-Werror"]
     executable = str(work / "native")
+    memory = str(work / "memory.o")
+    subprocess.run([*native, "-fno-builtin", "-fno-tree-loop-distribute-patterns",
+                    *["-D" + name + "=orgos_" + name for name in
+                      ("memset", "memcpy", "memmove", "memcmp")],
+                    "-c", "common/memory.c", "-o", memory], cwd=work, check=True)
     subprocess.run([*native, "-fno-builtin", "-idirafter", "userspace/include",
-                    "-Isrc", "tests/startup_workload_host.c",
-                    "userspace/runtime/syscall.c", "-o", executable],
+                    "-Isrc", "tests/startup_workload_host.c", memory,
+                    "userspace/runtime/syscall.c", "userspace/runtime/ipc.c",
+                    "-o", executable],
                    cwd=work, check=True)
     subprocess.run([executable], check=True, timeout=20)
     subprocess.run([*native, "-ffunction-sections", "-fdata-sections", "-Isrc",
@@ -76,7 +82,8 @@ def main():
                     "-DAPPLICATION_STARTUP_DIAGNOSTICS=1",
                     "tests/startup_runner_host.c", "src/el0_context_diag.c",
                     "src/kernel_user_code.c", "src/user_memory.c", "src/syscall.c",
-                    "src/el0_diag_support.c", "-Wl,--gc-sections",
+                    "src/el0_diag_support.c", "src/ipc.c", "src/ipc_echo.c",
+                    "src/ipc_endpoints.c", "-Wl,--gc-sections",
                     "-o", executable], cwd=work, check=True)
     subprocess.run([executable], check=True, timeout=20)
 
@@ -121,8 +128,21 @@ def main():
         startup(elf)
         assert not any(n.startswith("acceptance_") for n in elf.symbols)
         assert {elf.symbol(n) for n in
-                ("continued", "orgos_nop", "orgos_get_context_id", "orgos_exit")} <= set(calls(elf, "main"))
+                ("continued", "memory_check", "exchange", "orgos_nop",
+                 "orgos_get_context_id", "orgos_exit")} <= set(calls(elf, "main"))
         assert calls(elf, "continued") == [elf.symbol("orgos_nop")]
+        for name, minimum in (("memset", 2), ("memcpy", 4), ("memmove", 3),
+                              ("memcmp", 6)):
+          assert calls(elf, "memory_check").count(elf.symbol(name)) >= minimum
+          # The independent production object supplies each linked body.
+          memory_elf = Elf(work / user_dir(app) / "common/memory.o", 1)
+          assert instructions(elf, name) == instructions(memory_elf, name)
+        assert calls(elf, "exchange").count(elf.symbol("orgos_ipc_call")) == 4
+        assert elf.symbols["request"][1] == 16
+        assert elf.symbols["private"][1] == 24
+        assert 0x128002c0 in instructions(elf, "main")  # mov w0,#-23
+        print("PASS: actual linked calls to all four independent memory bodies, "
+              "four IPC calls and negative main return; no target execution claimed")
         assert elf.symbols["initialised"][1] == elf.symbols["zero"][1] == 4
         disassembly = subprocess.check_output(["aarch64-linux-gnu-objdump", "-d",
             str(work / user_dir(app) / "application.elf")], text=True)

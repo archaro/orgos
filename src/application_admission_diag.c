@@ -1087,9 +1087,13 @@ void application_termination_test(void) {
 #endif
 
 #if APPLICATION_STARTUP_DIAGNOSTICS
+#include "ipc_abi.h"
+
 // No application-specific metadata or writable workload protocol is needed.
-// Four EL0 returns per run bound steps, not time spent before a trap.
-enum { STARTUP_STEPS = 4 };
+// Eight EL0 returns per run bound steps, not time spent before a trap.
+enum { STARTUP_STEPS = 8 };
+// Observed public buffer addresses only; no application metadata/control ABI.
+static struct { vaddr_t constants, data, stack; } startup_buffers[2];
 
 static bool startup_admit(unsigned int id) {
   execution_snapshot(id);
@@ -1138,12 +1142,54 @@ static bool startup_step(unsigned int id, unsigned int step) {
   memcpy(&instruction, application_image.text.backing +
       (pending.elr - 4 - application_image.text.start), sizeof(instruction));
   bool exiting = step == STARTUP_STEPS;
-  int32_t status = id ? -17 : 0;
+  int32_t status = id ? 0 : -23;
   uint64_t operation = exiting ? SYSCALL_EXIT :
-      step == 2 ? SYSCALL_GET_CONTEXT_ID : SYSCALL_NOP;
+      step == 2 ? SYSCALL_GET_CONTEXT_ID :
+      step >= 4 ? SYSCALL_IPC_CALL : SYSCALL_NOP;
   uint64_t arguments[6] = {0};
   if (exiting)
     arguments[0] = (uint64_t)(int64_t)status;
+  if (operation == SYSCALL_IPC_CALL) {
+    arguments[0] = IPC_ENDPOINT_ECHO;
+    arguments[1] = step == 6 ? UINT64_MAX : IPC_ECHO;
+    if (step == 4) {
+      vaddr_t request = pending.x[2], reply = pending.x[4];
+      valid = request >= application_image.constants.start &&
+          request <= application_image.constants.end &&
+          16 <= application_image.constants.end - request &&
+          reply >= application_image.writable.start &&
+          reply <= application_image.writable.end - 16 && (reply & 7U) == 3 &&
+          user_memory_validate(id, request, 16, USER_MEMORY_READ) &&
+          user_memory_validate(id, reply, 16, USER_MEMORY_WRITE);
+      check(valid, id, "immutable request and unaligned private reply");
+      if (!valid)
+        return false;
+      startup_buffers[id].constants = request;
+      startup_buffers[id].data = reply;
+      if (startup_buffers[1U - id].data)
+        check(startup_buffers[1U - id].data == reply &&
+              startup_buffers[1U - id].constants == request, id,
+              "same buffer VAs across independent application backings");
+      arguments[2] = request;
+      arguments[4] = reply;
+    } else if (step == 5) {
+      vaddr_t reply = pending.x[4];
+      valid = reply >= pending.sp && reply <= application_image.stack.end - 16 &&
+          (reply & 7U) == 3 &&
+          user_memory_validate(id, reply, 16, USER_MEMORY_WRITE);
+      check(valid, id, "ordinary unaligned live stack reply");
+      if (!valid)
+        return false;
+      startup_buffers[id].stack = reply;
+      arguments[2] = startup_buffers[id].data;
+      arguments[4] = reply;
+    } else if (step == 6) {
+      arguments[2] = startup_buffers[id].stack;
+      arguments[4] = startup_buffers[id].data;
+    }
+    if (step != 7)
+      arguments[3] = arguments[5] = 16;
+  }
   valid = instruction == 0xd4000001 && pending.x[8] == operation &&
       memcmp(pending.x, arguments, sizeof(arguments)) == 0;
   check(valid, id, "actual runtime SVC and expected operation/arguments");
@@ -1164,8 +1210,11 @@ static bool startup_step(unsigned int id, unsigned int step) {
   if (!valid)
     return false;
   if (!exiting) {
-    check(after.x[0] == SYSCALL_OK && after.x[1] == (step == 2 ? id : 0), id,
-          "NOP and independently identified caller results");
+    int64_t expected_status = step == 6 ? SYSCALL_ENOSYS : SYSCALL_OK;
+    uint64_t expected_result = step == 2 ? id : step == 4 || step == 5 ? 16 : 0;
+    check(after.x[0] == (uint64_t)expected_status &&
+          after.x[1] == expected_result, id,
+          "returning NOP/ID/echo/error/empty results");
     after.x[0] = pending.x[0]; after.x[1] = pending.x[1];
   }
   check(memcmp(&after, &pending, sizeof(after)) == 0, id,
@@ -1195,6 +1244,7 @@ void application_startup_test(void) {
   }
   checks = failures = 0;
   memset(owned, 0, sizeof(owned));
+  memset(startup_buffers, 0, sizeof(startup_buffers));
   mmu_get_info(&initial_mmu);
   if (!startup_admit(0) || !startup_admit(1))
     goto cleanup;

@@ -321,8 +321,9 @@ Generic builds without the acceptance contract report UNAVAILABLE.
 See the [runtime interface](application-runtime.md).
 
 `el0ctx application startup` requires the trusted runtime_test selection,
-idle mappings and both slots EMPTY. It checks ordinary main return (status
-0), explicit exit (status -17), asymmetric peer preservation and direct
+idle mappings and both slots EMPTY. It checks memory functions and IPC,
+ordinary main return (status -23), explicit exit (status 0), asymmetric
+peer preservation and direct
 EXITED restart, then leaves both EMPTY. Expect `Application startup test:
 PASS` with zero failures. It reports UNAVAILABLE in acceptance builds;
 runtime_test reports the acceptance-only execution/termination/runtime

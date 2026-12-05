@@ -178,3 +178,9 @@ high-water marks. Ordinary main() startup has its own focused
 [acceptance](application-startup.md), separate from this wrapper mode.
 
 [runtime-pi]: higher-half-testing.md#reusable-wrapper-acceptance
+
+The ordinary runtime_test application exercises all supported calls and
+memory functions together, with independent private state, negative main
+return and explicit zero exit. Its [integrated acceptance matrix](
+runtime-acceptance.md) separates linked/native checks, prior developer
+hardware evidence and the expanded Pi procedure.
