@@ -1,8 +1,6 @@
 // Production lifecycle/dispatch under synthetic hardware, never EL0 execution.
 #define TEST_EXIT
-#define main admission_fixture_main
-#include "context_admission_host.c"
-#undef main
+#include "context_fixture.h"
 
 static unsigned int cases;
 
@@ -31,9 +29,9 @@ static void result_case(unsigned int id, bool application,
   // Synthetic prior observations must survive either completion path.
   contexts[id].info.result = UINT64_C(0xabcdef1234567890);
   contexts[id].info.yields = 7;
-  capture();
+  fixture_capture();
   assert(syscall_service(id));
-  el0_slot_t expected = saved.slots[id];
+  el0_slot_t expected = fixture_saved.slots[id];
   if (error) {
     expected.info.state = EL0_CONTEXT_YIELDED;
     expected.saved.x[0] = (uint64_t)error;
@@ -43,20 +41,20 @@ static void result_case(unsigned int id, bool application,
     expected.info.completion_reason = EL0_COMPLETION_APPLICATION_EXIT;
     expected.info.exit_status = status;
   }
-  saved.slots[id] = expected;
-  unchanged(); // Both pages, peer, full frame and every semantic info field.
+  fixture_saved.slots[id] = expected;
+  fixture_unchanged(); // Both pages, peer, full frame and every semantic info field.
   assert(!servicing);
-  capture();
+  fixture_capture();
   assert(!el0_context_syscall_exit(id, 123));
   assert(!el0_context_syscall_complete(id, 0, 0));
   assert(!el0_context_syscall_exit(2, 0));
   assert(!el0_context_syscall_exit(UINT32_MAX, 0));
-  unchanged();
+  fixture_unchanged();
   if (!error) {
     assert(!el0_context_resume(id) && !syscall_resume(id));
     assert(!user_memory_validate(id, EL0_STACK_VA, 1, USER_MEMORY_READ));
     assert(!user_memory_validate(id, EL0_APP_DATA_VA, 1, USER_MEMORY_WRITE));
-    unchanged();
+    fixture_unchanged();
     // Released bytes may change independently of retained observations.
     memset(stacks[id], 0xa5, 4096);
     memset(data_pages[id], 0x5a, 4096);
@@ -65,7 +63,7 @@ static void result_case(unsigned int id, bool application,
                    sizeof(exception_frame_t)));
     uint64_t old = contexts[id].info.instance;
     assert(el0_context_start_application(id));
-    initialised(id);
+    fixture_initialised(id);
     assert(contexts[id].info.instance > old);
   }
   cases++;
@@ -74,28 +72,28 @@ static void result_case(unsigned int id, bool application,
 static void ownership(unsigned int id) {
   el0_syscall_request_t call = {.operation = SYSCALL_EXIT};
   prepare(id, true, &call);
-  capture();
+  fixture_capture();
   assert(!el0_context_syscall_exit(id, 0)); // Pending but unclaimed.
-  unchanged();
+  fixture_unchanged();
   assert(el0_context_resume(1U - id)); // Peer pending too.
   el0_syscall_request_t copied;
   assert(el0_context_syscall_begin(1U - id, &copied));
-  capture();
+  fixture_capture();
   assert(!el0_context_syscall_exit(id, 0));
   assert(!el0_context_syscall_complete(id, 0, 0));
-  unchanged();
+  fixture_unchanged();
   assert(el0_context_syscall_exit(1U - id, -7));
   assert(el0_context_syscall_begin(id, &copied));
   assert(el0_context_syscall_complete(id, SYSCALL_EINVAL, 0));
-  capture();
+  fixture_capture();
   assert(!el0_context_syscall_exit(id, 0)); // After ordinary completion.
-  unchanged();
+  fixture_unchanged();
   // Ineligible but genuinely claimed DIAGNOSTIC request.
   prepare(id, false, &call);
   assert(el0_context_syscall_begin(id, &copied));
-  capture();
+  fixture_capture();
   assert(!el0_context_syscall_exit(id, 0));
-  unchanged();
+  fixture_unchanged();
   assert(el0_context_syscall_complete(id, SYSCALL_EACCES, 0));
   const el0_context_state_t states[] = {EL0_CONTEXT_EMPTY, EL0_CONTEXT_READY,
       EL0_CONTEXT_RUNNING, EL0_CONTEXT_YIELDED, EL0_CONTEXT_EXITED,
@@ -103,16 +101,16 @@ static void ownership(unsigned int id) {
   for (unsigned int n = 0; n < sizeof(states) / sizeof(states[0]); n++) {
     contexts[id].info.state = states[n];
     servicing = &contexts[id]; // Impossible state, synthetic guard input.
-    capture();
+    fixture_capture();
     assert(!el0_context_syscall_exit(id, 0));
-    unchanged();
+    fixture_unchanged();
   }
   servicing = NULL;
   cases++;
 }
 
 int main(void) {
-  admission_fixture_main(); // Retain legacy/fault/admission regression.
+  // Admission assertions have their own context_admission_test.py entry point.
   const int32_t valid[] = {0, 1, -1, 42, -42, INT32_MAX, INT32_MIN};
   const uint64_t invalid[] = {UINT64_C(0xffffffff), UINT64_C(0x80000000),
       UINT64_C(0xffffffff7fffffff), UINT64_C(0x100000000),

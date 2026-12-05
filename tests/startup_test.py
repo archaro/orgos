@@ -56,6 +56,27 @@ def startup(elf):
                  elf.symbols.values() if info & 15 in (1, 2))
 
 
+def local_accesses(disassembly):
+  helper = disassembly.split("<continued>:", 1)[1].split("\n\n", 1)[0]
+  # Track the AAPCS64 pointer argument through register moves. Only the
+  # input register is prescribed; saved-register allocation is not.
+  aliases, loaded, stored = {0}, set(), set()
+  for line in helper.splitlines():
+    move = re.search(r"\bmov\s+x(\d+), x(\d+)\b", line)
+    if move:
+      destination, source = map(int, move.groups())
+      if source in aliases:
+        aliases.add(destination)
+      else:
+        aliases.discard(destination)
+    if re.search(r"\bbl\s", line):
+      aliases -= set(range(19))  # Caller-saved values expire at an ordinary call.
+    access = re.search(r"\b(ldr|str)\s+w\d+, \[x(\d+)(?:,|\])", line)
+    if access and int(access[2]) in aliases:
+      (loaded if access[1] == "ldr" else stored).add(int(access[2]))
+  assert loaded & stored, helper
+
+
 def main():
   env = dict(os.environ)
   for name in ("APP", "MAKEFLAGS", "MFLAGS"):
@@ -80,7 +101,8 @@ def main():
     subprocess.run([*native, "-ffunction-sections", "-fdata-sections", "-Isrc",
                     "-DAPPLICATION_ACCEPTANCE_DIAGNOSTICS=0",
                     "-DAPPLICATION_STARTUP_DIAGNOSTICS=1",
-                    "tests/startup_runner_host.c", "src/el0_context_diag.c",
+                    "tests/startup_runner_host.c", "src/application_diag_support.c",
+                    "src/application_startup_diag.c", "src/el0_context_diag.c",
                     "src/kernel_user_code.c", "src/user_memory.c", "src/syscall.c",
                     "src/el0_diag_support.c", "src/ipc.c", "src/ipc_echo.c",
                     "src/ipc_endpoints.c", "-Wl,--gc-sections",
@@ -151,11 +173,22 @@ def main():
           if len(parts) < 4 or parts[2] in ("b", "bl", "br", "blr", "ret") or parts[2].startswith("b."):
             continue
           assert not re.search(r"\b[vqdshb][0-9]+\b", parts[3]), line
-        # Real ordinary local loads/stores survive the helper and suspension.
-        helper = disassembly.split("<continued>:", 1)[1].split("\n\n", 1)[0]
-        assert "ldr\tw2, [x19]" in helper and "str\tw20, [x19]" in helper
+        local_accesses(disassembly)
     print("PASS: clean builds, unchanged increments, trusted availability, "
           "ordinary target main/helper/local accesses, exact startup and EXIT")
+
+    # A different legal register allocation must retain the same evidence.
+    makefile = work / "Makefile"
+    original_makefile = makefile.read_text()
+    makefile.write_text(original_makefile +
+                       "\nUSER_CFLAGS += -ffixed-x19 -ffixed-x20\n")
+    make("runtime_test", "userspace")
+    alternate = subprocess.check_output(["aarch64-linux-gnu-objdump", "-d",
+        str(work / user_dir("runtime_test") / "application.elf")], text=True)
+    local_accesses(alternate)
+    makefile.write_text(original_makefile)
+    make("runtime_test", "profile")
+    print("PASS: C local-access evidence survives alternate saved-register allocation")
 
     retained = (work / "kernel8.img").read_bytes()
     for app in ("acceptance", "runtime_test"):

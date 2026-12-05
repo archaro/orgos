@@ -50,8 +50,13 @@ bool el0_context_owns_stack(unsigned int id) {
 }
 
 bool el0_context_user_memory_ready(unsigned int id) {
+  // The existing synchronous service claim pins sealed tables and rejects
+  // lifecycle mutation. Recheck live state here; claim boundaries still
+  // require the complete topology audit before admission and completion.
   if (id >= EL0_CONTEXT_COUNT || active || kernel_return ||
-      el0_test_active() || !mmu_enabled() || !mmu_user_mappings_ready())
+      el0_test_active() || !mmu_enabled() ||
+      !(servicing == &contexts[id] ? mmu_user_mappings_live() :
+        mmu_user_mappings_ready()))
     return false;
   const el0_slot_t *ctx = &contexts[id];
   const mmu_address_space_t *space = mmu_context_address_space(id);
@@ -84,7 +89,7 @@ bool el0_context_syscall_owned(unsigned int id) {
 
 bool el0_context_syscall_complete(unsigned int id, int64_t status,
     uint64_t result) {
-  if (!el0_context_syscall_owned(id))
+  if (!el0_context_syscall_owned(id) || !mmu_user_mappings_ready())
     return false;
   el0_slot_t *ctx = &contexts[id];
   ctx->saved.x[0] = (uint64_t)status;
@@ -96,7 +101,8 @@ bool el0_context_syscall_complete(unsigned int id, int64_t status,
 
 bool el0_context_syscall_exit(unsigned int id, int32_t status) {
   if (!el0_context_syscall_owned(id) ||
-      contexts[id].info.workload != EL0_WORKLOAD_APPLICATION)
+      contexts[id].info.workload != EL0_WORKLOAD_APPLICATION ||
+      !mmu_user_mappings_ready())
     return false;
   el0_slot_t *ctx = &contexts[id];
   ctx->info.completion_reason = EL0_COMPLETION_APPLICATION_EXIT;

@@ -82,6 +82,7 @@ python3 tests/freestanding_test.py
 python3 tests/memory_test.py
 python3 tests/runtime_test.py
 python3 tests/startup_test.py
+python3 tests/runtime_debt_test.py
 python3 tests/context_admission_test.py
 python3 tests/user_memory_test.py
 python3 tests/application_execution_test.py
@@ -350,3 +351,11 @@ the [two-installation Pi procedure][startup-pi].
 
 [startup]: application-startup.md
 [startup-pi]: higher-half-testing.md#ordinary-c-startup-acceptance
+
+The focused `runtime_debt_test.py` checks effective compiler/linker command
+and tool-identity changes, unchanged command timestamps, selection isolation,
+all executable-page snapshot mutations and claim-scoped audit boundaries.
+The common native hardware fixture is `tests/context_fixture.h`; each
+admission, exit, memory and startup test owns its own assertions and entry
+point. Ordinary C instruction checks follow the pointer argument through
+register moves, and an alternate saved-register allocation is calibrated.

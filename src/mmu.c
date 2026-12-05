@@ -167,7 +167,7 @@ static bool registrations_valid(void) {
   return true;
 }
 
-static bool pinned(void) {
+static bool pinned_live(void) {
   mmu_info_t i;
   mmu_get_info(&i);
   uint64_t sp, pc, el, sel, vbar;
@@ -186,8 +186,14 @@ static bool pinned(void) {
       sp > (uintptr_t)__stack_top || (sp & 15) ||
       !mmu_translate_write(sp-16, &t) || t.fault ||
       t.physical_address != physical((void *)(sp-16)) ||
-      !registrations_valid() ||
-      !kernel_upper_valid(&upper, ram, &layout) || !idle_valid())
+      !registrations_valid())
+    return false;
+  return true;
+}
+
+static bool pinned(void) {
+  if (!pinned_live() || !kernel_upper_valid(&upper, ram, &layout) ||
+      !idle_valid())
     return false;
   for (unsigned int u = 0; u < 2; u++)
     if (!kernel_user_valid(&users[u], &layout, u))
@@ -362,6 +368,13 @@ const mmu_address_space_t *mmu_high_address_space(void) {
 
 bool mmu_user_mappings_ready(void) {
   return mmu_kernel_valid();
+}
+
+bool mmu_user_mappings_live(void) {
+  uint64_t flags = lock();
+  bool valid = pinned_live();
+  unlock(flags);
+  return valid;
 }
 
 uint64_t kernel_root_lock(void) {

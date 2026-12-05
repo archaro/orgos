@@ -1755,5 +1755,7 @@ runtime-acceptance.md) separately from static/native results. The preceding
 startup package's zero main return and explicit negative exit were already
 developer-confirmed. This procedure adds negative ordinary main return and
 explicit zero exit after integrated memory/IPC verification. Signed extrema
-retain static/native coverage without a claimed Pi result. Runtime closure
-requires these new developer-run results; it does not start console work.
+retain static/native coverage without a claimed Pi result. The developer has confirmed successful execution of this final procedure
+and runtime closure. Keep using it for subsequent regression checks; no
+individual ordinary-C IRQ sample is implied. Closure does not start
+console work.

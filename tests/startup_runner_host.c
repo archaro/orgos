@@ -5,18 +5,13 @@ static void startup_transition(const exception_frame_t *user,
     exception_frame_t *event, unsigned int id);
 #define TEST_REAL_IPC
 #define TEST_STARTUP
-#define main admission_fixture_main
-#define checks admission_checks
-#define initialised admission_initialised
-#define unchanged admission_unchanged
-#include "context_admission_host.c"
-#undef main
-#undef checks
-#undef initialised
-#undef unchanged
+#include "context_fixture.h"
 #include <stdarg.h>
-#include "../src/application_admission_diag.c"
+#include "../src/application_diag_support.h"
+#include "../src/application_diag.h"
+#include "../src/ipc_abi.h"
 
+enum { STARTUP_STEPS = 8 };
 static unsigned int entries, pumps, calibration;
 void console_puts(const char *text) { (void)text; }
 void console_printf(const char *format, ...) { (void)format; }
@@ -90,18 +85,18 @@ int main(void) {
     assert(el0_diag_contexts_empty() && el0_diag_idle_ready());
     assert(!servicing && !active && !kernel_return);
     if (!calibration) {
-      assert(!failures && entries == 24 && pumps == 48);
+      assert(!app_diag.failures && entries == 24 && pumps == 48);
     } else {
-      assert(failures && entries <= 24);
+      assert(app_diag.failures && entries <= 24);
     }
   }
   calibration = 0;
   assert(el0_context_start_application(1));
-  capture();
+  fixture_capture();
   entries = 0;
   application_startup_test();
   assert(entries == 0);
-  admission_unchanged();
+  fixture_unchanged();
   assert(el0_context_reset(1));
   environment = false;
   application_startup_test();

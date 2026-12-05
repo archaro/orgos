@@ -81,19 +81,19 @@ $(TARGET): $(PROFILE_IMAGE) tools/publish_image.py publish-force
 	$(PYTHON) tools/publish_image.py $(PROFILE_IMAGE) $@
 
 $(PROFILE_IMAGE): $(ELF)
-	$(OBJCOPY) -O binary $< $@
+	$(OBJCOPY_COMMAND) $< $@
 
 $(ELF): $(OBJS) $(OBJ_DIR)/application.embed.o $(KERNEL_SCRIPT) | user-checked
-	$(LD) $(LDFLAGS) $(OBJS) $(OBJ_DIR)/application.embed.o -o $@
+	$(KERNEL_LINK_COMMAND) -o $@
 
 $(KERNEL_SCRIPT): link.ld src/kernel_image_layout.h | $(OBJ_DIR)
-	$(CC) -E -P -x c -DKERNEL_LINKER_SCRIPT -Isrc $< -o $@
+	$(KERNEL_CPP_COMMAND) $< -o $@
 
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.c | $(OBJ_DIR)
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(KERNEL_C_COMMAND) -c $< -o $@
 
 $(OBJ_DIR)/%.S.o: $(SRC_DIR)/%.S | $(OBJ_DIR)
-	$(CC) $(ASFLAGS) -c $< -o $@
+	$(KERNEL_AS_COMMAND) -c $< -o $@
 
 $(OBJ_DIR):
 	mkdir -p $@
@@ -161,22 +161,22 @@ USER_HEADERS := $(USER_DIR)/include/syscall_abi.h $(USER_DIR)/include/ipc_abi.h
 $(USER_DIR)/%.o: userspace/%.c $(USER_HEADERS) | $(USER_DIR)
 	rm -f $(USER_INVALID)
 	mkdir -p $(@D)
-	$(CC) $(USER_CFLAGS) -Iuserspace/include -I$(USER_DIR)/include -c $< -o $@
+	$(USER_C_COMMAND) -c $< -o $@
 
 $(USER_DIR)/%.S.o: userspace/%.S $(USER_HEADERS) | $(USER_DIR)
 	rm -f $(USER_INVALID)
 	mkdir -p $(@D)
-	$(CC) $(USER_ASFLAGS) -Iuserspace/include -I$(USER_DIR)/include -c $< -o $@
+	$(USER_AS_COMMAND) -c $< -o $@
 
 # One source, two independent objects; no kernel object enters the app link.
 $(OBJ_DIR)/common/memory.o: common/memory.c | $(OBJ_DIR)
 	mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(MEMORY_CFLAGS) -fstack-usage -c $< -o $@
+	$(KERNEL_MEMORY_COMMAND) -c $< -o $@
 
 $(USER_DIR)/common/memory.o: common/memory.c | $(USER_DIR)
 	rm -f $(USER_INVALID)
 	mkdir -p $(@D)
-	$(CC) $(USER_CFLAGS) $(MEMORY_CFLAGS) -Iuserspace/include -c $< -o $@
+	$(USER_MEMORY_COMMAND) -c $< -o $@
 
 # Only syscall_abi.h and ipc_abi.h cross the staged header boundary.
 # Do not add -Isrc to application compilation.
@@ -188,14 +188,12 @@ $(USER_HEADERS): $(USER_DIR)/include/%.h: src/%.h | $(USER_DIR)
 $(USER_SCRIPT): userspace/application.ld.S src/el0_layout.h \
     $(USER_CONFIG) | $(USER_DIR)
 	rm -f $(USER_INVALID)
-	$(CC) -E -P -x c -include src/el0_layout.h \
-	  -DAPPLICATION_ENTRY=$(USER_ENTRY) $< -o $@
+	$(USER_CPP_COMMAND) $< -o $@
 
 # Explicit objects only: no startup files, library search or kernel exports.
 $(USER_ELF): $(USER_OBJS) $(USER_SCRIPT)
 	rm -f $(USER_INVALID)
-	$(LD) -T $(USER_SCRIPT) --orphan-handling=error --build-id=none \
-	  -z max-page-size=4096 $(USER_OBJS) -Map=$(USER_DIR)/application.map -o $@
+	$(USER_LINK_COMMAND) -o $@
 
 $(USER_DIR):
 	mkdir -p $@
@@ -205,19 +203,21 @@ $(USER_EMBED) &: $(USER_PRODUCTS) tools/user_image.py | user-checked
 
 $(OBJ_DIR)/application.embed.o: $(USER_DIR)/application.embed.S \
     $(USER_PRODUCTS) | user-checked $(OBJ_DIR)
-	$(CC) $(ASFLAGS) -c $< -o $@
+	$(KERNEL_AS_COMMAND) -c $< -o $@
 
 $(OBJ_DIR)/application_image.o: src/application_image.c \
     $(USER_DIR)/application.image.inc | user-checked $(OBJ_DIR)
-	$(CC) $(CFLAGS) -I$(USER_DIR) -c $< -o $@
+	$(KERNEL_IMAGE_C_COMMAND) -c $< -o $@
 
-$(OBJ_DIR)/application_admission_diag.o: src/application_admission_diag.c \
+APPLICATION_DIAG_OBJS := $(addprefix $(OBJ_DIR)/,application_admission_diag.o \
+  application_acceptance_diag.o application_startup_diag.o application_diag_support.o)
+$(APPLICATION_DIAG_OBJS): $(OBJ_DIR)/%.o: src/%.c \
     $(USER_ACCEPTANCE_HEADER) $(USER_CONFIG) | user-checked $(OBJ_DIR)
-	$(CC) $(CFLAGS) $(USER_DIAG_FLAG) -fstack-usage -I$(USER_DIR) -c $< -o $@
+	$(KERNEL_DIAG_COMMAND) -c $< -o $@
 
-$(OBJ_DIR)/console_user_memory.o $(OBJ_DIR)/console_ipc.o: $(USER_CONFIG)
-$(OBJ_DIR)/console_user_memory.o $(OBJ_DIR)/console_ipc.o: \
-  CFLAGS += $(USER_DIAG_FLAG)
+CONSOLE_DIAG_OBJS := $(OBJ_DIR)/console_user_memory.o $(OBJ_DIR)/console_ipc.o
+$(CONSOLE_DIAG_OBJS): $(OBJ_DIR)/%.o: src/%.c $(USER_CONFIG) | $(OBJ_DIR)
+	$(KERNEL_CONSOLE_C_COMMAND) -c $< -o $@
 
 .PHONY: user-config-force
 $(USER_CONFIG) $(USER_IDENTITY) &: user-config-force | $(USER_DIR)
@@ -232,7 +232,80 @@ $(USER_CONFIG) $(USER_IDENTITY) &: user-config-force | $(USER_DIR)
 	  rm $(USER_IDENTITY).tmp || mv $(USER_IDENTITY).tmp $(USER_IDENTITY)
 
 $(OBJ_DIR)/main.o: src/main.c $(USER_IDENTITY) | $(OBJ_DIR)
-	$(CC) $(CFLAGS) -I$(USER_DIR) -c $< -o $@
+	$(KERNEL_IMAGE_C_COMMAND) -c $< -o $@
+
+# Commands are tracked by content, independently for each selection and
+# execution environment. Changing flags/tools rebuilds actual consumers;
+# an unchanged invocation preserves object and publication timestamps.
+COMMAND_DIR := $(BUILD_DIR)/commands
+STAMP := $(PYTHON) tools/build_stamp.py
+KERNEL_C_COMMAND := $(CC) $(CFLAGS)
+KERNEL_MEMORY_COMMAND := $(CC) $(CFLAGS) $(MEMORY_CFLAGS) -fstack-usage
+KERNEL_DIAG_COMMAND := $(CC) $(CFLAGS) $(USER_DIAG_FLAG) -fstack-usage -I$(USER_DIR)
+KERNEL_CONSOLE_C_COMMAND := $(CC) $(CFLAGS) $(USER_DIAG_FLAG)
+KERNEL_IMAGE_C_COMMAND := $(CC) $(CFLAGS) -I$(USER_DIR)
+KERNEL_AS_COMMAND := $(CC) $(ASFLAGS)
+USER_C_COMMAND := $(CC) $(USER_CFLAGS) -Iuserspace/include -I$(USER_DIR)/include
+USER_MEMORY_COMMAND := $(CC) $(USER_CFLAGS) $(MEMORY_CFLAGS) -Iuserspace/include
+USER_AS_COMMAND := $(CC) $(USER_ASFLAGS) \
+  -Iuserspace/include -I$(USER_DIR)/include
+KERNEL_LINK_COMMAND := $(LD) $(LDFLAGS) $(OBJS) $(OBJ_DIR)/application.embed.o
+USER_LINK_COMMAND := $(LD) -T $(USER_SCRIPT) --orphan-handling=error \
+  --build-id=none -z max-page-size=4096 $(USER_OBJS) \
+  -Map=$(USER_DIR)/application.map
+
+KERNEL_CPP_COMMAND := $(CC) -E -P -x c -DKERNEL_LINKER_SCRIPT -Isrc
+USER_CPP_COMMAND := $(CC) -E -P -x c -include src/el0_layout.h \
+  -DAPPLICATION_ENTRY=$(USER_ENTRY)
+OBJCOPY_COMMAND := $(OBJCOPY) -O binary
+
+.PHONY: command-force
+$(COMMAND_DIR)/kernel-c: command-force tools/build_stamp.py
+	$(STAMP) $@ $(KERNEL_C_COMMAND)
+$(COMMAND_DIR)/kernel-memory: command-force tools/build_stamp.py
+	$(STAMP) $@ $(KERNEL_MEMORY_COMMAND)
+$(COMMAND_DIR)/kernel-diag: command-force tools/build_stamp.py
+	$(STAMP) $@ $(KERNEL_DIAG_COMMAND)
+$(COMMAND_DIR)/kernel-console-c: command-force tools/build_stamp.py
+	$(STAMP) $@ $(KERNEL_CONSOLE_C_COMMAND)
+$(COMMAND_DIR)/kernel-image-c: command-force tools/build_stamp.py
+	$(STAMP) $@ $(KERNEL_IMAGE_C_COMMAND)
+$(COMMAND_DIR)/kernel-as: command-force tools/build_stamp.py
+	$(STAMP) $@ $(KERNEL_AS_COMMAND)
+$(COMMAND_DIR)/user-c: command-force tools/build_stamp.py
+	$(STAMP) $@ $(USER_C_COMMAND)
+$(COMMAND_DIR)/user-memory: command-force tools/build_stamp.py
+	$(STAMP) $@ $(USER_MEMORY_COMMAND)
+$(COMMAND_DIR)/user-as: command-force tools/build_stamp.py
+	$(STAMP) $@ $(USER_AS_COMMAND)
+$(COMMAND_DIR)/kernel-link: command-force tools/build_stamp.py
+	$(STAMP) $@ $(KERNEL_LINK_COMMAND)
+$(COMMAND_DIR)/user-link: command-force tools/build_stamp.py
+	$(STAMP) $@ $(USER_LINK_COMMAND)
+$(COMMAND_DIR)/kernel-cpp: command-force tools/build_stamp.py
+	$(STAMP) $@ $(KERNEL_CPP_COMMAND)
+$(COMMAND_DIR)/user-cpp: command-force tools/build_stamp.py
+	$(STAMP) $@ $(USER_CPP_COMMAND)
+$(COMMAND_DIR)/objcopy: command-force tools/build_stamp.py
+	$(STAMP) $@ $(OBJCOPY_COMMAND)
+
+KERNEL_IMAGE_C_OBJS := $(OBJ_DIR)/main.o $(OBJ_DIR)/application_image.o
+KERNEL_MEMORY_OBJ := $(OBJ_DIR)/common/memory.o
+$(filter-out $(APPLICATION_DIAG_OBJS) $(CONSOLE_DIAG_OBJS) \
+    $(KERNEL_IMAGE_C_OBJS) $(KERNEL_MEMORY_OBJ),$(C_OBJS)): $(COMMAND_DIR)/kernel-c
+$(APPLICATION_DIAG_OBJS): $(COMMAND_DIR)/kernel-diag
+$(CONSOLE_DIAG_OBJS): $(COMMAND_DIR)/kernel-console-c
+$(KERNEL_IMAGE_C_OBJS): $(COMMAND_DIR)/kernel-image-c
+$(KERNEL_MEMORY_OBJ): $(COMMAND_DIR)/kernel-memory
+$(S_OBJS) $(OBJ_DIR)/application.embed.o: $(COMMAND_DIR)/kernel-as
+$(filter-out %.S.o $(USER_DIR)/common/memory.o,$(USER_OBJS)): $(COMMAND_DIR)/user-c
+$(USER_DIR)/common/memory.o: $(COMMAND_DIR)/user-memory
+$(filter %.S.o,$(USER_OBJS)): $(COMMAND_DIR)/user-as
+$(ELF): $(COMMAND_DIR)/kernel-link
+$(USER_ELF): $(COMMAND_DIR)/user-link
+$(KERNEL_SCRIPT): $(COMMAND_DIR)/kernel-cpp
+$(USER_SCRIPT): $(COMMAND_DIR)/user-cpp
+$(PROFILE_IMAGE): $(COMMAND_DIR)/objcopy
 
 clean:
 	rm -rf obj $(TARGET)

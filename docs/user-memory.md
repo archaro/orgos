@@ -55,6 +55,14 @@ readiness check, a read-only context snapshot selects workload policy. The
 foreground, nonreentrant scope prevents intervening reset/reuse. The copy
 module retains no lifecycle snapshots or independent ownership flags.
 
+Inside an already fully audited foreground service claim, readiness uses
+live hardware/root/registration and instance checks. The context owner
+requires a full topology audit again before returning completion or EXIT.
+Outside that claim each copy retains the full readiness audit. Sealed tables
+cannot be changed through mapping APIs, and no EL0 entry or context mutation
+can intervene in a synchronous claim. This scope does not grant a reusable
+validation token or permission beyond the existing claim.
+
 The MMU constructs and validates each private RW/XN stack mapping and the
 shared RO executable page, seals the table topology and owns activation
 state. With idle TTBR0 active, each user space must be SEALED. Page-table

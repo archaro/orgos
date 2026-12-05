@@ -321,7 +321,7 @@ with simulated backing/root operations; they execute no AArch64 workload.
 | Termination | Existing mechanism/lifecycle | Modes/statuses/known results |
 
 The image checker and embedding own generic entry/region metadata;
-`application_admission_diag.c` owns acceptance control, calculation,
+`application_acceptance_diag.c` owns acceptance control, calculation,
 execution/protection and termination assertions. `console_user_memory.c`
 keeps READY/capacity tests generic and gates its NOP/sentinel lifecycle
 cases. `console_ipc.c` gates application NOP claims and buffer cases while
@@ -442,3 +442,10 @@ empty-region matrix through the selected build paths.
 [support-interface]: freestanding-support.md
 
 [runtime-interface]: application-runtime.md
+
+Effective compiler, assembler, preprocessor, linker and objcopy commands
+are content-tracked under `obj/<application>/commands/`. Tool identity
+includes the resolved executable, its timestamp/size and version. Objects
+and links depend on their command records, so flag/tool changes rebuild
+actual consumers without cleaning. Unchanged command records retain their
+timestamps and inactive application selections remain untouched.

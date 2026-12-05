@@ -102,6 +102,18 @@ registers, cooperative yields and calculation result untouched. Wrong,
 unclaimed and duplicate completions fail. Completion operations are
 trusted internal foreground interfaces, not user capabilities or tokens.
 
+Service admission performs the full pinned mapping/topology audit. During
+that same synchronous claim, copies and ownership queries recheck live
+registers, root/registration state, instance and backing identity without
+repeating the complete table walk. Tables remain sealed; mutation APIs
+reject sealed spaces. Returning completion and EXIT both require another
+full audit before changing saved results or lifecycle state. Failure retains
+the request/claim and the production dispatcher takes its invariant-failure
+path. No result is cached across claims, EL0 entries or root changes.
+A nonempty echo service therefore performs two full readiness audits rather
+than seven. Root-switch audits and explicit kmap audits remain unchanged;
+this does not establish a measured Pi latency improvement.
+
 An unclaimed pending call may be explicitly reset; reset discards both
 the saved frame and pending state. EMPTY, READY, EXITED and FAULTED cannot
 revive or complete that call. Requests and claims have no asynchronous

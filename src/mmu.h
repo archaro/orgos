@@ -55,6 +55,11 @@ bool mmu_translate_user(uint64_t address, bool write,
 
 const mmu_address_space_t *mmu_high_address_space(void);
 bool mmu_user_mappings_ready(void);
+// Only inside an already fully audited, synchronous foreground service
+// claim. Tables remain sealed and mutation APIs reject them. Recheck live
+// hardware, registrations and ownership; full audit again before completion.
+// No validation result is retained across claims, entries or root changes.
+bool mmu_user_mappings_live(void);
 bool mmu_kernel_valid(void);
 
 // Optional foreground profiling of mmu_kernel_valid(), not root switches.

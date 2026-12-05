@@ -128,8 +128,10 @@ selection. It requires idle mappings and both slots EMPTY. The existing
 execution-context module remains the sole lifecycle owner; the runner uses
 normal application admission, resume, production syscall dispatch, read-only
 info/frame observations and reset. It reuses admission's static snapshot
-buffers and instance bookkeeping, without additional page storage or a
-service-ownership mechanism. It never writes application memory or frames.
+buffers and instance bookkeeping through application_diag_support.c. A
+shared 12 KiB tail snapshot covers executable pages beyond the first,
+without another service-ownership mechanism. It never writes application
+memory or frames.
 
 Each run has exactly eight expected returns from EL0: NOP, GET_CONTEXT_ID,
 NOP, constants echo, private-to-stack echo, invalid-operation IPC, empty
@@ -276,31 +278,31 @@ and translation tables are NOLOAD.
 | Total logical writable use | 200 | 40 |
 | Available private writable capacity | 3896 | 4056 |
 | Compact application payload | 8200 | 8196 |
-| Raw firmware | 499712 | 479232 |
-| Physical reservation from 0x80000 | 1630208 | 1601536 |
-| Physical image end | 0x20e000 | 0x207000 |
-| Headroom below protected 16 MiB maximum | 14622720 | 14651392 |
+| Raw firmware | 495616 | 479232 |
+| Physical reservation from 0x80000 | 1638400 | 1613824 |
+| Physical image end | 0x210000 | 0x20a000 |
+| Headroom below protected 16 MiB maximum | 14614528 | 14639104 |
 
 Capacities remain 16 KiB text, 4 KiB constants, 4 KiB private writable,
 4 KiB private stack, 16 KiB kernel stack and five translation-table pages
 per user root. The private IPC buffer is 24 bytes, with bytes starting at
-an unaligned offset of three. No new page snapshot storage is added: the
-17312-byte shared diagnostic snapshot object is reused. The runner adds
-only 48 bytes for observed public buffer addresses. Its startup-specific
-kernel functions occupy 3524 executable bytes: admit 300, step 2272 and
-aggregate 952. The integrated checks add 736 function bytes relative to
-the simpler startup runner. The aligned kernel text/rodata/BSS extents and
-complete physical reservation remain unchanged; the small additions fit
-existing padding. Acceptance's code/data accounting and firmware bytes
-remain unchanged.
+an unaligned offset of three. Shared diagnostic support owns a 17392-byte
+state object (including the existing two-slot private/frame snapshots) and
+one 12288-byte executable-tail snapshot. The first text page and constants
+reuse the active slot's original snapshot pages. Every mapped executable
+page participates in byte-exact comparison; mutation calibration covers
+two- and four-page images. The runner retains 48 bytes for observed buffer
+addresses. These are bounded test oracles, not another lifecycle owner.
+Admission, acceptance and ordinary startup live in separate modules;
+shared start/initialization checks and failure labels have one implementation.
 
 Compiler per-function stack reports are: runtime_test main 96, continued
 32, memory_check 112, exchange 112 and reply_ok 0 bytes. NOP uses 32,
 GET_CONTEXT_ID 48, IPC 48 and EXIT 16. The assembly entry and bridge do not
 change SP. Common memory functions report zero frames. Acceptance_run uses
 32 bytes, exercise 144, wrappers 112, terminate 48, multiply 16 and buffer
-checking 16. The startup runner reports admit 208, step 944 and aggregate
-528 bytes. Shared helpers include initial-state verification 832 and peer
-comparison 512. Existing acceptance's largest service function remains
-4720 bytes. These are compiler estimates for individual functions, not
-measured complete call-chain high-water marks.
+checking 16. The startup runner reports step 928 and aggregate 528 bytes.
+The shared start helper uses 192, initial-state verification 816 and peer
+comparison 512 bytes. Acceptance's largest service function uses 4688
+bytes. These are compiler estimates for individual functions, not measured
+complete call-chain high-water marks.

@@ -1,8 +1,6 @@
 // Production descriptor validation, admission and controlled copies;
 // synthetic roots/backing conversion only. No ordinary image is executed.
-#define main admission_fixture_main
-#include "context_admission_host.c"
-#undef main
+#include "context_fixture.h"
 #include <stdarg.h>
 #define application_data_backing descriptor_data_backing
 #define application_data_physical descriptor_data_physical
@@ -73,21 +71,21 @@ int main(void) {
     assert(el0_context_start_application(peer));
     memset(data_pages[id], 0xa5, 4096);
     memset(stacks[id], 0x5a, 4096);
-    capture();
+    fixture_capture();
     assert(el0_context_start_application(id));
     pristine(id);
-    assert(!memcmp(saved.data[peer], data_pages[peer], 4096));
-    assert(!memcmp(saved.stacks[peer], stacks[peer], 4096));
-    assert(!memcmp(&saved.slots[peer], &contexts[peer], sizeof(el0_slot_t)));
-    capture();
+    assert(!memcmp(fixture_saved.data[peer], data_pages[peer], 4096));
+    assert(!memcmp(fixture_saved.stacks[peer], stacks[peer], 4096));
+    assert(!memcmp(&fixture_saved.slots[peer], &contexts[peer], sizeof(el0_slot_t)));
+    fixture_capture();
     assert(!el0_context_start_application(id));
     assert(!el0_context_start_application(2));
-    unchanged();
+    fixture_unchanged();
     assert(el0_context_reset(id));
     bad_backing = true;
-    capture();
+    fixture_capture();
     assert(!el0_context_start_application(id));
-    unchanged();
+    fixture_unchanged();
     bad_backing = false;
     assert(el0_context_start_application(id));
     pristine(id);

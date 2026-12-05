@@ -1,8 +1,6 @@
 // Reuse the synthetic hardware fixture, with real controlled copies and IPC.
 // No production test hooks, user-frame edits or AArch64 execution.
-#define main admission_fixture_main
-#include "context_admission_host.c"
-#undef main
+#include "context_fixture.h"
 #include "../src/ipc_internal.h"
 #include "../src/ipc_abi.h"
 #include <stdarg.h>
@@ -34,7 +32,7 @@ static unsigned char buffer[8192];
 
 static void rejected(unsigned int id, vaddr_t address, size_t size,
     bool write_only) {
-  capture();
+  fixture_capture();
   paddr_t original_root = mmu_current_root();
   memset(buffer, 0xa7, sizeof(buffer));
   assert(!user_memory_validate(id, address, size, USER_MEMORY_WRITE));
@@ -45,7 +43,7 @@ static void rejected(unsigned int id, vaddr_t address, size_t size,
   }
   for (size_t i = 0; i < sizeof(buffer); i++)
     assert(buffer[i] == 0xa7);
-  unchanged();
+  fixture_unchanged();
   assert(mmu_current_root() == original_root);
   copies++;
 }
@@ -95,7 +93,7 @@ static void ipc_case(unsigned int id, vaddr_t request, size_t size,
   unsigned char staged[IPC_MAX_REQUEST];
   bool source_valid = size <= sizeof(staged) && size &&
       user_memory_copy_from(id, staged, request, size);
-  capture();
+  fixture_capture();
   handler_calls = 0;
   assert(ipc_transfer(id, args, fail ? fixture : ipc_endpoints,
                      fail ? 1 : ipc_endpoint_count, &outcome));
@@ -104,8 +102,8 @@ static void ipc_case(unsigned int id, vaddr_t request, size_t size,
   assert(outcome.invocations == (status == SYSCALL_EFAULT ? 0U : 1U));
   if (status == SYSCALL_OK) {
     assert(source_valid);
-    unsigned char *expected = reply >= EL0_APP_DATA_VA ? saved.data[id] +
-        (reply - EL0_APP_DATA_VA) : saved.stacks[id] + (reply - EL0_STACK_VA);
+    unsigned char *expected = reply >= EL0_APP_DATA_VA ? fixture_saved.data[id] +
+        (reply - EL0_APP_DATA_VA) : fixture_saved.stacks[id] + (reply - EL0_STACK_VA);
     memcpy(expected, staged, size);
     assert(outcome.result.length == size);
   } else {
@@ -113,12 +111,12 @@ static void ipc_case(unsigned int id, vaddr_t request, size_t size,
   }
   if (fail)
     assert(handler_calls == 1);
-  unchanged(); // Includes every caller/peer byte, frame, image and lifecycle.
+  fixture_unchanged(); // Includes every caller/peer byte, frame, image and lifecycle.
   transfers++;
 }
 
 int main(void) {
-  admission_fixture_main();
+  // Admission assertions run independently in context_admission_test.py.
   for (unsigned int id = 0; id < 2; id++) {
     admitted(id);
     admitted(1 - id);
@@ -214,7 +212,7 @@ int main(void) {
     assert(user_memory_copy_from(id, buffer, EL0_STACK_VA, 1));
     assert(el0_context_reset(id));
     assert(el0_context_start_application(id));
-    initialised(id);
+    fixture_initialised(id);
     assert(el0_context_reset(id));
     assert(el0_context_reset(1 - id));
   }
