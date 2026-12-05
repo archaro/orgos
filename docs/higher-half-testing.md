@@ -1561,3 +1561,78 @@ acceptance. Record developer hardware results separately from target
 compilation, static linkage and native memory semantics.
 
 [memory-midi]: testing.md#integrated-pi-check
+
+## Reusable wrapper acceptance
+
+Build and install only the normal acceptance firmware:
+
+```sh
+make clean
+make -j4 all userspace
+make userspace-check
+cmp kernel8.img obj/acceptance/kernel8.img
+sha256sum kernel8.img
+```
+
+Cold boot. Require `Embedded application: acceptance`, normal USB startup,
+the expected memory report and `Console ready.`. Begin with EMPTY contexts:
+
+```text
+el0ctx status
+kmap
+el0ctx application runtime
+el0ctx application execution
+el0ctx application termination
+syscall test
+ipc test
+ipc integration
+el0ctx status
+kmap
+page
+usb devices
+usb resources
+```
+
+Require `Application runtime test: PASS` with zero failures and these
+observations:
+
+```text
+Runtime context 0: EXITED status -17, verified 0xff
+Runtime context 1: EXITED status 23, verified 0xff
+```
+
+The aggregate checks actual application NOP/context-ID calls (including
+successful ID zero), immutable/private/stack IPC, application-side ordinary
+reply verification, empty-pointer canonicalisation, returning errors and
+normal signed EXIT. An unexpected-return BRK or FAULTED state cannot
+substitute for EXITED. The two instances progress asymmetrically and preserve
+the inactive peer. Cleanup resets only test-owned instances.
+
+Require the established full application execution, raw termination,
+syscall, IPC transport and six integration PASS results, with no unavailable
+or generic-only substitution. Finish with both slots EMPTY, verified empty
+idle TTBR0 and permanent higher-half mappings. Check responsive foreground
+USB/MIDI service, stable page/resource observations and no controller fault
+or orphan waiter.
+
+Use the [existing bidirectional MIDI smoke check][wrapper-midi] with observed
+ports. With opened OUT port 2, capture on the peer and send:
+
+```text
+midi port write 2 bf 66 2a
+midi port sysex begin 2
+midi port sysex write 2 7d 66 2a
+midi port sysex end 2
+```
+
+Require peer bytes `BF 66 2A F0 7D 66 2A F7`. Send
+`BF 66 2B F0 7D 66 2B F7` back and verify ordered events with
+`midi port read 1`. Substitute actual ports and drain older traffic.
+Local queue acceptance is not physical delivery evidence.
+
+No second application installation or physical-capacity fixture repetition
+is required. Static/native wrapper checks do not establish these actual
+AArch64 transitions. Record developer hardware results separately; ordinary
+main() startup remains unimplemented.
+
+[wrapper-midi]: testing.md#integrated-pi-check

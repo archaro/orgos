@@ -13,6 +13,8 @@
 #define ACCEPTANCE_EXIT 9
 #define ACCEPTANCE_COMPLETE 10
 #define ACCEPTANCE_EXIT_REJECT 11
+#define ACCEPTANCE_WRAPPERS 12
+#define ACCEPTANCE_WRAPPER_CALLS 9
 #define ACCEPTANCE_EXIT_RETURNED 99
 
 #ifndef __ASSEMBLER__
@@ -20,6 +22,10 @@ struct acceptance_control {
   unsigned long mode, target, phase, failures, verified;
   unsigned long initial, zero, result, stack, private_end;
   unsigned char buffer[64];
+  unsigned long context_id; // Full-width observed reusable-wrapper result.
+};
+struct acceptance_wrapper_buffer {
+  unsigned char left[8], data[16], right[8];
 };
 struct acceptance_reply { long status; unsigned long length; };
 unsigned long acceptance_run(void);

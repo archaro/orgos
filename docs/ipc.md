@@ -232,3 +232,12 @@ independent C IPC_CALLs, including direct constant requests, global/stack
 replies, staged overlap and invalid buffer errors. C verifies status, result
 and bytes after resumption. See [execution
 acceptance](application-execution.md).
+
+## Application-facing wrapper
+
+`orgos_ipc_call` supplies the existing six-argument ABI through the reusable
+[C interface](application-runtime.md). It canonicalises ignored empty
+pointers to VA zero, otherwise preserves full-width values and leaves all
+validation and staging here. It does not allocate, stage, copy or add errno.
+The existing raw diagnostics still test noncanonical arguments and error
+precedence independently of this typed convenience interface.

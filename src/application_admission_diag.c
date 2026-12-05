@@ -363,6 +363,9 @@ cleanup:
 
 _Static_assert(APP_ACCEPTANCE_CONTROL_SIZE == sizeof(struct acceptance_control),
                "Acceptance control layout");
+_Static_assert(APP_ORGOS_SYSCALL_RESUME_SIZE == 4 &&
+               APP_ACCEPTANCE_WRAPPER_BUFFER_SIZE == 32,
+               "Reusable-wrapper diagnostic sites and buffer");
 _Static_assert(APP_ACCEPTANCE_CONSTANTS_SIZE == 16 &&
                APP_ACCEPTANCE_INITIALISED_SIZE == 8 &&
                APP_ACCEPTANCE_ZERO_SIZE == 8, "Acceptance object sizes");
@@ -900,7 +903,176 @@ cleanup:
       failures ? "FAIL" : "PASS", checks, failures);
 }
 
+// Reusable-wrapper acceptance reuses the established snapshots and claims.
+static bool runtime_buffers(unsigned int id, const struct acceptance_control *c,
+    unsigned int phase) {
+  struct acceptance_wrapper_buffer buffer;
+  const unsigned char *expected = application_image.constants.backing +
+      (APP_ACCEPTANCE_CONSTANTS - application_image.constants.start);
+  bool ok = user_memory_copy_from(id, &buffer, APP_ACCEPTANCE_WRAPPER_BUFFER,
+                                 sizeof(buffer));
+  for (unsigned int i = 0; ok && i < 8; i++)
+    ok = buffer.left[i] == 0xa5 && buffer.right[i] == 0xa5;
+  for (unsigned int i = 0; ok && i < 16; i++)
+    ok = buffer.data[i] == (phase >= 3 ? expected[i] : 0xa5);
+  check(ok, id, "ordinary private reply bytes and both guards");
+  bool stack = user_memory_copy_from(id, &buffer, c->stack, sizeof(buffer));
+  for (unsigned int i = 0; stack && i < 8; i++)
+    stack = buffer.left[i] == 0x5a && buffer.right[i] == 0x5a;
+  for (unsigned int i = 0; stack && i < 16; i++)
+    stack = buffer.data[i] == (phase >= 4 ? expected[i] : 0x5a);
+  check(stack, id, "live ordinary stack reply bytes and both guards");
+  return ok && stack;
+}
+
+static bool runtime_step(unsigned int id, unsigned int phase) {
+  execution_snapshot(id);
+  bool entered = el0_context_resume(id);
+  execution_preserved(id);
+  el0_context_info_t info;
+  exception_frame_t pending, after;
+  struct acceptance_control c;
+  bool observed = el0_context_get_info(id, &info) &&
+      el0_context_get_frame(id, &pending) && record(id, &c);
+  check(entered && observed && info.state == EL0_CONTEXT_SYSCALL &&
+        info.workload == EL0_WORKLOAD_APPLICATION && info.instance == owned[id] &&
+        info.resumptions == phase && !info.yields && !info.result &&
+        !info.kernel_failures && info.address_space_ok &&
+        info.entered_root == info.address_space_root &&
+        info.trapped_root == info.address_space_root &&
+        info.restored_root == initial_mmu.ttbr0 &&
+        pending.vector == 8 && pending.esr == 0x56000000 &&
+        (pending.spsr & 0x1fU) == 0 &&
+        (pending.spsr & 0x3c0U) == info.expected_daif &&
+        pending.sp == pending.sp_el0 && !(pending.sp & 15U) &&
+        pending.sp >= EL0_STACK_VA && pending.sp < EL0_STACK_TOP &&
+        c.stack >= pending.sp && c.stack <= EL0_STACK_TOP - 32 &&
+        pending.elr == APP_ORGOS_SYSCALL_RESUME, id,
+        "actual wrapper SVC, linked continuation, aligned stack and roots");
+  if (!entered || !observed || info.state != EL0_CONTEXT_SYSCALL)
+    return false;
+  check(c.mode == ACCEPTANCE_WRAPPERS && c.phase == phase && !c.failures &&
+        c.verified == (1U << (phase - 1U)) - 1U &&
+        c.initial == 5 && !c.zero && c.result == 47 &&
+        (phase < 3 || c.context_id == id), id,
+        "application consumed public API results, ID zero included");
+  uint64_t expected[6] = {0};
+  uint64_t operation = phase == 1 ? SYSCALL_NOP :
+      phase == 2 ? SYSCALL_GET_CONTEXT_ID :
+      phase == ACCEPTANCE_WRAPPER_CALLS ? SYSCALL_EXIT : SYSCALL_IPC_CALL;
+  vaddr_t reply = APP_ACCEPTANCE_WRAPPER_BUFFER +
+      offsetof(struct acceptance_wrapper_buffer, data);
+  if (operation == SYSCALL_IPC_CALL) {
+    expected[0] = IPC_ENDPOINT_ECHO;
+    expected[1] = phase == 5 ? UINT64_MAX : IPC_ECHO;
+    expected[2] = phase == 4 ? reply :
+        phase == 6 || phase == 7 ? 0 : APP_ACCEPTANCE_CONSTANTS;
+    expected[3] = phase == 6 || phase == 7 ? 0 : 16;
+    expected[4] = phase == 7 || phase == 8 ? 0 :
+        phase == 4 || phase == 5 ? c.stack +
+            offsetof(struct acceptance_wrapper_buffer, data) : reply;
+    expected[5] = phase == 7 || phase == 8 ? 0 : 16;
+  }
+  int32_t exit_status = id ? 23 : -17;
+  if (operation == SYSCALL_EXIT)
+    expected[0] = (uint64_t)(int64_t)exit_status;
+  check(pending.x[8] == operation &&
+        memcmp(pending.x, expected, sizeof(expected)) == 0, id,
+        "actual wrapper operation, all arguments and empty canonicalisation");
+  execution_snapshot(id);
+  bool serviced = syscall_service(id);
+  execution_preserved(id);
+  observed = el0_context_get_info(id, &info) &&
+      el0_context_get_frame(id, &after);
+  bool exiting = operation == SYSCALL_EXIT;
+  int64_t status = phase == 5 ? SYSCALL_ENOSYS :
+      phase == 8 ? SYSCALL_ENOBUFS : SYSCALL_OK;
+  uint64_t result = phase == 2 ? id : phase == 3 || phase == 4 ? 16 : 0;
+  check(serviced && observed && !el0_context_syscall_owned(id) &&
+        info.state == (exiting ? EL0_CONTEXT_EXITED : EL0_CONTEXT_YIELDED) &&
+        info.completion_reason == (exiting ? EL0_COMPLETION_APPLICATION_EXIT :
+            EL0_COMPLETION_NONE) &&
+        info.exit_status == (exiting ? exit_status : 0) &&
+        info.instance == owned[id] && !info.yields && !info.result &&
+        !info.kernel_failures && info.address_space_ok, id,
+        "production completion, signed EXIT retention and released claim");
+  if (!serviced || !observed)
+    return false;
+  if (!exiting) {
+    check(after.x[0] == (uint64_t)status && after.x[1] == result, id,
+          "returning status/result and error zero result");
+    after.x[0] = pending.x[0]; after.x[1] = pending.x[1];
+    runtime_buffers(id, &c, phase);
+  }
+  check(memcmp(&after, &pending, sizeof(after)) == 0, id,
+        "full saved frame preservation outside returning x0/x1");
+  if (exiting) {
+    // Fixed trusted oracle, before any reuse. Never broaden EXITED copies.
+    memcpy(&c, (const unsigned char *)application_data_backing(id) +
+        (APP_ACCEPTANCE_CONTROL - EL0_APP_DATA_VA), sizeof(c));
+    check(c.phase == ACCEPTANCE_WRAPPER_CALLS && !c.failures &&
+          c.verified == 255 && c.context_id == id, id,
+          "resumed application verified all wrapper replies before EXIT");
+    snapshot();
+    check(!el0_context_resume(id) && !syscall_resume(id) &&
+          !syscall_service(id) && !el0_context_syscall_exit(id, 0) &&
+          !el0_context_syscall_complete(id, 0, 0) &&
+          !user_memory_copy_from(id, &c, APP_ACCEPTANCE_CONTROL, sizeof(c)),
+          id, "successful wrapper EXIT cannot resume or regain copy access");
+    unchanged(id); unchanged(1U - id);
+    console_printf("  Runtime context %u: EXITED status %d, verified 0xff\n",
+                   id, (int)exit_status);
+  }
+  usb_service();
+  console_midi_service();
+  execution_environment();
+  return true;
+}
+
+void application_runtime_test(void) {
+  if (!el0_diag_idle_ready() || !el0_diag_contexts_empty()) {
+    console_puts("Application runtime test refused: require idle mappings "
+                 "and both contexts EMPTY.\n");
+    return;
+  }
+  checks = failures = 0;
+  memset(owned, 0, sizeof(owned));
+  mmu_get_info(&initial_mmu);
+  if (!execution_start(0, ACCEPTANCE_WRAPPERS, 0) ||
+      !execution_start(1, ACCEPTANCE_WRAPPERS, 1) || !runtime_step(0, 1))
+    goto cleanup;
+  for (unsigned int phase = 1; phase <= 4; phase++)
+    if (!runtime_step(1, phase))
+      goto cleanup;
+  for (unsigned int phase = 2; phase <= ACCEPTANCE_WRAPPER_CALLS; phase++)
+    if (!runtime_step(0, phase))
+      goto cleanup;
+  for (unsigned int phase = 5; phase <= ACCEPTANCE_WRAPPER_CALLS; phase++)
+    if (!runtime_step(1, phase))
+      goto cleanup;
+cleanup:
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    el0_context_info_t info;
+    if (owned[id] && el0_context_get_info(id, &info) &&
+        info.instance == owned[id]) {
+      if (el0_context_syscall_owned(id))
+        check(el0_context_syscall_complete(id, SYSCALL_EINVAL, 0), id,
+              "release only this runtime test's claim");
+      execution_reset(id);
+    }
+  }
+  execution_environment();
+  check(el0_diag_contexts_empty(), 0, "runtime cleanup leaves both slots EMPTY");
+  console_printf("Application runtime test: %s (%u checks, %u failures)\n",
+                 failures ? "FAIL" : "PASS", checks, failures);
+}
+
+
 #else
+void application_runtime_test(void) {
+  console_puts("Application runtime: UNAVAILABLE (acceptance contract).\n");
+}
+
 void application_execution_test(void) {
   console_puts("Application execution: UNAVAILABLE (acceptance contract).\n");
 }

@@ -8,9 +8,10 @@ that checked payload and constructs its mappings in both sealed user roots.
 Trusted [image-aware admission](application-admission.md) can execute it
 through a default NOP suspension or the private
 [execution acceptance protocol](application-execution.md).
-[Freestanding types and memory support][support-interface] are available;
-reusable startup and syscall/IPC wrappers remain unimplemented. Normal [termination](application-termination.md) is
-available through a separate private diagnostic mode.
+[Freestanding types and memory support][support-interface] and
+[syscall/IPC and termination wrappers][runtime-interface] are available.
+Reusable startup remains unimplemented. Normal
+[termination](application-termination.md) retains its private diagnostic mode.
 
 ## Build boundary
 
@@ -268,7 +269,8 @@ The assembly entry is diagnostic only. After the C function returns, it
 issues the existing NOP `svc #0` with zero arguments. The admission diagnostic
 inspects the suspended workload and explicitly resets it without
 resuming the following BRK. This supplies no normal application termination
-convention, reusable C startup or wrapper library. The separate EXIT
+convention or reusable C startup. The separate reusable wrapper bridge
+does not replace this raw acceptance entry. The separate EXIT
 diagnostic exercises normal application termination without replacing this
 default entry behaviour.
 
@@ -347,7 +349,7 @@ There is no separate public PROFILE, source-list, entry or diagnostic knob.
 
 `userspace/applications/acceptance/application.mk` is trusted build source.
 It explicitly lists the name, sources, entry, diagnostic contract, shared
-image objects and the common memory support source. Entry and diagnostic
+image objects and explicit common-memory/runtime wrapper sources. Entry and diagnostic
 settings retain their established meanings. The build performs no dynamic
 discovery. Adding an application requires a reviewed allowlist/configuration
 change; runtime-test and console applications are not implemented.
@@ -430,3 +432,5 @@ The existing generic-image test independently retains the complete eight-case
 empty-region matrix through the selected build paths.
 
 [support-interface]: freestanding-support.md
+
+[runtime-interface]: application-runtime.md

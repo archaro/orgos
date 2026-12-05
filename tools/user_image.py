@@ -138,10 +138,14 @@ def check_inputs(objects, dependencies, output):
                          output.parent.name).resolve()
   public_headers = {(Path("userspace/include") / name).resolve()
                     for name in ("stddef.h", "stdint.h", "stdbool.h",
-                                 "limits.h", "string.h")}
+                                 "limits.h", "string.h", "orgos/runtime.h",
+                                 "orgos/syscall.h", "orgos/ipc.h")}
   public_headers |= {(output / "include" / name).resolve()
                      for name in ("syscall_abi.h", "ipc_abi.h")}
-  shared_sources = {Path(name).resolve() for name in
+  runtime_sources = {Path("userspace/runtime", name).resolve()
+                     for name in ("syscall.S", "syscall.c", "ipc.c")}
+  runtime_header = Path("userspace/runtime/internal.h").resolve()
+  shared_sources = runtime_sources | {Path(name).resolve() for name in
                     ("common/memory.c", "userspace/image_layout.S")}
   for path in dependencies:
     # -MP emits extra empty header rules; only the first dependency rule
@@ -156,6 +160,7 @@ def check_inputs(objects, dependencies, output):
       require(not path.is_relative_to(kernel_sources),
               "unapproved kernel header dependency " + str(path))
       require(path == files[0] or path in public_headers or
+              path == runtime_header and files[0] in runtime_sources or
               path.is_relative_to(application_sources) and
               path.suffix == ".h",
               "unapproved application dependency " + str(path))
@@ -284,10 +289,11 @@ def acceptance_symbols(elf):
   groups = {
     "text": ("acceptance_entry", "acceptance_call_resume",
              "acceptance_complete", "acceptance_store", "acceptance_load",
-             "acceptance_branch"),
+             "acceptance_branch", "orgos_syscall_resume"),
     "rodata": ("acceptance_constants",),
     "data": ("acceptance_initialised",),
-    "bss": ("acceptance_zero", "acceptance_control")}
+    "bss": ("acceptance_zero", "acceptance_control",
+            "acceptance_wrapper_buffer")}
   result = {}
   for region, names in groups.items():
     section = elf.named["." + region]

@@ -73,5 +73,8 @@ with tempfile.TemporaryDirectory(prefix="orgos-acceptance-") as temp:
   subprocess.run([os.environ.get("HOST_CC", "cc"), "-std=gnu17", "-O2",
                   "-Wall", "-Wextra", "-Werror", "-I" + str(ROOT / "src"),
                   str(ROOT / "tests/application_workload_host.c"),
+                  "-idirafter", str(ROOT / "userspace/include"),
+                  str(ROOT / "userspace/runtime/syscall.c"),
+                  str(ROOT / "userspace/runtime/ipc.c"),
                   "-o", executable], check=True)
   subprocess.run([executable], check=True)

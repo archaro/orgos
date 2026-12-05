@@ -124,4 +124,15 @@ int main(void) {
        "calibration and restart; mock synchronous bridge only");
   puts("PASS: actual C exit/rejected-exit modes, signed arguments and "
        "unexpected-return calibration; mock termination only");
+  return 0;
 }
+
+#ifndef TEST_RUNTIME_WORKLOAD
+#include "../userspace/runtime/internal.h"
+orgos_syscall_result_t orgos_syscall_raw(uint64_t operation,
+    uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f) {
+  (void)operation; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f;
+  assert(0 && "existing raw acceptance modes must not use runtime wrappers");
+  __builtin_unreachable();
+}
+#endif

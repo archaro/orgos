@@ -45,6 +45,7 @@ el0ctx [start [0|1] [fault|cross|alias] | resume [0|1] |
 el0ctx application test [0|1]
 el0ctx application execution
 el0ctx application termination
+el0ctx application runtime
 usermem test
 syscall test
 ipc test
@@ -309,3 +310,11 @@ Manual and automatic receive verification remain distinct: a bounded
 manual drain versus continuous foreground consumption. See the
 [MIDI test guide](midi-testing.md) for all verifier syntax and outcomes,
 and the [MIDI API](midi-api.md) for claims, backpressure and loss recovery.
+
+`el0ctx application runtime` is the bounded acceptance-only public-wrapper
+aggregate. It exercises real application NOP, context ID, guarded IPC and
+signed EXIT calls through the reusable C interfaces. Expected output is
+`Application runtime test: PASS`, with context 0 EXITED status -17 and
+context 1 EXITED status 23, each verified 0xff, followed by EMPTY cleanup.
+Generic builds without the acceptance contract report UNAVAILABLE.
+See the [runtime interface](application-runtime.md).

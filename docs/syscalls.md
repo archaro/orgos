@@ -177,5 +177,7 @@ independent delivery checks. See the
 The general ABI provides NOP, GET_CONTEXT_ID, IPC_CALL and APPLICATION-only
 EXIT. Fixed diagnostic workloads retain their restricted legacy exit
 sites. An application cannot treat an arbitrary legacy exit SVC as a
-termination service. There is no userspace runtime or C wrapper library.
+termination service. The [application-facing C interfaces](
+application-runtime.md) wrap this ABI without changing it. Reusable startup
+and a main() convention remain unimplemented.
 Foreground stepping remains kernel policy, not a user-visible scheduler ABI.

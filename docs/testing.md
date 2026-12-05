@@ -80,6 +80,7 @@ python3 tests/application_selection_test.py
 python3 tests/generic_image_test.py
 python3 tests/freestanding_test.py
 python3 tests/memory_test.py
+python3 tests/runtime_test.py
 python3 tests/context_admission_test.py
 python3 tests/user_memory_test.py
 python3 tests/application_execution_test.py
@@ -321,3 +322,13 @@ under native address/undefined-behaviour sanitizers. Neither is physical
 AArch64 execution evidence. The normal firmware's existing diagnostics
 exercise the kernel memory object; userspace memory execution remains for
 subsequent runtime acceptance.
+
+## Reusable wrapper verification
+
+`tests/runtime_test.py` executes production C wrappers with a native bridge
+substitute and the actual acceptance C mode, including calibration failures.
+It checks target AAPCS64 instructions and layouts, independent linkage,
+public/internal header dependencies, no FP/SIMD and unchanged builds.
+These static/native results are separate from actual EL0 requests observed
+by `el0ctx application runtime` on the Pi. See the
+[public runtime contract](application-runtime.md) and its focused procedure.

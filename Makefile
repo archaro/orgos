@@ -211,7 +211,7 @@ $(OBJ_DIR)/application_image.o: src/application_image.c \
 
 $(OBJ_DIR)/application_admission_diag.o: src/application_admission_diag.c \
     $(USER_ACCEPTANCE_HEADER) $(USER_CONFIG) | user-checked $(OBJ_DIR)
-	$(CC) $(CFLAGS) $(USER_DIAG_FLAG) -I$(USER_DIR) -c $< -o $@
+	$(CC) $(CFLAGS) $(USER_DIAG_FLAG) -fstack-usage -I$(USER_DIR) -c $< -o $@
 
 $(OBJ_DIR)/console_user_memory.o $(OBJ_DIR)/console_ipc.o: $(USER_CONFIG)
 $(OBJ_DIR)/console_user_memory.o $(OBJ_DIR)/console_ipc.o: \

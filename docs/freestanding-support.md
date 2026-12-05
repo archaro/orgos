@@ -3,9 +3,9 @@
 
 OrgOS supplies a small GNU17 C interface under `userspace/include/` and
 four byte-oriented memory routines in `common/memory.c`. This is not a
-complete C library. Reusable application startup, syscall/IPC wrappers,
-allocation, streams, formatting, locale and multibyte facilities remain
-unimplemented.
+complete C library. [Syscall/IPC and termination wrappers](
+application-runtime.md) are available. Reusable startup, allocation, streams,
+formatting, locale and multibyte facilities remain unimplemented.
 
 ## Ownership and requirements
 
@@ -170,8 +170,9 @@ Memory function target stack reports are zero bytes; the support fixture's
 caller reports 32 bytes. These are per-function compiler estimates, not
 measured call-chain or interrupt stack consumption. Capacities and user
 table counts are unchanged. Static linkage and native semantics do not
-establish actual AArch64 userspace memory-routine execution; that evidence
-belongs to subsequent runtime acceptance. Use only the normal firmware for
+establish actual AArch64 userspace memory-routine execution. The separate
+wrapper acceptance mode exercises memset/memcpy/memcmp during target reply
+verification; it does not replace complete memory-library acceptance. Use only the normal firmware for
 the [focused kernel-memory Pi regression][pi-check].
 
 [pi-check]: higher-half-testing.md#freestanding-memory-support-regression

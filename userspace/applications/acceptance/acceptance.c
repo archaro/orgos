@@ -1,6 +1,9 @@
 #include "acceptance.h"
 #include "syscall_abi.h"
 #include "ipc_abi.h"
+#include <orgos/syscall.h>
+#include <orgos/ipc.h>
+#include <string.h>
 
 const unsigned long acceptance_constants[] = {6, 7};
 volatile unsigned long acceptance_initialised = 5;
@@ -78,6 +81,64 @@ __attribute__((noipa, noreturn)) static void exercise(void) {
   acceptance_finish(); // Known NOP completion site; verifier never resumes it.
 }
 
+// Ordinary nonvolatile reply storage deliberately exercises external-call
+// memory effects. No raw acceptance bridge is used by this mode.
+_Alignas(8) struct acceptance_wrapper_buffer acceptance_wrapper_buffer;
+
+static int wrapper_buffer_ok(const struct acceptance_wrapper_buffer *buffer,
+    unsigned char guard) {
+  for (unsigned int i = 0; i < 8; i++)
+    if (buffer->left[i] != guard || buffer->right[i] != guard)
+      return 0;
+  return memcmp(buffer->data, acceptance_constants, 16) == 0;
+}
+
+__attribute__((noipa, noreturn)) static void wrappers(void) {
+  struct acceptance_wrapper_buffer stack;
+  memset(&acceptance_wrapper_buffer, 0xa5, sizeof(acceptance_wrapper_buffer));
+  memset(&stack, 0x5a, sizeof(stack));
+  acceptance_control.stack = (unsigned long)&stack;
+  acceptance_control.phase = 1;
+  verify(0, orgos_nop() == SYSCALL_OK);
+  acceptance_control.phase = 2;
+  orgos_context_result_t context = orgos_get_context_id();
+  acceptance_control.context_id = context.context_id;
+  verify(1, context.status == SYSCALL_OK &&
+      context.context_id == acceptance_control.target);
+  acceptance_control.phase = 3;
+  orgos_ipc_result_t r = orgos_ipc_call(IPC_ENDPOINT_ECHO, IPC_ECHO,
+      acceptance_constants, 16, acceptance_wrapper_buffer.data, 16);
+  verify(2, r.status == SYSCALL_OK && r.length == 16 &&
+      wrapper_buffer_ok(&acceptance_wrapper_buffer, 0xa5));
+  acceptance_control.phase = 4;
+  r = orgos_ipc_call(IPC_ENDPOINT_ECHO, IPC_ECHO,
+      acceptance_wrapper_buffer.data, 16, stack.data, 16);
+  verify(3, r.status == SYSCALL_OK && r.length == 16 &&
+      wrapper_buffer_ok(&stack, 0x5a));
+  acceptance_control.phase = 5;
+  r = orgos_ipc_call(IPC_ENDPOINT_ECHO, UINT64_MAX,
+      acceptance_constants, 16, stack.data, 16);
+  verify(4, r.status == SYSCALL_ENOSYS && !r.length &&
+      wrapper_buffer_ok(&stack, 0x5a));
+  acceptance_control.phase = 6;
+  r = orgos_ipc_call(IPC_ENDPOINT_ECHO, IPC_ECHO,
+      &stack, 0, acceptance_wrapper_buffer.data, 16);
+  verify(5, r.status == SYSCALL_OK && !r.length &&
+      wrapper_buffer_ok(&acceptance_wrapper_buffer, 0xa5));
+  acceptance_control.phase = 7;
+  r = orgos_ipc_call(IPC_ENDPOINT_ECHO, IPC_ECHO,
+      &stack, 0, acceptance_wrapper_buffer.data, 0);
+  verify(6, r.status == SYSCALL_OK && !r.length);
+  acceptance_control.phase = 8;
+  r = orgos_ipc_call(IPC_ENDPOINT_ECHO, IPC_ECHO,
+      acceptance_constants, 16, stack.data, 0);
+  verify(7, r.status == SYSCALL_ENOBUFS && !r.length &&
+      wrapper_buffer_ok(&stack, 0x5a) &&
+      wrapper_buffer_ok(&acceptance_wrapper_buffer, 0xa5));
+  acceptance_control.phase = ACCEPTANCE_WRAPPER_CALLS;
+  orgos_exit(acceptance_control.target ? 23 : -17);
+}
+
 // Volatile reads preserve real constant/data accesses at -O2. noipa keeps
 // a genuine call and prevents interprocedural replacement of the body.
 __attribute__((noipa)) static unsigned long multiply(unsigned long value) {
@@ -112,6 +173,8 @@ unsigned long acceptance_run(void) {
   acceptance_zero = acceptance_zero + result + acceptance_initialised;
   acceptance_initialised++;
   acceptance_control.result = acceptance_zero;
+  if (acceptance_control.mode == ACCEPTANCE_WRAPPERS)
+    wrappers();
   if (acceptance_control.mode == ACCEPTANCE_EXIT ||
       acceptance_control.mode == ACCEPTANCE_EXIT_REJECT)
     terminate();

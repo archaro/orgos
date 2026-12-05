@@ -137,6 +137,13 @@ static bool parse_id(const char **args, unsigned int *id) {
 
 void cmd_el0ctx(const char *args) {
   if (console_arg_word(&args, "application")) {
+    if (console_arg_word(&args, "runtime")) {
+      if (console_arg_end(args))
+        application_runtime_test();
+      else
+        console_puts("Usage: el0ctx application runtime\n");
+      return;
+    }
     if (console_arg_word(&args, "termination")) {
       if (console_arg_end(args))
         application_termination_test();
@@ -156,7 +163,7 @@ void cmd_el0ctx(const char *args) {
         (!console_arg_end(args) && !parse_id(&args, &id)) ||
         !console_arg_end(args)) {
       console_puts("Usage: el0ctx application test [0|1] | execution | "
-                   "termination\n");
+                   "termination | runtime\n");
       return;
     }
     application_admission_test(id);
@@ -229,5 +236,5 @@ usage:
   console_puts("Usage: el0ctx [start [0|1] [fault|cross|alias] | "
       "resume [0|1] | status [0|1] | reset [0|1] | "
       "application test [0|1] | application execution | "
-      "application termination]\n");
+      "application termination | application runtime]\n");
 }

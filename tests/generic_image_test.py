@@ -87,6 +87,7 @@ def main():
         audit(work)
         kernel = Elf(work / build_dir() / "kernel8.elf", 2)
         assert not any(n.startswith("acceptance_") for n in kernel.symbols)
+        assert b"Application runtime: UNAVAILABLE" in kernel.raw
         assert b"Application execution: UNAVAILABLE" in kernel.raw
         assert b"Application termination: UNAVAILABLE" in kernel.raw
         assert b"Application admission generic " in kernel.raw
