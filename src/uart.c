@@ -2,6 +2,7 @@
 
 #include "mmio.h"
 #include "uart.h"
+#include "kernel_status.h"
 
 #define GPIO_BASE       (MMIO_BASE + 0x00200000UL)
 #define UART0_BASE      (MMIO_BASE + 0x00201000UL)
@@ -44,6 +45,7 @@ static uint8_t rx_buffer[UART_RX_BUFFER_SIZE];
 static volatile uint32_t rx_head;
 static volatile uint32_t rx_tail;
 static volatile uint32_t rx_overruns;
+static uint32_t rx_discards; // Foreground-only; wraps modulo 2^32.
 
 
 void uart_init(uint32_t clock_hz, uint32_t baud) {
@@ -87,29 +89,63 @@ void uart_init(uint32_t clock_hz, uint32_t baud) {
     UART_CR_RXE);
 }
 
-void uart_putc(char c) {
-  while (mmio_read(UART0_FR) & UART_FR_TXFF)
-    ;
+bool uart_try_putc(uint8_t value) {
+  if (mmio_read(UART0_FR) & UART_FR_TXFF)
+    return false;
 
-  mmio_write(UART0_DR, (uint32_t)c);
+  mmio_write(UART0_DR, value);
+  return true;
+}
+
+void uart_putc(char c) {
+  while (!uart_try_putc((uint8_t)c))
+    ;
 }
 
 bool uart_has_data(void) {
   return rx_head != rx_tail;
 }
 
-char uart_getc(void) {
-  while (!uart_has_data())
-    ;
-
+bool uart_try_getc(uint8_t *value) {
+  if (!value)
+    return false;
   uint32_t tail = rx_tail;
-  char c = (char)rx_buffer[tail];
+  uint32_t head = rx_head;
+  if (head == tail)
+    return false;
 
+  // Observe the IRQ's published head before reading its payload.
   __asm__ volatile("dmb ish" ::: "memory");
+  *value = rx_buffer[tail];
 
+  // Finish the payload read before allowing the IRQ to reuse this slot.
+  __asm__ volatile("dmb ish" ::: "memory");
   rx_tail = (tail + 1U) & RX_MASK;
+  return true;
+}
 
-  return c;
+char uart_getc(void) {
+  uint8_t value;
+  while (!uart_try_getc(&value))
+    ;
+  return (char)value;
+}
+
+bool uart_rx_discard_pending(void) {
+  uint64_t flags = kernel_irq_lock();
+  uint32_t head = rx_head;
+  uint32_t tail = rx_tail;
+  rx_tail = head;
+  rx_discards += (head - tail) & RX_MASK;
+  // Order the software discard before the device empty observation.
+  __asm__ volatile("dmb sy" ::: "memory");
+  bool empty = (mmio_read(UART0_FR) & UART_FR_RXFE) != 0;
+  kernel_irq_unlock(flags);
+  return empty;
+}
+
+uint32_t uart_rx_discards(void) {
+  return rx_discards;
 }
 
 uint32_t uart_rx_overruns(void) {

@@ -64,6 +64,17 @@ The profile target does not publish the shared top-level image. Select one
 application with a normal make invocation to publish it. Concurrent builds
 of the same selection, or concurrent top-level publishers, are unsupported.
 
+## Focused UART simulation
+
+Run `python3 tests/uart_test.py` with a native C compiler (`CC`, default
+`cc`). It compiles the production UART source in a temporary directory,
+substituting MMIO, IRQ mask helpers and architectural barriers at build
+time. Coverage includes ring capacity/order/wrap/drop, controlled producer
+interleavings, raw TX attempts/backpressure, bounded discard and separate
+accounting, including prior IRQ masks and counter wrap. There is no
+production test switch. This does not establish target ordering or physical
+UART behavior; inspect target instructions and run the Pi smoke check.
+
 ## Raspberry Pi operation
 
 Copy the selected `kernel8.img` to the Pi boot partition and cold boot.

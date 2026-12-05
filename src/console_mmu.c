@@ -154,8 +154,9 @@ void cmd_irq(const char *args) {
     console_puts("Usage: irq [arm]\n");
     return;
   }
-  console_printf("Interrupts handled: %llu\nUART RX overruns : %u\n",
-      (unsigned long long)irq_count(), uart_rx_overruns());
+  console_printf("Interrupts handled: %llu\nUART RX overruns : %u\n"
+      "UART RX discards : %u\n", (unsigned long long)irq_count(),
+      uart_rx_overruns(), uart_rx_discards());
   irq_report();
 }
 

@@ -29,6 +29,65 @@ transfer and lifecycle views in `console_usb_devices.c`. Direct transport
 tests remain in `console_usb_midi.c`. Private USB helper declarations do
 not change subsystem ownership or make recovery unconditional.
 
+## UART interfaces and receive accounting
+
+`src/uart.h` supplies trusted kernel interfaces; applications do not link
+against the driver. Core 0 runs one foreground receive consumer and
+serialised output producers. The EL1 console is the only foreground
+receive consumer. IRQ handling alone reads the hardware receive data
+register and publishes bytes into the existing 256-byte ring, with 255
+usable entries. A full ring drops incoming bytes, retaining queued order.
+
+`uart_try_getc(uint8_t *value)` returns false for NULL or an observed empty
+ring without changing the destination or consumer index. Otherwise it
+returns the oldest complete unsigned byte and advances the consumer once.
+It never waits. Input can arrive immediately after an empty observation.
+`uart_has_data()` is advisory; it does not reserve a byte. `uart_getc()`
+retains its blocking contract by repeatedly calling the nonblocking read.
+
+The IRQ stores a payload and executes `dmb ish` with a compiler memory
+barrier before publishing the producer index. The consumer observes that
+index, executes `dmb ish` before reading payload, then another before
+publishing the advanced consumer index. This orders publication, payload
+access and slot reuse under the single-core IRQ/foreground model; it is
+not a portable SMP queue.
+
+`uart_try_putc(uint8_t value)` observes TXFF exactly once. Full returns
+false without writing; otherwise it writes the raw unsigned byte and
+returns true. It does not translate LF, poll, retain bytes or establish
+physical transmission/external delivery. `uart_putc(char)` converts through
+uint8_t and repeatedly tries until accepted. Trusted blocking input/output
+can wait indefinitely when input or UART progress is unavailable. Console
+CRLF conversion and input editing remain above these raw primitives.
+
+`uart_rx_discard_pending()` is a trusted foreground mechanism, not a
+terminal ownership operation. It uses the existing kernel IRQ helper to
+save DAIF and briefly mask all exception classes. It snapshots both ring
+indices, advances only the consumer to the producer, and counts exactly
+that queued extent. A compiler barrier and `dmb sy` order this discard
+before one hardware RXFE observation. It restores the original DAIF,
+including an already masked IRQ, and returns the observed empty flag.
+It never reads hardware receive data, clears interrupt conditions, resets
+the producer or loops waiting for quiet input.
+
+True is a possible handover boundary; later arrivals are a subsequent
+receive epoch. False means hardware input remains pending, so a future
+caller must allow IRQ/foreground progress before trying again. Continuous
+traffic can prevent an empty observation. An IRQ after mask restoration
+can append data before the function returns, including after true.
+No current console command invokes discard or coordinates handover.
+
+`uart_rx_overruns()` counts software-ring incoming drops.
+`uart_rx_discards()` separately counts intentionally discarded software
+bytes. Both are unsigned 32-bit observations wrapping modulo 2^32. Neither
+counts unmeasured hardware receive losses; a nonempty hardware observation
+does not count those bytes as discarded. `irq` reports both counters.
+
+Nonblocking calls bound driver work, not absolute elapsed time or hardware
+health. The existing RX IRQ still drains until hardware RXFE without an
+iteration limit. Native simulation cannot establish physical UART timing,
+interrupt delivery or AArch64 memory-ordering correctness.
+
 ## Kernel execution and interrupts
 
 ```text
@@ -69,7 +128,7 @@ ipc integration
 - `svc` performs the exact EL1 trap/context test once and reports both
   register preservation and verified high vector/C-handler/stack evidence.
   A zero register mismatch mask alone does not establish the latter.
-- `irq` combines total IRQ/UART-overrun counters with the current one-shot
+- `irq` combines total IRQ/UART-overrun/discard counters with the one-shot
   EL1h/EL0 records, interrupt source, high entry/handler/stack addresses,
   interrupted PC and translated physical backing. `NOT OBSERVED` is not
   PASS. `irq arm` clears old records and arms capture only in a valid

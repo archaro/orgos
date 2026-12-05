@@ -118,6 +118,32 @@ show an interrupted PC in actual user code, its owned root and completed
 EOI. NOT OBSERVED is not PASS. The observer does not force delivery or
 provide preemption.
 
+## UART console smoke check
+
+Use the normal acceptance firmware. Cold boot and require the acceptance
+image identity, normal startup output and `Console ready.` with `OrgOS>`.
+
+Enter `help` and `uptime` normally. Send `uptime\r\n` from the terminal:
+require one command response and one prompt, with no extra blank command.
+Type a misspelling, correct it with backspace and DEL, and execute `uptime`.
+Check input echo, tab-to-space editing and ordinary CRLF output positioning.
+An overlong line must report discard without executing its truncated text.
+
+Run `irq arm`, then `uptime`, then `irq`, separately after each prompt.
+Require an observed EL1h UART IRQ with completed EOI and valid high kernel
+evidence. Record the UART RX overrun and discard counters. Ordinary input
+must not increment intentional discards; no command invokes raw discard.
+Compare overruns before/after a short normal-input run rather than assuming
+a zero lifetime counter.
+
+Inspect `usb devices`, `usb events`, `usb resources` and `midi port list`.
+With the supported MIDI interface connected, send a few known MIDI messages
+and check receive/port counters using the current generation and existing
+MIDI procedure. Require continued input and USB/MIDI service while typing.
+This is a foreground smoke check, not terminal IPC or physical handover
+acceptance. Simulated discard coverage does not replace later handover
+hardware checks.
+
 ## Mapping audit timing
 
 ```text
