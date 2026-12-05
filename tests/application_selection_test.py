@@ -26,7 +26,7 @@ def main():
     work = Path(temporary)
     for name in ("Makefile", "link.ld"):
       shutil.copyfile(ROOT / name, work / name)
-    for name in ("src", "tools", "userspace"):
+    for name in ("src", "tools", "userspace", "common"):
       shutil.copytree(ROOT / name, work / name)
     fixture = add_fixture(work)
     top = work / "kernel8.img"

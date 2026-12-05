@@ -25,7 +25,7 @@ def main():
     work = Path(temp)
     for name in ("Makefile", "link.ld"):
       shutil.copyfile(ROOT / name, work / name)
-    for name in ("src", "tools", "userspace"):
+    for name in ("src", "tools", "userspace", "common"):
       shutil.copytree(ROOT / name, work / name)
     config = work / APP_SOURCES / "application.mk"
     original_config = config.read_text()

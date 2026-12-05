@@ -41,7 +41,7 @@ def measurements(work):
 def copy_source(work):
   for name in ("Makefile", "link.ld"):
     shutil.copyfile(ROOT / name, work / name)
-  for name in ("src", "tools", "userspace", "tests"):
+  for name in ("src", "tools", "userspace", "tests", "common"):
     shutil.copytree(ROOT / name, work / name,
                     ignore=shutil.ignore_patterns("__pycache__"))
 
@@ -65,7 +65,7 @@ def main():
   args.output.mkdir(parents=True, exist_ok=True)
   source_hash = hashlib.sha256()
   inputs = [ROOT / "Makefile", ROOT / "link.ld"]
-  for directory in ("src", "tools", "userspace", "tests"):
+  for directory in ("src", "tools", "userspace", "tests", "common"):
     inputs.extend(p for p in (ROOT / directory).rglob("*")
                   if p.is_file() and "__pycache__" not in p.parts)
   for path in sorted(inputs):

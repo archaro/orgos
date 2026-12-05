@@ -40,6 +40,7 @@ into the EL1 kernel uses that interface and foreground integration in
 - [EL0 IPC client integration and isolation](docs/ipc-integration.md)
 - [Console commands and diagnostic boundaries](docs/console.md)
 - [Build and validation](docs/testing.md)
+- [Freestanding types and memory support](docs/freestanding-support.md)
 - [Kernel diagnostics and Pi procedure](docs/higher-half-testing.md)
 - [Application MIDI API and GNU17 examples](docs/midi-api.md)
 - [MIDI architecture and ownership](docs/midi-architecture.md)

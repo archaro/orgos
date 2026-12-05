@@ -5,4 +5,4 @@ override USER_SOURCES := userspace/applications/acceptance/entry.S \
 override USER_ENTRY := acceptance_entry
 override USER_DIAGNOSTICS := acceptance
 override USER_SHARED_SOURCES := userspace/image_layout.S
-override USER_RUNTIME_SOURCES :=
+override USER_RUNTIME_SOURCES := common/memory.c

@@ -78,6 +78,8 @@ python3 tests/user_image_test.py
 python3 tests/embedded_image_test.py
 python3 tests/application_selection_test.py
 python3 tests/generic_image_test.py
+python3 tests/freestanding_test.py
+python3 tests/memory_test.py
 python3 tests/context_admission_test.py
 python3 tests/user_memory_test.py
 python3 tests/application_execution_test.py
@@ -306,3 +308,16 @@ trees and needs no disposable fixture installation on the Pi.
 
 [app-selection]: userspace-images.md#build-time-application-selection
 [app-pi]: higher-half-testing.md#application-selection-regression
+
+## Freestanding support verification
+
+The [freestanding interface](freestanding-support.md) describes ownership,
+GNU17/AArch64 assumptions, deliberate omissions and separate memory objects.
+`tests/freestanding_test.py` compiles target ABI assertions and a disposable
+support-using application; it inspects complete include dependencies,
+independent ELF linkage, instructions and rebuild isolation.
+`tests/memory_test.py` executes renamed production common-source routines
+under native address/undefined-behaviour sanitizers. Neither is physical
+AArch64 execution evidence. The normal firmware's existing diagnostics
+exercise the kernel memory object; userspace memory execution remains for
+subsequent runtime acceptance.

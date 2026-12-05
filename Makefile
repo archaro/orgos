@@ -32,6 +32,7 @@ S_SRCS := $(wildcard $(SRC_DIR)/*.S)
 C_OBJS := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(C_SRCS))
 S_OBJS := $(patsubst $(SRC_DIR)/%.S,$(OBJ_DIR)/%.S.o,$(S_SRCS))
 
+C_OBJS += $(OBJ_DIR)/common/memory.o
 OBJS    := $(S_OBJS) $(C_OBJS)
 DEPS    := $(OBJS:.o=.d)
 
@@ -103,6 +104,9 @@ USER_CONFIG := $(USER_DIR)/application.build
 USER_IDENTITY := $(USER_DIR)/application.identity.h
 USER_DIAG_VALUE := $(if $(filter acceptance,$(USER_DIAGNOSTICS)),1,0)
 USER_DIAG_FLAG := -DAPPLICATION_ACCEPTANCE_DIAGNOSTICS=$(USER_DIAG_VALUE)
+# Each memory object is compiled for its own execution environment.
+MEMORY_CFLAGS := -fno-tree-loop-distribute-patterns
+
 USER_INPUTS := $(USER_SOURCES) $(USER_SHARED_SOURCES) $(USER_RUNTIME_SOURCES)
 USER_OBJS := $(addprefix $(USER_DIR)/,$(patsubst userspace/%,%,$(USER_INPUTS)))
 USER_OBJS := $(USER_OBJS:.S=.S.o)
@@ -125,9 +129,9 @@ USER_INVALID := $(USER_PRODUCTS) $(USER_EMBED) \
 USER_CFLAGS := -std=gnu17 $(ARCHFLAGS) -ffreestanding -fno-builtin \
   -fno-stack-protector -fno-pic -fno-pie -mgeneral-regs-only \
   -mstrict-align -mcmodel=small -Wall -Wextra -O2 -nostdinc \
-  -fno-unwind-tables -fno-asynchronous-unwind-tables -fstack-usage -MMD -MP
+  -fno-unwind-tables -fno-asynchronous-unwind-tables -fstack-usage -MD -MP
 USER_ASFLAGS := $(ARCHFLAGS) -ffreestanding -fno-pic -fno-pie \
-  -mgeneral-regs-only -mstrict-align -nostdinc -MMD -MP
+  -mgeneral-regs-only -mstrict-align -nostdinc -MD -MP
 USER_CHECK := $(PYTHON) tools/user_image.py
 USER_CHECK_ARGS = --elf $(USER_ELF) --layout $(USER_SCRIPT) \
   --output $(USER_DIR) --kernel-output $(OBJ_DIR) \
@@ -155,12 +159,22 @@ USER_HEADERS := $(USER_DIR)/include/syscall_abi.h $(USER_DIR)/include/ipc_abi.h
 $(USER_DIR)/%.o: userspace/%.c $(USER_HEADERS) | $(USER_DIR)
 	rm -f $(USER_INVALID)
 	mkdir -p $(@D)
-	$(CC) $(USER_CFLAGS) -I$(USER_DIR)/include -c $< -o $@
+	$(CC) $(USER_CFLAGS) -Iuserspace/include -I$(USER_DIR)/include -c $< -o $@
 
 $(USER_DIR)/%.S.o: userspace/%.S $(USER_HEADERS) | $(USER_DIR)
 	rm -f $(USER_INVALID)
 	mkdir -p $(@D)
-	$(CC) $(USER_ASFLAGS) -I$(USER_DIR)/include -c $< -o $@
+	$(CC) $(USER_ASFLAGS) -Iuserspace/include -I$(USER_DIR)/include -c $< -o $@
+
+# One source, two independent objects; no kernel object enters the app link.
+$(OBJ_DIR)/common/memory.o: common/memory.c | $(OBJ_DIR)
+	mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(MEMORY_CFLAGS) -fstack-usage -c $< -o $@
+
+$(USER_DIR)/common/memory.o: common/memory.c | $(USER_DIR)
+	rm -f $(USER_INVALID)
+	mkdir -p $(@D)
+	$(CC) $(USER_CFLAGS) $(MEMORY_CFLAGS) -Iuserspace/include -c $< -o $@
 
 # Only syscall_abi.h and ipc_abi.h cross the staged header boundary.
 # Do not add -Isrc to application compilation.

@@ -116,12 +116,14 @@ def contract(path):
   return layout
 
 
-def check_inputs(objects, dependencies):
+def check_inputs(objects, dependencies, output):
   # No archive or library can be an approved input. The Makefile passes
   # only its explicit application objects, never kernel objects/exports.
   require(objects and len(objects) == len(dependencies), "missing inputs")
   for path in objects:
-    require(Path(path).suffix == ".o", "unapproved support-library input")
+    require(Path(path).suffix == ".o" and
+            Path(path).resolve().is_relative_to(output.resolve()),
+            "unapproved support-library input")
     obj = Elf(path, 1)
     require(not obj.segments, "program headers in input object")
     for name, section in obj.named.items():
@@ -132,13 +134,31 @@ def check_inputs(objects, dependencies):
         require(not section[2] & 1 or not section[2] & 4,
                 "writable/executable input section")
   kernel_sources = Path("src").resolve()
+  application_sources = (Path("userspace/applications") /
+                         output.parent.name).resolve()
+  public_headers = {(Path("userspace/include") / name).resolve()
+                    for name in ("stddef.h", "stdint.h", "stdbool.h",
+                                 "limits.h", "string.h")}
+  public_headers |= {(output / "include" / name).resolve()
+                     for name in ("syscall_abi.h", "ipc_abi.h")}
+  shared_sources = {Path(name).resolve() for name in
+                    ("common/memory.c", "userspace/image_layout.S")}
   for path in dependencies:
     # -MP emits extra empty header rules; only the first dependency rule
     # names files actually read. Build paths deliberately contain no spaces.
     rule = Path(path).read_text().replace("\\\n", " ").split("\n", 1)[0]
-    for name in rule.split(":", 1)[1].split():
-      require(not Path(name).resolve().is_relative_to(kernel_sources),
-              "unapproved kernel header dependency " + name)
+    files = [Path(name).resolve()
+             for name in rule.split(":", 1)[1].split()]
+    require(files and (files[0] in shared_sources or
+            files[0].is_relative_to(application_sources)),
+            "unapproved application source dependency")
+    for path in files:
+      require(not path.is_relative_to(kernel_sources),
+              "unapproved kernel header dependency " + str(path))
+      require(path == files[0] or path in public_headers or
+              path.is_relative_to(application_sources) and
+              path.suffix == ".h",
+              "unapproved application dependency " + str(path))
 
 
 def inspect(elf, layout, entry):
@@ -388,7 +408,7 @@ def main():
         path.unlink(missing_ok=True)
       invalidate_embedding(output, kernel_output)
       diagnostic_path.unlink(missing_ok=True)
-    check_inputs(args.objects, args.dependencies)
+    check_inputs(args.objects, args.dependencies, output)
     elf = Elf(args.elf, 2)
     payload, metadata = inspect(elf, contract(args.layout), args.entry)
     diagnostic = None

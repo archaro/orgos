@@ -7,8 +7,9 @@ build embeds
 that checked payload and constructs its mappings in both sealed user roots.
 Trusted [image-aware admission](application-admission.md) can execute it
 through a default NOP suspension or the private
-[execution acceptance protocol](application-execution.md). Reusable runtime
-remains unimplemented. Normal [termination](application-termination.md) is
+[execution acceptance protocol](application-execution.md).
+[Freestanding types and memory support][support-interface] are available;
+reusable startup and syscall/IPC wrappers remain unimplemented. Normal [termination](application-termination.md) is
 available through a separate private diagnostic mode.
 
 ## Build boundary
@@ -27,21 +28,22 @@ alignment and the small code model. Unwind-table generation is disabled.
 `-fstack-usage` retains C frame reports alongside their application objects
 under `obj/acceptance/userspace/applications/acceptance/`.
 
-The link passes the two workload objects and the zero-byte
-`userspace/image_layout.S` layout marker to GNU ld.
+The link passes the two workload objects, the zero-byte
+`userspace/image_layout.S` layout marker and the separately compiled
+`common/memory.c` userspace object to GNU ld.
 There are no implicit startup objects, standard libraries, libgcc, kernel
 objects or kernel symbol exports. Compiler-generated support references
 must resolve within those objects or fail the independent link. The
-workload needs no support library. A later minimal userspace runtime must
-provide any memory-operation helpers it requires independently of EL1.
+acceptance workload does not call these memory helpers, but its explicit
+support object supplies them within the independent application namespace.
 
-Application compilation uses `-nostdinc` and an include directory containing
-only staged copies of approved `src/syscall_abi.h` and `src/ipc_abi.h`. It does
-not use
-`-Isrc`. Local application headers remain available. The checker rejects
-dependency files naming files in `src/`; the staged ABI headers are the
-explicit exceptions to the source boundary. The layout header is consumed
-separately by linker-script preprocessing, not application compilation.
+Application compilation retains `-nostdinc`, with explicit paths to the
+OrgOS-owned `userspace/include/` headers and staged approved
+`src/syscall_abi.h`/`src/ipc_abi.h` copies. Local application headers remain
+available. It never adds `-Isrc` or system include directories. The checker
+validates the complete observed dependency closure, including the explicit
+common memory source, and rejects kernel-private or external headers.
+The layout header is consumed only by linker-script preprocessing.
 
 The checker uses Python 3.9 or later and its standard library, with GNU
 objcopy for payload generation. Normal kernel builds also require Python
@@ -345,7 +347,7 @@ There is no separate public PROFILE, source-list, entry or diagnostic knob.
 
 `userspace/applications/acceptance/application.mk` is trusted build source.
 It explicitly lists the name, sources, entry, diagnostic contract, shared
-image objects and an empty future runtime source list. Entry and diagnostic
+image objects and the common memory support source. Entry and diagnostic
 settings retain their established meanings. The build performs no dynamic
 discovery. Adding an application requires a reviewed allowlist/configuration
 change; runtime-test and console applications are not implemented.
@@ -359,6 +361,7 @@ obj/<application>/
     applications/<name>/  application objects, dependencies, stack reports
     include/              staged ABI headers
     image_layout.S.o      shared image input, separately compiled
+    common/memory.o       independent memory support and dependency/stack files
     application.build     stable configuration observation
     application.identity.h
     application.ld        preprocessed linker script
@@ -425,3 +428,5 @@ missing products, concurrent profile builds and atomic replacement failure.
 It creates no permanent application or extra Pi installation requirement.
 The existing generic-image test independently retains the complete eight-case
 empty-region matrix through the selected build paths.
+
+[support-interface]: freestanding-support.md

@@ -1500,3 +1500,64 @@ automatically; execution, mapping and protection mechanisms are unchanged.
 Record developer hardware results separately from static/native validation.
 
 [selection-midi]: testing.md#integrated-pi-check
+
+## Freestanding memory support regression
+
+Use only the normal acceptance image:
+
+```sh
+make clean
+make -j4 all userspace
+make userspace-check
+cmp kernel8.img obj/acceptance/kernel8.img
+sha256sum kernel8.img
+```
+
+Cold boot the installed image. Require `Embedded application: acceptance`,
+normal USB initialization, the expected memory report and `Console ready.`.
+With both contexts EMPTY, run:
+
+```text
+kmap
+el0ctx application execution
+usermem test
+ipc test
+ipc integration
+el0ctx status
+kmap
+page
+usb devices
+usb resources
+```
+
+Require verified mappings, complete application execution PASS, user-memory
+PASS, IPC transport PASS and all six integration scenarios PASS. Require
+zero failures and no unavailable/generic-only substitutions. Finish with
+both contexts EMPTY, empty idle TTBR0 and valid permanent higher-half
+mappings. These commands exercise substantial kernel memory-copy/fill use.
+
+Keep the console and USB/MIDI foreground service responsive, with stable
+page/resource observations and no controller fault or orphan waiter.
+Use the [existing bidirectional MIDI smoke check][memory-midi] with observed
+ports. With opened OUT port 2, capture on the peer and send:
+
+```text
+midi port write 2 bf 66 2a
+midi port sysex begin 2
+midi port sysex write 2 7d 66 2a
+midi port sysex end 2
+```
+
+Require peer bytes `BF 66 2A F0 7D 66 2A F7`. Send
+`BF 66 2B F0 7D 66 2B F7` back, then use `midi port read 1` to verify the
+ordered CC/SysEx events. Substitute actual ports and drain older traffic.
+Queue acceptance is not physical delivery evidence.
+
+Do not repeat physical-capacity fixture installations or install a new
+generic image solely for compile-time header checks. The ordinary acceptance
+workload does not call its newly linked userspace memory routines; their
+actual AArch64 application execution remains for subsequent runtime
+acceptance. Record developer hardware results separately from target
+compilation, static linkage and native memory semantics.
+
+[memory-midi]: testing.md#integrated-pi-check

@@ -19,7 +19,7 @@ def main():
   with tempfile.TemporaryDirectory(prefix="orgos-user-image-") as temporary:
     work = Path(temporary)
     shutil.copyfile(ROOT / "Makefile", work / "Makefile")
-    for directory in ("userspace", "tools"):
+    for directory in ("userspace", "tools", "common"):
       shutil.copytree(ROOT / directory, work / directory)
     (work / "src").mkdir()
     for name in ("el0_layout.h", "syscall_abi.h", "ipc_abi.h"):

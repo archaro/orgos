@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Existing OrgOS byte-oriented memory implementation, shared as source.
 #include <stddef.h>
 #include <stdint.h>
 
