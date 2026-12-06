@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 #include <orgos/ipc.h>
 #include "internal.h"
 

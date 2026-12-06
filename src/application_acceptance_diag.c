@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 #include "application_diag.h"
 #include "application_diagnostics.h"
 #include "application_image.h"

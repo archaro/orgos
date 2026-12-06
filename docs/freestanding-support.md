@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: MIT -->
 # Freestanding application headers and memory support
 
 OrgOS supplies a small GNU17 C interface under `userspace/include/` and

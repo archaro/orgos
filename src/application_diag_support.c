@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 #include "application_diag_support.h"
 #include "console.h"
 #include "string.h"

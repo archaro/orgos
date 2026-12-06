@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: MIT -->
 # Application-facing syscall and IPC interfaces
 
 OrgOS applications can use typed C calls through `userspace/include/orgos/`.

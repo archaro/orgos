@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: MIT -->
 # Ordinary C application startup
 
 An ordinary OrgOS application defines `int main(void)`. Its trusted build

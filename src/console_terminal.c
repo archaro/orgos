@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 #include "console.h"
 #include "console_args.h"
 #include "console_commands.h"

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 #include <orgos/syscall.h>
 #include <orgos/ipc.h>
 #include <string.h>

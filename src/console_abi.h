@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 #pragma once
 
 // Full-width selectors; raw byte payloads use the existing IPC limits.

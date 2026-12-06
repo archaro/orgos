@@ -1,4 +1,3 @@
-<!-- SPDX-License-Identifier: MIT -->
 # Trusted terminal ownership
 
 `src/terminal.h` is a kernel-private, core-0 foreground interface. It

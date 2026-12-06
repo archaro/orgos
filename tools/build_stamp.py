@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
 """Content-track an effective build command and its executable identity."""
 import json
 from pathlib import Path

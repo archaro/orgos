@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 #include "terminal.h"
 #include "el0_context.h"
 #include "uart.h"

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 // OrgOS-owned GNU17 interface; see docs/freestanding-support.md.
 #pragma once
 

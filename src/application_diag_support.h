@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 #pragma once
 #include "application_image.h"
 #include "el0_diag_support.h"

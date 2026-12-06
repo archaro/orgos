@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 .section .text.entry, "ax"
 .balign 4
 .global _start

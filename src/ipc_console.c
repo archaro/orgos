@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MIT
 #include "ipc_internal.h"
 #include "console_abi.h"
 #include "syscall_abi.h"
