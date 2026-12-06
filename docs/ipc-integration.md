@@ -40,7 +40,7 @@ EMSGSIZE, ENOENT and ENOBUFS, including full-width identifiers/sizes,
 boundary-crossing capacities, physical aliases and a privileged address.
 These clients exercise echo only. EACCES remains covered by the private
 admission fixture and console nonowner cases in `ipc test`; console owner
-traffic is exercised separately by `terminal ipc`.
+traffic uses the separately authorized raw console endpoint.
 
 | Cases | Purpose |
 | --- | --- |

@@ -44,7 +44,6 @@ into the EL1 kernel uses that interface and foreground integration in
 - [Freestanding types and memory support](docs/freestanding-support.md)
 - [Application-facing runtime interfaces](docs/application-runtime.md)
 - [Ordinary C application startup](docs/application-startup.md)
-- [Raspberry Pi diagnostics](docs/higher-half-testing.md)
 - [Application MIDI API and GNU17 examples](docs/midi-api.md)
 - [MIDI architecture and ownership](docs/midi-architecture.md)
 - [MIDI diagnostics and physical tests](docs/midi-testing.md)
@@ -52,23 +51,23 @@ into the EL1 kernel uses that interface and foreground integration in
 Build the Pi image with GNU Make and an AArch64 GNU toolchain:
 
 ```sh
-make                       # Default acceptance image
-make APP=runtime_test      # Ordinary main() startup workload
-make APP=acceptance        # Restore normal firmware
+make                       # Build and publish the current firmware
+make userspace-check       # Validate the independently linked application
 ```
 
 The default toolchain prefix is `aarch64-linux-gnu-`; override `CROSS`
 when needed. The build compiles `src/*.c` and `src/*.S`, links
-`obj/acceptance/kernel8.elf` using `link.ld`, and produces
-`obj/acceptance/kernel8.img`. It then compares and atomically publishes the
-selected bytes to `kernel8.img`. `make APP=acceptance` selects the same
-application explicitly; runtime_test selects the ordinary C runtime
-workload. Boot reporting identifies the selected application.
+`obj/diagnostic/kernel8.elf` using `link.ld`, and atomically publishes
+`obj/diagnostic/kernel8.img` as `kernel8.img`. The embedded `diagnostic`
+application is a small ordinary C example of syscall suspension, echo IPC
+and normal EXIT. It does not start automatically at boot. Use
+`el0ctx application start <0|1>` and explicit `el0ctx resume <0|1>` commands
+to inspect it one entry at a time.
 The kernel uses a static large code model, with no PIC/PIE or runtime
 relocation. Compiler warnings, exception-frame layout assertions and
 linker bounds remain enabled. See the [build guide](docs/testing.md).
 
-See the [Pi validation procedure](docs/higher-half-testing.md) for
+See the [console diagnostics](docs/testing.md) for
 hardware checks and expected diagnostic outcomes.
 
 OrgOS is developed with the assistance of Codex.

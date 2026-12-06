@@ -105,7 +105,7 @@ DMA has been tested extensively on the supported Raspberry Pi 4B fixture,
 including sampled high-address transfers, ownership/reclamation and
 sustained bidirectional USB-MIDI traffic.
 
-See [Pi tests](higher-half-testing.md),
+See [console diagnostics](testing.md),
 [context ownership](el0-contexts.md) and the implementation in
 [`kernel_address.c`](../src/kernel_address.c),
 [`kernel_map.c`](../src/kernel_map.c), [`mmu.c`](../src/mmu.c) and

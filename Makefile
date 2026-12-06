@@ -7,8 +7,8 @@ OBJCOPY := $(CROSS)objcopy
 PYTHON  ?= python3
 
 # Check the exact allowlist before expanding APP into any path or recipe.
-APP ?= acceptance
-SUPPORTED_APPS := acceptance runtime_test
+APP ?= diagnostic
+SUPPORTED_APPS := diagnostic
 ifneq ($(words $(value APP)),1)
 $(error APP must select exactly one supported application)
 endif
@@ -102,10 +102,6 @@ $(OBJ_DIR):
 USER_DIR := $(BUILD_DIR)/userspace
 USER_CONFIG := $(USER_DIR)/application.build
 USER_IDENTITY := $(USER_DIR)/application.identity.h
-USER_DIAG_VALUE := $(if $(filter acceptance,$(USER_DIAGNOSTICS)),1,0)
-USER_STARTUP_VALUE := $(if $(filter runtime_test,$(USER_DIAGNOSTICS)),1,0)
-USER_DIAG_FLAG := -DAPPLICATION_ACCEPTANCE_DIAGNOSTICS=$(USER_DIAG_VALUE) \
-  -DAPPLICATION_STARTUP_DIAGNOSTICS=$(USER_STARTUP_VALUE)
 # Each memory object is compiled for its own execution environment.
 MEMORY_CFLAGS := -fno-tree-loop-distribute-patterns
 
@@ -117,16 +113,9 @@ USER_DEPS := $(USER_OBJS:.o=.d)
 USER_SCRIPT := $(USER_DIR)/application.ld
 USER_ELF := $(USER_DIR)/application.unchecked.elf
 USER_PRODUCTS := $(addprefix $(USER_DIR)/application.,elf bin json)
-ifeq ($(USER_DIAGNOSTICS),acceptance)
-USER_PRODUCTS += $(USER_DIR)/application.acceptance.json
-USER_ACCEPTANCE_HEADER := $(USER_DIR)/application.acceptance.h
-endif
 USER_EMBED := $(USER_DIR)/application.embed.S \
-  $(USER_DIR)/application.image.inc \
-  $(USER_ACCEPTANCE_HEADER)
+  $(USER_DIR)/application.image.inc
 USER_INVALID := $(USER_PRODUCTS) $(USER_EMBED) \
-  $(USER_DIR)/application.acceptance.json \
-  $(USER_DIR)/application.acceptance.h \
   $(OBJ_DIR)/application.embed.o $(OBJ_DIR)/application_image.o
 USER_CFLAGS := -std=gnu17 $(ARCHFLAGS) -ffreestanding -fno-builtin \
   -fno-stack-protector -fno-pic -fno-pie -mgeneral-regs-only \
@@ -138,7 +127,6 @@ USER_CHECK := $(PYTHON) tools/user_image.py
 USER_CHECK_ARGS = --elf $(USER_ELF) --layout $(USER_SCRIPT) \
   --output $(USER_DIR) --kernel-output $(OBJ_DIR) \
   --entry $(USER_ENTRY) \
-  --diagnostics $(USER_DIAGNOSTICS) \
   --objects $(USER_OBJS) --dependencies $(USER_DEPS)
 
 .PHONY: userspace userspace-check user-checked
@@ -210,20 +198,9 @@ $(OBJ_DIR)/application_image.o: src/application_image.c \
     $(USER_DIR)/application.image.inc | user-checked $(OBJ_DIR)
 	$(KERNEL_IMAGE_C_COMMAND) -c $< -o $@
 
-APPLICATION_DIAG_OBJS := $(addprefix $(OBJ_DIR)/,application_admission_diag.o \
-  application_acceptance_diag.o application_startup_diag.o \
-  application_diag_support.o application_console_diag.o console_terminal.o)
-$(APPLICATION_DIAG_OBJS): $(OBJ_DIR)/%.o: src/%.c \
-    $(USER_ACCEPTANCE_HEADER) $(USER_CONFIG) | user-checked $(OBJ_DIR)
-	$(KERNEL_DIAG_COMMAND) -c $< -o $@
-
-CONSOLE_DIAG_OBJS := $(OBJ_DIR)/console_user_memory.o $(OBJ_DIR)/console_ipc.o
-$(CONSOLE_DIAG_OBJS): $(OBJ_DIR)/%.o: src/%.c $(USER_CONFIG) | $(OBJ_DIR)
-	$(KERNEL_CONSOLE_C_COMMAND) -c $< -o $@
-
 .PHONY: user-config-force
 $(USER_CONFIG) $(USER_IDENTITY) &: user-config-force | $(USER_DIR)
-	@printf '%s\n' '$(USER_NAME)' '$(USER_ENTRY)' '$(USER_DIAGNOSTICS)' \
+	@printf '%s\n' '$(USER_NAME)' '$(USER_ENTRY)' \
 	  '$(USER_INPUTS)' > $(USER_CONFIG).tmp
 	@cmp -s $(USER_CONFIG).tmp $(USER_CONFIG) && \
 	  rm $(USER_CONFIG).tmp || mv $(USER_CONFIG).tmp $(USER_CONFIG)
@@ -243,8 +220,6 @@ COMMAND_DIR := $(BUILD_DIR)/commands
 STAMP := $(PYTHON) tools/build_stamp.py
 KERNEL_C_COMMAND := $(CC) $(CFLAGS)
 KERNEL_MEMORY_COMMAND := $(CC) $(CFLAGS) $(MEMORY_CFLAGS) -fstack-usage
-KERNEL_DIAG_COMMAND := $(CC) $(CFLAGS) $(USER_DIAG_FLAG) -fstack-usage -I$(USER_DIR)
-KERNEL_CONSOLE_C_COMMAND := $(CC) $(CFLAGS) $(USER_DIAG_FLAG)
 KERNEL_IMAGE_C_COMMAND := $(CC) $(CFLAGS) -I$(USER_DIR)
 KERNEL_AS_COMMAND := $(CC) $(ASFLAGS)
 USER_C_COMMAND := $(CC) $(USER_CFLAGS) -Iuserspace/include -I$(USER_DIR)/include
@@ -266,10 +241,6 @@ $(COMMAND_DIR)/kernel-c: command-force tools/build_stamp.py
 	$(STAMP) $@ $(KERNEL_C_COMMAND)
 $(COMMAND_DIR)/kernel-memory: command-force tools/build_stamp.py
 	$(STAMP) $@ $(KERNEL_MEMORY_COMMAND)
-$(COMMAND_DIR)/kernel-diag: command-force tools/build_stamp.py
-	$(STAMP) $@ $(KERNEL_DIAG_COMMAND)
-$(COMMAND_DIR)/kernel-console-c: command-force tools/build_stamp.py
-	$(STAMP) $@ $(KERNEL_CONSOLE_C_COMMAND)
 $(COMMAND_DIR)/kernel-image-c: command-force tools/build_stamp.py
 	$(STAMP) $@ $(KERNEL_IMAGE_C_COMMAND)
 $(COMMAND_DIR)/kernel-as: command-force tools/build_stamp.py
@@ -293,10 +264,8 @@ $(COMMAND_DIR)/objcopy: command-force tools/build_stamp.py
 
 KERNEL_IMAGE_C_OBJS := $(OBJ_DIR)/main.o $(OBJ_DIR)/application_image.o
 KERNEL_MEMORY_OBJ := $(OBJ_DIR)/common/memory.o
-$(filter-out $(APPLICATION_DIAG_OBJS) $(CONSOLE_DIAG_OBJS) \
-    $(KERNEL_IMAGE_C_OBJS) $(KERNEL_MEMORY_OBJ),$(C_OBJS)): $(COMMAND_DIR)/kernel-c
-$(APPLICATION_DIAG_OBJS): $(COMMAND_DIR)/kernel-diag
-$(CONSOLE_DIAG_OBJS): $(COMMAND_DIR)/kernel-console-c
+$(filter-out $(KERNEL_IMAGE_C_OBJS) $(KERNEL_MEMORY_OBJ),$(C_OBJS)): \
+    $(COMMAND_DIR)/kernel-c
 $(KERNEL_IMAGE_C_OBJS): $(COMMAND_DIR)/kernel-image-c
 $(KERNEL_MEMORY_OBJ): $(COMMAND_DIR)/kernel-memory
 $(S_OBJS) $(OBJ_DIR)/application.embed.o: $(COMMAND_DIR)/kernel-as

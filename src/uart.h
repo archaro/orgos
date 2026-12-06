@@ -10,13 +10,9 @@ void uart_init(uint32_t clock_hz, uint32_t baud);
 bool uart_try_putc(uint8_t value);
 // Trusted blocking output; may wait indefinitely for FIFO space.
 void uart_putc(char c);
-// Advisory observation only; does not reserve a byte.
-bool uart_has_data(void);
 // False for NULL or an observed empty ring, without changing *value/tail.
 // Otherwise consumes the oldest unsigned byte; never waits for input.
 bool uart_try_getc(uint8_t *value);
-// Trusted blocking input, using the same sole foreground consumer.
-char uart_getc(void);
 // Trusted foreground only. Save/mask/restore DAIF using the kernel helper,
 // discard the current software queue, then observe hardware RXFE once.
 // Does not read DR or wait. False means hardware input still needs IRQ

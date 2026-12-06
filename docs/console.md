@@ -34,16 +34,17 @@ not change subsystem ownership or make recovery unconditional.
 `src/uart.h` supplies trusted kernel interfaces; applications do not link
 against the driver. Core 0 runs one foreground receive consumer and
 serialised output producers. The EL1 console is the only foreground
-receive consumer. IRQ handling alone reads the hardware receive data
-register and publishes bytes into the existing 256-byte ring, with 255
+receive consumer when KERNEL owns the terminal. Authorized console IPC is
+the receive consumer during application ownership. IRQ handling alone reads
+the hardware receive data register and publishes bytes into the existing
+256-byte ring, with 255
 usable entries. A full ring drops incoming bytes, retaining queued order.
 
 `uart_try_getc(uint8_t *value)` returns false for NULL or an observed empty
 ring without changing the destination or consumer index. Otherwise it
 returns the oldest complete unsigned byte and advances the consumer once.
 It never waits. Input can arrive immediately after an empty observation.
-`uart_has_data()` is advisory; it does not reserve a byte. `uart_getc()`
-retains its blocking contract by repeatedly calling the nonblocking read.
+
 
 The IRQ stores a payload and executes `dmb ish` with a compiler memory
 barrier before publishing the producer index. The consumer observes that
@@ -56,8 +57,8 @@ not a portable SMP queue.
 false without writing; otherwise it writes the raw unsigned byte and
 returns true. It does not translate LF, poll, retain bytes or establish
 physical transmission/external delivery. `uart_putc(char)` converts through
-uint8_t and repeatedly tries until accepted. Trusted blocking input/output
-can wait indefinitely when input or UART progress is unavailable. Console
+uint8_t and repeatedly tries until accepted. Trusted blocking output
+can wait indefinitely when UART progress is unavailable. Console
 CRLF conversion and input editing remain above these raw primitives.
 
 `uart_rx_discard_pending()` is a trusted foreground mechanism, not a
@@ -100,19 +101,16 @@ irq
 irq arm
 uptime
 el0
-el0ctx [start [0|1] [fault|cross|alias] | resume [0|1] |
-        status [0|1] | reset [0|1]]
-el0ctx application test [0|1]
-el0ctx application execution
-el0ctx application termination
-el0ctx application runtime
-el0ctx application startup
+el0ctx start <0|1> [fault|cross|alias]
+el0ctx application start <0|1>
+el0ctx resume <0|1>
+el0ctx status [0|1]
+el0ctx reset <0|1>
 usermem test
 syscall test
 ipc test
 ipc integration
-terminal [status | ipc [0|1] | api [0|1]]
-terminal acceptance exit|fault|reset|midi|duplex [0|1]
+terminal [status]
 ```
 
 - `kmap` inspects the high kernel, actual C/foreground PCs, permanent
@@ -162,7 +160,7 @@ terminal acceptance exit|fault|reset|midi|duplex [0|1]
   fault containment/reuse and a calibrated client verifier, then resets its
   owned contexts. See [client integration](ipc-integration.md).
 
-Use the [Pi procedure](higher-half-testing.md) for exact PASS requirements.
+The [build guide](testing.md) describes boot and application inspection.
 The command set does not provide temporary low/high execution or stack
 switches. Ordinary C, stack, SVC and IRQ evidence each has one command.
 
@@ -372,20 +370,3 @@ Manual and automatic receive verification remain distinct: a bounded
 manual drain versus continuous foreground consumption. See the
 [MIDI test guide](midi-testing.md) for all verifier syntax and outcomes,
 and the [MIDI API](midi-api.md) for claims, backpressure and loss recovery.
-
-`el0ctx application runtime` is the bounded acceptance-only public-wrapper
-aggregate. It exercises real application NOP, context ID, guarded IPC and
-signed EXIT calls through the reusable C interfaces. Expected output is
-`Application runtime test: PASS`, with context 0 EXITED status -17 and
-context 1 EXITED status 23, each verified 0xff, followed by EMPTY cleanup.
-Generic builds without the acceptance contract report UNAVAILABLE.
-See the [runtime interface](application-runtime.md).
-
-`el0ctx application startup` requires the trusted runtime_test selection,
-idle mappings and both slots EMPTY. It checks memory functions and IPC,
-ordinary main return (status -23), explicit exit (status 0), asymmetric
-peer preservation and direct
-EXITED restart, then leaves both EMPTY. Expect `Application startup test:
-PASS` with zero failures. It reports UNAVAILABLE in acceptance builds;
-runtime_test reports the acceptance-only execution/termination/runtime
-commands UNAVAILABLE. See [ordinary startup](application-startup.md).

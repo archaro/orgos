@@ -117,95 +117,16 @@ The trusted caller must not reset/reuse a context between operations while
 assuming its former identity remains live. Context instance IDs are
 observations, not durable user-memory handles.
 
-## Fixed diagnostic
+## Console diagnostic
 
 `usermem test` requires both slots EMPTY and valid idle mappings. It
-refuses every non-EMPTY slot, including SYSCALL, without discarding its
-state. Explicitly reset workloads only when their results are no longer
-needed. There is no arbitrary console memory read/write command.
+inspects stack transfer bounds and rejection behavior using fixed diagnostic
+contexts, and private data/BSS/constants in READY application instances.
+It compares caller and peer backing around transfers and never resumes an
+overwritten stack. It does not depend on private application symbols or
+execute application-specific lifecycle sequences.
 
-The test owns both admitted contexts and uses the public API for all
-positive transfers and rejection attempts. Fixed high backing reads are
-only test oracles, including for lifecycle states the API must reject.
-It checks distinct deterministic pages at identical VAs, whole-page and
-first/last-byte copies, unaligned 13-byte copies, surrounding guards and
-both directions against READY and YIELDED contexts. The rejection matrix
-covers range edges, oversized/overflowing ranges, invalid IDs/directions,
-NULL buffers, other mappings and aliases. Sentinels, byte-for-byte backing
-comparisons, saved-frame/lifecycle comparisons and register snapshots
-check preservation. EMPTY, EXITED, FAULTED and reset/reuse are exercised.
-Both slots also check
-that generic reuse cannot inherit a completed calculation verdict, that
-diagnostic resume refuses that workload without mutation, and that reset
-and fresh diagnostic start establish the correct instance association.
-
-The test resets and starts intact payloads before producing each lifecycle
-state. A payload whose stack was overwritten is never resumed. All owned
-slots are reset on normal completion and failure paths. Aggregate failures
-remain failures even if cleanup succeeds; unexpected root changes are
-reported before attempting idle-root recovery.
-
-The fixed synchronous foreground execution cannot safely invoke this API
-while a context is RUNNING or a transition is active. Those rejection
-guards are source-inspected, explicitly labelled in test output and not
-claimed as dynamic coverage. No exception-handler test hook is installed.
-The command reports aggregate `User-memory test: PASS` or `FAIL`, assertion
-counts and specific failed phase/context/operation and rejection case.
-These are synthetic on-device results, separate from build validation or
-physical USB-MIDI delivery. See the
-[Pi acceptance commands](higher-half-testing.md#acceptance-application).
-
-## Application diagnostic coverage
-
-`usermem test` retains all diagnostic-workload cases and adds application
-READY, suspended SYSCALL (including a held service claim) and YIELDED
-transfers for both slots. It verifies restored data and zero BSS, full
-private capacity, distinct patterns at identical VAs, actual constants,
-first/last bytes, exact-end multi-byte transfers and guarded partial writes.
-Every rejection compares caller and peer stack/data pages, saved frames,
-lifecycle and roots; copy-from also checks the entire destination sentinel.
-The rejection matrix includes constant writes, both executable regions,
-constant padding, region/gap/guard crossings, physical/high aliases,
-privileged template/kernel/Device addresses, zero lengths and overflow.
-
-A separate pristine application is deliberately resumed into its existing
-sentinel BRK to establish FAULTED rejection. No overwritten stack is resumed.
-Reset/restart restores the template; reuse as DIAGNOSTIC scrubs the data
-page and loses application copy authority while the peer remains unchanged.
-The command starts only when both slots are EMPTY, owns every subsequent
-instance, releases only its own claims and cleans up its owned slots.
-
-## Application IPC buffers
-
-The existing IPC transport can read actual application constants or private
-data and publish replies into private data or stack. It uses this same API
-and retains full advertised-capacity validation before dispatch, complete
-request staging, overlap semantics and reply publication only on success.
-Diagnostic IPC clients remain stack-only. `ipc test` adds application-buffer
-transport cases under genuine application NOP service claims, with synthetic
-EL1 arguments; these do not claim application-originated IPC or resumed
-application reply consumption. See [IPC](ipc.md).
-
-No general address-space walker, dynamic registration, allocation, user VA
-pointer conversion or exception-based copy recovery is introduced. Runtime
-and console services remain separate. The
-[execution diagnostic](application-execution.md) adds actual application IPC
-and protection instructions without changing this copy contract.
-
-## Empty regions and diagnostic selection
-
-Logical constants may be empty while retaining one mapped RO/XN page. In
-that case no byte in that backing is a valid controlled-copy buffer, in
-either direction. An empty initialized template or logical BSS contributes
-no positive logical-region copy case; full private writable and stack page
-checks still apply. Template comparisons and restoration copies are skipped
-when the template size is zero.
-
-The normal acceptance contract retains all existing application SYSCALL,
-YIELDED and sentinel-FAULTED tests and genuine NOP IPC claims. A generic
-build keeps application READY/reuse checks and all independent diagnostic
-workload tests, without entering the unknown ordinary application.
-`usermem test` and `ipc test` then label their aggregate coverage `generic`
-and explicitly report acceptance-dependent cases UNAVAILABLE. IPC client
-integration remains independent. Production copy and IPC policy is shared
-between both builds and unchanged by diagnostic selection.
+The command releases only its own claims and resets its own contexts.
+It does not provide arbitrary memory access through the console. Use
+[context inspection](el0-contexts.md) and the [build guide](testing.md) for
+normal application entry and status observations.

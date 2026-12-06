@@ -104,9 +104,10 @@ obj/<application>/kernel/common/memory.o
 obj/<application>/userspace/common/memory.o
 ```
 
-The acceptance configuration explicitly includes `common/memory.c` in its
-support source list. There is no shared linked kernel object, library search
-path, runtime archive or automatic libgcc linkage.
+The diagnostic application configuration explicitly includes
+`common/memory.c` in its support source list. There is no shared linked
+kernel object, library search path, runtime archive or automatic libgcc
+linkage.
 
 Both memory compilations alone add
 `-fno-tree-loop-distribute-patterns`. GCC documents that the [loop-pattern

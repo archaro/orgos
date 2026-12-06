@@ -93,28 +93,26 @@ than skipping an arbitrary instruction. The peer remains usable.
 ## Command interface
 
 ```text
-el0ctx start [0|1] [fault|cross|alias]
-el0ctx resume [0|1]
+el0ctx start <0|1> [fault|cross|alias]
+el0ctx application start <0|1>
+el0ctx resume <0|1>
 el0ctx status [0|1]
-el0ctx reset [0|1]
-el0ctx application test [0|1]
-el0ctx application execution
-el0ctx application termination
+el0ctx reset <0|1>
 ```
 
-Mutation commands without an ID select context 0. Bare `el0ctx` or
-`el0ctx status` reports both contexts. `start` selects the normal program
-unless a negative variant is specified; it prepares state without running
-user instructions. Invalid IDs and mutation during a switch are rejected.
-`resume` runs exactly one slice. `reset` discards only that context's saved
-state and fault record. Starting clears its reserved stack and
-application-data pages; a yield,
-exit or fault leaves backing available for trusted inspection until reuse.
-Normal application exit retains a separate completion reason and signed
-status; diagnostic exits retain their diagnostic reason and result. Saved
-frames and completion observations survive until reset or successful start,
-even if serial diagnostics overwrite released backing. Saved SP therefore
-does not imply preserved stack contents.
+Mutations require an explicit ID. Bare `el0ctx` or `el0ctx status` reports
+both slots. `start` prepares the fixed diagnostic program without entering
+it; an optional variant selects an owned fault. `application start` admits
+the embedded image through its own trusted admission operation.
+
+`resume` performs one bounded entry. Diagnostic workloads use their
+instruction/register oracle; application workloads use foreground syscall
+dispatch. EXITED and FAULTED contexts cannot resume. Reset discards the
+selected slot's retained state. FAULTED requires reset before admission.
+Normal application EXIT records a signed status and separate completion
+reason. Saved frames and completion evidence survive until reset or
+successful admission, even if released backing is subsequently reused.
+
 EXITED no longer owns its stack; the serial `el0` diagnostic can reuse
 context 0's backing while its EXITED execution record is retained.
 
@@ -171,7 +169,7 @@ inactive peer's whole page, frame and lifecycle at every step, including
 after owned BRK containment and reset/reuse. It adds no lifecycle state,
 scheduling policy or transport-specific logic to the execution mechanism.
 
-See [Pi commands and results](higher-half-testing.md),
+See [console diagnostics](testing.md),
 [address contracts](address-spaces.md),
 [the serial EL0 test](el0-testing.md) and
 [exception ownership](exceptions.md). The implementation is in
@@ -213,8 +211,3 @@ Independent execution, memory, syscall and transport diagnostics must
 remain usable alongside application work.
 
 [placement]: higher-half-kernel.md#el0-code-and-data-placement
-
-The [independent C execution diagnostic](application-execution.md) uses the
-same image-aware admission and foreground service interfaces. It suspends
-at a private completion NOP and explicitly resets; it adds no exit, yield
-or general startup ABI.

@@ -1,140 +1,84 @@
 # Building and running OrgOS
 
-Run GNU Make from the repository root. The AArch64 GNU toolchain prefix is
-`aarch64-linux-gnu-`; override CROSS for another installation. Python 3.9
+Run GNU Make from the repository root. The AArch64 toolchain prefix is
+`aarch64-linux-gnu-`; override `CROSS` for another installation. Python 3.9
 or later and GNU Make 4.3 or later are required for image validation and
-grouped artifact generation.
-
-## Application selection
+artifact generation.
 
 ```sh
-make -j4 APP=acceptance all userspace
-make APP=acceptance userspace-check
+make -j4
+make userspace-check
 ```
 
-Acceptance is the default development application. It supplies the kernel
-and application diagnostics. Runtime_test is the ordinary C runtime
-application:
+The embedded application is `diagnostic`, an ordinary C example using
+NOP, caller identification, echo IPC and normal EXIT. It is linked
+independently from the kernel and does not start automatically at boot.
+`APP=diagnostic` selects it explicitly; other application names reject.
 
-```sh
-make -j4 APP=runtime_test all userspace
-make APP=runtime_test userspace-check
-```
+## Build products
 
-Each selection embeds exactly one application. Its kernel objects,
-userspace objects, dependencies, generated metadata, ELF and firmware live
-under `obj/<application>/`. The selected image is atomically published as
-`kernel8.img`. Confirm `Embedded application: <name>` after installing it.
+Kernel objects and firmware live in `obj/diagnostic/kernel/` and
+`obj/diagnostic/kernel8.img`. Application objects, ELF, payload and layout
+metadata live in `obj/diagnostic/userspace/`. The selected firmware is
+compared and atomically published to `kernel8.img`.
 
-To return to normal development firmware:
+`make userspace` builds and validates the independent application.
+`make userspace-check` checks existing products without repairing missing
+or invalid files. The checker enforces LOAD permissions, fixed capacities,
+entry placement, dependency boundaries and explicit object inputs. It
+rejects unresolved/dynamic dependencies and unapproved headers or sources.
+Compiler warnings, C layout assertions and linker bounds remain enabled.
 
-```sh
-make APP=acceptance
-```
+Effective commands and tool identities are tracked under
+`obj/diagnostic/commands/`. Changed commands rebuild their consumers;
+identical command records preserve timestamps. Dependency files track
+headers. `make profile` builds the selected firmware without publishing
+`kernel8.img`. Concurrent builds of the same selection or concurrent
+publishers are unsupported.
 
-## Build products and validation
-
-`make userspace` independently compiles and links the selected application.
-`make userspace-check` validates its current products without regenerating
-missing or invalid files. Kernel builds require the checked payload.
-The checker enforces the selected entry, executable content, LOAD permissions,
-fixed capacities, dependency boundaries and explicit object inputs. It
-rejects unresolved/dynamic dependencies and unapproved source/header inputs.
-
-Compiler warnings, C layout assertions and linker bounds are enabled.
-Effective compile, assembler, preprocessor, link and objcopy commands are
-tracked with tool identity under `obj/<application>/commands/`. Changed
-commands rebuild their consumers; identical command records preserve
-artifact timestamps. Dependency files track source and header changes.
-
-`make clean` removes generated application trees and published firmware.
-It does not change source or boot configuration. A failed build does not
-publish a replacement image; check build success before installing firmware.
-
-## Concurrent builds
-
-Separate selections can build isolated profile images concurrently:
-
-```sh
-make -j4 APP=acceptance profile
-make -j4 APP=runtime_test profile
-```
-
-The profile target does not publish the shared top-level image. Select one
-application with a normal make invocation to publish it. Concurrent builds
-of the same selection, or concurrent top-level publishers, are unsupported.
-
-## Focused UART simulation
-
-Run `python3 tests/uart_test.py` with a native C compiler (`CC`, default
-`cc`). It compiles the production UART source in a temporary directory,
-substituting MMIO, IRQ mask helpers and architectural barriers at build
-time. Coverage includes ring capacity/order/wrap/drop, controlled producer
-interleavings, raw TX attempts/backpressure, bounded discard and separate
-accounting, including prior IRQ masks and counter wrap. There is no
-production test switch. This does not establish target ordering or physical
-UART behavior; inspect target instructions and run the Pi smoke check.
-
-`python3 tests/terminal_test.py` runs the production terminal state machine,
-editor and exchange coordinators with simulated UART/lifecycle observations.
-It covers grant exclusion, stale identity/claims, bounded handover and
-receive epochs, cancellation/reclamation, guard CR/LF behavior, borrowed
-arguments and prompt suppression. It also exercises the context owner's
-structural quiescence predicate. Synthetic state changes do not establish
-actual EL0 EXIT/fault behavior or physical interrupt timing.
-
-`python3 tests/console_ipc_test.py` reuses these small ownership fixtures
-with the production console handler, endpoint table, transport and copy
-implementation. It verifies exact attempt counts, every accepted prefix
-through 256 bytes, raw data, full-width selectors, rejection precedence,
-publication/peer guards and suffix retry. It also runs the actual raw C
-workload with a native syscall substitute and fragmented/zero progress.
-Context/UART observations are simulated; real trap/claim and application
-resumption checks require `terminal ipc` on the Pi. `ipc test` additionally
-checks denial precedence using genuine NOP claims and synthetic arguments.
-
-`python3 tests/console_api_test.py` compiles the production public console
-wrappers with a controlled IPC substitute. It observes every argument and
-one call per invocation, including empty/full-width oversized operations,
-and checks progress, signed errors, little-endian counts and malformed
-successful replies. Errors supply no reply bytes to decode. The existing
-console IPC harness also runs the API workload with these real wrappers,
-substituted IPC, returning errors and fragmented/zero progress. Neither
-native substitute establishes actual EL0 execution; `terminal api` supplies
-the target acceptance path.
-
-The existing terminal/IPC harnesses also exercise combined binary workload
-logic, denial, lifecycle/reuse coordination and overlap gates with native
-substitutes. `terminal_test.py` additionally compiles the real application
-acceptance helper with the production syscall dispatcher, IPC transport,
-endpoint table and controlled copies. Synthetic context/trap observations
-exercise pending service, peer preservation, denied claims, checkpoint/EXIT
-validation and fault rejection, including the sentinel BRK. It also runs
-the real MIDI generator against controlled permission/backpressure states
-to check run-specific cancellation and retained output accounting. These
-are not actual protection faults, termination or physical MIDI evidence.
-Shared terminal fixtures live in `tests/terminal_fixture.h`.
-`python3 tests/terminal_host_tool_test.py` checks host framing, extra/truncated
-bytes, immediate setup refusal reasons, MIDI hold/ACK and delimiter recovery
-without a serial device or pyserial.
-
-`tools/terminal_acceptance.py` is the external physical UART utility.
-Install pyserial independently on the development host; no library source
-is vendored or linked into OrgOS. It uses finite deadlines, exclusive new
-capture files, raw 115200 8N1 without flow control, exact binary comparison
-and automatic guarded/ordinary EL1 recovery. Close any other UART reader.
-See the integrated [Pi/host procedure](higher-half-testing.md).
+`make clean` removes generated objects and firmware. It does not alter
+sources or boot configuration. Failed builds do not publish replacement
+firmware. Build and image checks do not establish physical device behavior.
 
 ## Raspberry Pi operation
 
-Copy the selected `kernel8.img` to the Pi boot partition and cold boot.
-Require normal higher-half kernel and USB startup, the selected embedded
-application identity and `Console ready.`. The [Pi guide](higher-half-testing.md)
-provides command sequences. The [console reference](console.md) describes
-individual commands, prerequisites, ownership and expected results.
+Copy `kernel8.img` to the Pi boot partition and cold boot. Require normal
+higher-half kernel and USB startup, `Embedded application: diagnostic` and
+`Console ready.`. Use 115200 baud, eight data bits, no parity, one stop bit
+and no flow control on the UART terminal.
 
-A successful build establishes compilation, linkage and image validity.
-Boot, interrupts, DMA and physical MIDI require operation on the Pi and an
-external MIDI peer. Runtime loops are cooperative: diagnostics return
-between bounded entries, but an EL0 program that never traps can prevent
-foreground progress.
+The [console reference](console.md) describes diagnostic commands and their
+ownership requirements. Useful initial observations are:
+
+```text
+kmap
+irq
+terminal status
+el0ctx status
+usb devices
+usb resources
+```
+
+`svc`, `el0`, `kmap test`, `usermem test`, `syscall test`,
+`ipc test` and `ipc integration` inspect execution, mappings and ABI behavior
+on the target. Respect each command's EMPTY-slot requirement and preserve
+unrelated retained evidence. USB/MIDI synthetic self-tests are described in
+[the MIDI diagnostic guide](midi-testing.md); physical MIDI delivery needs
+an external peer.
+
+To inspect the ordinary application one bounded entry at a time:
+
+```text
+el0ctx application start 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx resume 0
+el0ctx status 0
+```
+
+The four entries perform NOP, GET_CONTEXT_ID, echo IPC and EXIT. Expect
+EXITED with application status 0. Inspect the retained state before
+`el0ctx reset 0`. A fault requires explicit reset before another admission.
+Each resume returns to the ordinary foreground loop; there is no scheduler
+or preemption of application code that never traps.

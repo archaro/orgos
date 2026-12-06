@@ -288,19 +288,18 @@ OrgOS provides the following working infrastructure:
 - On-device functional diagnostics and synthetic self-tests.
 
 Kernel code, data, drivers and service implementations execute at EL1 in
-the higher half. The idle lower root is empty. User contexts run the fixed
-diagnostics and an independently linked C
-application through trusted admission. A private diagnostic protocol
-exercises resumed C state, genuine IPC with application-side reply checks,
-two-instance isolation and actual protection-fault instructions; hardware
-acceptance remains subject to the developer-run Pi procedure. These contexts
+the higher half. The idle lower root is empty. User contexts run fixed
+assembly diagnostics or an independently linked ordinary C diagnostic
+application through trusted admission. Console commands expose explicit
+entry, syscall service and retained status/fault inspection. These contexts
 do not execute the MIDI API or isolated services.
 There is no scheduler, preemption, general executable loader or protected
-driver/service process. IPC endpoints execute at EL1. C modules and MIDI handle
-checks are useful interfaces, not independently protected services.
+driver/service process. IPC endpoints execute at EL1. C modules and MIDI
+handle checks are interfaces within that privileged environment.
 
-The [Pi diagnostic procedure](higher-half-testing.md) describes hardware
-checks and distinguishes synthetic results from physical behaviour.
+The [console guide](console.md) describes current diagnostics. The
+[build guide](testing.md) separates image validation from physical device
+operation.
 
 This infrastructure is an asset to preserve, not something to discard simply
 because the final architecture will differ.
@@ -318,12 +317,10 @@ separate 4 KiB writable data and stack pages per application constrain
 this work. The static application environment supplies reusable C
 startup for int main(void), fundamental freestanding headers, four memory
 functions, typed syscall/IPC wrappers and normal completion through EXIT.
-The ordinary runtime_test workload verifies these together with independent
-private state and direct restart. Build-time selection embeds acceptance
-or runtime_test,
-without a general executable loader or application manager. Normal
-APPLICATION termination is available through the general EXIT syscall. It
-does not imply protected system services.
+The embedded diagnostic application uses ordinary C startup and the public
+runtime. It is selected at build time and admitted explicitly; there is no
+general executable loader or application manager. Normal APPLICATION
+termination uses EXIT and retains a signed completion status.
 
 The [raw console endpoint](ipc.md#raw-console-endpoint) supplies bounded
 READ/WRITE operations with instance-bound authority and explicit side

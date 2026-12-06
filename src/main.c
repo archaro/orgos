@@ -498,7 +498,6 @@ void main(void) {
     usb_service();
     console_midi_service();
     terminal_step();
-    console_terminal_service();
     if (!console_poll()) timer_delay_ms(1U);
   }
 }

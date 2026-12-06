@@ -142,7 +142,7 @@ Failure after admitted dispatch is a fatal kernel invariant violation.
 A handled exit returns true from service/resume, including nonzero status;
 no automatic EL0 re-entry occurs.
 
-## Diagnostic and acceptance
+## Console diagnostic
 
 `syscall test` requires both slots EMPTY and healthy idle mappings. It
 refuses existing workloads/results without implicitly resetting them.

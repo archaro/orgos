@@ -147,9 +147,7 @@ separate from ordinary C caller-saved register rules.
 [AAPCS64][aapcs]. It moves operation x0 to x8 and arguments x1..x6 to x0..x5,
 executes `svc #0` and returns the two-word aggregate in x0/x1. The bridge is
 36 bytes, does not change SP or any callee-saved register, and preserves LR
-for its ordinary RET. It uses no FP/SIMD state or stack storage. Its private
-resume-site symbol supplies acceptance-specific observation metadata, not
-generic image validity or a public runtime interface.
+for its ordinary RET. It uses no FP/SIMD state or stack storage.
 
 The private runtime header asserts the int32/LP64 model, register-width
 types and internal aggregate layout. The [compiler trap facility][gcc-trap]
@@ -164,7 +162,7 @@ The runtime sources are independently implemented MIT-licensed OrgOS code,
 using documented ABI and compiler contracts. No third-party wrapper, compiler-header source or
 support archive is incorporated.
 
-The acceptance configuration explicitly lists `common/memory.c`,
+The diagnostic application configuration explicitly lists `common/memory.c`,
 `userspace/runtime/syscall.S`, `syscall.c`, `ipc.c` and `console.c` in
 USER_RUNTIME_SOURCES. The build retains selected-application isolation,
 `-nostdinc`, explicit owned/staged include paths, general-register-only and
@@ -177,68 +175,4 @@ sources, including optional start.S. It admits `internal.h` only for those
 runtime inputs. Kernel-private and unrelated external dependencies still
 reject. Dependency files track
 public and internal headers; unchanged builds do not relink. Generic image
-metadata remains independent of wrapper names and acceptance behaviour.
-
-## Focused acceptance mode
-
-`el0ctx application runtime` requires both static contexts EMPTY and idle
-mappings. It uses the existing private acceptance control record and shared
-diagnostic snapshots, owns only its test instances and leaves both EMPTY.
-It executes the public C interfaces in ACCEPTANCE_WRAPPERS mode; the default
-calculation, original NOP/BRK entry, raw bridge, IPC/fault modes and raw EXIT
-aggregate remain separately available and retain their assertions.
-
-Each instance makes nine actual wrapper requests:
-
-1. NOP with six zero arguments.
-2. GET_CONTEXT_ID, including successful context ID zero.
-3. Echo immutable constants into a guarded nonvolatile private buffer.
-4. Echo private bytes into a guarded live nonvolatile stack buffer.
-5. An ordinary returning invalid-operation error.
-6. Empty request with a non-NULL ignored pointer and nonempty reply capacity.
-7. Both empty buffers with non-NULL ignored pointers.
-8. Nonempty request with zero reply capacity, returning ENOBUFS.
-9. Normal application EXIT through `orgos_exit`.
-
-The resumed application verifies reply bytes, guards, lengths and statuses.
-The trusted diagnostic checks actual captured register arguments and the
-linked SVC continuation, production dispatch/completion, full saved-frame
-preservation outside returning x0/x1, peer evidence and idle-root restoration.
-The asymmetric sequence finishes context 0 with status -17 while context 1
-still has work, then finishes context 1 with status 23. Each must report
-verified 0xff before EXIT. Post-exit checks use retained records and a fixed
-trusted backing oracle; controlled-copy policy for EXITED is unchanged.
-
-This mode also exercises common memset/memcpy/memcmp as part of ordinary
-buffer preparation and checking. It is not comprehensive memory-library
-acceptance. USB/MIDI foreground services run between bounded syscall slices.
-
-`terminal api [0|1]` separately exercises the public console wrappers under
-the normal instance-bound terminal grant. The application emits
-`EL0 console API: READY` with explicit CRLF, accepts `api!` without Enter,
-and verifies statuses, counts, actual input and nonvolatile storage guards
-after resumption. Before the exchange it verifies empty READ/WRITE with
-ignored non-NULL pointers, full-width oversized READ/WRITE and invalid
-nonempty buffers. The trusted diagnostic observes all six corresponding
-IPC requests, canonical arguments, public syscall continuation and returned
-statuses. No register/wire construction occurs in this API exchange.
-
-The existing `terminal ipc` mode retains its private raw-call construction,
-explicit decoding and synthetic-argument production transport checks.
-Both modes share the foreground coordinator and peer checks, grant/reclaim
-path and delimiter guard. They complete through the acceptance-only final
-NOP; neither demonstrates normal owner EXIT. The coordinator never resumes
-the sentinel BRK. Limits are 30 seconds/30,000 cooperative entries and do
-not preempt nontrapping code. Runtime_test links the console API but reports
-both acceptance-specific exchanges UNAVAILABLE. See the
-[Pi procedure](higher-half-testing.md#public-console-api-acceptance).
-
-Integrated `terminal acceptance` modes additionally use the public API for
-framed binary traffic, actual owner EXIT -73, an established text-store
-fault, live peer denial and reset/reuse. Self-verification is observed at a
-NOP checkpoint before EXIT/fault; the terminal-owner death itself is then
-verified from retained kernel evidence, without broadening controlled
-copies. These modes share the existing coordinator. See
-[integrated acceptance](terminal.md#integrated-service-acceptance). Their
-physical binary/lifecycle/MIDI evidence still requires the developer-run
-procedure; native substitutions do not execute real EL0 faults or EXIT.
+metadata remains independent of wrapper names or workload behavior.

@@ -11,7 +11,6 @@ bool console_poll(void);
 // from driver-level ring discards. Includes the recovery delimiter.
 bool console_recovery_active(void);
 uint32_t console_recovery_discards(void);
-void console_terminal_service(void); // Finite trusted diagnostic only.
 void console_putc(char c);
 void console_puts(const char *s);
 void console_putu32(uint32_t value);

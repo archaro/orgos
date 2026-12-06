@@ -13,11 +13,6 @@ orgos_syscall_raw:
   mov x4, x5
   mov x5, x6
   svc #SYSCALL_SVC
-// Private instruction-site observation for the acceptance diagnostic only.
-.global orgos_syscall_resume
-.type orgos_syscall_resume, %function
-orgos_syscall_resume:
   ret
-.size orgos_syscall_resume, . - orgos_syscall_resume
 .size orgos_syscall_raw, . - orgos_syscall_raw
 .section .note.GNU-stack, "", %progbits

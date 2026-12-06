@@ -181,14 +181,6 @@ operations; an interactive EL0 console remains unimplemented.
 
 ## Publication and failures
 
-Integrated [terminal acceptance](terminal.md#integrated-service-acceptance)
-exercises live nonowner rejection with genuine application requests and
-claims, including invalid-buffer EFAULT before EACCES. The owner consumes
-the original binary input afterward; external capture checks absence of
-peer output. Reset/reuse checks a real replacement claim while the stale
-association remains recorded. No transport or admission rules are changed
-to create these tests.
-
 Success writes exactly the actual reply length, preserving surrounding
 bytes and unused capacity. A zero-length success changes no caller bytes.
 Recoverable errors return length zero and publish no staging bytes. The
@@ -205,69 +197,14 @@ truncates, retries or publishes a reply for an invalid handler result.
 Post-validation copy failure is unexpected under static immutable mappings
 and a synchronous claim; a handler cannot be assumed safe to retry.
 
-## Focused transport diagnostic
+## Transport diagnostic
 
-`ipc test` requires both contexts EMPTY and healthy idle mappings. Existing
-workloads/results cause refusal; the command resets only its test-owned
-slots and releases their claims on normal/recoverable failure paths.
-
-Each case uses a minimal real EL0 SVC to establish a captured IPC request.
-The assertions then run at EL1 through the production transport core and
-copy API. Both contexts also exercise the production syscall-to-echo route.
-This is synthetic transport coverage using real trap setup, not a client
-workload observing replies after EL0 re-entry or comprehensive ABI/isolation
-integration. The test never resumes the trap's following BRK instruction.
-
-Coverage includes binary/maximum/empty/unaligned/overlapping messages,
-first/last bytes, identical VAs with distinct caller data, exact and larger
-capacities, identifier/size truncation cases, deterministic error precedence,
-independent invalid request/reply extents, complete-capacity checks and
-whole-page caller/peer guard comparisons. Per-call dispatch observations
-and private handler counters verify whether dispatch occurred. Existing
-syscall tests use operation 4 as the unknown small number; 3 is EXIT.
-
-Kernel-only fixtures exercise admission denial, handler errors after staging
-writes, malformed status/length, shorter and zero replies, zero-initialized
-unwritten reply bytes and nested-call rejection. They use the same checked
-core but are absent from the production endpoint namespace. Invalid handler
-outcomes are observed before the fatal wrapper so the diagnostic can finish;
-this does not claim dynamic testing of kernel panic/recovery.
-
-Ownership checks cover invalid IDs, inactive/faulted contexts, pending but
-unclaimed calls, wrong claims, completed calls and reset/reuse. RUNNING,
-active-transition and impossible post-validation copy failures are
-source-inspected only, with no exception-handler test hook. Build results,
-target synthetic results and physical USB-MIDI delivery remain separate.
-See [exact Pi commands](higher-half-testing.md#acceptance-application).
-
-## Application buffer transport cases
-
-`ipc test` also admits both contexts through production application
-admission and executes a genuine NOP to establish its caller's suspended
-syscall and foreground claim. It then invokes the same internal checked
-transport with synthetic EL1 IPC arguments, production echo and the existing
-private failure fixture. It never edits saved frames to fabricate ownership,
-never resumes an overwritten stack and completes/releases its own claim.
-These transport cases select the default application mode.
-
-For both IDs, cases cover constants-to-data/stack replies, data requests,
-forward/backward/exact overlaps and failure after staged reply writes.
-Whole-page caller/peer data and stack models verify exact reply bytes,
-unchanged guards/unused capacity and original staged-request semantics.
-Full saved-frame and lifecycle comparisons check peer and claim preservation.
-Invalid requests/replies cover both executable regions, constant padding,
-writable/stack ends and physical aliases. In particular, capacity two at a
-region's last byte rejects before dispatch even when the prospective echo
-reply is only one byte. Per-transfer invocation counts must be zero for
-these EFAULT cases. Diagnostic requests from application constants/data
-still reject. Existing size, admission, precedence and malformed-handler
-cases remain intact.
-
-These are application-owned kernel-side transport checks. Their captured
-application operation is NOP; IPC arguments come from the test, not an
-EL0-originated IPC call. They do not prove resumed application reply
-consumption. The resumed integration clients below retain their existing
-actual EL0-originated IPC coverage through diagnostic stack buffers.
+`ipc test` requires both contexts EMPTY and healthy idle mappings. A fixed
+EL0 trap establishes each captured request; EL1 diagnostics inspect the
+production transport, copy bounds, reply publication and error precedence.
+Private malformed-handler fixtures are not production endpoints. The
+command releases its own claims and resets only its diagnostic contexts.
+It never resumes a trap's following BRK.
 
 ## Resumed EL0 clients
 
@@ -293,12 +230,6 @@ USB/MIDI and console servicing. There is no asynchronous IPC, blocking
 service process or automatic client resumption. This transport supplies no
 EL0 binding for the production MIDI API. Console calls use the bounded raw
 protocol above; they never block for input or output space.
-
-The separate `el0ctx application execution` diagnostic exercises actual
-independent C IPC_CALLs, including direct constant requests, global/stack
-replies, staged overlap and invalid buffer errors. C verifies status, result
-and bytes after resumption. See [execution
-acceptance](application-execution.md).
 
 ## Application-facing wrapper
 

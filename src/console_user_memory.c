@@ -7,7 +7,6 @@
 #include "string.h"
 #include "user_memory.h"
 #include "application_image.h"
-#include "application_diagnostics.h"
 #include "syscall.h"
 #include "syscall_abi.h"
 
@@ -259,7 +258,7 @@ static void inactive(void) {
   }
 }
 
-static bool prepare_application(el0_context_state_t state) {
+static bool prepare_application(void) {
   if (!reset_all())
     return false;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
@@ -267,21 +266,8 @@ static bool prepare_application(el0_context_state_t state) {
     check(ok, "admit test-owned application", id);
     if (!ok)
       return false;
-    if (state != EL0_CONTEXT_READY) {
-#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
-      ok = el0_context_resume(id);
-      if (ok && state != EL0_CONTEXT_SYSCALL)
-        ok = syscall_service(id);
-      if (ok && state == EL0_CONTEXT_FAULTED)
-        ok = el0_context_resume(id); // Deliberate sentinel BRK negative case.
-      check(ok, "establish application lifecycle through real traps", id);
-#else
-      check(false, "acceptance lifecycle unavailable", id);
-      return false;
-#endif
-    }
     el0_context_info_t info;
-    ok &= el0_context_get_info(id, &info) && info.state == state &&
+    ok &= el0_context_get_info(id, &info) && info.state == EL0_CONTEXT_READY &&
         info.workload == EL0_WORKLOAD_APPLICATION;
     check(ok, "application state and identity", id);
     if (!ok)
@@ -405,7 +391,7 @@ static void application_negative(void) {
 
 static void application_tests(void) {
   phase = "application READY";
-  if (!prepare_application(EL0_CONTEXT_READY))
+  if (!prepare_application())
     return;
   const application_image_t *a = &application_image;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
@@ -419,33 +405,9 @@ static void application_tests(void) {
           filled(observed, bss_size, 0), "read zero-initialised BSS", id);
   }
   application_positive(); application_negative();
-#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
-  // Fresh pristine stacks before execution. No overwritten stack is resumed.
-  phase = "application SYSCALL";
-  if (!prepare_application(EL0_CONTEXT_SYSCALL))
-    return;
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    el0_syscall_request_t call;
-    bool claimed = el0_context_syscall_begin(id, &call);
-    check(claimed, "claim genuine application NOP", id);
-    if (claimed) {
-      application_positive(); application_negative();
-      check(el0_context_syscall_complete(id, 0, 0), "finish owned NOP", id);
-    }
-  }
-  phase = "application YIELDED";
-  application_positive(); application_negative();
-  phase = "application FAULTED";
-  if (!prepare_application(EL0_CONTEXT_FAULTED))
-    return;
-  inactive();
-#else
-  console_puts("Application SYSCALL/YIELDED/FAULTED copies: UNAVAILABLE "
-      "(acceptance contract).\n");
-#endif
   // Reuse a single slot with the peer READY; compare all peer evidence.
   phase = "application reuse";
-  if (!prepare_application(EL0_CONTEXT_READY))
+  if (!prepare_application())
     return;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     snapshot();
@@ -587,9 +549,6 @@ cleanup:
   console_puts("RUNNING/active-transition rejection: source-inspected only; "
       "no transient test hook.\n");
   console_printf("User-memory "
-#if !APPLICATION_ACCEPTANCE_DIAGNOSTICS
-      "generic "
-#endif
       "test: %s (%u checks, %u failures)\n",
       failures ? "FAIL" : "PASS", checks, failures);
 }

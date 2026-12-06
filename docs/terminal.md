@@ -115,121 +115,12 @@ still wait indefinitely on failed hardware. Bounded ownership work does
 not guarantee absolute hardware execution time or preempt nontrapping EL0
 code. Recovery notices themselves use trusted blocking output.
 
-## Focused console exchanges
+## Console reporting
 
-`terminal status` reports ownership and editor-guard observations.
+`terminal status` reports KERNEL, GRANT_PENDING, APPLICATION or
+RECLAIM_PENDING, the associated context/instance when present, and recovery
+guard state/byte count. It does not grant authority or alter input.
 
-`terminal ipc [0|1]` uses the acceptance application's private raw-call
-mode. It requires an EMPTY selected slot and completed grant, then
-executes at most one application entry/service per foreground iteration.
-Instructions precede handover; the application itself sends
-`EL0 console IPC: READY` with CRLF. Send exactly `uart` without Enter.
-READ accumulates bytes across calls; WRITE retries only its unaccepted
-suffix. The resumed C application checks status, lengths, guards, decoded
-counts and actual input. A final NOP suspends completion; the coordinator
-never resumes its following BRK. It revokes/reclaims and reports PASS/FAIL
-after handover, before the usual recovery guard. No application EXIT is
-claimed by this test. Runtime_test firmware reports UNAVAILABLE.
-
-The first real application NOP also establishes a genuine service claim
-for a small production-table transport check using synthetic EL1 arguments.
-Those cases cover zero-effect valid terminal calls, malformed shapes,
-complete extents, full-width sizes/selectors, exact publication and echo.
-They do not stand in for the subsequent actual application IPC exchanges.
-Peer pages/frame/lifecycle are checked around every raw application step.
-The test has 30,000-entry and 30-second foreground limits, plus the existing
-ten-second grant limit. Limits cannot preempt code that fails to trap.
-The coordinator stays quiet during measured byte-stream operations and
-does not consume application input itself. Exact FIFO backpressure is
-tested in simulation, not by imposing manual serial timing.
-
-`terminal api [0|1]` uses the public console wrappers in a distinct mode.
-Wait for `EL0 console API: READY`, then send `api!` without Enter. It shares
-the grant, foreground limits, peer checks and recovery path above. Its
-resumed application checks empty operations, returning errors and guarded
-raw input in addition to marker output. The trusted checker records all
-six empty/error requests through the public syscall bridge. Raw `terminal
-ipc` coverage and its first-NOP transport cases remain independent. Both
-exchanges are UNAVAILABLE in runtime_test firmware; linking console symbols
-does not grant ownership or add acceptance modes to that application.
-
-Native tests use production ownership/editor code with simulated UART and
-lifecycle observations; they do not establish actual EL0 EXIT/fault
-recovery or physical handover timing. That combined service evidence
-requires the integrated procedure below.
-
-## Integrated service acceptance
-
-`terminal acceptance exit|fault|reset|midi|duplex [0|1]` extends the same
-foreground coordinator. Both slots must be EMPTY. Every created instance
-is recorded; unrelated retained evidence is preserved. Runtime_test reports
-UNAVAILABLE. The focused ipc/api exchanges remain available. Limits
-are 60 seconds/60,000 cooperative steps and ten seconds for grant. Every
-iteration performs at most one entry or pending service after USB/MIDI.
-Nontrapping application code is not preempted.
-
-Binary cases use the public API: after the readiness marker the owner
-accumulates `41 00 0d 0a 7f 80 ff 1b`, checks counts/data/ordinary buffer
-guards and sends `<BIN>` + those bytes + `</BIN>\r\n`. Test-only loops trap
-on every attempt; they are not blocking kernel I/O or runtime helpers.
-
-The owner's first real READ stays unclaimed while the peer executes.
-Before the peer's first READ, a bounded advisory UART observation must see
-queued owner input. It never consumes that input; empty observations return
-to normal foreground service and the same cooperative deadline.
-Actual peer calls exercise nonempty READ/WRITE, zero READ and empty WRITE
-(EACCES/count zero), invalid READ storage (EFAULT before resource admission)
-and NOP (success). Resumed C verifies guards/results. Trusted checks inspect
-genuine claims, unchanged reply storage, the owner association and whole
-owner backing/frame/lifecycle. The owner subsequently consumes the original
-input; external framing detects leaked peer output.
-
-A public NOP checkpoint records self-verification before backing becomes
-ineligible for controlled copies. `exit` executes public EXIT with status
--73. Retained EXITED/reason/status, released claim, rejected resume and idle
-mappings are checked before direct restart establishes a fresh READY
-identity. `fault` executes the established text-store instruction: exact
-store PC, entry FAR, ESR 0x9200004f, EL0 vector/mode/stack and ownership
-observations are required. A sentinel BRK cannot pass. FAULTED admission
-must reject until reset. No EXITED/FAULTED controlled copies are introduced.
-
-Normal completion calls terminal_step without explicit revocation. Its
-transition delta must prove automatic reclamation; an empty boundary can
-complete it in that same step. Failure cleanup uses explicit revocation and
-reports FAIL, never lifecycle evidence.
-If duplex started a MIDI generator, failure also stops further writes from
-that run. Its identity prevents cleanup from stopping a replacement run.
-Accepted output remains with the MIDI service; counters and completion or
-failure evidence are retained. Cancellation is silent during raw exchange.
-
-`reset` grants the original READY instance, then uses actual reset/admission.
-Reconciliation is deliberately deferred only through the replacement's
-first genuine claim within one bounded foreground invocation. The old
-association must still exist, EL1 input stays disabled, and production IPC
-must deny the replacement. Normal reconciliation resumes immediately.
-Later entries let C verify the returned denial. No identity, ownership
-record or saved context is fabricated.
-
-`midi` polls for `done` after the binary response. `duplex` also starts the
-existing port-2 generator for 600 messages at 100/s before handover. Both
-need an armed automatic 600-message verifier with zero initial observations.
-Setup refusals carry a common prefix and a specific reason, which the host
-utility reports immediately. A failed generator start admits no contexts.
-Read-only snapshots require 600 correct messages, progress spanning at
-least five seconds and 100 actual ACK-phase application steps. Duplex also
-requires COMPLETE/600 accepted, at least 500 after ACK polling begins.
-Final totals alone are insufficient. USB completion and external MIDI
-capture remain separate evidence.
-
-Results follow reclamation with retained EXIT/fault observations, automatic
-transition counts and overlap samples. Failure stage numbers are 0 grant,
-1 owner, 2 peer, 3 replacement, 4 recovery. Phases are 40 marker, 41 input,
-42 binary output, 43 checkpoint, 44 EXIT, 45 ACK, 50..55 peer calls/NOP,
-56 peer completion. Only recorded instances are reset. Ordinary delimiter
-recovery and separate UART overrun/ring-discard/guard counts remain intact.
-
-The [integrated Pi/host procedure](higher-half-testing.md)
-establishes new physical evidence. Static/native checks and prior focused
-ownership/raw/API hardware confirmation do not substitute for binary,
-lifecycle, live-peer and sustained MIDI runs. Closure is conditional on
-successful developer execution of that procedure.
+The kernel-private ownership API remains available to trusted foreground
+callers. The diagnostic application does not request terminal access.
+An interactive EL0 console is not implemented.

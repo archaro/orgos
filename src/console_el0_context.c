@@ -2,7 +2,7 @@
 #include "console_args.h"
 #include "console_commands.h"
 #include "el0_context_diag.h"
-#include "application_diag.h"
+#include "syscall.h"
 
 static const char *state_name(el0_context_state_t state) {
   switch (state) {
@@ -125,8 +125,7 @@ static void show_context(unsigned int id) {
         info.passed ? "PASS" : "FAIL");
 }
 
-// Parse before calling the mechanism. A missing ID preserves context-0
-// shorthand for mutations; status without an ID reports both contexts.
+// Mutations require an explicit ID; status without one reports both slots.
 static bool parse_id(const char **args, unsigned int *id) {
   if (!console_arg_uint(args, id) || *id >= EL0_CONTEXT_COUNT) {
     console_puts("Invalid EL0 context ID; use 0 or 1.\n");
@@ -137,43 +136,15 @@ static bool parse_id(const char **args, unsigned int *id) {
 
 void cmd_el0ctx(const char *args) {
   if (console_arg_word(&args, "application")) {
-    if (console_arg_word(&args, "startup")) {
-      if (console_arg_end(args))
-        application_startup_test();
-      else
-        console_puts("Usage: el0ctx application startup\n");
+    unsigned int id;
+    if (!console_arg_word(&args, "start") || !parse_id(&args, &id) ||
+        !console_arg_end(args))
+      goto usage;
+    if (!el0_context_start_application(id)) {
+      console_puts("Cannot start application: slot busy or image invalid.\n");
       return;
     }
-    if (console_arg_word(&args, "runtime")) {
-      if (console_arg_end(args))
-        application_runtime_test();
-      else
-        console_puts("Usage: el0ctx application runtime\n");
-      return;
-    }
-    if (console_arg_word(&args, "termination")) {
-      if (console_arg_end(args))
-        application_termination_test();
-      else
-        console_puts("Usage: el0ctx application termination\n");
-      return;
-    }
-    if (console_arg_word(&args, "execution")) {
-      if (console_arg_end(args))
-        application_execution_test();
-      else
-        console_puts("Usage: el0ctx application execution\n");
-      return;
-    }
-    unsigned int id = 0;
-    if (!console_arg_word(&args, "test") ||
-        (!console_arg_end(args) && !parse_id(&args, &id)) ||
-        !console_arg_end(args)) {
-      console_puts("Usage: el0ctx application test [0|1] | execution | "
-                   "termination | runtime | startup\n");
-      return;
-    }
-    application_admission_test(id);
+    show_context(id);
     return;
   }
   if (console_arg_end(args) || console_arg_word(&args, "status")) {
@@ -191,17 +162,12 @@ void cmd_el0ctx(const char *args) {
     return;
   }
   if (console_arg_word(&args, "start")) {
-    unsigned int id = 0;
+    unsigned int id;
+    if (!parse_id(&args, &id))
+      return;
     bool alias = console_arg_word(&args, "alias");
     bool cross = !alias && console_arg_word(&args, "cross");
     bool fault = !alias && !cross && console_arg_word(&args, "fault");
-    if (!fault && !cross && !alias && !console_arg_end(args)) {
-      if (!parse_id(&args, &id))
-        return;
-      alias = console_arg_word(&args, "alias");
-      cross = !alias && console_arg_word(&args, "cross");
-      fault = !alias && !cross && console_arg_word(&args, "fault");
-    }
     if (!console_arg_end(args))
       goto usage;
     el0_context_diag_variant_t variant = alias ? EL0_CONTEXT_DIAG_ALIAS :
@@ -218,13 +184,17 @@ void cmd_el0ctx(const char *args) {
   }
   bool resume = console_arg_word(&args, "resume");
   if (resume || console_arg_word(&args, "reset")) {
-    unsigned int id = 0;
-    if (!console_arg_end(args) && !parse_id(&args, &id))
+    unsigned int id;
+    if (!parse_id(&args, &id))
       return;
     if (!console_arg_end(args))
       goto usage;
     if (resume) {
-      if (!el0_context_diag_resume(id)) {
+      el0_context_info_t info;
+      bool resumed = el0_context_get_info(id, &info) &&
+          (info.workload == EL0_WORKLOAD_APPLICATION ? syscall_resume(id) :
+           el0_context_diag_resume(id));
+      if (!resumed) {
         console_puts("Cannot resume EL0 context: "
             "not ready or context checks failed.\n");
         return;
@@ -240,8 +210,7 @@ void cmd_el0ctx(const char *args) {
     return;
   }
 usage:
-  console_puts("Usage: el0ctx [start [0|1] [fault|cross|alias] | "
-      "resume [0|1] | status [0|1] | reset [0|1] | "
-      "application test [0|1] | application execution | "
-      "application termination | application runtime | application startup]\n");
+  console_puts("Usage: el0ctx [start <0|1> [fault|cross|alias] | "
+      "resume <0|1> | status [0|1] | reset <0|1> | "
+      "application start <0|1>]\n");
 }

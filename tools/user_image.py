@@ -285,38 +285,7 @@ def inspect(elf, layout, entry):
   return bytes(payload), metadata
 
 
-def acceptance_symbols(elf):
-  # Diagnostic metadata is separate from the generic image descriptor.
-  # Section identity, real symbol size and actual content bounds are checked.
-  groups = {
-    "text": ("acceptance_entry", "acceptance_call_resume",
-             "acceptance_complete", "acceptance_store", "acceptance_load",
-             "acceptance_branch", "orgos_syscall_resume"),
-    "rodata": ("acceptance_constants",),
-    "data": ("acceptance_initialised",),
-    "bss": ("acceptance_zero", "acceptance_control",
-            "acceptance_wrapper_buffer")}
-  result = {}
-  for region, names in groups.items():
-    section = elf.named["." + region]
-    start = elf.symbol("__app_" + region + "_start")
-    end = elf.symbol("__app_" + region + "_end")
-    for name in names:
-      value, size, index, info = elf.symbols.get(name, (0, 0, 0, 0))
-      require(index < len(elf.sections) and elf.sections[index] == section and
-              size > 0 and start <= value < end and size <= end - value and
-              info & 15 == (2 if region == "text" else 1),
-              "invalid acceptance symbol " + name)
-      if region == "text":
-        require(value % 4 == 0 and size % 4 == 0,
-                "unaligned acceptance instruction " + name)
-      else:
-        require(value % 8 == 0, "unaligned acceptance object " + name)
-      result[name] = {"address": value, "size": size, "section": region}
-  return result
-
-
-def embedding_sources(metadata, output, diagnostic=None):
+def embedding_sources(metadata, output):
   regions = metadata["regions"]
   lines = ['.section .app.payload, "a", %progbits', '.balign 4096',
            '.incbin "' + (output / 'application.bin').as_posix() + '"']
@@ -353,30 +322,20 @@ def embedding_sources(metadata, output, diagnostic=None):
                   "}", ""]
   result = {"application.embed.S": "\n".join(lines),
             "application.image.inc": "\n".join(initializer)}
-  if diagnostic is not None:
-    header = ["// Derived from validated application ELF; diagnostic only.",
-              "#pragma once"]
-    for name, symbol in diagnostic["symbols"].items():
-      header += ["#define APP_" + name.upper() + " " +
-                 hex(symbol["address"]) + "ULL",
-                 "#define APP_" + name.upper() + "_SIZE " +
-                 str(symbol["size"]) + "U"]
-    result["application.acceptance.h"] = "\n".join(header) + "\n"
   return result
 
 
 def invalidate_embedding(output, kernel_output):
   for path in (output / "application.embed.S",
                output / "application.image.inc",
-               output / "application.acceptance.h",
                kernel_output / "application.embed.o",
                kernel_output / "application_image.o"):
     path.unlink(missing_ok=True)
 
 
-def embedding(metadata, output, diagnostic):
+def embedding(metadata, output):
   # Called only after the same ELF/byte/JSON checks as userspace-check.
-  sources = embedding_sources(metadata, output, diagnostic)
+  sources = embedding_sources(metadata, output)
   for name, contents in sources.items():
     destination = output / name
     temporary = output / (name + ".tmp")
@@ -388,8 +347,6 @@ def main():
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument("mode", choices=("package", "check", "embed"))
   parser.add_argument("--entry", required=True)
-  parser.add_argument("--diagnostics", choices=("none", "acceptance", "runtime_test"),
-                      required=True)
   parser.add_argument("--elf", required=True)
   parser.add_argument("--layout", required=True)
   parser.add_argument("--output", required=True)
@@ -407,30 +364,14 @@ def main():
     parser.exit(1, "Invalid application/kernel artifact directories\n")
   products = [output / ("application." + suffix)
               for suffix in ("elf", "bin", "json")]
-  diagnostic_path = output / "application.acceptance.json"
-  if args.diagnostics == "acceptance":
-    products.append(diagnostic_path)
   try:
     if args.mode == "package":
       for path in products:
         path.unlink(missing_ok=True)
       invalidate_embedding(output, kernel_output)
-      diagnostic_path.unlink(missing_ok=True)
     check_inputs(args.objects, args.dependencies, output)
     elf = Elf(args.elf, 2)
     payload, metadata = inspect(elf, contract(args.layout), args.entry)
-    if args.diagnostics == "runtime_test":
-      require(args.entry == "_start", "runtime_test entry selection")
-    diagnostic = None
-    if args.diagnostics == "acceptance":
-      require(args.entry == "acceptance_entry", "acceptance entry selection")
-      diagnostic = {"format": "orgos-acceptance-diagnostics-v1",
-                    "elf_sha256": metadata["elf_sha256"],
-                    "symbols": acceptance_symbols(elf)}
-    else:
-      require(not diagnostic_path.exists() and not
-              (output / "application.acceptance.h").exists(),
-              "stale acceptance metadata in generic build")
     if args.mode == "package":
       with tempfile.TemporaryDirectory(dir=output) as temporary:
         temporary = Path(temporary)
@@ -441,9 +382,6 @@ def main():
         shutil.copyfile(args.elf, temporary / "application.elf")
         (temporary / "application.json").write_text(
             json.dumps(metadata, indent=2, sort_keys=True) + "\n")
-        if diagnostic is not None:
-          (temporary / diagnostic_path.name).write_text(
-              json.dumps(diagnostic, indent=2, sort_keys=True) + "\n")
         for path in products:
           (temporary / path.name).replace(path)
     require(products[0].read_bytes() == elf.raw, "published ELF mismatch")
@@ -451,13 +389,10 @@ def main():
     require(json.dumps(json.loads(products[2].read_text()), sort_keys=True) ==
             json.dumps(metadata, sort_keys=True),
             "metadata inconsistent with linked application")
-    if diagnostic is not None:
-      require(json.loads(diagnostic_path.read_text()) == diagnostic,
-              "acceptance metadata inconsistent with linked application")
     if args.mode == "embed":
-      embedding(metadata, output, diagnostic)
+      embedding(metadata, output)
     else:
-      sources = embedding_sources(metadata, output, diagnostic)
+      sources = embedding_sources(metadata, output)
       for name, contents in sources.items():
         path = output / name
         require(not path.exists() or path.read_text() == contents,
@@ -467,7 +402,6 @@ def main():
           UnicodeError, IndexError) as error:
     for path in products:
       path.unlink(missing_ok=True)
-    diagnostic_path.unlink(missing_ok=True)
     invalidate_embedding(output, kernel_output)
     parser.exit(1, "Userspace image rejected: " + str(error) + "\n")
 

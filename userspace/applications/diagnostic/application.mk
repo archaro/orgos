@@ -1,8 +1,7 @@
-# Trusted ordinary C application and bounded startup diagnostic contract.
-override USER_NAME := runtime_test
-override USER_SOURCES := userspace/applications/runtime_test/main.c
+# Independently linked ordinary C diagnostic application.
+override USER_NAME := diagnostic
+override USER_SOURCES := userspace/applications/diagnostic/main.c
 override USER_ENTRY := _start
-override USER_DIAGNOSTICS := runtime_test
 override USER_SHARED_SOURCES := userspace/image_layout.S
 override USER_RUNTIME_SOURCES := common/memory.c userspace/runtime/start.S \
   userspace/runtime/syscall.S userspace/runtime/syscall.c \

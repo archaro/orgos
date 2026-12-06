@@ -102,10 +102,6 @@ void uart_putc(char c) {
     ;
 }
 
-bool uart_has_data(void) {
-  return rx_head != rx_tail;
-}
-
 bool uart_try_getc(uint8_t *value) {
   if (!value)
     return false;
@@ -122,13 +118,6 @@ bool uart_try_getc(uint8_t *value) {
   __asm__ volatile("dmb ish" ::: "memory");
   rx_tail = (tail + 1U) & RX_MASK;
   return true;
-}
-
-char uart_getc(void) {
-  uint8_t value;
-  while (!uart_try_getc(&value))
-    ;
-  return (char)value;
 }
 
 bool uart_rx_discard_pending(void) {

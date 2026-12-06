@@ -99,17 +99,6 @@ static const char *midi_port_direction_name(
 
 static midi_port_handle_t console_handles[MIDI_PORT_CAPACITY];
 
-midi_status_t console_midi_generate_start(unsigned int port,
-    unsigned int count, unsigned int rate, uint64_t *run) {
-  if (!run)
-    return MIDI_STATUS_INVALID_ARGUMENT;
-  *run = 0;
-  if (!port || port > MIDI_PORT_CAPACITY)
-    return MIDI_STATUS_INVALID_ARGUMENT;
-  return console_midi_generate_start_handle(&console_handles[port - 1U],
-      count, rate, run);
-}
-
 static midi_port_handle_t *console_port_handle(unsigned int id) {
   return id >= 1U && id <= MIDI_PORT_CAPACITY ? &console_handles[id - 1U] : NULL;
 }
@@ -312,17 +301,6 @@ typedef struct {
 } midi_port_verify_t;
 
 static midi_port_verify_t port_verify;
-
-console_midi_progress_t console_midi_progress(void) {
-  console_midi_progress_t progress = {
-    .receiving = port_verify.active && port_verify.automatic &&
-        port_verify.running && port_verify.terminal_status == MIDI_STATUS_OK,
-    .received = port_verify.observed, .mismatches = port_verify.mismatches,
-    .expected = port_verify.expected_count
-  };
-  console_midi_generate_progress(&progress);
-  return progress;
-}
 
 static void midi_verify_fail(midi_status_t status) {
   port_verify.running = false;

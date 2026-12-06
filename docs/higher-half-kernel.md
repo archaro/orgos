@@ -147,12 +147,12 @@ the existing acknowledgement and EOI paths.
 See [address contracts](address-spaces.md),
 [exceptions and returns](exceptions.md),
 [EL0 contexts](el0-contexts.md) and
-[Pi acceptance procedure](higher-half-testing.md).
+[console diagnostics](testing.md).
 
 ## Build and validation
 
 `make` compiles `src/*.c` and `src/*.S`, links
-`obj/acceptance/kernel8.elf` using
+`obj/diagnostic/kernel8.elf` using
 `link.ld`, then converts it to `kernel8.img`. Compiler warnings, C layout
 assertions and linker bounds remain enabled. The linker requires the
 firmware entry at `0x80000`, a one-page bootstrap and user-code page,
@@ -162,8 +162,7 @@ ordering; see [protected image capacity](protected-image.md).
 
 The [build guide](testing.md) describes the current commands
 and validation checks. Physical boot, IRQ timing, DMA integrity and USB/MIDI
-behaviour require Pi validation through the [acceptance
-procedure](higher-half-testing.md).
+behaviour require Pi validation through the [console diagnostics](testing.md).
 
 ## EL0 code and data placement
 
@@ -179,9 +178,8 @@ The current kernel build uses static, non-PIC/non-PIE linking without
 runtime relocation. An [independent application build](userspace-images.md)
 provides a fixed userspace linker layout, checked payload and metadata.
 The kernel embeds the payload in rodata and maps it in both sealed roots.
-Trusted application admission, default NOP diagnostics and independent C
-[execution acceptance](application-execution.md) are available; see also
-[admission](application-admission.md). [Reusable startup](
+Trusted [application admission](application-admission.md) and an ordinary
+C diagnostic image are available. [Reusable startup](
 application-startup.md) supports ordinary main() and typed syscall/IPC
 wrappers, without a general application loader. The existing
 diagnostics' private writable page must accommodate their data, buffers and

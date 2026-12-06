@@ -28,7 +28,7 @@ void terminal_revoke(void); // Also cancels a pending grant; idempotent.
 void terminal_step(void);
 terminal_info_t terminal_get_info(void);
 bool terminal_kernel_input_allowed(void);
-// Observational future endpoint admission: trusted caller, live instance,
+// Observational endpoint admission: trusted caller, live instance,
 // APPLICATION workload, SYSCALL state and valid owned claim are required.
 // Denial performs no cleanup, input discard or ownership mutation.
 bool terminal_syscall_authorized(unsigned int caller);

@@ -23,16 +23,7 @@ static struct {
   uint64_t due_us;
   uint64_t backpressure;
   midi_status_t terminal;
-  uint64_t run;
 } generator;
-static uint64_t next_run; // Never reused, including across diagnostic reset.
-
-void console_midi_generate_progress(console_midi_progress_t *progress) {
-  progress->generating = generator.state == GENERATE_RUNNING;
-  progress->generated_complete = generator.state == GENERATE_COMPLETE;
-  progress->generated = generator.accepted;
-  progress->requested = generator.requested;
-}
 
 static void generate_finish(generate_state_t state, midi_status_t status) {
   generator.state = state;
@@ -46,15 +37,11 @@ static midi_status_t generate_permission(void) {
   return status == MIDI_STATUS_OK ? info.status : status;
 }
 
-midi_status_t console_midi_generate_start_handle(
-    const midi_port_handle_t *handle, unsigned int count, unsigned int rate,
-    uint64_t *run) {
-  if (!run)
-    return MIDI_STATUS_INVALID_ARGUMENT;
-  *run = 0;
+static midi_status_t generate_start(const midi_port_handle_t *handle,
+    unsigned int count, unsigned int rate) {
   if (!handle || !count || !rate || rate > 1000U)
     return MIDI_STATUS_INVALID_ARGUMENT;
-  if (generator.state == GENERATE_RUNNING || next_run == UINT64_MAX)
+  if (generator.state == GENERATE_RUNNING)
     return MIDI_STATUS_BUSY;
   midi_port_handle_info_t info = {0};
   midi_status_t status = midi_port_get_handle_info(handle, &info);
@@ -70,16 +57,14 @@ midi_status_t console_midi_generate_start_handle(
   generator = (typeof(generator)){
     .state = GENERATE_RUNNING, .handle = *handle, .requested = count,
     .rate = rate, .period_us = (1000000ULL + rate - 1U) / rate,
-    .started_us = timer_now_us(), .terminal = MIDI_STATUS_OK,
-    .run = ++next_run
+    .started_us = timer_now_us(), .terminal = MIDI_STATUS_OK
   };
   generator.due_us = generator.started_us + generator.period_us;
-  *run = generator.run;
   return MIDI_STATUS_OK;
 }
 
-void console_midi_generate_stop(uint64_t run) {
-  if (!run || run != generator.run || generator.state != GENERATE_RUNNING)
+static void generate_stop(void) {
+  if (generator.state != GENERATE_RUNNING)
     return;
   midi_status_t status = generate_permission();
   generate_finish(status == MIDI_STATUS_OK ?
@@ -167,9 +152,8 @@ void console_midi_generate_command(const char *args,
       console_puts("Generator already running; stop before restarting.\n");
       return;
     }
-    uint64_t run;
-    midi_status_t status = console_midi_generate_start_handle(
-        &handles[id - 1U], count, rate, &run);
+      midi_status_t status = generate_start(
+        &handles[id - 1U], count, rate);
     if (status != MIDI_STATUS_OK) {
       console_printf("MIDI generator start: %s\n", midi_status_name(status));
       return;
@@ -179,7 +163,7 @@ void console_midi_generate_command(const char *args,
     return;
   }
   if (console_arg_command(&args, "stop")) {
-    console_midi_generate_stop(generator.run);
+    generate_stop();
     generate_status();
     return;
   }

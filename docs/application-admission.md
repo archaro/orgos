@@ -84,58 +84,10 @@ than consulting a current workload. The immutable image and sealed roots
 outlive reset/reuse; no live workload identity is needed for this mapping
 observation. A diagnostic-region IRQ PC grants no diagnostic SVC authority.
 
-## Focused admission diagnostic
+## Console inspection
 
-```text
-el0ctx application test 0
-el0ctx application test 1
-```
-
-Each command requires both slots EMPTY and healthy idle mappings. It owns
-its new instances, verifies both full private pages and saved state, runs
-the selected application through its existing NOP suspension, then resets
-only its own instances. It never resumes the following sentinel BRK.
-The other slot is an independently admitted READY peer whose state/backing
-is compared around admission, execution, rejection and reuse. Before the
-claim test it is reset, so blocked admission targets a genuinely available
-EMPTY peer; it is admitted again for the production-dispatch smoke.
-
-Coverage includes deterministic initial state, exact template restoration,
-zero BSS/unused capacity/stack, invalid IDs, diagnostic-API application-PC
-rejection, owned/FAULTED admission rejection, service-claim exclusion,
-workload-specific copies, serial ownership, reset/restart,
-application-to-diagnostic reuse and direct EXITED-diagnostic-to-application
-reuse. Rejected operations
-compare complete frame/info and both private pages for both contexts.
-
-The diagnostic first captures a real NOP using raw resume, inspects its
-request and tests a foreground claim, then completes that claim explicitly.
-A fresh application instance separately uses `syscall_resume()` for normal
-production dispatch and completion. Each NOP completes to YIELDED with no
-diagnostic yield count or application exit; the test explicitly resets it.
-
-Diagnostic-site classification uses synthetic frames carrying APPLICATION
-identity. The command reports `Application admission context ID: PASS`
-with zero failures, resets its instances and restores idle mappings.
-[Ordinary startup](application-startup.md), [typed calls](application-runtime.md)
-and [termination](application-termination.md) consume the same admission
-contract. The [execution diagnostic](application-execution.md) exercises
-resumed C, application IPC and protection instructions. Kernel mechanism
-code does not inspect application C symbols or calculation results.
-
-## Generic image diagnostics
-
-Descriptor and admission validity do not depend on acceptance symbol names
-or workload behaviour. `el0ctx application test ID` always verifies generic
-READY admission, exact frame, full private scrub, optional template restore,
-rejection preservation and diagnostic reuse. For an empty template the
-payload-end pointer is only a zero-length marker; production admission
-skips conversion and copying. Logical empty BSS does not shrink the writable
-page or its copy eligibility.
-
-Only the explicit acceptance diagnostic contract adds raw application entry,
-known NOP capture/claim/completion and the NOP dispatch sequence. Without it,
-the command reports `Application admission generic context ID: PASS` plus
-UNAVAILABLE for acceptance execution. Unknown ordinary applications are not
-resumed by generic admission checks. Normal acceptance firmware retains the
-existing full admission result and assertions.
+`el0ctx application start <0|1>` admits the embedded image without entering
+it. `el0ctx resume <0|1>` performs one entry and services its captured syscall.
+`el0ctx status [0|1]` reports identity, state, roots and completion/fault
+information. Reset is explicit. These commands expose the existing trusted
+interfaces for development; they are not a scheduler or executable loader.

@@ -60,12 +60,12 @@ overrides the default `aarch64-linux-gnu-` prefix. `Makefile` defines the
 compilation/linkage. The image is statically linked, with no PIC/PIE or
 runtime relocation. `make userspace` separately builds a checked application
 image; the normal kernel build embeds it and seals its mappings without
-automatically starting it. A focused diagnostic tests trusted admission
-and NOP suspension. On-device diagnostics exercise the current execution,
+automatically starting it. Explicit commands admit and step the diagnostic
+application. On-device diagnostics exercise the current execution,
 IPC, memory and lifecycle interfaces.
 
 - [Build and validation](testing.md)
-- [Raspberry Pi diagnostics](higher-half-testing.md)
+- [Console diagnostics](console.md)
 - [MIDI receive verifier and physical procedure](midi-testing.md)
 
 The validation guides describe commands and expected outcomes. A

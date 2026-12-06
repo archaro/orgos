@@ -1,11 +1,10 @@
 # Normal application termination
 
 APPLICATION instances terminate through `SYSCALL_EXIT` (3), using the
-existing `svc #0` ABI and foreground service claim. The acceptance image
-remains the default selection. Its calculation/NOP/BRK, IPC and protection
-modes are unchanged. [Reusable startup](application-startup.md) sends main()
-returns through the same `orgos_exit(int)` wrapper and EXIT service used by
-explicit application completion. There is no scheduler or general loader.
+existing `svc #0` ABI and foreground service claim.
+[Ordinary startup](application-startup.md) passes main() returns through the
+same `orgos_exit(int)` wrapper as explicit application completion. There is
+no scheduler or general loader.
 
 ## Argument and rejection contract
 
@@ -88,27 +87,9 @@ data and publishes the deterministic READY frame. Reset clears retained
 observations without an immediate-scrub promise. FAULTED still requires
 explicit reset before restart. Diagnostic SVC admission is unchanged.
 
-## On-device diagnostic
+## Console inspection
 
-Run `el0ctx application termination` with both slots EMPTY and idle
-mappings. The command uses the existing acceptance control protocol,
-entry and assembly bridge. Each ID executes actual EXIT calls for zero,
-positive, negative, INT32_MAX and INT32_MIN statuses. Context 0 first
-receives EINVAL for a noncanonical status, resumes C, verifies error/zero
-result and then submits a valid EXIT. Context 1 exits while context 0 is
-still suspended. An explicit phase-99 unexpected-return path must never
-execute; a NOP or contained BRK cannot count as normal exit.
-
-The diagnostic compares inactive peer pages, frame and semantic context
-observations using existing snapshot storage. It checks exact retained
-frames, signed statuses, released claims, blocked resumption and copies,
-rejected-start preservation, serial backing reuse, direct restart and
-memory initialization. Diagnostic-page callers execute EXIT with invalid
-arguments and must receive EACCES before becoming a distinct contained
-BRK fault on deliberate resumption. Diagnostic calculation exits retain result
-42 and the diagnostic completion reason. Only test-owned instances are reset.
-
-Expected final marker: `Application termination test: PASS`, zero failures,
-both slots EMPTY and idle higher-half mappings intact. Per-status lines
-identify each context and signed status. USB/MIDI foreground service runs
-between application steps. A nontrapping application can still starve it.
+Use `el0ctx status <0|1>` to inspect retained completion reason and signed
+status before explicit reset or restart. `el0ctx resume <0|1>` rejects an
+EXITED or FAULTED context. The embedded diagnostic application completes
+through normal EXIT; its step sequence is in the [build guide](testing.md).

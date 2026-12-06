@@ -33,4 +33,4 @@ mismatch masks. CPU access to the code canary uses its high RAM alias,
 not the empty idle lower root. Successful return restores high EL1 code,
 stack and pointers with idle TTBR0 and the same TTBR1/VBAR.
 
-See the complete [cold-boot acceptance procedure](higher-half-testing.md).
+See the complete [console diagnostics](testing.md).
