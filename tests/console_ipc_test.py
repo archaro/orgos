@@ -21,5 +21,6 @@ with tempfile.TemporaryDirectory(prefix="orgos-console-ipc-") as directory:
                   "-iquote", str(work), str(root / "tests/console_ipc_host.c"),
                   "-idirafter", str(root / "userspace/include"),
                   "-idirafter", str(root / "src"),
+                  str(root / "userspace/runtime/console.c"),
                   str(root / "src/format.c"), "-o", str(binary)], check=True)
   subprocess.run([str(binary)], check=True)

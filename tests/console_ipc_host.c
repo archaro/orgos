@@ -44,6 +44,7 @@ bool uart_try_putc(uint8_t value) {
 // This tests its retry/guard logic, not real traps or EL0 resumption.
 static jmp_buf application_done;
 static unsigned int application_calls, application_reads;
+static bool api_run;
 struct acceptance_reply acceptance_call(unsigned long op,
     unsigned long endpoint, unsigned long selector, unsigned long request,
     unsigned long length, unsigned long reply, unsigned long capacity) {
@@ -66,17 +67,31 @@ _Noreturn void acceptance_fault(unsigned long mode, unsigned long target) {
   (void)mode; (void)target; abort();
 }
 const unsigned char acceptance_entry[4] = {0}, __app_rodata_end[1] = {0};
-orgos_status_t orgos_nop(void) { abort(); }
+orgos_status_t orgos_nop(void) { assert(api_run); return SYSCALL_OK; }
 orgos_context_result_t orgos_get_context_id(void) { abort(); }
 orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint, uint64_t op,
     const void *request, size_t length, void *reply, size_t capacity) {
-  (void)endpoint; (void)op; (void)request; (void)length;
-  (void)reply; (void)capacity; abort();
+  assert(api_run && ++application_calls < 128);
+  assert(endpoint == IPC_ENDPOINT_CONSOLE);
+  if (length > IPC_MAX_REQUEST || capacity > IPC_MAX_REPLY)
+    return (orgos_ipc_result_t){SYSCALL_EMSGSIZE, 0};
+  if ((op == IPC_CONSOLE_READ && reply == acceptance_entry && capacity) ||
+      (op == IPC_CONSOLE_WRITE && !request && length))
+    return (orgos_ipc_result_t){SYSCALL_EFAULT, 0};
+  tx_limit = tx_count + (application_calls % 2 ? 0 : 2);
+  if (op == IPC_CONSOLE_READ && capacity && ++application_reads % 2 == 0) {
+    unsigned int index = input_head;
+    assert(index < 4);
+    input[input_head++] = (unsigned char)ACCEPTANCE_CONSOLE_API_INPUT[index];
+  }
+  ipc_result_t r = ipc_console(0, op, request, length, reply, capacity);
+  return (orgos_ipc_result_t){r.status, r.length};
 }
 _Noreturn void orgos_exit(int status) { (void)status; abort(); }
 
 static void application_test(void) {
   owner_claim();
+  api_run = false;
   application_calls = application_reads = 0;
   memset((void *)&acceptance_control, 0, sizeof(acceptance_control));
   if (!setjmp(application_done))
@@ -87,6 +102,21 @@ static void application_test(void) {
   assert(!memcmp(tx, ACCEPTANCE_CONSOLE_MARKER, tx_count));
   assert(application_reads == 8); // Four empty polls, four individual bytes.
   puts("Raw C application partial/zero progress and guards (native): PASS");
+  owner_claim();
+  api_run = true;
+  application_calls = application_reads = 0;
+  memset((void *)&acceptance_control, 0, sizeof(acceptance_control));
+  if (!setjmp(application_done))
+    console_api_exchange();
+  assert(acceptance_control.phase == 3 && !acceptance_control.failures &&
+      acceptance_control.verified == 0x1ff &&
+      acceptance_control.context_id == 4);
+  assert(tx_count == sizeof(ACCEPTANCE_CONSOLE_API_MARKER) - 1);
+  assert(!memcmp(tx, ACCEPTANCE_CONSOLE_API_MARKER, tx_count));
+  assert(application_reads == 8);
+  assert(!memcmp((const void *)acceptance_control.buffer,
+      ACCEPTANCE_CONSOLE_API_INPUT, 4));
+  puts("API C application public wrappers/errors/fragmented input: PASS");
 }
 
 static void owner_claim(void) {

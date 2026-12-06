@@ -128,8 +128,8 @@ sysroot headers.
 
 Userspace uses `-MD -MP` so dependency observations include system-marked
 headers as well. The validator checks every observed dependency: the
-selected application's own sources/private headers, the five explicit
-public headers, the three staged ABI headers, and the approved shared image
+selected application's own sources/private headers, the owned freestanding
+and OrgOS public headers, three staged ABI headers, and approved shared image
 and memory sources. Kernel-private and other external dependencies reject.
 Input objects must belong to the selected userspace output tree. Existing
 ELF, section, relocation, namespace and artifact-publication checks remain.

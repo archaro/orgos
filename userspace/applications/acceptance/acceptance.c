@@ -4,6 +4,7 @@
 #include "console_abi.h"
 #include <orgos/syscall.h>
 #include <orgos/ipc.h>
+#include <orgos/console.h>
 #include <string.h>
 
 const unsigned long acceptance_constants[] = {6, 7};
@@ -222,6 +223,76 @@ __attribute__((noipa, noreturn)) static void console_exchange(void) {
   acceptance_finish(); // Final NOP; coordinator must not resume the BRK.
 }
 
+// Ordinary nonvolatile storage is observed after each public external call.
+__attribute__((noipa, noreturn)) static void console_api_exchange(void) {
+  static const unsigned char marker[] = ACCEPTANCE_CONSOLE_API_MARKER;
+  static const unsigned char expected[] = ACCEPTANCE_CONSOLE_API_INPUT;
+  unsigned char input[8];
+  orgos_console_result_t r;
+  verify(2, orgos_nop() == SYSCALL_OK);
+  memset(input, 0x5a, sizeof(input));
+  acceptance_control.phase = 4;
+  r = orgos_console_read(input + 1, 0);
+  verify(3, r.status == SYSCALL_OK && r.count == 0);
+  acceptance_control.phase = 5;
+  r = orgos_console_write(marker, 0);
+  verify(4, r.status == SYSCALL_OK && r.count == 0);
+  acceptance_control.phase = 6;
+  r = orgos_console_read(input + 1, (1UL << 32) | 1);
+  verify(5, r.status == SYSCALL_EMSGSIZE && r.count == 0);
+  acceptance_control.phase = 7;
+  r = orgos_console_write(marker, (1UL << 32) | 1);
+  verify(6, r.status == SYSCALL_EMSGSIZE && r.count == 0);
+  acceptance_control.phase = 8;
+  r = orgos_console_read((void *)acceptance_entry, 1);
+  verify(7, r.status == SYSCALL_EFAULT && r.count == 0);
+  acceptance_control.phase = 9;
+  r = orgos_console_write(NULL, 1);
+  verify(8, r.status == SYSCALL_EFAULT && r.count == 0);
+  for (unsigned int i = 0; i < sizeof(input); i++)
+    if (input[i] != 0x5a)
+      acceptance_control.failures++;
+  size_t sent = 0, received = 0;
+  while (sent < sizeof(marker) - 1 && !acceptance_control.failures) {
+    acceptance_control.phase = 1;
+    r = orgos_console_write(marker + sent, sizeof(marker) - 1 - sent);
+    if (r.status != SYSCALL_OK || r.count > sizeof(marker) - 1 - sent) {
+      acceptance_control.failures++;
+      break;
+    }
+    sent += r.count;
+    acceptance_control.result = sent;
+  }
+  verify(0, sent == sizeof(marker) - 1);
+  while (received < ACCEPTANCE_CONSOLE_INPUT_SIZE &&
+      !acceptance_control.failures) {
+    memset(input, 0x5a, sizeof(input));
+    acceptance_control.phase = 2;
+    r = orgos_console_read(input + 1,
+        ACCEPTANCE_CONSOLE_INPUT_SIZE - received);
+    if (r.status != SYSCALL_OK ||
+        r.count > ACCEPTANCE_CONSOLE_INPUT_SIZE - received ||
+        input[0] != 0x5a) {
+      acceptance_control.failures++;
+      break;
+    }
+    for (size_t i = r.count + 1; i < sizeof(input); i++)
+      if (input[i] != 0x5a)
+        acceptance_control.failures++;
+    for (size_t i = 0; i < r.count; i++) {
+      unsigned char byte = input[i + 1];
+      acceptance_control.buffer[received] = byte;
+      if (byte != expected[received])
+        acceptance_control.failures++;
+      received++;
+    }
+    acceptance_control.context_id = received;
+  }
+  verify(1, received == ACCEPTANCE_CONSOLE_INPUT_SIZE);
+  acceptance_control.phase = 3;
+  acceptance_finish(); // Same final NOP suspension, never normal EXIT.
+}
+
 unsigned long acceptance_run(void) {
   const volatile unsigned long *constants = acceptance_constants;
   volatile unsigned long local = constants[0];
@@ -231,6 +302,10 @@ unsigned long acceptance_run(void) {
   acceptance_zero = acceptance_zero + result + acceptance_initialised;
   acceptance_initialised++;
   acceptance_control.result = acceptance_zero;
+  if (acceptance_control.mode == ACCEPTANCE_CONSOLE_API) {
+    acceptance_control.result = 0;
+    console_api_exchange();
+  }
   if (acceptance_control.mode == ACCEPTANCE_CONSOLE) {
     acceptance_control.result = 0;
     console_exchange();

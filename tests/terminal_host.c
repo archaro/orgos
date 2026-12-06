@@ -29,10 +29,12 @@ static unsigned int receive_inject_at;
 
 // Coordinator tests substitute one bounded application step, not real EL0.
 static bool raw_available;
+static bool api_prepared;
 static unsigned int raw_entries;
 static application_console_step_t raw_result;
-bool application_console_prepare(unsigned int id) {
+bool application_console_prepare(unsigned int id, bool api) {
   (void)id;
+  api_prepared = api;
   return raw_available;
 }
 application_console_step_t application_console_step(unsigned int id,
@@ -159,6 +161,7 @@ static void reset_test(void) {
   input_head = input_tail = reads = discards = discarded = 0;
   receive_inject_at = 0;
   raw_available = false;
+  api_prepared = false;
   raw_entries = 0;
   raw_result = APP_CONSOLE_MORE;
   output_length = commands_run = 0;
@@ -592,6 +595,27 @@ static void raw_coordinator_tests(void) {
     assert(strstr(output, "Console IPC acceptance: FAIL") && resets == 1);
   }
   puts("Raw coordinator grant gate/entry budget/limits/recovery: PASS");
+  for (unsigned int id = 0; id < 2; id++) {
+    reset_test();
+    raw_available = true;
+    cmd_terminal(id ? "api 1" : "api 0");
+    assert(api_prepared && !raw_entries &&
+        owner.state == TERMINAL_GRANT_PENDING);
+    console_terminal_service();
+    assert(!raw_entries);
+    step();
+    size_t printed = output_length;
+    console_terminal_service();
+    assert(raw_entries == 1 && output_length == printed);
+    raw_result = APP_CONSOLE_DONE;
+    console_terminal_service();
+    assert(raw_entries == 2 && owner.state == TERMINAL_RECLAIM_PENDING);
+    step();
+    console_terminal_service();
+    assert(resets == 1 && strstr(output, "Console API acceptance: PASS"));
+    assert(!console_poll() && console_recovery_active());
+  }
+  puts("API coordinator both slots/grant gate/recovery: PASS");
 #endif
 }
 

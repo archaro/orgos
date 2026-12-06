@@ -2,8 +2,9 @@
 
 `src/terminal.h` is a kernel-private, core-0 foreground interface. It
 coordinates access to the existing UART receive ring and authorizes the
-[console IPC endpoint](ipc.md#raw-console-endpoint). Reusable userspace
-console wrappers and an interactive application are not implemented yet.
+[console IPC endpoint](ipc.md#raw-console-endpoint). Applications can use
+the [public console API](application-runtime.md#bounded-raw-console-api);
+an interactive application is not implemented yet.
 The UART driver remains a mechanism without application authority policy.
 
 ## States and authority
@@ -151,6 +152,16 @@ ten-second grant limit. Limits cannot preempt code that fails to trap.
 The coordinator stays quiet during measured byte-stream operations and
 does not consume application input itself. Exact FIFO backpressure is
 tested in simulation, not by imposing manual serial timing.
+
+`terminal api [0|1]` uses the public console wrappers in a distinct mode.
+Wait for `EL0 console API: READY`, then send `api!` without Enter. It shares
+the grant, foreground limits, peer checks and recovery path above. Its
+resumed application checks empty operations, returning errors and guarded
+raw input in addition to marker output. The trusted checker records all
+six empty/error requests through the public syscall bridge. Raw `terminal
+ipc` coverage and its first-NOP transport cases remain independent. Both
+exchanges are UNAVAILABLE in runtime_test firmware; linking console symbols
+does not grant ownership or add acceptance modes to that application.
 
 Native tests use production ownership/editor code with simulated UART and
 lifecycle observations; they do not establish actual EL0 EXIT/fault

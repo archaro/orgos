@@ -175,8 +175,9 @@ All eight bits are raw data, including NUL, CR, LF, DEL, escape and high-bit
 bytes. There is no echo, CRLF conversion, terminator, filtering, editing,
 buffering by line or command interpretation. The EL1 diagnostic editor
 retains its separate presentation. [Terminal ownership](terminal.md)
-defines grants and safe recovery; reusable console wrappers and an
-interactive EL0 console remain unimplemented.
+defines grants and safe recovery. The [public console
+API](application-runtime.md#bounded-raw-console-api) encapsulates these
+operations; an interactive EL0 console remains unimplemented.
 
 ## Publication and failures
 

@@ -93,6 +93,16 @@ Context/UART observations are simulated; real trap/claim and application
 resumption checks require `terminal ipc` on the Pi. `ipc test` additionally
 checks denial precedence using genuine NOP claims and synthetic arguments.
 
+`python3 tests/console_api_test.py` compiles the production public console
+wrappers with a controlled IPC substitute. It observes every argument and
+one call per invocation, including empty/full-width oversized operations,
+and checks progress, signed errors, little-endian counts and malformed
+successful replies. Errors supply no reply bytes to decode. The existing
+console IPC harness also runs the API workload with these real wrappers,
+substituted IPC, returning errors and fragmented/zero progress. Neither
+native substitute establishes actual EL0 execution; `terminal api` supplies
+the target acceptance path.
+
 ## Raspberry Pi operation
 
 Copy the selected `kernel8.img` to the Pi boot partition and cold boot.

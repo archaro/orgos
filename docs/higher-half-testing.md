@@ -252,6 +252,64 @@ observing this marker and passing input checks is focused physical UART
 evidence, not comprehensive external binary capture or physical EXIT/fault
 recovery. Those remain separate terminal-service acceptance checks.
 
+## Public console API acceptance
+
+Use normal acceptance firmware. Cold boot, confirm ordinary console input,
+and run separately:
+
+```text
+terminal status
+el0ctx status
+terminal api 0
+```
+
+Require KERNEL ownership and an EMPTY selected slot initially. Wait for the
+application output `EL0 console API: READY`, then type exactly `api!`
+WITHOUT Enter. Expect no input echo. Require `Console API acceptance: PASS`,
+test-owned EMPTY cleanup and the recovery notice. PASS includes resumed
+status/count/input/guard verification and six independently observed
+empty/error calls; those calls occur before the marker without UART effects.
+
+Press Enter once at the recovery notice and require one fresh prompt,
+including CRLF handling. Then run:
+
+```text
+terminal api 1
+```
+
+Again send `api!` without Enter after its marker, require PASS and press
+Enter to clear the recovery guard. Preserve the independent raw regression:
+
+```text
+terminal ipc 0
+```
+
+After `EL0 console IPC: READY`, send `uart` WITHOUT Enter. Require PASS and
+clear its delimiter guard, then inspect:
+
+```text
+terminal status
+el0ctx status
+kmap
+irq
+usb devices
+usb resources
+```
+
+Require KERNEL/no guard, test-owned slots EMPTY, idle TTBR0 and healthy USB
+resources. Compare UART overruns with the starting count. Ring discards
+and editor guard bytes are separate intentional consumption. For a MIDI
+smoke check, compare `midi rx status G` before/after a few incoming messages
+while typing or during the exchange, using the actual generation G.
+
+Both exchanges retain the cooperative 30-second/30,000-entry limits and
+reclaim on failure; neither preempts nontrapping application code. If a
+handover remains pending, stop sending input to allow an empty boundary.
+Exact FIFO-full/zero progress is covered by simulation. Comprehensive
+binary capture, actual owner EXIT/fault recovery and sustained MIDI
+coexistence remain separate service acceptance work. These tests finish
+through the final NOP convention, not normal application EXIT.
+
 ## Mapping audit timing
 
 ```text

@@ -4,9 +4,9 @@ OrgOS applications can use typed C calls through `userspace/include/orgos/`.
 These interfaces encapsulate the existing [register-level ABI](syscalls.md);
 they do not add operations, endpoints, scheduling or lifecycle mechanisms.
 [Reusable startup](application-startup.md) supports ordinary `int main(void)`
-and completion through EXIT. Argument processing, reusable console wrappers
-and a complete C runtime remain unimplemented. The raw console service is
-available through the existing IPC ABI.
+and completion through EXIT. The public console API uses the existing raw
+console IPC service. Argument processing, an interactive console application
+and a complete C runtime remain unimplemented.
 
 ## Public interface
 
@@ -63,6 +63,75 @@ wrapper executes a defensive synchronous trap; target inspection establishes
 BRK #1000. Such a fault is not successful EXIT. It neither spins nor creates
 a second completion mechanism.
 
+## Bounded raw console API
+
+Include `orgos/console.h` independently of the other OrgOS headers:
+
+```c
+typedef struct {
+  orgos_status_t status;
+  size_t count;
+} orgos_console_result_t;
+
+orgos_console_result_t orgos_console_read(void *buffer, size_t capacity);
+orgos_console_result_t orgos_console_write(const void *buffer, size_t length);
+```
+
+Each invocation makes exactly one `orgos_ipc_call()` to console endpoint 2,
+READ 0 or WRITE 1, using the staged protocol constants. Pointers and sizes
+pass through without narrowing, local validation or truncation. The kernel
+enforces the 256-byte operation limits and the live trusted terminal grant.
+Linking the API grants no terminal authority. There are no internal retries,
+polling, request splitting or write-all helpers.
+
+READ sends an empty request and the caller's buffer/capacity. Successful
+actual reply length becomes count, after checking it is no greater than
+capacity. WRITE sends the caller's bytes with a local four-byte reply. It
+requires exactly four successful reply bytes and explicitly decodes an
+unsigned little-endian accepted count, checking it does not exceed length.
+IPC reply length is not the accepted count. Both empty operations still
+make IPC calls and require authorization. The existing IPC wrapper
+canonicalizes ignored non-NULL pointers to VA zero for zero-sized extents.
+
+Complete, partial and zero progress all return SYSCALL_OK. READ count means
+bytes returned in the supplied buffer. WRITE count means bytes accepted by
+the service, not physical transmission or external delivery. A caller can
+accumulate input by advancing its destination by count, or continue a
+successful partial write with only the unaccepted suffix. For example,
+one explicit application step can perform:
+
+```c
+#include <orgos/console.h>
+
+static const char message[] = "Ready\r\n";
+static size_t sent;
+
+orgos_status_t send_one_step(void) {
+  orgos_console_result_t r = orgos_console_write(
+      message + sent, sizeof(message) - 1 - sent);
+  if (r.status == SYSCALL_OK)
+    sent += r.count;
+  return r.status;
+}
+```
+
+Return to the coordinator between attempts, including zero progress. On
+error, stop this sequence rather than blindly resending its current suffix.
+All lengths are explicit raw byte counts: no echo, CRLF conversion, NUL
+termination, filtering, string scanning, escape interpretation or editing
+is performed by either wrapper.
+
+Ordinary IPC errors propagate the signed status with count zero, without
+decoding unavailable WRITE reply data. An impossible successful response
+(READ length beyond capacity, WRITE reply length other than four, or an
+accepted count beyond length) returns client-side EINVAL/count zero.
+This protocol failure can occur after input was consumed or output
+accepted. In particular, malformed WRITE replies give no trustworthy retry
+position, and malformed READ replies do not prove that input was untouched.
+Because public EINVAL does not distinguish these cases, treat unsuccessful
+results conservatively. The wrappers never retry or promise rollback. The
+kernel's existing fatal publication-invariant policy is unchanged.
+
 ## Private bridge and compiler contract
 
 `userspace/runtime/internal.h` declares the internal two-word signed-status
@@ -96,14 +165,14 @@ using documented ABI and compiler contracts. No third-party wrapper, compiler-he
 support archive is incorporated.
 
 The acceptance configuration explicitly lists `common/memory.c`,
-`userspace/runtime/syscall.S`, `syscall.c` and `ipc.c` in
+`userspace/runtime/syscall.S`, `syscall.c`, `ipc.c` and `console.c` in
 USER_RUNTIME_SOURCES. The build retains selected-application isolation,
 `-nostdinc`, explicit owned/staged include paths, general-register-only and
 strict-alignment compilation, and independent ELF linking. No kernel object,
 privileged function address, library-search path or libgcc archive resolves
 application calls. The existing selected-image publication contract remains.
 
-The input validator admits the three public headers and exact runtime
+The input validator admits the four public OrgOS headers and exact runtime
 sources, including optional start.S. It admits `internal.h` only for those
 runtime inputs. Kernel-private and unrelated external dependencies still
 reject. Dependency files track
@@ -143,3 +212,23 @@ trusted backing oracle; controlled-copy policy for EXITED is unchanged.
 This mode also exercises common memset/memcpy/memcmp as part of ordinary
 buffer preparation and checking. It is not comprehensive memory-library
 acceptance. USB/MIDI foreground services run between bounded syscall slices.
+
+`terminal api [0|1]` separately exercises the public console wrappers under
+the normal instance-bound terminal grant. The application emits
+`EL0 console API: READY` with explicit CRLF, accepts `api!` without Enter,
+and verifies statuses, counts, actual input and nonvolatile storage guards
+after resumption. Before the exchange it verifies empty READ/WRITE with
+ignored non-NULL pointers, full-width oversized READ/WRITE and invalid
+nonempty buffers. The trusted diagnostic observes all six corresponding
+IPC requests, canonical arguments, public syscall continuation and returned
+statuses. No register/wire construction occurs in this API exchange.
+
+The existing `terminal ipc` mode retains its private raw-call construction,
+explicit decoding and synthetic-argument production transport checks.
+Both modes share the foreground coordinator and peer checks, grant/reclaim
+path and delimiter guard. They complete through the acceptance-only final
+NOP; neither demonstrates normal owner EXIT. The coordinator never resumes
+the sentinel BRK. Limits are 30 seconds/30,000 cooperative entries and do
+not preempt nontrapping code. Runtime_test links the console API but reports
+both acceptance-specific exchanges UNAVAILABLE. See the
+[Pi procedure](higher-half-testing.md#public-console-api-acceptance).

@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-bool application_console_prepare(unsigned int id);
+bool application_console_prepare(unsigned int id, bool api);
 // One genuine application entry and foreground service, without printing.
 typedef enum { APP_CONSOLE_MORE, APP_CONSOLE_DONE, APP_CONSOLE_FAILED }
     application_console_step_t;

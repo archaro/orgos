@@ -14,8 +14,12 @@
 #include "application.acceptance.h"
 #include "../userspace/applications/acceptance/acceptance.h"
 
-bool application_console_prepare(unsigned int id) {
-  struct acceptance_control control = {.mode = ACCEPTANCE_CONSOLE};
+static unsigned int api_observed;
+
+bool application_console_prepare(unsigned int id, bool api) {
+  api_observed = 0;
+  struct acceptance_control control = {
+    .mode = api ? ACCEPTANCE_CONSOLE_API : ACCEPTANCE_CONSOLE};
   return user_memory_copy_to(id, APP_ACCEPTANCE_CONTROL, &control,
       sizeof(control));
 }
@@ -85,6 +89,24 @@ static bool peer_preserved(unsigned int peer) {
       !memcmp(application_data_backing(peer), before->data, EL0_APP_PAGE_SIZE);
 }
 
+static bool api_arguments(const exception_frame_t *frame,
+    unsigned long phase) {
+  const uint64_t *a = frame->x;
+  if (frame->elr != APP_ORGOS_SYSCALL_RESUME)
+    return false;
+  switch (phase) {
+    case 4: return !a[2] && !a[3] && !a[4] && !a[5];
+    case 5: return !a[2] && !a[3] && a[4] && a[5] == 4;
+    case 6: return !a[2] && !a[3] && a[4] &&
+        a[5] == ((UINT64_C(1) << 32) | 1);
+    case 7: return a[2] && a[3] == ((UINT64_C(1) << 32) | 1) &&
+        a[4] && a[5] == 4;
+    case 8: return !a[2] && !a[3] && a[4] == APP_ACCEPTANCE_ENTRY && a[5] == 1;
+    case 9: return !a[2] && a[3] == 1 && a[4] && a[5] == 4;
+    default: return phase == 1 || phase == 2;
+  }
+}
+
 application_console_step_t application_console_step(unsigned int id,
     uint64_t instance) {
   terminal_info_t owner = terminal_get_info();
@@ -104,6 +126,9 @@ application_console_step_t application_console_step(unsigned int id,
       !user_memory_copy_from(id, &control, APP_ACCEPTANCE_CONTROL,
           sizeof(control)))
     return APP_CONSOLE_FAILED;
+  bool api = control.mode == ACCEPTANCE_CONSOLE_API;
+  if (!api && control.mode != ACCEPTANCE_CONSOLE)
+    return APP_CONSOLE_FAILED;
   bool ok;
   if (control.phase == 0) {
     if (!el0_context_syscall_begin(id, &call))
@@ -111,34 +136,54 @@ application_console_step_t application_console_step(unsigned int id,
     ok = call.operation == SYSCALL_NOP;
     for (unsigned int i = 0; i < 6; i++)
       ok &= call.arguments[i] == 0;
-    ok &= transport_cases(id);
+    if (!api)
+      ok &= transport_cases(id);
     // Always release the genuine claim, including a failed diagnostic.
     ok = el0_context_syscall_complete(id, SYSCALL_OK, 0) && ok;
   } else {
     exception_frame_t pending;
+    bool console_phase = control.phase == 1 || control.phase == 2 ||
+        (api && control.phase >= 4 && control.phase <= 9);
+    uint64_t selector = control.phase == 1 || control.phase == 5 ||
+        control.phase == 7 || control.phase == 9 ?
+        IPC_CONSOLE_WRITE : IPC_CONSOLE_READ;
     ok = el0_context_get_frame(id, &pending) &&
-        ((control.phase == 1 || control.phase == 2) ?
+        (console_phase ?
          pending.x[8] == SYSCALL_IPC_CALL &&
           pending.x[0] == IPC_ENDPOINT_CONSOLE &&
-          pending.x[1] == (control.phase == 1 ?
-            IPC_CONSOLE_WRITE : IPC_CONSOLE_READ) :
+          pending.x[1] == selector &&
+          (!api || api_arguments(&pending, control.phase)) :
          control.phase == 3 && pending.x[8] == SYSCALL_NOP);
     if (ok)
       ok = syscall_service(id);
+    if (ok && api && control.phase >= 4 && control.phase <= 9) {
+      exception_frame_t completed;
+      int64_t status = control.phase <= 5 ? SYSCALL_OK :
+          control.phase <= 7 ? SYSCALL_EMSGSIZE : SYSCALL_EFAULT;
+      ok = el0_context_get_frame(id, &completed) &&
+          completed.x[0] == (uint64_t)status &&
+          completed.x[1] == (control.phase == 5 ? 4U : 0U);
+      if (ok)
+        api_observed |= 1U << (control.phase - 4);
+    }
   }
   if (!ok || !peer_preserved(1U - id) || control.failures)
     return APP_CONSOLE_FAILED;
   if (control.phase != 3)
     return APP_CONSOLE_MORE;
-  return control.verified == 7 && control.result ==
-      sizeof(ACCEPTANCE_CONSOLE_MARKER) - 1 &&
+  return control.verified == (api ? 0x1ffU : 7U) &&
+      (!api || api_observed == 0x3f) && control.result ==
+      (api ? sizeof(ACCEPTANCE_CONSOLE_API_MARKER) - 1 :
+       sizeof(ACCEPTANCE_CONSOLE_MARKER) - 1) &&
       control.context_id == ACCEPTANCE_CONSOLE_INPUT_SIZE &&
-      !memcmp(control.buffer, "uart", ACCEPTANCE_CONSOLE_INPUT_SIZE) ?
+      !memcmp(control.buffer, api ? ACCEPTANCE_CONSOLE_API_INPUT : "uart",
+          ACCEPTANCE_CONSOLE_INPUT_SIZE) ?
       APP_CONSOLE_DONE : APP_CONSOLE_FAILED;
 }
 #else
-bool application_console_prepare(unsigned int id) {
+bool application_console_prepare(unsigned int id, bool api) {
   (void)id;
+  (void)api;
   return false;
 }
 application_console_step_t application_console_step(unsigned int id,

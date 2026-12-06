@@ -99,7 +99,7 @@ static const console_command_t commands[] = {
   { "usermem", cmd_usermem, "Test controlled EL0 stack-buffer copies" },
   { "syscall", cmd_syscall, "Test EL0 ABI and foreground dispatch" },
   { "ipc", cmd_ipc, "IPC diagnostics: test | integration" },
-  { "terminal", cmd_terminal, "Terminal: status | test [0|1] | ipc [0|1]" },
+  { "terminal", cmd_terminal, "Terminal: status | test | ipc | api [0|1]" },
   { "fdt", cmd_fdt, "Inspect firmware Device Tree, memory and DMA" },
   { "physmem", cmd_physmem, "Display physical RAM and reservations" },
   { "kmap", cmd_kmap, "Inspect high mappings; test C; audit profiles checks" },

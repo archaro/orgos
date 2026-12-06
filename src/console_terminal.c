@@ -12,6 +12,7 @@ static struct {
   bool granted;
   bool revoking;
   bool raw;
+  bool api;
   bool passed;
   unsigned int steps;
   unsigned int id;
@@ -37,9 +38,11 @@ static void diagnostic_cleanup(void) {
     return;
   diagnostic.active = false;
   if (diagnostic.raw)
-    console_printf("Console IPC acceptance: %s (%u entries; "
-        "EL0 reply/input checks and production transport cases).\n",
-        diagnostic.passed ? "PASS" : "FAIL", diagnostic.steps);
+    console_printf("Console %s acceptance: %s (%u entries; "
+        "EL0 reply/input checks%s).\n", diagnostic.api ? "API" : "IPC",
+        diagnostic.passed ? "PASS" : "FAIL", diagnostic.steps,
+        diagnostic.api ? " and returning errors" :
+        " and production transport cases");
   console_puts(same ? "Terminal test: test-owned context reset to EMPTY.\n" :
       "Terminal test: replaced context preserved; cleanup skipped.\n");
 }
@@ -57,17 +60,20 @@ void cmd_terminal(const char *args) {
     return;
   }
   unsigned int id = 0;
-  bool raw = console_arg_word(&args, "ipc");
+  bool api = console_arg_word(&args, "api");
+  bool raw = api || console_arg_word(&args, "ipc");
   if ((!raw && !console_arg_word(&args, "test")) ||
       (!console_arg_end(args) && !console_arg_uint(&args, &id)) ||
       !console_arg_end(args) || id >= EL0_CONTEXT_COUNT) {
     console_puts("Usage: terminal [status | test [0|1] | "
-        "ipc [0|1]]\n");
+        "ipc [0|1] | api [0|1]]\n");
     return;
   }
 #if !APPLICATION_ACCEPTANCE_DIAGNOSTICS
   if (raw) {
-    console_puts("Console IPC acceptance: UNAVAILABLE (acceptance contract).\n");
+    console_printf("Console %s acceptance: UNAVAILABLE "
+        "(acceptance contract).\n",
+        api ? "API" : "IPC");
     return;
   }
 #endif
@@ -84,18 +90,20 @@ void cmd_terminal(const char *args) {
   diagnostic.active = true;
   diagnostic.granted = diagnostic.revoking = false;
   diagnostic.raw = raw;
+  diagnostic.api = api;
   diagnostic.passed = false;
   diagnostic.steps = 0;
   diagnostic.id = id;
   diagnostic.instance = info.instance;
   diagnostic.started = timer_now_us();
-  if (raw && !application_console_prepare(id)) {
+  if (raw && !application_console_prepare(id, api)) {
     diagnostic_cleanup();
     return;
   }
   if (raw)
-    console_puts("Console IPC: after the EL0 READY marker, send uart "
-        "WITHOUT Enter.\nInput is raw and not echoed; 30-second limit.\n");
+    console_printf("Console %s: after the EL0 READY marker, send %s "
+        "WITHOUT Enter.\nInput is raw and not echoed; 30-second limit.\n",
+        api ? "API" : "IPC", api ? "api!" : "uart");
   if (!terminal_request_grant(id)) {
     // Only the just-admitted test instance may be reset.
     if (el0_context_get_info(id, &info) &&
