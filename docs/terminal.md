@@ -115,22 +115,12 @@ still wait indefinitely on failed hardware. Bounded ownership work does
 not guarantee absolute hardware execution time or preempt nontrapping EL0
 code. Recovery notices themselves use trusted blocking output.
 
-## Finite trusted diagnostic
+## Focused console exchanges
 
 `terminal status` reports ownership and editor-guard observations.
-`terminal test [0|1]` requires an EMPTY selected slot, admits the existing
-embedded APPLICATION, and requests ownership without executing it.
-It reports GRANT_PENDING, then APPLICATION for five seconds, using the
-ordinary foreground loop. It revokes automatically and resets only its
-own unchanged instance after reclamation. Unrelated retained context
-evidence is never overwritten. A pending grant is cancelled after ten
-seconds; input must become quiet before reclamation can finish.
 
-The diagnostic prints state changes, but offers no unrestricted grant
-command. Reboot is not required after successful completion. See the
-[Pi procedure](higher-half-testing.md#terminal-ownership-and-recovery).
 `terminal ipc [0|1]` uses the acceptance application's private raw-call
-mode. It requires the same EMPTY selected slot and completed grant, then
+mode. It requires an EMPTY selected slot and completed grant, then
 executes at most one application entry/service per foreground iteration.
 Instructions precede handover; the application itself sends
 `EL0 console IPC: READY` with CRLF. Send exactly `uart` without Enter.
@@ -173,7 +163,7 @@ requires the integrated procedure below.
 `terminal acceptance exit|fault|reset|midi|duplex [0|1]` extends the same
 foreground coordinator. Both slots must be EMPTY. Every created instance
 is recorded; unrelated retained evidence is preserved. Runtime_test reports
-UNAVAILABLE. Existing test/ipc/api commands retain their behavior. Limits
+UNAVAILABLE. The focused ipc/api exchanges remain available. Limits
 are 60 seconds/60,000 cooperative steps and ten seconds for grant. Every
 iteration performs at most one entry or pending service after USB/MIDI.
 Nontrapping application code is not preempted.

@@ -111,7 +111,7 @@ usermem test
 syscall test
 ipc test
 ipc integration
-terminal [status | test [0|1] | ipc [0|1] | api [0|1]]
+terminal [status | ipc [0|1] | api [0|1]]
 terminal acceptance exit|fault|reset|midi|duplex [0|1]
 ```
 

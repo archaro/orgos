@@ -552,36 +552,16 @@ static void editor_tests(void) {
   puts("Terminal production editor/recovery guard: PASS");
 }
 
-static void diagnostic_tests(void) {
+static void exchange_cleanup_tests(void) {
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
   reset_test();
-  feed("terminal test 0\r");
-  poll_all();
-  assert(owner.state == TERMINAL_GRANT_PENDING && starts == 1);
-  assert(!occurrences("OrgOS> ") && !resets);
-  step();
-  console_terminal_service();
-  assert(owner.state == TERMINAL_APPLICATION && diagnostic.granted);
-  feed("help\rpartial");
-  assert(!console_poll() && !strstr(output, "Available commands"));
-  now = 5000000;
-  console_terminal_service();
-  assert(owner.state == TERMINAL_RECLAIM_PENDING);
-  step();
-  console_terminal_service();
-  assert(resets == 1 && slots[0].state == EL0_CONTEXT_EMPTY);
-  assert(!console_poll() && console_recovery_active());
-  feed("uptime\r\n");
-  poll_all();
-  assert(!strstr(output, "OrgOS uptime") && occurrences("OrgOS> ") == 1);
-  feed("uptime\r");
-  poll_all();
-  assert(strstr(output, "OrgOS uptime"));
-  reset_test();
+  raw_available = true;
   el0_context_start_application(0);
-  cmd_terminal("test 0");
+  cmd_terminal("ipc 0");
   assert(starts == 1 && !resets && owner.state == TERMINAL_KERNEL);
   reset_test();
-  cmd_terminal("test 1");
+  raw_available = true;
+  cmd_terminal("ipc 1");
   hardware_empty = false;
   now = 10000000;
   console_terminal_service();
@@ -591,7 +571,8 @@ static void diagnostic_tests(void) {
   console_terminal_service();
   assert(resets == 1 && slots[1].state == EL0_CONTEXT_EMPTY);
   reset_test();
-  cmd_terminal("test 0");
+  raw_available = true;
+  cmd_terminal("ipc 0");
   step();
   terminal_revoke();
   step();
@@ -604,7 +585,8 @@ static void diagnostic_tests(void) {
   assert(owner.state == TERMINAL_APPLICATION &&
       slots[0].instance == replacement && resets == 1);
   assert(!diagnostic.active);
-  puts("Terminal finite foreground diagnostic: PASS");
+  puts("Terminal exchange refusal/grant timeout/replacement cleanup: PASS");
+#endif
 }
 
 static void echo_regression(void) {
@@ -846,7 +828,7 @@ int main(void) {
   handover_tests();
   lifecycle_tests();
   editor_tests();
-  diagnostic_tests();
+  exchange_cleanup_tests();
   echo_regression();
   raw_coordinator_tests();
   closure_coordinator_tests();

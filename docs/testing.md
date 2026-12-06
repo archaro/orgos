@@ -76,7 +76,7 @@ production test switch. This does not establish target ordering or physical
 UART behavior; inspect target instructions and run the Pi smoke check.
 
 `python3 tests/terminal_test.py` runs the production terminal state machine,
-editor and finite diagnostic with simulated UART/lifecycle observations.
+editor and exchange coordinators with simulated UART/lifecycle observations.
 It covers grant exclusion, stale identity/claims, bounded handover and
 receive epochs, cancellation/reclamation, guard CR/LF behavior, borrowed
 arguments and prompt suppression. It also exercises the context owner's
