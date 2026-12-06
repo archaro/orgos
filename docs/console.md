@@ -112,6 +112,7 @@ syscall test
 ipc test
 ipc integration
 terminal [status | test [0|1] | ipc [0|1] | api [0|1]]
+terminal acceptance exit|fault|reset|midi|duplex [0|1]
 ```
 
 - `kmap` inspects the high kernel, actual C/foreground PCs, permanent

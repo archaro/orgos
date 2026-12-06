@@ -45,6 +45,8 @@ bool uart_try_putc(uint8_t value) {
 static jmp_buf application_done;
 static unsigned int application_calls, application_reads;
 static bool api_run;
+static int terminal_stop, terminal_exit_status;
+static bool bad_binary_input;
 struct acceptance_reply acceptance_call(unsigned long op,
     unsigned long endpoint, unsigned long selector, unsigned long request,
     unsigned long length, unsigned long reply, unsigned long capacity) {
@@ -64,7 +66,11 @@ struct acceptance_reply acceptance_call(unsigned long op,
 }
 _Noreturn void acceptance_finish(void) { longjmp(application_done, 1); }
 _Noreturn void acceptance_fault(unsigned long mode, unsigned long target) {
-  (void)mode; (void)target; abort();
+  assert(acceptance_control.mode == ACCEPTANCE_TERMINAL_FAULT &&
+      mode == ACCEPTANCE_STORE_TEXT &&
+      target == (unsigned long)acceptance_entry);
+  terminal_stop = 3;
+  longjmp(application_done, 1); // Native stand-in, not a protection fault.
 }
 const unsigned char acceptance_entry[4] = {0}, __app_rodata_end[1] = {0};
 orgos_status_t orgos_nop(void) { assert(api_run); return SYSCALL_OK; }
@@ -79,15 +85,30 @@ orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint, uint64_t op,
       (op == IPC_CONSOLE_WRITE && !request && length))
     return (orgos_ipc_result_t){SYSCALL_EFAULT, 0};
   tx_limit = tx_count + (application_calls % 2 ? 0 : 2);
-  if (op == IPC_CONSOLE_READ && capacity && ++application_reads % 2 == 0) {
+  if (op == IPC_CONSOLE_READ && capacity &&
+      acceptance_control.mode != ACCEPTANCE_TERMINAL_DENIED &&
+      ++application_reads % 2 == 0) {
     unsigned int index = input_head;
-    assert(index < 4);
-    input[input_head++] = (unsigned char)ACCEPTANCE_CONSOLE_API_INPUT[index];
+    if (acceptance_control.mode >= ACCEPTANCE_TERMINAL_EXIT) {
+      static const unsigned char bytes[] = {ACCEPTANCE_TERMINAL_BYTES};
+      assert(index < 12);
+      input[input_head++] = index < 8 ? bytes[index] :
+          (unsigned char)"done"[index - 8];
+      if (bad_binary_input && index == 0)
+        input[input_head - 1] ^= 1;
+    } else {
+      assert(index < 4);
+      input[input_head++] = (unsigned char)ACCEPTANCE_CONSOLE_API_INPUT[index];
+    }
   }
   ipc_result_t r = ipc_console(0, op, request, length, reply, capacity);
   return (orgos_ipc_result_t){r.status, r.length};
 }
-_Noreturn void orgos_exit(int status) { (void)status; abort(); }
+_Noreturn void orgos_exit(int status) {
+  terminal_exit_status = status;
+  terminal_stop = 2;
+  longjmp(application_done, 1);
+}
 
 static void application_test(void) {
   owner_claim();
@@ -127,6 +148,63 @@ static void owner_claim(void) {
   servicing = &slots[0];
   tx_count = tx_attempts = 0;
   tx_limit = 512;
+}
+
+static void closure_application_tests(void) {
+  // Native longjmp control only; application I/O buffers remain ordinary C.
+  for (volatile unsigned int mode = ACCEPTANCE_TERMINAL_EXIT;
+       mode <= ACCEPTANCE_TERMINAL_MIDI; mode++) {
+    owner_claim();
+    api_run = true;
+    terminal_stop = application_calls = application_reads = 0;
+    memset((void *)&acceptance_control, 0, sizeof(acceptance_control));
+    acceptance_control.mode = mode;
+    if (!setjmp(application_done))
+      terminal_acceptance();
+    assert(!acceptance_control.failures);
+    assert(acceptance_control.verified ==
+        (acceptance_control.mode == ACCEPTANCE_TERMINAL_MIDI ? 15U : 7U));
+    assert(terminal_stop ==
+        (acceptance_control.mode == ACCEPTANCE_TERMINAL_FAULT ? 3 : 2));
+    if (terminal_stop == 2)
+      assert(terminal_exit_status == ACCEPTANCE_TERMINAL_STATUS);
+    const unsigned char payload[] = {ACCEPTANCE_TERMINAL_BYTES};
+    size_t marker = sizeof(ACCEPTANCE_TERMINAL_READY) - 1;
+    size_t prefix = sizeof(ACCEPTANCE_TERMINAL_PREFIX) - 1;
+    size_t suffix = sizeof(ACCEPTANCE_TERMINAL_SUFFIX) - 1;
+    assert(tx_count == marker + prefix + sizeof(payload) + suffix);
+    assert(!memcmp(tx, ACCEPTANCE_TERMINAL_READY, marker));
+    assert(!memcmp(tx + marker, ACCEPTANCE_TERMINAL_PREFIX, prefix));
+    assert(!memcmp(tx + marker + prefix, payload, sizeof(payload)));
+    assert(!memcmp(tx + marker + prefix + sizeof(payload),
+        ACCEPTANCE_TERMINAL_SUFFIX, suffix));
+  }
+  reset_test();
+  owner_claim();
+  api_run = bad_binary_input = true;
+  application_calls = application_reads = terminal_stop = 0;
+  memset((void *)&acceptance_control, 0, sizeof(acceptance_control));
+  acceptance_control.mode = ACCEPTANCE_TERMINAL_EXIT;
+  if (!setjmp(application_done))
+    terminal_acceptance();
+  assert(acceptance_control.failures && acceptance_control.verified != 7);
+  assert(tx_count == sizeof(ACCEPTANCE_TERMINAL_READY) - 1);
+  bad_binary_input = false;
+  reset_test();
+  granted(1);
+  el0_context_start_application(0);
+  slots[0].state = EL0_CONTEXT_SYSCALL;
+  servicing = &slots[0]; claim_id = 0;
+  tx_count = tx_attempts = application_calls = application_reads = 0;
+  api_run = true;
+  memset((void *)&acceptance_control, 0, sizeof(acceptance_control));
+  acceptance_control.mode = ACCEPTANCE_TERMINAL_DENIED;
+  feed("owner input");
+  if (!setjmp(application_done))
+    terminal_denied();
+  assert(!acceptance_control.failures && acceptance_control.verified == 0x3f);
+  assert(!input_tail && !tx_attempts && owner.context_id == 1);
+  puts("Closure C binary/denial/terminal paths (native substitutes): PASS");
 }
 
 static unsigned int accepted(const unsigned char *bytes) {
@@ -309,5 +387,6 @@ int main(void) {
   authorization_tests();
   transport_tests();
   application_test();
+  closure_application_tests();
   return 0;
 }

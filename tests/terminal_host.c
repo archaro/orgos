@@ -4,6 +4,7 @@
 #include <string.h>
 #include "el0_context.h"
 #include "terminal.h"
+#include "../userspace/applications/acceptance/acceptance.h"
 
 static void *active, *kernel_return, *servicing;
 static bool serial_active;
@@ -13,6 +14,11 @@ static bool el0_test_active(void) { return serial_active; }
 #include "../src/console.c"
 #include "../src/console_terminal.c"
 #include "../src/ipc_echo.c"
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
+#define APP_ACCEPTANCE_STORE 0x1000
+#define APP_ACCEPTANCE_ENTRY 0x2000
+#include "terminal_fault_oracle.c"
+#endif
 
 static el0_context_info_t slots[2];
 static bool environments[2];
@@ -32,6 +38,57 @@ static bool raw_available;
 static bool api_prepared;
 static unsigned int raw_entries;
 static application_console_step_t raw_result;
+static console_midi_progress_t midi_progress;
+static application_terminal_event_t closure_result;
+static unsigned int closure_calls, closure_phase;
+static unsigned int closure_mode[2];
+console_midi_progress_t console_midi_progress(void) { return midi_progress; }
+bool application_terminal_prepare(unsigned int id, unsigned int mode) {
+  closure_mode[id] = mode;
+  closure_phase = 0;
+  return true;
+}
+unsigned int application_terminal_phase(unsigned int id) {
+  (void)id;
+  return closure_phase;
+}
+application_terminal_event_t application_terminal_step(unsigned int id,
+    uint64_t instance, bool pause_input) {
+  (void)pause_input;
+  assert(slots[id].instance == instance);
+  closure_calls++;
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
+  if (acceptance.kind == CLOSE_RESET && acceptance.stage == CLOSE_OWNER) {
+    slots[id].state = EL0_CONTEXT_SYSCALL;
+    servicing = &slots[id]; claim_id = id;
+    assert(!terminal_syscall_authorized(id));
+    servicing = NULL;
+    slots[id].state = EL0_CONTEXT_YIELDED;
+    closure_phase = ACCEPTANCE_TERM_DENIED_FIRST;
+    return APP_TERM_MORE;
+  }
+#endif
+  if (closure_result == APP_TERM_INPUT_PENDING)
+    slots[id].state = EL0_CONTEXT_SYSCALL;
+  else
+    slots[id].state = closure_result == APP_TERM_EXITED ? EL0_CONTEXT_EXITED :
+        closure_result == APP_TERM_FAULTED ? EL0_CONTEXT_FAULTED :
+        EL0_CONTEXT_YIELDED;
+  if (closure_result == APP_TERM_EXITED) {
+    slots[id].completion_reason = EL0_COMPLETION_APPLICATION_EXIT;
+    slots[id].exit_status = ACCEPTANCE_TERMINAL_STATUS;
+  }
+  return closure_result;
+}
+bool el0_context_get_fault(unsigned int id, el0_context_fault_t *fault) {
+  if (slots[id].state != EL0_CONTEXT_FAULTED)
+    return false;
+  *fault = (el0_context_fault_t){.context_id = id, .far_valid = true};
+  fault->frame.elr = 0x1000;
+  fault->frame.esr = 0x9200004f;
+  fault->frame.far = 0x2000;
+  return true;
+}
 bool application_console_prepare(unsigned int id, bool api) {
   (void)id;
   api_prepared = api;
@@ -110,6 +167,7 @@ bool uart_try_getc(uint8_t *value) {
   *value = input[input_tail++];
   return true;
 }
+bool uart_has_data(void) { return input_head != input_tail; }
 
 void uart_putc(char c) {
   assert(output_length + 1 < sizeof(output));
@@ -137,7 +195,15 @@ COMMAND(cmd_ipc)
 COMMAND(cmd_kmap)
 COMMAND(cmd_irq)
 COMMAND(cmd_svc)
-COMMAND(console_midi_command)
+void console_midi_command(const char *args) {
+  commands_run++;
+  if (!strcmp(args, "port generate start 2 600 100")) {
+    midi_progress.generating = true;
+    midi_progress.generated_complete = false;
+    midi_progress.requested = 600;
+    midi_progress.generated = 0;
+  }
+}
 
 void cmd_memory(const char *args) {
   commands_run++;
@@ -164,6 +230,12 @@ static void reset_test(void) {
   api_prepared = false;
   raw_entries = 0;
   raw_result = APP_CONSOLE_MORE;
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
+  acceptance = (typeof(acceptance)){0};
+#endif
+  midi_progress = (console_midi_progress_t){0};
+  closure_result = APP_TERM_MORE;
+  closure_calls = closure_phase = 0;
   output_length = commands_run = 0;
   output[0] = 0;
   hardware_empty = true;
@@ -619,6 +691,156 @@ static void raw_coordinator_tests(void) {
 #endif
 }
 
+static void closure_coordinator_tests(void) {
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
+  el0_context_fault_t f = {.context_id = 0, .far_valid = true};
+  f.frame = (exception_frame_t){.vector = 8, .elr = APP_ACCEPTANCE_STORE,
+    .far = APP_ACCEPTANCE_ENTRY, .esr = 0x9200004f,
+    .sp = EL0_STACK_TOP - 16, .sp_el0 = EL0_STACK_TOP - 16};
+  assert(terminal_fault_expected(0, ACCEPTANCE_TERMINAL_FAULT, true, &f));
+  assert(!terminal_fault_expected(0, ACCEPTANCE_TERMINAL_FAULT, false, &f));
+  assert(!terminal_fault_expected(1, ACCEPTANCE_TERMINAL_FAULT, true, &f));
+  f.frame.esr = 0xf2000000; // A sentinel BRK must never satisfy this oracle.
+  assert(!terminal_fault_expected(0, ACCEPTANCE_TERMINAL_FAULT, true, &f));
+  f.frame.esr = 0x9200004f;
+  f.frame.elr++;
+  assert(!terminal_fault_expected(0, ACCEPTANCE_TERMINAL_FAULT, true, &f));
+  f.frame.elr--;
+  f.frame.far++;
+  assert(!terminal_fault_expected(0, ACCEPTANCE_TERMINAL_FAULT, true, &f));
+  puts("Production fault oracle rejects wrong evidence (synthetic): PASS");
+  for (unsigned int fault = 0; fault < 2; fault++) {
+    reset_test();
+    cmd_terminal(fault ? "acceptance fault 1" : "acceptance exit 0");
+    assert(starts == 2 && owner.state == TERMINAL_GRANT_PENDING);
+    step();
+    closure_result = APP_TERM_INPUT_PENDING;
+    console_terminal_service();
+    assert(closure_calls == 1 && acceptance.stage == CLOSE_PEER);
+    console_terminal_service();
+    assert(closure_calls == 1); // Wait for queued input without consuming.
+    feed("binary");
+    closure_result = APP_TERM_DENIED_DONE;
+    console_terminal_service();
+    assert(closure_calls == 2 && acceptance.peer_ok);
+    closure_result = APP_TERM_VERIFIED;
+    console_terminal_service();
+    assert(closure_calls == 3);
+    closure_result = fault ? APP_TERM_FAULTED : APP_TERM_EXITED;
+    console_terminal_service();
+    assert(closure_calls == 4 && owner.state == TERMINAL_KERNEL &&
+        acceptance.lifecycle_ok && acceptance.transitions == 2);
+    assert(acceptance.restart_ok == !fault);
+    console_terminal_service();
+    assert(resets == 2 && !acceptance.active);
+    assert(strstr(output, "Terminal acceptance: PASS"));
+    assert(!console_poll() && console_recovery_active());
+  }
+  reset_test();
+  cmd_terminal("acceptance reset 0");
+  step();
+  uint64_t retired = owner.instance;
+  console_terminal_service();
+  assert(closure_calls == 1 && owner.state == TERMINAL_KERNEL &&
+      acceptance.owned[0] != retired && !acceptance.stale_ok);
+  closure_result = APP_TERM_DENIED_DONE;
+  console_terminal_service();
+  assert(acceptance.stale_ok);
+  console_terminal_service();
+  assert(!acceptance.active && strstr(output, "Terminal acceptance: PASS"));
+  reset_test();
+  cmd_terminal("acceptance exit 0");
+  step();
+  closure_result = APP_TERM_FAILED;
+  console_terminal_service();
+  assert(owner.state == TERMINAL_RECLAIM_PENDING);
+  step();
+  console_terminal_service();
+  assert(strstr(output, "Terminal acceptance: FAIL"));
+  reset_test();
+  el0_context_start_application(1);
+  cmd_terminal("acceptance exit 0");
+  assert(starts == 1 && !acceptance.active && !resets);
+  puts("Closure coordinator lifecycle/stale/peer/failure (simulated): PASS");
+  reset_test();
+  midi_progress.receiving = true;
+  midi_progress.expected = 600;
+  cmd_terminal("acceptance midi 0");
+  step();
+  closure_result = APP_TERM_INPUT_PENDING;
+  console_terminal_service();
+  feed("binary");
+  closure_result = APP_TERM_DENIED_DONE;
+  console_terminal_service();
+  closure_phase = ACCEPTANCE_TERM_ACK;
+  closure_result = APP_TERM_MORE;
+  for (unsigned int i = 0; i < 120; i++) {
+    now += 50000;
+    midi_progress.received += 5;
+    console_terminal_service();
+  }
+  closure_result = APP_TERM_EXITED;
+  console_terminal_service();
+  assert(!acceptance.failed && acceptance.rx_updates == 120);
+  console_terminal_service();
+  assert(strstr(output, "Terminal acceptance: PASS"));
+  reset_test();
+  midi_progress.receiving = true;
+  midi_progress.expected = 600;
+  cmd_terminal("acceptance midi 0");
+  step();
+  closure_result = APP_TERM_INPUT_PENDING;
+  console_terminal_service();
+  feed("binary");
+  closure_result = APP_TERM_DENIED_DONE;
+  console_terminal_service();
+  midi_progress.received = 600; // A final total alone is not overlap proof.
+  closure_result = APP_TERM_EXITED;
+  console_terminal_service();
+  assert(acceptance.failed);
+  console_terminal_service();
+  assert(strstr(output, "Terminal acceptance: FAIL"));
+  puts("MIDI overlap requires paced progress and application polls: PASS");
+  for (unsigned int late = 0; late < 3; late++) {
+    reset_test();
+    midi_progress.receiving = true;
+    midi_progress.expected = 600;
+    cmd_terminal("acceptance duplex 0");
+    if (late == 1)
+      midi_progress.generated = 599;
+    step();
+    closure_result = APP_TERM_INPUT_PENDING;
+    console_terminal_service();
+    feed("binary");
+    closure_result = APP_TERM_DENIED_DONE;
+    console_terminal_service();
+    // Output completed while the host delayed binary input after grant.
+    // Grant-to-completion totals alone must not establish active overlap.
+    if (late == 2)
+      midi_progress.generated = 600;
+    closure_result = APP_TERM_MORE;
+    closure_phase = ACCEPTANCE_TERM_ACK;
+    for (unsigned int i = 0; i < 120; i++) {
+      now += 50000;
+      midi_progress.received += 5;
+      if (!late)
+        midi_progress.generated += 5;
+      console_terminal_service();
+    }
+    midi_progress.generated = 600;
+    midi_progress.generating = false;
+    midi_progress.generated_complete = true;
+    closure_result = APP_TERM_EXITED;
+    console_terminal_service();
+    assert(acceptance.failed == (bool)late);
+    console_terminal_service();
+    assert(strstr(output, late ? "Terminal acceptance: FAIL" :
+        "Terminal acceptance: PASS"));
+  }
+  puts("Duplex requires output progress during active interval: PASS");
+#endif
+}
+
 int main(void) {
   admission_tests();
   handover_tests();
@@ -627,5 +849,6 @@ int main(void) {
   diagnostic_tests();
   echo_regression();
   raw_coordinator_tests();
+  closure_coordinator_tests();
   return 0;
 }

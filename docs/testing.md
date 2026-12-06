@@ -103,6 +103,21 @@ substituted IPC, returning errors and fragmented/zero progress. Neither
 native substitute establishes actual EL0 execution; `terminal api` supplies
 the target acceptance path.
 
+The existing terminal/IPC harnesses also exercise combined binary workload
+logic, denial, lifecycle/reuse coordination and overlap gates with native
+substitutes. The production fault predicate is compiled against synthetic
+records, including rejection of a sentinel BRK. These are not actual
+protection faults or termination evidence. `python3
+tests/terminal_host_tool_test.py` checks host framing, extra/truncated bytes,
+MIDI hold/ACK and delimiter recovery without a serial device or pyserial.
+
+`tools/terminal_acceptance.py` is the external physical UART utility.
+Install pyserial independently on the development host; no library source
+is vendored or linked into OrgOS. It uses finite deadlines, exclusive new
+capture files, raw 115200 8N1 without flow control, exact binary comparison
+and automatic guarded/ordinary EL1 recovery. Close any other UART reader.
+See the integrated [Pi/host procedure](higher-half-testing.md).
+
 ## Raspberry Pi operation
 
 Copy the selected `kernel8.img` to the Pi boot partition and cold boot.

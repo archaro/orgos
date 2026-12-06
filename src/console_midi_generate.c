@@ -25,6 +25,13 @@ static struct {
   midi_status_t terminal;
 } generator;
 
+void console_midi_generate_progress(console_midi_progress_t *progress) {
+  progress->generating = generator.state == GENERATE_RUNNING;
+  progress->generated_complete = generator.state == GENERATE_COMPLETE;
+  progress->generated = generator.accepted;
+  progress->requested = generator.requested;
+}
+
 static void generate_finish(generate_state_t state, midi_status_t status) {
   generator.state = state;
   generator.terminal = status;

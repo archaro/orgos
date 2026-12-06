@@ -302,6 +302,17 @@ typedef struct {
 
 static midi_port_verify_t port_verify;
 
+console_midi_progress_t console_midi_progress(void) {
+  console_midi_progress_t progress = {
+    .receiving = port_verify.active && port_verify.automatic &&
+        port_verify.running && port_verify.terminal_status == MIDI_STATUS_OK,
+    .received = port_verify.observed, .mismatches = port_verify.mismatches,
+    .expected = port_verify.expected_count
+  };
+  console_midi_generate_progress(&progress);
+  return progress;
+}
+
 static void midi_verify_fail(midi_status_t status) {
   port_verify.running = false;
   port_verify.terminal_status = status;

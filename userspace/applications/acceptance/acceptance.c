@@ -293,6 +293,101 @@ __attribute__((noipa, noreturn)) static void console_api_exchange(void) {
   acceptance_finish(); // Same final NOP suspension, never normal EXIT.
 }
 
+// Private acceptance loops trap on every attempt; no runtime I/O helpers.
+static void terminal_send(const unsigned char *bytes, size_t length,
+    unsigned long phase) {
+  size_t sent = 0;
+  while (sent < length && !acceptance_control.failures) {
+    acceptance_control.phase = phase;
+    orgos_console_result_t r = orgos_console_write(bytes + sent,
+        length - sent);
+    if (r.status || r.count > length - sent) {
+      acceptance_control.failures++;
+      break;
+    }
+    sent += r.count;
+  }
+}
+
+static void terminal_receive(const unsigned char *expected, size_t length,
+    unsigned long phase) {
+  size_t received = 0;
+  while (received < length && !acceptance_control.failures) {
+    unsigned char bytes[12];
+    memset(bytes, 0xa5, sizeof(bytes));
+    acceptance_control.phase = phase;
+    orgos_console_result_t r = orgos_console_read(bytes + 1,
+        length - received);
+    if (r.status || r.count > length - received || bytes[0] != 0xa5) {
+      acceptance_control.failures++;
+      break;
+    }
+    for (size_t i = r.count + 1; i < sizeof(bytes); i++)
+      if (bytes[i] != 0xa5)
+        acceptance_control.failures++;
+    for (size_t i = 0; i < r.count; i++) {
+      if (bytes[i + 1] != expected[received])
+        acceptance_control.failures++;
+      size_t base = phase == ACCEPTANCE_TERM_ACK ? 16 : 0;
+      acceptance_control.buffer[base + received++] = bytes[i + 1];
+    }
+    acceptance_control.context_id = received;
+  }
+}
+
+__attribute__((noipa, noreturn)) static void terminal_acceptance(void) {
+  static const unsigned char payload[] = {ACCEPTANCE_TERMINAL_BYTES};
+  static const unsigned char frame[] = ACCEPTANCE_TERMINAL_PREFIX
+      "\x41\x00\x0d\x0a\x7f\x80\xff\x1b" ACCEPTANCE_TERMINAL_SUFFIX;
+  static const unsigned char marker[] = ACCEPTANCE_TERMINAL_READY;
+  terminal_send(marker, sizeof(marker) - 1, ACCEPTANCE_TERM_MARKER);
+  verify(0, !acceptance_control.failures);
+  terminal_receive(payload, sizeof(payload), ACCEPTANCE_TERM_INPUT);
+  verify(1, !acceptance_control.failures);
+  terminal_send(frame, sizeof(frame) - 1, ACCEPTANCE_TERM_OUTPUT);
+  verify(2, !acceptance_control.failures);
+  if (acceptance_control.mode == ACCEPTANCE_TERMINAL_MIDI) {
+    static const unsigned char ack[] = "done";
+    terminal_receive(ack, sizeof(ack) - 1, ACCEPTANCE_TERM_ACK);
+    verify(3, !acceptance_control.failures);
+  }
+  acceptance_control.phase = ACCEPTANCE_TERM_VERIFIED;
+  orgos_nop(); // Trusted self-verification checkpoint before backing retires.
+  if (acceptance_control.mode == ACCEPTANCE_TERMINAL_FAULT)
+    acceptance_fault(ACCEPTANCE_STORE_TEXT, (unsigned long)acceptance_entry);
+  acceptance_control.phase = ACCEPTANCE_TERM_EXIT_CALL;
+  orgos_exit(ACCEPTANCE_TERMINAL_STATUS);
+}
+
+__attribute__((noipa, noreturn)) static void terminal_denied(void) {
+  static const unsigned char forbidden[] = "PEER-MUST-NOT-APPEAR";
+  unsigned char bytes[12];
+  for (unsigned long n = 0; n < 6; n++) {
+    memset(bytes, 0x5a, sizeof(bytes));
+    acceptance_control.phase = ACCEPTANCE_TERM_DENIED_FIRST + n;
+    orgos_console_result_t r = {0, 0};
+    if (n == 0)
+      r = orgos_console_read(bytes + 1, 8);
+    else if (n == 1)
+      r = orgos_console_write(forbidden, sizeof(forbidden) - 1);
+    else if (n == 2)
+      r = orgos_console_read(bytes + 1, 0);
+    else if (n == 3)
+      r = orgos_console_write(forbidden, 0);
+    else if (n == 4)
+      r = orgos_console_read((void *)acceptance_entry, 1);
+    else
+      r.status = orgos_nop();
+    int ok = r.status == (n < 4 ? SYSCALL_EACCES :
+        n == 4 ? SYSCALL_EFAULT : SYSCALL_OK) && !r.count;
+    for (size_t i = 0; i < sizeof(bytes); i++)
+      ok &= bytes[i] == 0x5a;
+    verify(n, ok);
+  }
+  acceptance_control.phase = ACCEPTANCE_TERM_DENIED_DONE;
+  acceptance_finish(); // Never resume its BRK.
+}
+
 unsigned long acceptance_run(void) {
   const volatile unsigned long *constants = acceptance_constants;
   volatile unsigned long local = constants[0];
@@ -302,6 +397,11 @@ unsigned long acceptance_run(void) {
   acceptance_zero = acceptance_zero + result + acceptance_initialised;
   acceptance_initialised++;
   acceptance_control.result = acceptance_zero;
+  if (acceptance_control.mode >= ACCEPTANCE_TERMINAL_EXIT &&
+      acceptance_control.mode <= ACCEPTANCE_TERMINAL_MIDI)
+    terminal_acceptance();
+  if (acceptance_control.mode == ACCEPTANCE_TERMINAL_DENIED)
+    terminal_denied();
   if (acceptance_control.mode == ACCEPTANCE_CONSOLE_API) {
     acceptance_control.result = 0;
     console_api_exchange();

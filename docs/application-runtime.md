@@ -232,3 +232,13 @@ the sentinel BRK. Limits are 30 seconds/30,000 cooperative entries and do
 not preempt nontrapping code. Runtime_test links the console API but reports
 both acceptance-specific exchanges UNAVAILABLE. See the
 [Pi procedure](higher-half-testing.md#public-console-api-acceptance).
+
+Integrated `terminal acceptance` modes additionally use the public API for
+framed binary traffic, actual owner EXIT -73, an established text-store
+fault, live peer denial and reset/reuse. Self-verification is observed at a
+NOP checkpoint before EXIT/fault; the terminal-owner death itself is then
+verified from retained kernel evidence, without broadening controlled
+copies. These modes share the existing coordinator. See
+[integrated acceptance](terminal.md#integrated-service-acceptance). Their
+physical binary/lifecycle/MIDI evidence still requires the developer-run
+procedure; native substitutions do not execute real EL0 faults or EXIT.

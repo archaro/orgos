@@ -166,4 +166,74 @@ does not grant ownership or add acceptance modes to that application.
 Native tests use production ownership/editor code with simulated UART and
 lifecycle observations; they do not establish actual EL0 EXIT/fault
 recovery or physical handover timing. That combined service evidence
-remains for terminal-service acceptance.
+requires the integrated procedure below.
+
+## Integrated service acceptance
+
+`terminal acceptance exit|fault|reset|midi|duplex [0|1]` extends the same
+foreground coordinator. Both slots must be EMPTY. Every created instance
+is recorded; unrelated retained evidence is preserved. Runtime_test reports
+UNAVAILABLE. Existing test/ipc/api commands retain their behavior. Limits
+are 60 seconds/60,000 cooperative steps and ten seconds for grant. Every
+iteration performs at most one entry or pending service after USB/MIDI.
+Nontrapping application code is not preempted.
+
+Binary cases use the public API: after the readiness marker the owner
+accumulates `41 00 0d 0a 7f 80 ff 1b`, checks counts/data/ordinary buffer
+guards and sends `<BIN>` + those bytes + `</BIN>\r\n`. Test-only loops trap
+on every attempt; they are not blocking kernel I/O or runtime helpers.
+
+The owner's first real READ stays unclaimed while the peer executes.
+Before the peer's first READ, a bounded advisory UART observation must see
+queued owner input. It never consumes that input; empty observations return
+to normal foreground service and the same cooperative deadline.
+Actual peer calls exercise nonempty READ/WRITE, zero READ and empty WRITE
+(EACCES/count zero), invalid READ storage (EFAULT before resource admission)
+and NOP (success). Resumed C verifies guards/results. Trusted checks inspect
+genuine claims, unchanged reply storage, the owner association and whole
+owner backing/frame/lifecycle. The owner subsequently consumes the original
+input; external framing detects leaked peer output.
+
+A public NOP checkpoint records self-verification before backing becomes
+ineligible for controlled copies. `exit` executes public EXIT with status
+-73. Retained EXITED/reason/status, released claim, rejected resume and idle
+mappings are checked before direct restart establishes a fresh READY
+identity. `fault` executes the established text-store instruction: exact
+store PC, entry FAR, ESR 0x9200004f, EL0 vector/mode/stack and ownership
+observations are required. A sentinel BRK cannot pass. FAULTED admission
+must reject until reset. No EXITED/FAULTED controlled copies are introduced.
+
+Normal completion calls terminal_step without explicit revocation. Its
+transition delta must prove automatic reclamation; an empty boundary can
+complete it in that same step. Failure cleanup uses explicit revocation and
+reports FAIL, never lifecycle evidence.
+
+`reset` grants the original READY instance, then uses actual reset/admission.
+Reconciliation is deliberately deferred only through the replacement's
+first genuine claim within one bounded foreground invocation. The old
+association must still exist, EL1 input stays disabled, and production IPC
+must deny the replacement. Normal reconciliation resumes immediately.
+Later entries let C verify the returned denial. No identity, ownership
+record or saved context is fabricated.
+
+`midi` polls for `done` after the binary response. `duplex` also starts the
+existing port-2 generator for 600 messages at 100/s before handover. Both
+need an armed automatic 600-message verifier with zero initial observations.
+Read-only snapshots require 600 correct messages, progress spanning at
+least five seconds and 100 actual ACK-phase application steps. Duplex also
+requires COMPLETE/600 accepted, at least 500 after ACK polling begins.
+Final totals alone are insufficient. USB completion and external MIDI
+capture remain separate evidence.
+
+Results follow reclamation with retained EXIT/fault observations, automatic
+transition counts and overlap samples. Failure stage numbers are 0 grant,
+1 owner, 2 peer, 3 replacement, 4 recovery. Phases are 40 marker, 41 input,
+42 binary output, 43 checkpoint, 44 EXIT, 45 ACK, 50..55 peer calls/NOP,
+56 peer completion. Only recorded instances are reset. Ordinary delimiter
+recovery and separate UART overrun/ring-discard/guard counts remain intact.
+
+The [integrated Pi/host procedure](higher-half-testing.md)
+establishes new physical evidence. Static/native checks and prior focused
+ownership/raw/API hardware confirmation do not substitute for binary,
+lifecycle, live-peer and sustained MIDI runs. Closure is conditional on
+successful developer execution of that procedure.

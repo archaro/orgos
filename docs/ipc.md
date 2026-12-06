@@ -181,6 +181,14 @@ operations; an interactive EL0 console remains unimplemented.
 
 ## Publication and failures
 
+Integrated [terminal acceptance](terminal.md#integrated-service-acceptance)
+exercises live nonowner rejection with genuine application requests and
+claims, including invalid-buffer EFAULT before EACCES. The owner consumes
+the original binary input afterward; external capture checks absence of
+peer output. Reset/reuse checks a real replacement claim while the stale
+association remains recorded. No transport or admission rules are changed
+to create these tests.
+
 Success writes exactly the actual reply length, preserving surrounding
 bytes and unused capacity. A zero-length success changes no caller bytes.
 Recoverable errors return length zero and publish no staging bytes. The

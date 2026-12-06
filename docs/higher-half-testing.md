@@ -310,6 +310,109 @@ binary capture, actual owner EXIT/fault recovery and sustained MIDI
 coexistence remain separate service acceptance work. These tests finish
 through the final NOP convention, not normal application EXIT.
 
+## Integrated terminal service acceptance
+
+Use only normal acceptance firmware. Cold boot; inspect `terminal status`,
+`el0ctx status`, `kmap`, `irq`, `usb devices` and `usb resources`. Require
+KERNEL/no guard, both slots EMPTY and valid idle mappings. Record UART
+overruns/discards and USB/MIDI counters before measurement. Preserve any
+unrelated retained context evidence rather than resetting it to make a test
+start. The command refuses occupied slots.
+
+Close PuTTY (or any other UART reader). On the development computer install
+the optional host-only dependency: `python -m pip install pyserial`.
+Choose the actual serial device, such as COM3 or /dev/ttyUSB0. The utility
+uses 115200 8N1, no flow control, newline conversion or local echo. Run each
+command separately, with a fresh capture filename:
+
+```sh
+python tools/terminal_acceptance.py -p COM3 --case exit -o exit.bin
+python tools/terminal_acceptance.py -p COM3 --case fault -i 1 -o fault.bin
+python tools/terminal_acceptance.py -p COM3 --case reset -o reset.bin
+```
+
+The tool sends the firmware command itself. Binary cases wait for the
+application's READY marker, send exactly `41 00 0d 0a 7f 80 ff 1b`, and
+compare the entire `<BIN>` + payload + `</BIN>\r\n` response, without skipping
+unexpected bytes. The first owner READ waits unclaimed; the peer's denied
+READ runs only after input is observed queued, without consuming it.
+The tool appends non-delimited harmless `uptime` residual text after the
+binary input, or after the final MIDI acknowledgement. It is outside the
+eight-byte application input. Reset sends that text after its command,
+during the grant transition. Its discard must not become an EL1 command.
+
+Require Pi PASS, live-peer PASS for binary cases, automatic reclamation,
+EXIT -73 with direct-restart PASS, or exact owned text-store fault evidence
+(ESR 0x9200004f). Reset must show stale replacement PASS and automatic
+reclamation. No ordinary consumer runs during its narrowly deferred
+reset/admission/first-claim interval. Synthetic lifecycle records are not
+used by these target diagnostics.
+
+The tool also sends `uptime` text into the recovery guard, requires no echo
+or dispatch and exactly one CRLF-aware prompt, then executes ordinary uptime
+successfully. Raw capture files preserve binary and diagnostic evidence.
+Existing files are refused. Missing/extra/mismatched bytes, deadlines and
+Pi FAIL return failure. On failure, preserve the capture, wait for bounded
+diagnostic cleanup, stop continuous input and use Enter to recover in the
+terminal. Do not open a second UART reader while the tool owns the port.
+
+For sustained MIDI coexistence, configure and arm the existing verifier
+as described in the
+[combined MIDI procedure](midi-testing.md#terminal-coexistence).
+With it armed and quiet, run input-only or simultaneous output:
+
+```sh
+python tools/terminal_acceptance.py -p COM3 --case midi -o midi.bin
+python tools/terminal_acceptance.py -p COM3 --case duplex -o duplex.bin
+```
+
+These are separate runs: save results, then rearm/reset the verifier before
+another. Duplex starts the existing OUT-port-2 generator for 600 messages
+at 100/s just before handover; no generator may already be running. Start
+external MIDI capture before invoking duplex. After the utility reports
+binary verification, start the six-second paced input producer promptly in
+another host terminal. The application keeps making actual READ calls until
+the tool sends `done` after its hold interval. Increase the hold interval
+for normal host interaction if needed, staying below the 60-second firmware
+deadline. No timer or blocking-I/O syscall is added.
+
+Require overlap samples/progress span and ACK polls, not merely a final
+MIDI total. Duplex requires 500 output acceptances after ACK polling begins;
+output completed while waiting for binary input cannot pass. Then freeze the
+verifier and inspect queues/losses and USB completions; compare externally
+captured output separately. Input-only
+PASS does not prove physical output. If simultaneous hardware is unavailable,
+record that limitation and perform input coexistence plus the existing
+separate physical output check, without claiming bidirectional closure.
+
+Reopen the normal terminal after each tool closes. Preserve existing focused
+commands (`terminal test`, `terminal api` for both slots, `terminal ipc`) and
+run the applicable architectural regression individually:
+
+```text
+ipc test
+ipc integration
+syscall test
+usermem test
+el0ctx application execution
+el0ctx application termination
+el0ctx application runtime
+terminal status
+el0ctx status
+kmap
+irq
+usb devices
+usb resources
+```
+
+Require all available aggregates PASS, KERNEL/no guard, test-owned contexts
+EMPTY and valid idle TTBR0. Compare UART overruns separately from intentional
+ring discards and guard bytes; manually timed counts need not be exact.
+Record actual MIDI/USB generations/resources and final drained states.
+No runtime_test firmware installation or physical-capacity fixture is
+required. Close service acceptance only after these new physical checks
+have actually passed; native tests cannot establish external communication.
+
 ## Mapping audit timing
 
 ```text
