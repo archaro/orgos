@@ -25,6 +25,23 @@ static char output[32768];
 static size_t output_length;
 static unsigned int commands_run;
 static bool grant_in_handler;
+static unsigned int receive_inject_at;
+
+// Coordinator tests substitute one bounded application step, not real EL0.
+static bool raw_available;
+static unsigned int raw_entries;
+static application_console_step_t raw_result;
+bool application_console_prepare(unsigned int id) {
+  (void)id;
+  return raw_available;
+}
+application_console_step_t application_console_step(unsigned int id,
+    uint64_t instance) {
+  assert(owner.state == TERMINAL_APPLICATION && id == owner.context_id &&
+      instance == owner.instance);
+  raw_entries++;
+  return raw_result;
+}
 
 bool el0_context_get_info(unsigned int id, el0_context_info_t *info) {
   *info = (el0_context_info_t){0};
@@ -82,6 +99,10 @@ bool uart_rx_discard_pending(void) {
 
 bool uart_try_getc(uint8_t *value) {
   reads++;
+  if (receive_inject_at && reads == receive_inject_at) {
+    input[input_head++] = 0xe7;
+    receive_inject_at = 0;
+  }
   if (input_head == input_tail)
     return false;
   *value = input[input_tail++];
@@ -136,6 +157,10 @@ static void reset_test(void) {
   next_instance = now = 0;
   claim_id = resets = starts = 0;
   input_head = input_tail = reads = discards = discarded = 0;
+  receive_inject_at = 0;
+  raw_available = false;
+  raw_entries = 0;
+  raw_result = APP_CONSOLE_MORE;
   output_length = commands_run = 0;
   output[0] = 0;
   hardware_empty = true;
@@ -524,6 +549,52 @@ static void echo_regression(void) {
   puts("Existing production echo handler: PASS");
 }
 
+static void raw_coordinator_tests(void) {
+#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
+  reset_test();
+  raw_available = true;
+  feed("terminal ipc 0\r");
+  poll_all();
+  assert(owner.state == TERMINAL_GRANT_PENDING && !raw_entries);
+  hardware_empty = false;
+  step();
+  console_terminal_service();
+  assert(!raw_entries);
+  hardware_empty = true;
+  step();
+  size_t printed = output_length;
+  console_terminal_service();
+  assert(raw_entries == 1 && output_length == printed);
+  console_terminal_service();
+  assert(raw_entries == 2 && output_length == printed);
+  raw_result = APP_CONSOLE_DONE;
+  console_terminal_service();
+  assert(raw_entries == 3 && owner.state == TERMINAL_RECLAIM_PENDING);
+  assert(output_length == printed && !resets);
+  step();
+  console_terminal_service();
+  assert(resets == 1 && strstr(output, "Console IPC acceptance: PASS"));
+  assert(!console_poll() && console_recovery_active());
+  for (unsigned int limit = 0; limit < 2; limit++) {
+    reset_test();
+    raw_available = true;
+    cmd_terminal("ipc 1");
+    step();
+    console_terminal_service();
+    if (limit)
+      diagnostic.steps = 30000;
+    else
+      now = 30000000;
+    console_terminal_service();
+    assert(raw_entries == 1 && owner.state == TERMINAL_RECLAIM_PENDING);
+    step();
+    console_terminal_service();
+    assert(strstr(output, "Console IPC acceptance: FAIL") && resets == 1);
+  }
+  puts("Raw coordinator grant gate/entry budget/limits/recovery: PASS");
+#endif
+}
+
 int main(void) {
   admission_tests();
   handover_tests();
@@ -531,5 +602,6 @@ int main(void) {
   editor_tests();
   diagnostic_tests();
   echo_regression();
+  raw_coordinator_tests();
   return 0;
 }

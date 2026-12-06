@@ -156,7 +156,8 @@ user-checked: $(USER_PRODUCTS)
 userspace-check:
 	$(USER_CHECK) check $(USER_CHECK_ARGS)
 
-USER_HEADERS := $(USER_DIR)/include/syscall_abi.h $(USER_DIR)/include/ipc_abi.h
+USER_HEADERS := $(addprefix $(USER_DIR)/include/,syscall_abi.h ipc_abi.h \
+  console_abi.h)
 
 $(USER_DIR)/%.o: userspace/%.c $(USER_HEADERS) | $(USER_DIR)
 	rm -f $(USER_INVALID)
@@ -178,7 +179,7 @@ $(USER_DIR)/common/memory.o: common/memory.c | $(USER_DIR)
 	mkdir -p $(@D)
 	$(USER_MEMORY_COMMAND) -c $< -o $@
 
-# Only syscall_abi.h and ipc_abi.h cross the staged header boundary.
+# Only the explicit syscall, IPC and console ABI constants cross here.
 # Do not add -Isrc to application compilation.
 $(USER_HEADERS): $(USER_DIR)/include/%.h: src/%.h | $(USER_DIR)
 	rm -f $(USER_INVALID)
@@ -210,7 +211,8 @@ $(OBJ_DIR)/application_image.o: src/application_image.c \
 	$(KERNEL_IMAGE_C_COMMAND) -c $< -o $@
 
 APPLICATION_DIAG_OBJS := $(addprefix $(OBJ_DIR)/,application_admission_diag.o \
-  application_acceptance_diag.o application_startup_diag.o application_diag_support.o)
+  application_acceptance_diag.o application_startup_diag.o \
+  application_diag_support.o application_console_diag.o console_terminal.o)
 $(APPLICATION_DIAG_OBJS): $(OBJ_DIR)/%.o: src/%.c \
     $(USER_ACCEPTANCE_HEADER) $(USER_CONFIG) | user-checked $(OBJ_DIR)
 	$(KERNEL_DIAG_COMMAND) -c $< -o $@

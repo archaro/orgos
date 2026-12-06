@@ -83,6 +83,16 @@ arguments and prompt suppression. It also exercises the context owner's
 structural quiescence predicate. Synthetic state changes do not establish
 actual EL0 EXIT/fault behavior or physical interrupt timing.
 
+`python3 tests/console_ipc_test.py` reuses these small ownership fixtures
+with the production console handler, endpoint table, transport and copy
+implementation. It verifies exact attempt counts, every accepted prefix
+through 256 bytes, raw data, full-width selectors, rejection precedence,
+publication/peer guards and suffix retry. It also runs the actual raw C
+workload with a native syscall substitute and fragmented/zero progress.
+Context/UART observations are simulated; real trap/claim and application
+resumption checks require `terminal ipc` on the Pi. `ipc test` additionally
+checks denial precedence using genuine NOP claims and synthetic arguments.
+
 ## Raspberry Pi operation
 
 Copy the selected `kernel8.img` to the Pi boot partition and cold boot.

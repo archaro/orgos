@@ -37,7 +37,7 @@ including the inherited DAIF masks. No FP/SIMD context is supported.
 NOP/GET_CONTEXT_ID reject any nonzero argument with EINVAL. IPC_CALL adds
 EFAULT (-3), EMSGSIZE (-4), ENOENT (-5), EACCES (-6) and ENOBUFS (-7),
 using the same status namespace. See [IPC](ipc.md) for validation order,
-empty-buffer conventions and the static echo endpoint. Unknown 64-bit
+empty-buffer conventions and the static echo/console endpoints. Unknown 64-bit
 operations return ENOSYS, regardless of arguments. Operation decoding
 never truncates to 32 bits. All errors return result zero, preserve the
 non-result registers and allow subsequent valid calls. Identity comes

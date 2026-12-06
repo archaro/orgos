@@ -16,9 +16,9 @@ USB, MIDI and console services run as privileged C in a serial foreground
 loop. The public MIDI API provides nonblocking logical ports and explicit
 ownership. It does not expose a protected service to EL0. Two cooperative
 EL0 contexts can make foreground system calls and bounded, copied IPC
-requests to a static kernel-owned echo endpoint. Drivers and endpoints
-execute at EL1; there are no protected service processes or general
-EL0-to-EL0 IPC. There is no scheduler, preemption, general executable
+requests to static kernel-owned echo and raw console endpoints. Drivers
+and endpoints execute at EL1; there are no protected service processes or
+general EL0-to-EL0 IPC. There is no scheduler, preemption, general executable
 loader, EL0 console, dynamic endpoint registration, capability system,
 driver isolation or multicore execution. Touchscreen graphics, USB touch
 input and SD configuration loading remain planned.

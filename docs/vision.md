@@ -273,8 +273,8 @@ OrgOS provides the following working infrastructure:
   isolated private application data/BSS and stack backing.
 - Workload-specific controlled copies and an EL0 system-call ABI with NOP and
   trusted caller identification, plus IPC_CALL, dispatched in foreground EL1.
-- Bounded copied IPC to static kernel-owned EL1 endpoints, with a
-  diagnostic echo operation and explicit sender admission.
+- Bounded copied IPC to static kernel-owned EL1 endpoints, with diagnostic
+  echo and raw console operations, sender admission and terminal ownership.
 - Firmware Device Tree processing and private relocation.
 - Memory discovery, persistent TTBR1 kernel mappings and page allocation.
 - DMA allocation and cache synchronization.
@@ -325,9 +325,10 @@ without a general executable loader or application manager. Normal
 APPLICATION termination is available through the general EXIT syscall. It
 does not imply protected system services.
 
-A console endpoint needs explicit operations, admission and side-effect
-contracts. Interactive input must allow bounded foreground USB/MIDI
-servicing; a synchronous EL1 handler cannot wait indefinitely for input.
+The [raw console endpoint](ipc.md#raw-console-endpoint) supplies bounded
+READ/WRITE operations with instance-bound authority and explicit side
+effects. Interactive input allows foreground USB/MIDI service opportunities;
+its synchronous EL1 handlers never wait for input or FIFO space.
 The [current interface constraints](el0-contexts.md#reusing-the-interfaces)
 provide the architectural starting point. Scheduling, dynamic loading and
 protected service processes are separate architectural decisions.

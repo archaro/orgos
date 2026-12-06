@@ -82,7 +82,7 @@ arguments into x0..x5, executes `svc #0`, and returns the status/result
 structure in x0/x1. It touches no callee-saved register or stack. The
 external C call expresses ordinary caller-saved and memory effects;
 volatile accesses retain the required observations. Application compilation
-stages only the explicit syscall and IPC ABI header allowlist, with no
+stages only the explicit syscall, IPC and console ABI header allowlist, with no
 kernel include path or kernel exports.
 
 The kernel checks the actual pending operation, arguments, linked

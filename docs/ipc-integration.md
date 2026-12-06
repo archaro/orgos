@@ -38,8 +38,9 @@ after nonempty requests, overlapping buffers and a final success after
 errors. Actual resumed EL0 execution checks ENOSYS, EINVAL, EFAULT,
 EMSGSIZE, ENOENT and ENOBUFS, including full-width identifiers/sizes,
 boundary-crossing capacities, physical aliases and a privileged address.
-EACCES is covered by the private admission fixture in `ipc test`;
-there is no denied endpoint in the production namespace.
+These clients exercise echo only. EACCES remains covered by the private
+admission fixture and console nonowner cases in `ipc test`; console owner
+traffic is exercised separately by `terminal ipc`.
 
 | Cases | Purpose |
 | --- | --- |

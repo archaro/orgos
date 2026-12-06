@@ -20,6 +20,8 @@ with tempfile.TemporaryDirectory(prefix="orgos-terminal-") as directory:
   (work / "quiescence.c").write_text(source[start:end] + "\n")
   binary = work / "terminal_test"
   subprocess.run([os.environ.get("CC", "cc"), "-std=gnu17", "-O2",
+                  "-DAPPLICATION_ACCEPTANCE_DIAGNOSTICS=1",
+                  "-DAPPLICATION_STARTUP_DIAGNOSTICS=0",
                   "-Wall", "-Wextra", "-Werror", "-iquote", str(root / "src"),
                   "-iquote", str(work), str(root / "tests/terminal_host.c"),
                   str(root / "src/format.c"), "-o", str(binary)], check=True)

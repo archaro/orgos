@@ -132,7 +132,7 @@ An overlong line must report discard without executing its truncated text.
 Run `irq arm`, then `uptime`, then `irq`, separately after each prompt.
 Require an observed EL1h UART IRQ with completed EOI and valid high kernel
 evidence. Record the UART RX overrun and discard counters. Ordinary input
-must not increment intentional discards; no command invokes raw discard.
+must not increment intentional discards before terminal handover tests.
 Compare overruns before/after a short normal-input run rather than assuming
 a zero lifetime counter.
 
@@ -196,6 +196,61 @@ Manual timing limits what this check proves; native tests cover exact
 boundary interleavings. This diagnostic does not execute application
 instructions or prove physical EXIT/fault recovery, terminal IPC or binary
 external transmission.
+
+## Raw console IPC acceptance
+
+Cold boot normal acceptance firmware and run:
+
+```text
+terminal status
+el0ctx status
+terminal ipc 0
+```
+
+Require KERNEL ownership and an EMPTY selected slot initially. Instructions
+and GRANT_PENDING appear before handover. Wait for the application-origin
+marker `EL0 console IPC: READY`, then send exactly `uart` WITHOUT Enter.
+Input is raw and not echoed; ordinary EL1 command consumption is disabled.
+The marker is application output, not a trusted diagnostic imitation.
+
+Expect `Console IPC acceptance: PASS`, a test-owned EMPTY cleanup and the
+EL1 recovery notice. PASS includes resumed application status/count/guard
+and actual input checks, plus the first-NOP synthetic-argument transport
+checks. The diagnostic accumulates fragmented input and handles partial
+or zero output progress. It stays quiet during the actual exchange.
+
+After `Press Enter to resume diagnostics.`, press Enter once. Require one
+fresh prompt (including when the terminal sends CRLF), then run separately:
+
+```text
+ipc test
+ipc integration
+terminal status
+el0ctx status
+kmap
+irq
+usb devices
+usb resources
+```
+
+Require both IPC aggregates PASS, KERNEL/no guard, EMPTY test-owned slots,
+idle TTBR0 and healthy USB resources. Compare UART overruns with the boot
+baseline; ring and recovery-guard discards are separate observations.
+With the supported MIDI source, compare `midi rx status G` before/after a
+few incoming messages while typing or during the exchange. Substitute the
+actual device generation for G. Idle drops are normal without an open
+logical port. No paced MIDI test is required for this smoke check.
+
+If input is mistyped or the cooperative workload reaches 30 seconds or
+30,000 entries, expect FAIL and the same reclamation/guard path. A pending
+grant cancels after ten seconds; continuous input can delay reclamation,
+so stop sending bytes until recovery completes. These limits cannot
+interrupt an application that never traps.
+
+Exact FIFO-full timing and binary edge cases are simulated. Visually
+observing this marker and passing input checks is focused physical UART
+evidence, not comprehensive external binary capture or physical EXIT/fault
+recovery. Those remain separate terminal-service acceptance checks.
 
 ## Mapping audit timing
 

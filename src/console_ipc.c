@@ -4,6 +4,7 @@
 #include "el0_diag_support.h"
 #include "ipc_internal.h"
 #include "ipc_abi.h"
+#include "console_abi.h"
 #include "ipc_client_diag.h"
 #include "kernel_address.h"
 #include "string.h"
@@ -260,7 +261,8 @@ static void echo_cases(unsigned int id) {
 static void arguments(unsigned int id) {
   uint64_t args[6] = {IPC_ENDPOINT_ECHO, IPC_ECHO, EL0_STACK_VA + 17, 8,
     EL0_STACK_VA + 1025, 8};
-  const uint64_t bad_ids[] = {0, 2, UINT64_MAX,
+  // Private fixture table still contains only echo; use unassigned IDs.
+  const uint64_t bad_ids[] = {0, 3, UINT64_MAX,
     (1ULL << 32) | IPC_ENDPOINT_ECHO};
   for (size_t i = 0; i < sizeof(bad_ids) / sizeof(bad_ids[0]); i++) {
     args[0] = bad_ids[i];
@@ -589,6 +591,52 @@ static void application_buffers(unsigned int id) {
       stack, 1, SYSCALL_EFAULT, 0, false, true);
 }
 
+// Real application NOP claim; synthetic EL1 console arguments. There is no
+// terminal grant here: validate buffers before denying resource authority.
+static void console_denied(unsigned int id) {
+  uint64_t args[6] = {IPC_ENDPOINT_CONSOLE, IPC_CONSOLE_READ, 0, 0,
+    application_image.writable.start + 128, 8};
+  if (!prepare_application(id, args, false))
+    return;
+  el0_syscall_request_t call;
+  if (!el0_context_syscall_begin(id, &call)) {
+    check(false, "console denial genuine NOP claim", id);
+    return;
+  }
+  check(call.operation == SYSCALL_NOP, "console synthetic arguments", id);
+  el0_context_info_t peer;
+  exception_frame_t peer_saved;
+  el0_context_get_info(1U - id, &peer);
+  el0_context_get_frame(1U - id, &peer_saved);
+  for (unsigned int n = 0; n < 4; n++) {
+    args[1] = n ? UINT64_MAX : IPC_CONSOLE_READ;
+    args[4] = n == 2 ? application_image.constants.start :
+        application_image.writable.start + 128;
+    args[2] = n == 3 ? application_image.text.start : 0;
+    args[3] = n == 3 ? 1 : 0;
+    ipc_outcome_t outcome;
+    bool ok = ipc_transfer(id, args, ipc_endpoints, ipc_endpoint_count,
+        &outcome);
+    check(ok && outcome.invariant == IPC_INVARIANT_NONE &&
+        outcome.result.status == (n < 2 ? SYSCALL_EACCES : SYSCALL_EFAULT) &&
+        !outcome.result.length && outcome.invocations == (n < 2 ? 1U : 0U),
+        "console buffers before authority before operation", id);
+    pages();
+    for (unsigned int p = 0; p < EL0_CONTEXT_COUNT; p++)
+      check(user_memory_copy_from(p, observed, application_image.writable.start,
+          sizeof(observed)) && !memcmp(observed, application_model[p],
+          sizeof(observed)), "console denied data/peer unchanged", p);
+  }
+  check(el0_context_syscall_complete(id, SYSCALL_OK, 0),
+      "release console test claim", id);
+  el0_context_info_t after;
+  exception_frame_t frame;
+  check(el0_context_get_info(1U - id, &after) &&
+      el0_diag_same_context(&peer, &after) &&
+      el0_context_get_frame(1U - id, &frame) &&
+      !memcmp(&frame, &peer_saved, sizeof(frame)), "console peer retained", id);
+}
+
 #endif
 
 void cmd_ipc(const char *args) {
@@ -620,8 +668,10 @@ void cmd_ipc(const char *args) {
   }
   ownership();
 #if APPLICATION_ACCEPTANCE_DIAGNOSTICS
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     application_buffers(id);
+    console_denied(id);
+  }
 #else
   console_puts("Application-buffer IPC: UNAVAILABLE (acceptance contract).\n");
 #endif

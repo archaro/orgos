@@ -118,8 +118,65 @@ identities 0 and 1 explicitly. Operation 0, `IPC_ECHO`, returns the entire
 request unchanged and its length, including empty requests. Unknown
 64-bit operations return ENOSYS. Insufficient capacity returns ENOBUFS
 before reply storage is modified. Echo has no persistent service effects.
-There are no console, MIDI, USB or other application endpoints. General
-endpoint handles and authority mechanisms are not implemented.
+The separate console endpoint is described below. There are no MIDI/USB
+endpoints or general endpoint handles.
+
+## Raw console endpoint
+
+`console_abi.h` is an assembler-compatible staged constants header:
+endpoint 2 is `IPC_ENDPOINT_CONSOLE`; READ is `IPC_CONSOLE_READ` (0), WRITE
+is `IPC_CONSOLE_WRITE` (1), and WRITE's reply size is 4. The existing static
+mask admits IDs 0 and 1. The handler first requires
+`terminal_syscall_authorized(sender)`: only the live granted APPLICATION
+instance, suspended in SYSCALL with its owned claim, can operate it.
+Selectors remain full-width. Echo operation 1 remains unsupported.
+
+Generic transport validation/staging above is unchanged. Only afterward
+does the console handler check resource authority, decode the operation
+and validate its shape. Thus an invalid buffer returns EFAULT even for a
+nonowner; valid buffers from a nonowner return EACCES before unknown or
+malformed operation decoding. Authorization denial is observational: no
+reconciliation, input discard or ownership mutation occurs.
+
+| Operation | Request | Reply capacity | Successful reply |
+| --- | --- | --- | --- |
+| READ | Exactly empty | 0..256 | Available raw bytes, length 0..capacity |
+| WRITE | 0..256 raw bytes | 4..256 | Exactly 4 little-endian count bytes |
+
+READ rejects nonempty requests with EINVAL. Capacity zero consumes nothing;
+otherwise it attempts at most capacity single-byte `uart_try_getc()` calls,
+stopping on the first empty observation. Empty input succeeds with length
+zero. Bytes are returned in receive order, preserving the unread suffix.
+Concurrent arrivals may be included within this bounded sequence; there
+is no atomic queue snapshot or interrupt-masked receive loop.
+
+WRITE rejects capacity below four with ENOBUFS, even for an empty request,
+before attempting output. It attempts at most request length single-byte
+`uart_try_putc()` calls in order, stopping at the first full FIFO. It never
+retries or skips the blocked byte. Empty requests make no UART access.
+
+The accepted count n is in 0..request length, explicitly encoded as
+`n & 255`, `(n >> 8) & 255`, `(n >> 16) & 255`, `(n >> 24) & 255`.
+For example seven is `07 00 00 00`; 256 is `00 01 00 00`. Full, partial
+and zero progress all succeed with IPC result length 4. Retry only the
+unaccepted suffix beginning at n. Acceptance means submission to UART DR
+after observing FIFO space, not physical transmission, external reception
+or terminal rendering. There is no software TX queue.
+
+Unknown operations return ENOSYS. Every ordinary rejection precedes UART
+effects, publishes no reply bytes and leaves authority/peer state alone.
+Success publishes only the actual reply, preserving unused capacity.
+Consumed READ bytes and accepted WRITE prefixes are irreversible, including
+across application termination/fault/reset or terminal revocation. An
+unexpected post-validation publication failure retains the fatal transport
+invariant policy: no rollback or handler retry is promised.
+
+All eight bits are raw data, including NUL, CR, LF, DEL, escape and high-bit
+bytes. There is no echo, CRLF conversion, terminator, filtering, editing,
+buffering by line or command interpretation. The EL1 diagnostic editor
+retains its separate presentation. [Terminal ownership](terminal.md)
+defines grants and safe recovery; reusable console wrappers and an
+interactive EL0 console remain unimplemented.
 
 ## Publication and failures
 
@@ -215,7 +272,7 @@ EL1 transport checks and private malformed-handler/admission fixtures.
 
 ## Foreground service constraints
 
-The production table contains only the echo endpoint. Endpoint descriptors
+The production table contains echo and console endpoints. Descriptors
 are trusted static kernel definitions, not dynamically registered user
 capabilities. An additional endpoint needs explicit operation, caller
 admission, message and side-effect contracts; a numeric selector alone
@@ -225,7 +282,8 @@ Handlers run synchronously at EL1 in the serial foreground path. They must
 finish bounded work: waiting indefinitely for interactive input would stop
 USB/MIDI and console servicing. There is no asynchronous IPC, blocking
 service process or automatic client resumption. This transport supplies no
-console protocol or EL0 binding for the production MIDI API.
+EL0 binding for the production MIDI API. Console calls use the bounded raw
+protocol above; they never block for input or output space.
 
 The separate `el0ctx application execution` diagnostic exercises actual
 independent C IPC_CALLs, including direct constant requests, global/stack

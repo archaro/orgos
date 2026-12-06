@@ -2,8 +2,9 @@
 # Trusted terminal ownership
 
 `src/terminal.h` is a kernel-private, core-0 foreground interface. It
-coordinates access to the existing UART receive ring; there is no console
-IPC endpoint, userspace console wrapper or interactive application yet.
+coordinates access to the existing UART receive ring and authorizes the
+[console IPC endpoint](ipc.md#raw-console-endpoint). Reusable userspace
+console wrappers and an interactive application are not implemented yet.
 The UART driver remains a mechanism without application authority policy.
 
 ## States and authority
@@ -41,8 +42,8 @@ ownership, trusted caller ID, current nonzero instance, APPLICATION
 workload, absence of kernel execution failures, SYSCALL state and a valid
 owned service claim. It is observational: denial neither cleans up nor
 discards input. A stale recorded association never authorizes a replacement
-instance, even if reconciliation has not run. This predicate is ready for
-a future endpoint, but does not itself add IPC operations or admission.
+instance, even if reconciliation has not run. The console handler uses
+this predicate; static endpoint sender admission remains separate.
 
 ## Foreground reconciliation and receive boundaries
 
@@ -128,6 +129,30 @@ seconds; input must become quiet before reclamation can finish.
 The diagnostic prints state changes, but offers no unrestricted grant
 command. Reboot is not required after successful completion. See the
 [Pi procedure](higher-half-testing.md#terminal-ownership-and-recovery).
+`terminal ipc [0|1]` uses the acceptance application's private raw-call
+mode. It requires the same EMPTY selected slot and completed grant, then
+executes at most one application entry/service per foreground iteration.
+Instructions precede handover; the application itself sends
+`EL0 console IPC: READY` with CRLF. Send exactly `uart` without Enter.
+READ accumulates bytes across calls; WRITE retries only its unaccepted
+suffix. The resumed C application checks status, lengths, guards, decoded
+counts and actual input. A final NOP suspends completion; the coordinator
+never resumes its following BRK. It revokes/reclaims and reports PASS/FAIL
+after handover, before the usual recovery guard. No application EXIT is
+claimed by this test. Runtime_test firmware reports UNAVAILABLE.
+
+The first real application NOP also establishes a genuine service claim
+for a small production-table transport check using synthetic EL1 arguments.
+Those cases cover zero-effect valid terminal calls, malformed shapes,
+complete extents, full-width sizes/selectors, exact publication and echo.
+They do not stand in for the subsequent actual application IPC exchanges.
+Peer pages/frame/lifecycle are checked around every raw application step.
+The test has 30,000-entry and 30-second foreground limits, plus the existing
+ten-second grant limit. Limits cannot preempt code that fails to trap.
+The coordinator stays quiet during measured byte-stream operations and
+does not consume application input itself. Exact FIFO backpressure is
+tested in simulation, not by imposing manual serial timing.
+
 Native tests use production ownership/editor code with simulated UART and
 lifecycle observations; they do not establish actual EL0 EXIT/fault
 recovery or physical handover timing. That combined service evidence

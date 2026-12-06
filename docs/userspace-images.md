@@ -40,9 +40,10 @@ application namespace.
 
 Application compilation retains `-nostdinc`, with explicit paths to the
 OrgOS-owned `userspace/include/` headers and staged approved
-`src/syscall_abi.h`/`src/ipc_abi.h` copies. Local application headers remain
-available. It never adds `-Isrc` or system include directories. The checker
-validates the complete observed dependency closure, including the explicit
+`src/syscall_abi.h`, `src/ipc_abi.h` and `src/console_abi.h` copies. Local
+application headers remain available. It never adds `-Isrc` or system
+include directories. The checker validates the complete observed dependency
+closure, including the explicit
 common memory source, and rejects kernel-private or external headers.
 The layout header is consumed only by linker-script preprocessing.
 

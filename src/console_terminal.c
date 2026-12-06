@@ -5,11 +5,16 @@
 #include "el0_context.h"
 #include "terminal.h"
 #include "timer.h"
+#include "application_console_diag.h"
+#include "application_diagnostics.h"
 
 static struct {
   bool active;
   bool granted;
   bool revoking;
+  bool raw;
+  bool passed;
+  unsigned int steps;
   unsigned int id;
   uint64_t instance;
   uint64_t started;
@@ -32,6 +37,10 @@ static void diagnostic_cleanup(void) {
   if (same && !el0_context_reset(diagnostic.id))
     return;
   diagnostic.active = false;
+  if (diagnostic.raw)
+    console_printf("Console IPC acceptance: %s (%u entries; "
+        "EL0 reply/input checks and production transport cases).\n",
+        diagnostic.passed ? "PASS" : "FAIL", diagnostic.steps);
   console_puts(same ? "Terminal test: test-owned context reset to EMPTY.\n" :
       "Terminal test: replaced context preserved; cleanup skipped.\n");
 }
@@ -49,12 +58,20 @@ void cmd_terminal(const char *args) {
     return;
   }
   unsigned int id = 0;
-  if (!console_arg_word(&args, "test") ||
+  bool raw = console_arg_word(&args, "ipc");
+  if ((!raw && !console_arg_word(&args, "test")) ||
       (!console_arg_end(args) && !console_arg_uint(&args, &id)) ||
       !console_arg_end(args) || id >= EL0_CONTEXT_COUNT) {
-    console_puts("Usage: terminal [status | test [0|1]]\n");
+    console_puts("Usage: terminal [status | test [0|1] | "
+        "ipc [0|1]]\n");
     return;
   }
+#if !APPLICATION_ACCEPTANCE_DIAGNOSTICS
+  if (raw) {
+    console_puts("Console IPC acceptance: UNAVAILABLE (acceptance contract).\n");
+    return;
+  }
+#endif
   el0_context_info_t info;
   if (diagnostic.active || !terminal_kernel_input_allowed() ||
       !el0_context_foreground_quiescent() ||
@@ -67,9 +84,19 @@ void cmd_terminal(const char *args) {
   el0_context_get_info(id, &info);
   diagnostic.active = true;
   diagnostic.granted = diagnostic.revoking = false;
+  diagnostic.raw = raw;
+  diagnostic.passed = false;
+  diagnostic.steps = 0;
   diagnostic.id = id;
   diagnostic.instance = info.instance;
   diagnostic.started = timer_now_us();
+  if (raw && !application_console_prepare(id)) {
+    diagnostic_cleanup();
+    return;
+  }
+  if (raw)
+    console_puts("Console IPC: after the EL0 READY marker, send uart "
+        "WITHOUT Enter.\nInput is raw and not echoed; 30-second limit.\n");
   if (!terminal_request_grant(id)) {
     // Only the just-admitted test instance may be reset.
     if (el0_context_get_info(id, &info) &&
@@ -98,14 +125,32 @@ void console_terminal_service(void) {
   if (info.state == TERMINAL_APPLICATION && !diagnostic.granted) {
     diagnostic.granted = true;
     diagnostic.started = now;
-    console_puts("Terminal test: APPLICATION for 5 seconds; "
-        "EL1 input disabled.\n");
+    if (!diagnostic.raw)
+      console_puts("Terminal test: APPLICATION for 5 seconds; "
+          "EL1 input disabled.\n");
+  }
+  if (diagnostic.raw && info.state == TERMINAL_APPLICATION &&
+      !diagnostic.revoking) {
+    application_console_step_t result = APP_CONSOLE_FAILED;
+    if (now - diagnostic.started < 30000000U && diagnostic.steps < 30000U) {
+      diagnostic.steps++;
+      result = application_console_step(diagnostic.id, diagnostic.instance);
+      terminal_step(); // Reconcile after this one genuine entry/service.
+    }
+    if (result != APP_CONSOLE_MORE) {
+      diagnostic.passed = result == APP_CONSOLE_DONE;
+      terminal_revoke();
+      diagnostic.revoking = true;
+    }
+    return; // Stay quiet throughout the measured byte-stream exchange.
   }
   if (!diagnostic.revoking &&
-      ((diagnostic.granted && now - diagnostic.started >= 5000000U) ||
+      ((diagnostic.granted && !diagnostic.raw &&
+        now - diagnostic.started >= 5000000U) ||
        (!diagnostic.granted && now - diagnostic.started >= 10000000U))) {
     terminal_revoke();
     diagnostic.revoking = true;
-    console_puts("Terminal test: RECLAIM_PENDING (trusted revocation).\n");
+    if (!diagnostic.raw)
+      console_puts("Terminal test: RECLAIM_PENDING (trusted revocation).\n");
   }
 }

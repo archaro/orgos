@@ -5,8 +5,9 @@ OrgOS applications can use typed C calls through `userspace/include/orgos/`.
 These interfaces encapsulate the existing [register-level ABI](syscalls.md);
 they do not add operations, endpoints, scheduling or lifecycle mechanisms.
 [Reusable startup](application-startup.md) supports ordinary `int main(void)`
-and completion through EXIT. Argument processing, console services and a
-complete C runtime remain unimplemented.
+and completion through EXIT. Argument processing, reusable console wrappers
+and a complete C runtime remain unimplemented. The raw console service is
+available through the existing IPC ABI.
 
 ## Public interface
 

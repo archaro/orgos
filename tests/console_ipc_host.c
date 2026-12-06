@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: MIT
+// Reuse the focused ownership fixtures, not a second lifecycle framework.
+#define main ownership_tests_main
+#include "terminal_host.c"
+#undef main
+#include <stdlib.h>
+#include "../src/ipc_console.c"
+#include "../src/ipc_endpoints.c"
+#include "../src/user_memory.c"
+#include "../src/ipc.c"
+#include <setjmp.h>
+#include "../userspace/applications/acceptance/acceptance.c"
+
+static unsigned char data_pages[2][4096], stacks[2][4096];
+static const unsigned char constants[] =
+    {0, 0x7f, 0x80, 0xff, 0x1b, '\r', '\n'};
+const application_image_t application_image = {
+  .text = {.start = EL0_APP_TEXT_VA, .end = EL0_APP_TEXT_VA + 4},
+  .constants = {.start = EL0_APP_RODATA_VA,
+    .end = EL0_APP_RODATA_VA + sizeof(constants), .backing = constants},
+  .writable = {.start = EL0_APP_DATA_VA, .end = EL0_APP_DATA_TOP}
+};
+void *application_data_backing(unsigned int id) { return data_pages[id]; }
+void *el0_stack_backing(unsigned int id) { return stacks[id]; }
+_Noreturn void exception_panic(uint64_t a, uint64_t b, uint64_t c,
+    uint64_t d, uint64_t e) {
+  (void)a; (void)b; (void)c; (void)d; (void)e;
+  abort();
+}
+
+static uint8_t tx[512];
+static unsigned int tx_count, tx_attempts, tx_limit;
+static void owner_claim(void);
+bool uart_try_putc(uint8_t value) {
+  tx_attempts++;
+  if (tx_count == tx_limit)
+    return false;
+  assert(tx_count < sizeof(tx));
+  tx[tx_count++] = value;
+  return true;
+}
+
+// Run the actual raw C workload with a synchronous native call substitute.
+// This tests its retry/guard logic, not real traps or EL0 resumption.
+static jmp_buf application_done;
+static unsigned int application_calls, application_reads;
+struct acceptance_reply acceptance_call(unsigned long op,
+    unsigned long endpoint, unsigned long selector, unsigned long request,
+    unsigned long length, unsigned long reply, unsigned long capacity) {
+  assert(++application_calls < 128);
+  if (op == SYSCALL_NOP)
+    return (struct acceptance_reply){0, 0};
+  assert(op == SYSCALL_IPC_CALL && endpoint == IPC_ENDPOINT_CONSOLE);
+  tx_limit = tx_count + (application_calls % 2 ? 0 : 2);
+  if (selector == IPC_CONSOLE_READ && ++application_reads % 2 == 0) {
+    unsigned int index = input_head;
+    assert(index < 4);
+    input[input_head++] = (unsigned char)"uart"[index];
+  }
+  ipc_result_t r = ipc_console(0, selector, (const unsigned char *)request,
+      length, (unsigned char *)reply, capacity);
+  return (struct acceptance_reply){r.status, r.length};
+}
+_Noreturn void acceptance_finish(void) { longjmp(application_done, 1); }
+_Noreturn void acceptance_fault(unsigned long mode, unsigned long target) {
+  (void)mode; (void)target; abort();
+}
+const unsigned char acceptance_entry[4] = {0}, __app_rodata_end[1] = {0};
+orgos_status_t orgos_nop(void) { abort(); }
+orgos_context_result_t orgos_get_context_id(void) { abort(); }
+orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint, uint64_t op,
+    const void *request, size_t length, void *reply, size_t capacity) {
+  (void)endpoint; (void)op; (void)request; (void)length;
+  (void)reply; (void)capacity; abort();
+}
+_Noreturn void orgos_exit(int status) { (void)status; abort(); }
+
+static void application_test(void) {
+  owner_claim();
+  application_calls = application_reads = 0;
+  memset((void *)&acceptance_control, 0, sizeof(acceptance_control));
+  if (!setjmp(application_done))
+    console_exchange();
+  assert(acceptance_control.phase == 3 && !acceptance_control.failures &&
+      acceptance_control.verified == 7 && acceptance_control.context_id == 4);
+  assert(tx_count == sizeof(ACCEPTANCE_CONSOLE_MARKER) - 1);
+  assert(!memcmp(tx, ACCEPTANCE_CONSOLE_MARKER, tx_count));
+  assert(application_reads == 8); // Four empty polls, four individual bytes.
+  puts("Raw C application partial/zero progress and guards (native): PASS");
+}
+
+static void owner_claim(void) {
+  reset_test();
+  granted(0);
+  slots[0].state = EL0_CONTEXT_SYSCALL;
+  claim_id = 0;
+  servicing = &slots[0];
+  tx_count = tx_attempts = 0;
+  tx_limit = 512;
+}
+
+static unsigned int accepted(const unsigned char *bytes) {
+  return (unsigned int)bytes[0] | ((unsigned int)bytes[1] << 8) |
+      ((unsigned int)bytes[2] << 16) | ((unsigned int)bytes[3] << 24);
+}
+
+static void read_tests(void) {
+  unsigned char reply[256];
+  owner_claim();
+  ipc_result_t r = ipc_console(0, IPC_CONSOLE_READ, NULL, 0, reply, 256);
+  assert(!r.status && !r.length && reads == 1);
+  for (unsigned int amount = 1; amount <= 256; amount++) {
+    owner_claim();
+    for (unsigned int i = 0; i < amount; i++)
+      input[input_head++] = (uint8_t)i;
+    memset(reply, 0xa5, sizeof(reply));
+    unsigned int capacity = amount == 256 ? 256 : amount + 1;
+    r = ipc_console(0, IPC_CONSOLE_READ, NULL, 0, reply, capacity);
+    assert(!r.status && r.length == amount);
+    assert(reads == amount + (amount < capacity));
+    for (unsigned int i = 0; i < amount; i++)
+      assert(reply[i] == (uint8_t)i);
+    if (amount < 256)
+      assert(reply[amount] == 0xa5);
+  }
+  owner_claim();
+  feed("abcdef");
+  r = ipc_console(0, IPC_CONSOLE_READ, NULL, 0, reply, 3);
+  assert(r.length == 3 && reads == 3 && input_head - input_tail == 3);
+  r = ipc_console(0, IPC_CONSOLE_READ, NULL, 0, reply + 3, 3);
+  assert(r.length == 3 && reads == 6 && !memcmp(reply, "abcdef", 6));
+  feed("still queued");
+  unsigned int tail = input_tail;
+  r = ipc_console(0, IPC_CONSOLE_READ, NULL, 0, reply, 0);
+  assert(!r.status && !r.length && reads == 6 && input_tail == tail);
+  owner_claim();
+  feed("a");
+  receive_inject_at = 2;
+  r = ipc_console(0, IPC_CONSOLE_READ, NULL, 0, reply, 3);
+  assert(r.length == 2 && reply[0] == 'a' && reply[1] == 0xe7 && reads == 3);
+  puts("Console READ bounds/raw order/concurrent arrival: PASS");
+}
+
+static void write_tests(void) {
+  unsigned char request[256], reply[16];
+  for (unsigned int i = 0; i < sizeof(request); i++)
+    request[i] = (unsigned char)i;
+  for (unsigned int limit = 0; limit <= 256; limit++) {
+    owner_claim();
+    tx_limit = limit;
+    memset(reply, 0xa5, sizeof(reply));
+    ipc_result_t r = ipc_console(0, IPC_CONSOLE_WRITE, request, 256,
+        reply, sizeof(reply));
+    assert(!r.status && r.length == 4 && accepted(reply) == limit);
+    assert(tx_count == limit && tx_attempts == limit + (limit < 256));
+    assert(!memcmp(tx, request, limit));
+    for (unsigned int i = 4; i < sizeof(reply); i++)
+      assert(reply[i] == 0xa5);
+    // Retry the suffix, never duplicate an already accepted byte.
+    tx_limit = 256;
+    r = ipc_console(0, IPC_CONSOLE_WRITE, request + limit, 256 - limit,
+        reply, 4);
+    assert(!r.status && r.length == 4 && accepted(reply) == 256 - limit);
+    assert(tx_count == 256 && !memcmp(tx, request, 256));
+  }
+  owner_claim();
+  ipc_result_t r = ipc_console(0, IPC_CONSOLE_WRITE, NULL, 0, reply, 4);
+  assert(!r.status && r.length == 4 && !accepted(reply) && !tx_attempts);
+  puts("Console WRITE every prefix/count encoding/suffix retry: PASS");
+}
+
+static void reject(unsigned int caller, uint64_t op, size_t length,
+    size_t capacity, int64_t status) {
+  unsigned char reply[256], request[1] = {0x80};
+  memset(reply, 0xa5, sizeof(reply));
+  unsigned int before_reads = reads, before_tx = tx_attempts;
+  unsigned int tail = input_tail, discarded_before = discarded;
+  terminal_info_t before = terminal_get_info();
+  ipc_result_t r = ipc_console(caller, op, request, length, reply, capacity);
+  assert(r.status == status && !r.length && reads == before_reads &&
+      tx_attempts == before_tx && input_tail == tail &&
+      discarded == discarded_before);
+  terminal_info_t after = terminal_get_info();
+  assert(before.state == after.state && before.instance == after.instance &&
+      before.transitions == after.transitions);
+  for (unsigned int i = 0; i < sizeof(reply); i++)
+    assert(reply[i] == 0xa5);
+}
+
+static void authorization_tests(void) {
+  owner_claim();
+  reject(0, IPC_CONSOLE_READ, 1, 16, SYSCALL_EINVAL);
+  reject(0, IPC_CONSOLE_WRITE, 1, 3, SYSCALL_ENOBUFS);
+  reject(0, IPC_CONSOLE_WRITE, 0, 0, SYSCALL_ENOBUFS);
+  reject(0, 2, 0, 16, SYSCALL_ENOSYS);
+  reject(0, UINT64_C(1) << 32, 0, 16, SYSCALL_ENOSYS);
+  reject(0, (UINT64_C(1) << 32) | 1, 0, 16, SYSCALL_ENOSYS);
+  reject(1, UINT64_MAX, 1, 0, SYSCALL_EACCES);
+  slots[0].instance++;
+  reject(0, 0, 0, 16, SYSCALL_EACCES);
+  slots[0].instance--;
+  servicing = NULL;
+  reject(0, 0, 0, 16, SYSCALL_EACCES);
+  servicing = &slots[1]; claim_id = 1;
+  reject(0, 0, 0, 16, SYSCALL_EACCES);
+  owner_claim();
+  terminal_revoke();
+  reject(0, 0, 0, 16, SYSCALL_EACCES);
+  owner_claim(); owner.state = TERMINAL_GRANT_PENDING;
+  reject(0, 0, 0, 16, SYSCALL_EACCES);
+  owner_claim(); owner.state = TERMINAL_KERNEL;
+  reject(0, 0, 0, 16, SYSCALL_EACCES);
+  puts("Console rejection/authorization/zero side effects: PASS");
+}
+
+static void transport(uint64_t *args, int64_t status, unsigned int length,
+    unsigned int calls) {
+  memset(data_pages, 0xa5, sizeof(data_pages));
+  memset(stacks, 0x5a, sizeof(stacks));
+  unsigned int before_reads = reads, before_tx = tx_attempts;
+  ipc_outcome_t outcome;
+  assert(ipc_transfer(0, args, ipc_endpoints, ipc_endpoint_count, &outcome));
+  assert(outcome.invariant == IPC_INVARIANT_NONE &&
+      outcome.result.status == status && outcome.result.length == length &&
+      outcome.invocations == calls);
+  if (status)
+    assert(reads == before_reads && tx_attempts == before_tx);
+  for (unsigned int i = 0; i < sizeof(data_pages[0]); i++) {
+    unsigned char expected = 0xa5;
+    if (!status && i >= 16 && i < 16 + length) {
+      if (args[0] == IPC_ENDPOINT_ECHO)
+        expected = constants[i - 16];
+      else if (args[1] == IPC_CONSOLE_READ)
+        expected = (unsigned char)"raw"[i - 16];
+      else
+        expected = i == 16 ? (unsigned char)tx_count : 0;
+    }
+    assert(data_pages[0][i] == expected && data_pages[1][i] == 0xa5);
+    assert(stacks[0][i] == 0x5a && stacks[1][i] == 0x5a);
+  }
+}
+
+static void transport_tests(void) {
+  owner_claim();
+  uint64_t args[6] = {2, 0, 0, 0, EL0_APP_DATA_VA + 16, 16};
+  feed("raw");
+  transport(args, SYSCALL_OK, 3, 1);
+  args[1] = 1; args[2] = EL0_APP_RODATA_VA; args[3] = sizeof(constants);
+  transport(args, SYSCALL_OK, 4, 1);
+  args[5] = 3;
+  transport(args, SYSCALL_ENOBUFS, 0, 1);
+  args[1] = 0; args[5] = 16;
+  transport(args, SYSCALL_EINVAL, 0, 1);
+  args[3] = UINT64_C(1) << 32;
+  transport(args, SYSCALL_EMSGSIZE, 0, 0);
+  args[3] = 0;
+  transport(args, SYSCALL_EINVAL, 0, 0);
+  args[2] = 0; args[5] = UINT64_MAX;
+  transport(args, SYSCALL_EMSGSIZE, 0, 0);
+  args[5] = 16; args[0] = (UINT64_C(1) << 32) | 2;
+  transport(args, SYSCALL_ENOENT, 0, 0);
+  args[0] = 2; args[1] = 1; args[4] = EL0_APP_DATA_TOP - 4; args[5] = 8;
+  transport(args, SYSCALL_EFAULT, 0, 0);
+  owner.instance++; // Valid transport claim, stale resource authority.
+  transport(args, SYSCALL_EFAULT, 0, 0);
+  args[4] = EL0_APP_DATA_VA + 16; args[5] = 3; args[1] = UINT64_MAX;
+  transport(args, SYSCALL_EACCES, 0, 1);
+  args[2] = EL0_APP_TEXT_VA; args[3] = 1;
+  transport(args, SYSCALL_EFAULT, 0, 0);
+  args[0] = IPC_ENDPOINT_ECHO; args[1] = IPC_ECHO;
+  args[2] = EL0_APP_RODATA_VA; args[3] = sizeof(constants); args[5] = 16;
+  transport(args, SYSCALL_OK, sizeof(constants), 1);
+  puts("Production table/transport/copies/precedence/peer guards: PASS");
+}
+
+int main(void) {
+  read_tests();
+  write_tests();
+  authorization_tests();
+  transport_tests();
+  application_test();
+  return 0;
+}

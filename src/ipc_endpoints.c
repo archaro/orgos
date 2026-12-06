@@ -1,9 +1,11 @@
 #include "ipc_internal.h"
 #include "ipc_abi.h"
+#include "console_abi.h"
 #include "el0_layout.h"
 
 const ipc_endpoint_t ipc_endpoints[] = {
-  {IPC_ENDPOINT_ECHO, (1U << 0) | (1U << 1), ipc_echo}
+  {IPC_ENDPOINT_ECHO, (1U << 0) | (1U << 1), ipc_echo},
+  {IPC_ENDPOINT_CONSOLE, (1U << 0) | (1U << 1), ipc_console}
 };
 const size_t ipc_endpoint_count =
     sizeof(ipc_endpoints) / sizeof(ipc_endpoints[0]);

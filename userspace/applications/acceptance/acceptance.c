@@ -1,6 +1,7 @@
 #include "acceptance.h"
 #include "syscall_abi.h"
 #include "ipc_abi.h"
+#include "console_abi.h"
 #include <orgos/syscall.h>
 #include <orgos/ipc.h>
 #include <string.h>
@@ -164,6 +165,63 @@ __attribute__((noipa, noreturn)) static void terminate(void) {
   acceptance_finish();
 }
 
+// Raw acceptance-only calls, not a reusable console API. Every retry traps
+// and returns to the foreground coordinator, including zero progress.
+__attribute__((noipa, noreturn)) static void console_exchange(void) {
+  static const unsigned char marker[] = ACCEPTANCE_CONSOLE_MARKER;
+  static const unsigned char expected[] = "uart";
+  unsigned char reply[8];
+  struct acceptance_reply r = acceptance_call(SYSCALL_NOP, 0, 0, 0, 0, 0, 0);
+  verify(2, r.status == SYSCALL_OK && !r.length);
+  unsigned long sent = 0, received = 0;
+  while (sent < sizeof(marker) - 1 && !acceptance_control.failures) {
+    memset(reply, 0xa5, sizeof(reply));
+    acceptance_control.phase = 1;
+    r = acceptance_call(SYSCALL_IPC_CALL, IPC_ENDPOINT_CONSOLE,
+        IPC_CONSOLE_WRITE, (unsigned long)(marker + sent),
+        sizeof(marker) - 1 - sent, (unsigned long)(reply + 1), 6);
+    unsigned long count = (unsigned long)reply[1] |
+        ((unsigned long)reply[2] << 8) | ((unsigned long)reply[3] << 16) |
+        ((unsigned long)reply[4] << 24);
+    if (r.status || r.length != 4 || count > sizeof(marker) - 1 - sent ||
+        reply[0] != 0xa5 || reply[5] != 0xa5 || reply[6] != 0xa5 ||
+        reply[7] != 0xa5) {
+      acceptance_control.failures++;
+      break;
+    }
+    sent += count;
+    acceptance_control.result = sent;
+  }
+  verify(0, sent == sizeof(marker) - 1);
+  while (received < ACCEPTANCE_CONSOLE_INPUT_SIZE &&
+      !acceptance_control.failures) {
+    memset(reply, 0x5a, sizeof(reply));
+    acceptance_control.phase = 2;
+    r = acceptance_call(SYSCALL_IPC_CALL, IPC_ENDPOINT_CONSOLE,
+        IPC_CONSOLE_READ, 0, 0, (unsigned long)(reply + 1),
+        ACCEPTANCE_CONSOLE_INPUT_SIZE - received);
+    if (r.status || r.length > ACCEPTANCE_CONSOLE_INPUT_SIZE - received ||
+        reply[0] != 0x5a) {
+      acceptance_control.failures++;
+      break;
+    }
+    for (unsigned long i = r.length + 1; i < sizeof(reply); i++)
+      if (reply[i] != 0x5a)
+        acceptance_control.failures++;
+    for (unsigned long i = 0; i < r.length; i++) {
+      unsigned char byte = reply[i + 1];
+      acceptance_control.buffer[received] = byte;
+      if (byte != expected[received])
+        acceptance_control.failures++;
+      received++;
+    }
+    acceptance_control.context_id = received;
+  }
+  verify(1, received == ACCEPTANCE_CONSOLE_INPUT_SIZE);
+  acceptance_control.phase = 3;
+  acceptance_finish(); // Final NOP; coordinator must not resume the BRK.
+}
+
 unsigned long acceptance_run(void) {
   const volatile unsigned long *constants = acceptance_constants;
   volatile unsigned long local = constants[0];
@@ -173,6 +231,10 @@ unsigned long acceptance_run(void) {
   acceptance_zero = acceptance_zero + result + acceptance_initialised;
   acceptance_initialised++;
   acceptance_control.result = acceptance_zero;
+  if (acceptance_control.mode == ACCEPTANCE_CONSOLE) {
+    acceptance_control.result = 0;
+    console_exchange();
+  }
   if (acceptance_control.mode == ACCEPTANCE_WRAPPERS)
     wrappers();
   if (acceptance_control.mode == ACCEPTANCE_EXIT ||

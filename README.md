@@ -14,9 +14,10 @@ and logical IN/OUT ports with application capability handles.
 
 Two static, isolated EL0 contexts share read-only code and have separate
 private writable pages. They support foreground system calls and bounded
-copied messages to a kernel-owned echo endpoint. Drivers and service
-handlers execute at EL1; scheduling, executable loading and an EL0 console
-remain unimplemented. See the [context interface](docs/el0-contexts.md).
+copied messages to kernel-owned echo and raw console endpoints. Drivers
+and service handlers execute at EL1; scheduling, executable loading and an
+interactive EL0 console remain unimplemented. See the
+[context interface](docs/el0-contexts.md).
 
 The current hardware targets the supported CME U[2|6]MIDI Pro descriptor and
 endpoint format; it is not a general-purpose USB compatibility layer. Exhaustive
