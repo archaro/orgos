@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+#include "terminal.h"
+#include "el0_context.h"
+#include "uart.h"
+
+static terminal_info_t owner; // Zero initialisation is KERNEL ownership.
+
+static void transition(terminal_state_t state) {
+  owner.state = state;
+  owner.transitions++;
+}
+
+static bool application_info(unsigned int id, el0_context_info_t *info) {
+  return el0_context_get_info(id, info) && info->instance &&
+      info->workload == EL0_WORKLOAD_APPLICATION && !info->kernel_failures;
+}
+
+static bool grant_eligible(unsigned int id, el0_context_info_t *info) {
+  return el0_context_foreground_quiescent() && application_info(id, info) &&
+      (info->state == EL0_CONTEXT_READY ||
+       info->state == EL0_CONTEXT_YIELDED) &&
+      el0_context_user_memory_ready(id);
+}
+
+static bool association_live(void) {
+  el0_context_info_t info;
+  return application_info(owner.context_id, &info) &&
+      info.instance == owner.instance &&
+      (info.state == EL0_CONTEXT_READY || info.state == EL0_CONTEXT_YIELDED ||
+       info.state == EL0_CONTEXT_SYSCALL) &&
+      el0_context_user_memory_ready(owner.context_id);
+}
+
+bool terminal_request_grant(unsigned int id) {
+  el0_context_info_t info;
+  if (owner.state != TERMINAL_KERNEL || !grant_eligible(id, &info))
+    return false;
+  owner.context_id = id;
+  owner.instance = info.instance;
+  transition(TERMINAL_GRANT_PENDING);
+  return true;
+}
+
+void terminal_revoke(void) {
+  if (owner.state == TERMINAL_APPLICATION ||
+      owner.state == TERMINAL_GRANT_PENDING)
+    transition(TERMINAL_RECLAIM_PENDING);
+}
+
+void terminal_step(void) {
+  if (!el0_context_foreground_quiescent())
+    return;
+  if (owner.state == TERMINAL_APPLICATION && !association_live())
+    terminal_revoke();
+  if (owner.state == TERMINAL_GRANT_PENDING) {
+    el0_context_info_t info;
+    if (!grant_eligible(owner.context_id, &info) ||
+        info.instance != owner.instance) {
+      terminal_revoke();
+      return; // Failed grant must cross its own reclamation boundary.
+    }
+    if (!uart_rx_discard_pending())
+      return;
+    // New input after this empty observation belongs to the new epoch.
+    // Do not discard again if final validation fails.
+    if (grant_eligible(owner.context_id, &info) &&
+        info.instance == owner.instance)
+      transition(TERMINAL_APPLICATION);
+    else
+      terminal_revoke();
+    return;
+  }
+  if (owner.state == TERMINAL_RECLAIM_PENDING && uart_rx_discard_pending()) {
+    owner.context_id = 0;
+    owner.instance = 0;
+    transition(TERMINAL_KERNEL);
+  }
+}
+
+terminal_info_t terminal_get_info(void) {
+  return owner;
+}
+
+bool terminal_kernel_input_allowed(void) {
+  return owner.state == TERMINAL_KERNEL;
+}
+
+bool terminal_syscall_authorized(unsigned int caller) {
+  el0_context_info_t info;
+  return owner.state == TERMINAL_APPLICATION && caller == owner.context_id &&
+      application_info(caller, &info) && info.instance == owner.instance &&
+      info.state == EL0_CONTEXT_SYSCALL && el0_context_syscall_owned(caller);
+}

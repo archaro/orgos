@@ -75,7 +75,8 @@ receive epoch. False means hardware input remains pending, so a future
 caller must allow IRQ/foreground progress before trying again. Continuous
 traffic can prevent an empty observation. An IRQ after mask restoration
 can append data before the function returns, including after true.
-No current console command invokes discard or coordinates handover.
+The [terminal ownership coordinator](terminal.md) uses this mechanism for
+bounded handover. No command exposes unrestricted raw UART discard.
 
 `uart_rx_overruns()` counts software-ring incoming drops.
 `uart_rx_discards()` separately counts intentionally discarded software
@@ -110,6 +111,7 @@ usermem test
 syscall test
 ipc test
 ipc integration
+terminal [status | test [0|1]]
 ```
 
 - `kmap` inspects the high kernel, actual C/foreground PCs, permanent

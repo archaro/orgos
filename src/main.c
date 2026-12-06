@@ -17,6 +17,7 @@
 #include "usb_hub.h"
 #include "uart.h"
 #include "console.h"
+#include "terminal.h"
 #include "console_midi.h"
 #include "application_image.h"
 #include "application.identity.h"
@@ -496,6 +497,8 @@ void main(void) {
     kernel_observe(&kernel_foreground_observation);
     usb_service();
     console_midi_service();
+    terminal_step();
+    console_terminal_service();
     if (!console_poll()) timer_delay_ms(1U);
   }
 }

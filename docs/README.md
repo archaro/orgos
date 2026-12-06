@@ -45,6 +45,7 @@ execution](higher-half-kernel.md)
 - [USB-MIDI architecture, lifecycle and ownership](midi-architecture.md)
 
 - [Console commands and diagnostic boundaries](console.md)
+- [Trusted terminal ownership and input recovery](terminal.md)
 
 ## Build and verification
 

@@ -75,6 +75,14 @@ accounting, including prior IRQ masks and counter wrap. There is no
 production test switch. This does not establish target ordering or physical
 UART behavior; inspect target instructions and run the Pi smoke check.
 
+`python3 tests/terminal_test.py` runs the production terminal state machine,
+editor and finite diagnostic with simulated UART/lifecycle observations.
+It covers grant exclusion, stale identity/claims, bounded handover and
+receive epochs, cancellation/reclamation, guard CR/LF behavior, borrowed
+arguments and prompt suppression. It also exercises the context owner's
+structural quiescence predicate. Synthetic state changes do not establish
+actual EL0 EXIT/fault behavior or physical interrupt timing.
+
 ## Raspberry Pi operation
 
 Copy the selected `kernel8.img` to the Pi boot partition and cold boot.

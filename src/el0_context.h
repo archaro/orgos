@@ -82,6 +82,10 @@ bool el0_context_owns_stack(unsigned int id);
 // Foreground admission: quiescent READY/YIELDED/SYSCALL, idle TTBR0,
 // and the slot's original immutable address space and private backing.
 bool el0_context_user_memory_ready(unsigned int id);
+// Global structural observation: no active/borrowed execution transition,
+// serial diagnostic or service claim on either slot. Does not itself
+// validate mappings/backing; combine with user_memory_ready for admission.
+bool el0_context_foreground_quiescent(void);
 
 // Kernel-only copied request view, sourced from the persistent user frame.
 // No frame pointer or user-visible kernel structure escapes.

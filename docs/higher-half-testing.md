@@ -144,6 +144,59 @@ This is a foreground smoke check, not terminal IPC or physical handover
 acceptance. Simulated discard coverage does not replace later handover
 hardware checks.
 
+## Terminal ownership and recovery
+
+Use normal acceptance firmware. Cold boot, verify ordinary `uptime` input,
+then run:
+
+```text
+terminal status
+el0ctx status
+irq
+terminal test 0
+```
+
+Require initial KERNEL ownership with no guard and an EMPTY selected slot.
+The test refuses an occupied slot; do not erase unrelated context evidence
+to make it run. Expect GRANT_PENDING with a nonzero instance, then
+APPLICATION for five seconds, with no ordinary prompt after the command.
+While APPLICATION is displayed, paste `uptime` followed by Enter and type
+some partial text. There must be no echo, command response or EL1 prompt.
+USB/MIDI service continues through the normal loop during this interval.
+
+Expect RECLAIM_PENDING, test-owned EMPTY cleanup, and the recovery notice.
+Stop sending input if reclamation is delayed: continuous traffic may keep
+the hardware FIFO nonempty. No reproducible FIFO timing is required.
+
+After `Press Enter to resume diagnostics.`, type `help` and press Enter.
+It must be discarded without echo or the help listing. Require one fresh
+prompt. If CRLF is sent, its LF must not produce a second prompt. Now run:
+
+```text
+uptime
+terminal status
+irq
+el0ctx status
+kmap
+usb devices
+usb resources
+midi rx status 1
+```
+
+Use the actual device generation instead of 1 when different. Require
+ordinary input restored, KERNEL/no guard, selected slot EMPTY, idle TTBR0
+and healthy USB resources. Driver discards can increase from the bytes
+typed during ownership; guard bytes must increase separately. Compare
+overruns with their starting value. Repeat with `terminal test 1` if desired.
+
+For a basic MIDI smoke check, compare receiver counters before/after a
+few incoming messages while typing, optionally during the five-second
+interval. No logical port means idle-discard counts can rise normally.
+Manual timing limits what this check proves; native tests cover exact
+boundary interleavings. This diagnostic does not execute application
+instructions or prove physical EXIT/fault recovery, terminal IPC or binary
+external transmission.
+
 ## Mapping audit timing
 
 ```text

@@ -7,6 +7,7 @@
 #include "console_commands.h"
 #include "timer.h"
 #include "uart.h"
+#include "terminal.h"
 
 #define CONSOLE_LINE_SIZE 256
 
@@ -14,6 +15,9 @@ static char console_line[CONSOLE_LINE_SIZE];
 static size_t console_length;
 static bool console_last_was_cr;
 static bool console_line_overflowed;
+static uint64_t console_terminal_transitions;
+static bool console_recovery_guard;
+static uint32_t console_guard_discards;
 
 typedef void (*console_command_fn)(const char *args);
 
@@ -95,6 +99,7 @@ static const console_command_t commands[] = {
   { "usermem", cmd_usermem, "Test controlled EL0 stack-buffer copies" },
   { "syscall", cmd_syscall, "Test EL0 ABI and foreground dispatch" },
   { "ipc", cmd_ipc, "IPC diagnostics: test | integration" },
+  { "terminal", cmd_terminal, "Terminal ownership: status | test [0|1]" },
   { "fdt", cmd_fdt, "Inspect firmware Device Tree, memory and DMA" },
   { "physmem", cmd_physmem, "Display physical RAM and reservations" },
   { "kmap", cmd_kmap, "Inspect high mappings; test C; audit profiles checks" },
@@ -201,12 +206,47 @@ void console_start(void) {
   console_prompt();
 }
 
+static void console_terminal_sync(void) {
+  terminal_info_t info = terminal_get_info();
+  if (info.transitions == console_terminal_transitions)
+    return;
+  console_terminal_transitions = info.transitions;
+  // Do not erase console_line: a synchronous handler can still borrow its
+  // tokenised arguments. Reset logical editing state only, after dispatch.
+  console_length = 0;
+  console_line_overflowed = console_last_was_cr = false;
+  console_recovery_guard = info.state == TERMINAL_KERNEL;
+  if (console_recovery_guard)
+    console_puts("\nTerminal returned to EL1.\n"
+        "Press Enter to resume diagnostics.\n");
+}
+
+bool console_recovery_active(void) {
+  return console_recovery_guard;
+}
+
+uint32_t console_recovery_discards(void) {
+  return console_guard_discards;
+}
+
 bool console_poll(void) {
-  // Do not wait for input.
-  if (!uart_has_data())
+  console_terminal_sync();
+  if (!terminal_kernel_input_allowed())
     return false;
 
-  unsigned char c = (unsigned char)uart_getc();
+  uint8_t c;
+  if (!uart_try_getc(&c))
+    return false;
+  if (console_recovery_guard) {
+    // Delimiter consumption is editor policy, not UART ring discard.
+    console_guard_discards++;
+    if (c == '\r' || c == '\n') {
+      console_recovery_guard = false;
+      console_last_was_cr = c == '\r';
+      console_prompt();
+    }
+    return true;
+  }
   // Treat CRLF as one newline.
   if (c == '\n' && console_last_was_cr) {
     console_last_was_cr = false;
@@ -226,7 +266,9 @@ bool console_poll(void) {
 
     console_length = 0U;
     console_line_overflowed = false;
-    console_prompt();
+    console_terminal_sync();
+    if (terminal_kernel_input_allowed() && !console_recovery_guard)
+      console_prompt();
     return true;
   }
 

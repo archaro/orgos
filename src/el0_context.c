@@ -27,6 +27,10 @@ static exception_frame_t *kernel_return;
 // Foreground-only service ownership, never a borrowed stack/frame pointer.
 static el0_slot_t *servicing;
 
+bool el0_context_foreground_quiescent(void) {
+  return !active && !kernel_return && !servicing && !el0_test_active();
+}
+
 static bool ownership_valid(unsigned int id) {
   const el0_slot_t *ctx = &contexts[id];
   const mmu_address_space_t *space = mmu_context_address_space(id);
