@@ -22,6 +22,7 @@ static struct {
   unsigned int kind, stage, id, steps, failed_stage, failed_phase;
   unsigned int ack_generated;
   uint64_t owned[2], grant_instance, started, granted, transitions;
+  uint64_t generator_run;
   uint64_t first_rx_us, last_rx_us, rx_updates, ack_steps;
   int32_t observed_exit;
   uint64_t fault_pc, fault_esr, fault_far;
@@ -34,6 +35,7 @@ static void acceptance_fail(unsigned int phase) {
   acceptance.failed = true;
   acceptance.failed_stage = acceptance.stage;
   acceptance.failed_phase = phase;
+  console_midi_generate_stop(acceptance.generator_run);
   terminal_info_t owner = terminal_get_info();
   if (owner.context_id == acceptance.id &&
       owner.instance == acceptance.grant_instance)
@@ -139,7 +141,8 @@ static void acceptance_command(const char *args, bool busy) {
     console_midi_progress_t p = console_midi_progress();
     if (!p.receiving || p.expected != 600 || p.received || p.mismatches ||
         p.generating) {
-      console_puts("Arm automatic RX verification for 600 first; "
+      console_puts("Terminal acceptance refused: "
+          "arm automatic RX verification for 600 first; "
           "no existing generator may be running.\n");
       return;
     }
@@ -148,6 +151,16 @@ static void acceptance_command(const char *args, bool busy) {
     .stage = CLOSE_GRANT, .started = timer_now_us()};
   unsigned int mode = kind == CLOSE_FAULT ? ACCEPTANCE_TERMINAL_FAULT :
       kind >= CLOSE_MIDI ? ACCEPTANCE_TERMINAL_MIDI : ACCEPTANCE_TERMINAL_EXIT;
+  if (kind == CLOSE_DUPLEX) {
+    midi_status_t status = console_midi_generate_start(2, 600, 100,
+        &acceptance.generator_run);
+    if (status != MIDI_STATUS_OK) {
+      console_printf("Terminal acceptance refused: MIDI generator start: "
+          "%s\n", midi_status_name(status));
+      acceptance.active = false;
+      return;
+    }
+  }
   for (unsigned int p = 0; p < EL0_CONTEXT_COUNT; p++) {
     el0_context_info_t info;
     if (!el0_context_start_application(p) || !el0_context_get_info(p, &info)) {
@@ -162,8 +175,6 @@ static void acceptance_command(const char *args, bool busy) {
     }
   }
   acceptance.grant_instance = acceptance.owned[id];
-  if (kind == CLOSE_DUPLEX)
-    console_midi_command("port generate start 2 600 100");
   console_puts("Terminal acceptance setup: binary tool required except reset; "
       "60-second cooperative limit.\n");
   if (!terminal_request_grant(id))

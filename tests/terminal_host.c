@@ -1,280 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include <assert.h>
-#include <stdio.h>
-#include <string.h>
-#include "el0_context.h"
-#include "terminal.h"
-#include "../userspace/applications/acceptance/acceptance.h"
-
-static void *active, *kernel_return, *servicing;
-static bool serial_active;
-static bool el0_test_active(void) { return serial_active; }
-#include "quiescence.c"
-#include "../src/terminal.c"
-#include "../src/console.c"
-#include "../src/console_terminal.c"
-#include "../src/ipc_echo.c"
-#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
-#define APP_ACCEPTANCE_STORE 0x1000
-#define APP_ACCEPTANCE_ENTRY 0x2000
-#include "terminal_fault_oracle.c"
-#endif
-
-static el0_context_info_t slots[2];
-static bool environments[2];
-static unsigned int claim_id, resets, starts;
-static uint64_t next_instance, now;
-static uint8_t input[4096];
-static unsigned int input_head, input_tail, reads, discards, discarded;
-static bool hardware_empty, replace_at_boundary, arrive_at_boundary;
-static char output[32768];
-static size_t output_length;
-static unsigned int commands_run;
-static bool grant_in_handler;
-static unsigned int receive_inject_at;
-
-// Coordinator tests substitute one bounded application step, not real EL0.
-static bool raw_available;
-static bool api_prepared;
-static unsigned int raw_entries;
-static application_console_step_t raw_result;
-static console_midi_progress_t midi_progress;
-static application_terminal_event_t closure_result;
-static unsigned int closure_calls, closure_phase;
-static unsigned int closure_mode[2];
-console_midi_progress_t console_midi_progress(void) { return midi_progress; }
-bool application_terminal_prepare(unsigned int id, unsigned int mode) {
-  closure_mode[id] = mode;
-  closure_phase = 0;
-  return true;
-}
-unsigned int application_terminal_phase(unsigned int id) {
-  (void)id;
-  return closure_phase;
-}
-application_terminal_event_t application_terminal_step(unsigned int id,
-    uint64_t instance, bool pause_input) {
-  (void)pause_input;
-  assert(slots[id].instance == instance);
-  closure_calls++;
-#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
-  if (acceptance.kind == CLOSE_RESET && acceptance.stage == CLOSE_OWNER) {
-    slots[id].state = EL0_CONTEXT_SYSCALL;
-    servicing = &slots[id]; claim_id = id;
-    assert(!terminal_syscall_authorized(id));
-    servicing = NULL;
-    slots[id].state = EL0_CONTEXT_YIELDED;
-    closure_phase = ACCEPTANCE_TERM_DENIED_FIRST;
-    return APP_TERM_MORE;
-  }
-#endif
-  if (closure_result == APP_TERM_INPUT_PENDING)
-    slots[id].state = EL0_CONTEXT_SYSCALL;
-  else
-    slots[id].state = closure_result == APP_TERM_EXITED ? EL0_CONTEXT_EXITED :
-        closure_result == APP_TERM_FAULTED ? EL0_CONTEXT_FAULTED :
-        EL0_CONTEXT_YIELDED;
-  if (closure_result == APP_TERM_EXITED) {
-    slots[id].completion_reason = EL0_COMPLETION_APPLICATION_EXIT;
-    slots[id].exit_status = ACCEPTANCE_TERMINAL_STATUS;
-  }
-  return closure_result;
-}
-bool el0_context_get_fault(unsigned int id, el0_context_fault_t *fault) {
-  if (slots[id].state != EL0_CONTEXT_FAULTED)
-    return false;
-  *fault = (el0_context_fault_t){.context_id = id, .far_valid = true};
-  fault->frame.elr = 0x1000;
-  fault->frame.esr = 0x9200004f;
-  fault->frame.far = 0x2000;
-  return true;
-}
-bool application_console_prepare(unsigned int id, bool api) {
-  (void)id;
-  api_prepared = api;
-  return raw_available;
-}
-application_console_step_t application_console_step(unsigned int id,
-    uint64_t instance) {
-  assert(owner.state == TERMINAL_APPLICATION && id == owner.context_id &&
-      instance == owner.instance);
-  raw_entries++;
-  return raw_result;
-}
-
-bool el0_context_get_info(unsigned int id, el0_context_info_t *info) {
-  *info = (el0_context_info_t){0};
-  if (id >= 2)
-    return false;
-  *info = slots[id];
-  return true;
-}
-
-bool el0_context_user_memory_ready(unsigned int id) {
-  return id < 2 && environments[id] && !active && !kernel_return &&
-      !serial_active && (slots[id].state == EL0_CONTEXT_READY ||
-      slots[id].state == EL0_CONTEXT_YIELDED ||
-      slots[id].state == EL0_CONTEXT_SYSCALL);
-}
-
-bool el0_context_syscall_owned(unsigned int id) {
-  return id < 2 && servicing && claim_id == id &&
-      slots[id].state == EL0_CONTEXT_SYSCALL &&
-      el0_context_user_memory_ready(id);
-}
-
-bool el0_context_start_application(unsigned int id) {
-  if (id >= 2 || !el0_context_foreground_quiescent() ||
-      (slots[id].state != EL0_CONTEXT_EMPTY &&
-       slots[id].state != EL0_CONTEXT_EXITED))
-    return false;
-  slots[id] = (el0_context_info_t){.state = EL0_CONTEXT_READY,
-    .workload = EL0_WORKLOAD_APPLICATION, .instance = ++next_instance};
-  starts++;
-  return true;
-}
-
-bool el0_context_reset(unsigned int id) {
-  assert(id < 2 && el0_context_foreground_quiescent());
-  slots[id] = (el0_context_info_t){0};
-  resets++;
-  return true;
-}
-
-bool uart_rx_discard_pending(void) {
-  discards++;
-  discarded += input_head - input_tail;
-  input_tail = input_head;
-  if (hardware_empty && replace_at_boundary) {
-    slots[owner.context_id].instance = ++next_instance;
-    replace_at_boundary = false;
-  }
-  if (hardware_empty && arrive_at_boundary) {
-    input[input_head++] = 'z';
-    arrive_at_boundary = false;
-  }
-  return hardware_empty;
-}
-
-bool uart_try_getc(uint8_t *value) {
-  reads++;
-  if (receive_inject_at && reads == receive_inject_at) {
-    input[input_head++] = 0xe7;
-    receive_inject_at = 0;
-  }
-  if (input_head == input_tail)
-    return false;
-  *value = input[input_tail++];
-  return true;
-}
-bool uart_has_data(void) { return input_head != input_tail; }
-
-void uart_putc(char c) {
-  assert(output_length + 1 < sizeof(output));
-  output[output_length++] = c;
-  output[output_length] = 0;
-}
-
-uint64_t timer_now_us(void) { return now; }
-uint64_t timer_uptime_us(void) { return now; }
-
-#define COMMAND(name) void name(const char *args) { \
-  (void)args; commands_run++; }
-COMMAND(cmd_pci)
-COMMAND(cmd_dma)
-COMMAND(cmd_usb)
-COMMAND(cmd_fdt)
-COMMAND(cmd_physmem)
-COMMAND(cmd_page)
-COMMAND(cmd_cache)
-COMMAND(cmd_el0)
-COMMAND(cmd_el0ctx)
-COMMAND(cmd_usermem)
-COMMAND(cmd_syscall)
-COMMAND(cmd_ipc)
-COMMAND(cmd_kmap)
-COMMAND(cmd_irq)
-COMMAND(cmd_svc)
-void console_midi_command(const char *args) {
-  commands_run++;
-  if (!strcmp(args, "port generate start 2 600 100")) {
-    midi_progress.generating = true;
-    midi_progress.generated_complete = false;
-    midi_progress.requested = 600;
-    midi_progress.generated = 0;
-  }
-}
-
-void cmd_memory(const char *args) {
-  commands_run++;
-  if (grant_in_handler) {
-    assert(!strcmp(args, "borrowed argument"));
-    assert(terminal_request_grant(0));
-    terminal_step();
-    assert(!strcmp(args, "borrowed argument"));
-  }
-}
-
-static void reset_test(void) {
-  owner = (terminal_info_t){0};
-  memset(&diagnostic, 0, sizeof(diagnostic));
-  memset(slots, 0, sizeof(slots));
-  active = kernel_return = servicing = NULL;
-  serial_active = false;
-  environments[0] = environments[1] = true;
-  next_instance = now = 0;
-  claim_id = resets = starts = 0;
-  input_head = input_tail = reads = discards = discarded = 0;
-  receive_inject_at = 0;
-  raw_available = false;
-  api_prepared = false;
-  raw_entries = 0;
-  raw_result = APP_CONSOLE_MORE;
-#if APPLICATION_ACCEPTANCE_DIAGNOSTICS
-  acceptance = (typeof(acceptance)){0};
-#endif
-  midi_progress = (console_midi_progress_t){0};
-  closure_result = APP_TERM_MORE;
-  closure_calls = closure_phase = 0;
-  output_length = commands_run = 0;
-  output[0] = 0;
-  hardware_empty = true;
-  replace_at_boundary = arrive_at_boundary = grant_in_handler = false;
-  console_length = console_terminal_transitions = console_guard_discards = 0;
-  console_last_was_cr = console_line_overflowed = false;
-  console_recovery_guard = false;
-  memset(console_line, 0, sizeof(console_line));
-}
-
-static void feed(const char *text) {
-  while (*text) {
-    assert(input_head < sizeof(input));
-    input[input_head++] = (uint8_t)*text++;
-  }
-}
-
-static void poll_all(void) {
-  unsigned int remaining = input_head - input_tail;
-  for (unsigned int i = 0; i < remaining; i++) {
-    unsigned int before = reads;
-    assert(console_poll());
-    assert(reads == before + 1);
-  }
-}
-
-static void step(void) {
-  unsigned int before = discards;
-  terminal_step();
-  assert(discards <= before + 1);
-}
-
-static void granted(unsigned int id) {
-  assert(el0_context_start_application(id));
-  assert(terminal_request_grant(id));
-  assert(owner.state == TERMINAL_GRANT_PENDING);
-  step();
-  assert(owner.state == TERMINAL_APPLICATION);
-}
+#include "terminal_fixture.h"
 
 static void denied_without_effect(unsigned int id) {
   terminal_info_t before = terminal_get_info();
@@ -675,22 +400,6 @@ static void raw_coordinator_tests(void) {
 
 static void closure_coordinator_tests(void) {
 #if APPLICATION_ACCEPTANCE_DIAGNOSTICS
-  el0_context_fault_t f = {.context_id = 0, .far_valid = true};
-  f.frame = (exception_frame_t){.vector = 8, .elr = APP_ACCEPTANCE_STORE,
-    .far = APP_ACCEPTANCE_ENTRY, .esr = 0x9200004f,
-    .sp = EL0_STACK_TOP - 16, .sp_el0 = EL0_STACK_TOP - 16};
-  assert(terminal_fault_expected(0, ACCEPTANCE_TERMINAL_FAULT, true, &f));
-  assert(!terminal_fault_expected(0, ACCEPTANCE_TERMINAL_FAULT, false, &f));
-  assert(!terminal_fault_expected(1, ACCEPTANCE_TERMINAL_FAULT, true, &f));
-  f.frame.esr = 0xf2000000; // A sentinel BRK must never satisfy this oracle.
-  assert(!terminal_fault_expected(0, ACCEPTANCE_TERMINAL_FAULT, true, &f));
-  f.frame.esr = 0x9200004f;
-  f.frame.elr++;
-  assert(!terminal_fault_expected(0, ACCEPTANCE_TERMINAL_FAULT, true, &f));
-  f.frame.elr--;
-  f.frame.far++;
-  assert(!terminal_fault_expected(0, ACCEPTANCE_TERMINAL_FAULT, true, &f));
-  puts("Production fault oracle rejects wrong evidence (synthetic): PASS");
   for (unsigned int fault = 0; fault < 2; fault++) {
     reset_test();
     cmd_terminal(fault ? "acceptance fault 1" : "acceptance exit 0");
@@ -820,6 +529,38 @@ static void closure_coordinator_tests(void) {
         "Terminal acceptance: PASS"));
   }
   puts("Duplex requires output progress during active interval: PASS");
+  for (unsigned int replaced = 0; replaced < 2; replaced++) {
+    reset_test();
+    midi_progress.receiving = true;
+    midi_progress.expected = 600;
+    cmd_terminal("acceptance duplex 0");
+    step();
+    midi_progress.generated = 17; // Accepted output remains owned by MIDI.
+    if (replaced)
+      midi_run = ++midi_next_run;
+    closure_result = APP_TERM_FAILED;
+    console_terminal_service();
+    step();
+    console_terminal_service();
+    assert(!acceptance.active && owner.state == TERMINAL_KERNEL);
+    assert(midi_progress.generated == 17 && midi_progress.requested == 600);
+    assert(midi_progress.generating == (bool)replaced);
+    assert(midi_stops == !replaced);
+  }
+  reset_test();
+  midi_progress.receiving = true;
+  midi_progress.expected = 600;
+  midi_start_status = MIDI_STATUS_NOT_OPEN;
+  cmd_terminal("acceptance duplex 0");
+  assert(owner.state == TERMINAL_KERNEL && !midi_run && !closure_calls);
+  console_terminal_service();
+  assert(!acceptance.active && !starts && !resets && !midi_stops);
+  assert(strstr(output, "Terminal acceptance refused: MIDI generator "
+      "start: NOT_OPEN"));
+  reset_test();
+  cmd_terminal("acceptance midi 0");
+  assert(!starts && strstr(output, "Terminal acceptance refused: arm "));
+  puts("Duplex failure cancels only its generator; setup refusals: PASS");
 #endif
 }
 

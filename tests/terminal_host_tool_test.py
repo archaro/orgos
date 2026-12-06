@@ -13,7 +13,8 @@ spec.loader.exec_module(tool)
 
 
 class Serial:
-  def __init__(self, bad=b"", truncate=False, guard_bad=False, double=False):
+  def __init__(self, bad=b"", truncate=False, guard_bad=False, double=False,
+               refused=b""):
     self.pending = bytearray()
     self.now = 0
     self.bad = bad
@@ -22,6 +23,7 @@ class Serial:
     self.double = double
     self.guard = False
     self.hold = False
+    self.refused = refused
 
   def read(self, count):
     self.now += 0.02
@@ -31,6 +33,9 @@ class Serial:
 
   def write(self, data):
     if data.startswith(b"terminal acceptance"):
+      if self.refused:
+        self.pending.extend(self.refused)
+        return len(data)
       self.hold = b" midi " in data or b" duplex " in data
       if b" reset " in data:
         self.pending.extend(b"Terminal acceptance setup: reset\r\n" +
@@ -83,4 +88,10 @@ run(Serial(guard_bad=True), "recovery guard")
 run(Serial(double=True), "recovery guard")
 run(Serial(), case="midi")
 run(Serial(), case="reset")
+for reason in (b"arm automatic RX verification for 600 first",
+               b"busy.", b"MIDI generator start: NOT_OPEN"):
+  for case in ("midi", "reset"):
+    port = Serial(refused=b"Terminal acceptance refused: " + reason + b"\r\n")
+    run(port, error=reason.decode("ascii"), case=case)
+    assert port.now < 1 # Full refusal line, not the serial deadline.
 print("Host serial framing/truncation/extra bytes/recovery tests: PASS")

@@ -197,6 +197,10 @@ Normal completion calls terminal_step without explicit revocation. Its
 transition delta must prove automatic reclamation; an empty boundary can
 complete it in that same step. Failure cleanup uses explicit revocation and
 reports FAIL, never lifecycle evidence.
+If duplex started a MIDI generator, failure also stops further writes from
+that run. Its identity prevents cleanup from stopping a replacement run.
+Accepted output remains with the MIDI service; counters and completion or
+failure evidence are retained. Cancellation is silent during raw exchange.
 
 `reset` grants the original READY instance, then uses actual reset/admission.
 Reconciliation is deliberately deferred only through the replacement's
@@ -209,6 +213,8 @@ record or saved context is fabricated.
 `midi` polls for `done` after the binary response. `duplex` also starts the
 existing port-2 generator for 600 messages at 100/s before handover. Both
 need an armed automatic 600-message verifier with zero initial observations.
+Setup refusals carry a common prefix and a specific reason, which the host
+utility reports immediately. A failed generator start admits no contexts.
 Read-only snapshots require 600 correct messages, progress spanning at
 least five seconds and 100 actual ACK-phase application steps. Duplex also
 requires COMPLETE/600 accepted, at least 500 after ACK polling begins.

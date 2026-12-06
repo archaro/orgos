@@ -105,11 +105,18 @@ the target acceptance path.
 
 The existing terminal/IPC harnesses also exercise combined binary workload
 logic, denial, lifecycle/reuse coordination and overlap gates with native
-substitutes. The production fault predicate is compiled against synthetic
-records, including rejection of a sentinel BRK. These are not actual
-protection faults or termination evidence. `python3
-tests/terminal_host_tool_test.py` checks host framing, extra/truncated bytes,
-MIDI hold/ACK and delimiter recovery without a serial device or pyserial.
+substitutes. `terminal_test.py` additionally compiles the real application
+acceptance helper with the production syscall dispatcher, IPC transport,
+endpoint table and controlled copies. Synthetic context/trap observations
+exercise pending service, peer preservation, denied claims, checkpoint/EXIT
+validation and fault rejection, including the sentinel BRK. It also runs
+the real MIDI generator against controlled permission/backpressure states
+to check run-specific cancellation and retained output accounting. These
+are not actual protection faults, termination or physical MIDI evidence.
+Shared terminal fixtures live in `tests/terminal_fixture.h`.
+`python3 tests/terminal_host_tool_test.py` checks host framing, extra/truncated
+bytes, immediate setup refusal reasons, MIDI hold/ACK and delimiter recovery
+without a serial device or pyserial.
 
 `tools/terminal_acceptance.py` is the external physical UART utility.
 Install pyserial independently on the development host; no library source

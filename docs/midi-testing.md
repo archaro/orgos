@@ -322,8 +322,11 @@ and external MIDI reception are distinct evidence. Input-only coexistence
 plus separate output verification is a valid narrower result when available
 hardware cannot support simultaneous directions; it is not simultaneous
 bidirectional acceptance. Save evidence before `midi port verify reset` or
-generator reset. On a failed duplex run inspect/stop any remaining generator
-through its existing commands after terminal recovery.
+generator reset. A failed duplex run stops further generation from the run
+it started, retaining accepted counts, backpressure and queued output.
+Inspect generator status and output drain/losses after terminal recovery;
+an already COMPLETE or FAILED result is preserved. Refused setup does not
+stop another generator or admit application contexts.
 
 ## Target-only synthetic diagnostics
 

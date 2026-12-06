@@ -48,14 +48,21 @@ class Exchange:
     if self.port.write(data) != len(data):
       raise RuntimeError("short host serial write")
 
-  def ready(self):
+  def until_or_failure(self, expected):
     failures = (b"Terminal acceptance refused:", b"Terminal acceptance: FAIL",
                 b"Terminal acceptance: UNAVAILABLE")
-    while READY not in self.capture[self.cursor:]:
-      if any(token in self.capture[self.cursor:] for token in failures):
-        raise ValueError("Pi refused/failed before readiness; inspect capture")
+    while expected not in self.capture[self.cursor:]:
+      for token in failures:
+        if token in self.capture[self.cursor:]:
+          self.until(token)
+          reason = self.until(b"\n")
+          raise ValueError("Pi setup: " + token.decode("ascii") +
+                           reason.decode("ascii", "replace").rstrip())
       self.pump()
-    self.until(READY)
+    return self.until(expected)
+
+  def ready(self):
+    self.until_or_failure(READY)
 
   def exact(self, expected):
     try:
@@ -106,7 +113,7 @@ def verify(exchange, case, context=0, hold_seconds=0, notify=print):
       exchange.quiet(hold_seconds)
       exchange.send(b"done" + RESIDUAL)
     exchange.result_boundary()
-  exchange.until(b"Terminal acceptance: ")
+  exchange.until_or_failure(b"Terminal acceptance: ")
   result = exchange.until(b"\n")
   if not result.startswith(b"PASS "):
     raise ValueError("Pi diagnostic failed: " +

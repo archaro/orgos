@@ -10,3 +10,6 @@ void console_midi_generate_command(const char *args,
     const midi_port_handle_t handles[MIDI_PORT_CAPACITY]);
 void console_midi_generate_service(void);
 void console_midi_generate_progress(console_midi_progress_t *progress);
+midi_status_t console_midi_generate_start_handle(
+    const midi_port_handle_t *handle, unsigned int count, unsigned int rate,
+    uint64_t *run);

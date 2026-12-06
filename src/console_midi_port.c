@@ -99,6 +99,17 @@ static const char *midi_port_direction_name(
 
 static midi_port_handle_t console_handles[MIDI_PORT_CAPACITY];
 
+midi_status_t console_midi_generate_start(unsigned int port,
+    unsigned int count, unsigned int rate, uint64_t *run) {
+  if (!run)
+    return MIDI_STATUS_INVALID_ARGUMENT;
+  *run = 0;
+  if (!port || port > MIDI_PORT_CAPACITY)
+    return MIDI_STATUS_INVALID_ARGUMENT;
+  return console_midi_generate_start_handle(&console_handles[port - 1U],
+      count, rate, run);
+}
+
 static midi_port_handle_t *console_port_handle(unsigned int id) {
   return id >= 1U && id <= MIDI_PORT_CAPACITY ? &console_handles[id - 1U] : NULL;
 }

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Reuse the focused ownership fixtures, not a second lifecycle framework.
-#define main ownership_tests_main
-#include "terminal_host.c"
-#undef main
+#include "terminal_fixture.h"
 #include <stdlib.h>
 #include "../src/ipc_console.c"
 #include "../src/ipc_endpoints.c"
