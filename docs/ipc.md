@@ -177,7 +177,8 @@ buffering by line or command interpretation. The EL1 diagnostic editor
 retains its separate presentation. [Terminal ownership](terminal.md)
 defines grants and safe recovery. The [public console
 API](application-runtime.md#bounded-raw-console-api) encapsulates these
-operations; an interactive EL0 console remains unimplemented.
+operations; the [initial EL0 console](terminal.md#explicit-cooperative-console)
+uses these public calls.
 
 ## Publication and failures
 

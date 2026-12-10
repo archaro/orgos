@@ -4,7 +4,8 @@ OrgOS provides exactly two contexts, IDs 0 and 1. A foreground console
 command explicitly resumes one bounded diagnostic slice. The normal
 calculation program yields five times and exits on resumption six with
 result 42. There is no scheduler, preemption, dynamic loading or allocation
-of contexts.
+of contexts. The [explicit console launch](terminal.md#explicit-cooperative-console)
+coordinates one application entry per foreground iteration after USB/MIDI service.
 
 ## Execution and workload ownership
 

@@ -4,7 +4,7 @@
 coordinates access to the existing UART receive ring and authorizes the
 [console IPC endpoint](ipc.md#raw-console-endpoint). Applications can use
 the [public console API](application-runtime.md#bounded-raw-console-api);
-an interactive application is not implemented yet.
+the independently linked `APP=console` client uses that API.
 The UART driver remains a mechanism without application authority policy.
 
 ## States and authority
@@ -57,8 +57,8 @@ Returning syscall errors retain a live owner's association.
 
 Trusted execution coordinators must reconcile after entry and syscall
 service, after reset/restart and before selecting a terminal consumer.
-The current main loop supplies that boundary; it does not automatically
-execute any application. No lifecycle callbacks or presentation policy
+The main loop supplies that boundary and explicitly launched console
+execution (described below). No lifecycle callbacks or presentation policy
 are added to the context owner. Existing synchronous application
 diagnostics retain their own execution/cleanup contracts; they do not
 grant terminal access.
@@ -123,4 +123,50 @@ guard state/byte count. It does not grant authority or alter input.
 
 The kernel-private ownership API remains available to trusted foreground
 callers. The diagnostic application does not request terminal access.
-An interactive EL0 console is not implemented.
+
+## Explicit cooperative console
+
+Build with `APP=console`, then use `terminal console [0|1]` (default 0).
+Diagnostic firmware reports this operation unavailable. A generated trusted
+build identity selects this policy; no executable inspection or application
+metadata authorizes launch. Each firmware embeds exactly one application.
+
+`console_terminal.c` requires KERNEL ownership, foreground quiescence and an
+EMPTY slot before ordinary application admission. EXITED/FAULTED evidence
+requires explicit `el0ctx reset <id>`. The coordinator records the admitted
+nonzero instance and requests a normal grant. A rejected request resets only
+that newly admitted instance after checking identity, without discarding input.
+An accepted request always uses normal reclamation on subsequent failure.
+
+Its session phases distinguish pending grant, execution, reclamation and
+finished reporting; terminal authority remains solely in `terminal.c`.
+Each loop observes the kernel and services USB/MIDI, reconciles terminal
+ownership, then permits at most one `syscall_resume()` entry with its
+applicable syscall service. Entry requires matching context/instance and
+APPLICATION ownership, READY/YIELDED state and the existing eligible execution
+environment. Console IPC still independently checks the terminal authorization
+predicate. Reconciliation follows entry/service; there is no handler re-entry.
+The existing 1 ms idle delay remains even for zero-progress console calls.
+
+The client prints an EL0 banner and `OrgOS> `, reads one byte per public READ,
+and echoes printable ASCII. CR/LF prints CRLF and another prompt; CRLF input
+is treated as one newline. Other control bytes are ignored except temporary
+Ctrl-D (0x04), which returns zero through reusable startup and EXIT. There is
+no command interpretation, backspace editing, history or terminal emulation.
+Each successful partial WRITE retries only its suffix; zero progress retries
+through another IPC suspension. An unsuccessful WRITE stops retries and
+returns status 1; unsuccessful READ returns 2. Requests remain below 256 bytes.
+
+Normal EXIT initiates terminal lifecycle reclamation without an earlier revoke.
+The coordinator retains EXITED/APPLICATION_EXIT and the signed status, or actual
+contained fault evidence, without reset/restart. Execution failure or identity
+loss stops entry and revokes only a matching terminal association. The outcome
+is printed once after KERNEL ownership returns, followed by the existing
+recovery notice and delimiter guard. Press Enter before EL1 commands resume.
+The operator can inspect the context, reset it and explicitly launch again.
+
+Continuous UART input can postpone grant/reclamation indefinitely; neither
+handover consumes ordinary input. No overall session timeout is imposed.
+Single-byte read/echo and the 1 ms delay limit paste throughput; measure on Pi
+before adding batching. A nontrapping application cannot be recovered by this
+cooperative model. Trusted exceptional output may still interleave.

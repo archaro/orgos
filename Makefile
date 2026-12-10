@@ -8,7 +8,7 @@ PYTHON  ?= python3
 
 # Check the exact allowlist before expanding APP into any path or recipe.
 APP ?= diagnostic
-SUPPORTED_APPS := diagnostic
+SUPPORTED_APPS := diagnostic console
 ifneq ($(words $(value APP)),1)
 $(error APP must select exactly one supported application)
 endif
@@ -206,11 +206,17 @@ $(USER_CONFIG) $(USER_IDENTITY) &: user-config-force | $(USER_DIR)
 	  rm $(USER_CONFIG).tmp || mv $(USER_CONFIG).tmp $(USER_CONFIG)
 	@printf '%s\n' '// Trusted build identity; not executable metadata.' \
 	  '#pragma once' '#define EMBEDDED_APPLICATION_NAME "$(USER_NAME)"' \
+	  '#define EMBEDDED_APPLICATION_IS_CONSOLE $(if $(filter console,$(USER_NAME)),1,0)' \
 	  > $(USER_IDENTITY).tmp
 	@cmp -s $(USER_IDENTITY).tmp $(USER_IDENTITY) && \
 	  rm $(USER_IDENTITY).tmp || mv $(USER_IDENTITY).tmp $(USER_IDENTITY)
 
-$(OBJ_DIR)/main.o: src/main.c $(USER_IDENTITY) | $(OBJ_DIR)
+$(OBJ_DIR)/main.o $(OBJ_DIR)/console_terminal.o: $(USER_IDENTITY)
+
+$(OBJ_DIR)/console_terminal.o: src/console_terminal.c | $(OBJ_DIR)
+	$(KERNEL_IMAGE_C_COMMAND) -c $< -o $@
+
+$(OBJ_DIR)/main.o: src/main.c | $(OBJ_DIR)
 	$(KERNEL_IMAGE_C_COMMAND) -c $< -o $@
 
 # Commands are tracked by content, independently for each selection and
@@ -262,7 +268,8 @@ $(COMMAND_DIR)/user-cpp: command-force tools/build_stamp.py
 $(COMMAND_DIR)/objcopy: command-force tools/build_stamp.py
 	$(STAMP) $@ $(OBJCOPY_COMMAND)
 
-KERNEL_IMAGE_C_OBJS := $(OBJ_DIR)/main.o $(OBJ_DIR)/application_image.o
+KERNEL_IMAGE_C_OBJS := $(OBJ_DIR)/main.o $(OBJ_DIR)/application_image.o \
+  $(OBJ_DIR)/console_terminal.o
 KERNEL_MEMORY_OBJ := $(OBJ_DIR)/common/memory.o
 $(filter-out $(KERNEL_IMAGE_C_OBJS) $(KERNEL_MEMORY_OBJ),$(C_OBJS)): \
     $(COMMAND_DIR)/kernel-c

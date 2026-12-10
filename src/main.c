@@ -18,6 +18,7 @@
 #include "uart.h"
 #include "console.h"
 #include "terminal.h"
+#include "console_terminal.h"
 #include "console_midi.h"
 #include "application_image.h"
 #include "application.identity.h"
@@ -498,6 +499,7 @@ void main(void) {
     usb_service();
     console_midi_service();
     terminal_step();
+    console_terminal_step();
     if (!console_poll()) timer_delay_ms(1U);
   }
 }

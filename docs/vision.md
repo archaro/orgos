@@ -289,8 +289,8 @@ OrgOS provides the following working infrastructure:
 
 Kernel code, data, drivers and service implementations execute at EL1 in
 the higher half. The idle lower root is empty. User contexts run fixed
-assembly diagnostics or an independently linked ordinary C diagnostic
-application through trusted admission. Console commands expose explicit
+assembly diagnostics or an independently linked ordinary C application
+(diagnostic or console) through trusted admission. Console commands expose explicit
 entry, syscall service and retained status/fault inspection. These contexts
 do not execute the MIDI API or isolated services.
 There is no scheduler, preemption, general executable loader or protected
@@ -309,10 +309,10 @@ to be preferred over broad rewrites.
 
 ### EL0 applications
 
-An EL0 console is planned to use the context, controlled-copy,
-syscall and IPC interfaces. It needs suitable code/constants placement,
+The initial EL0 console uses the context, controlled-copy,
+syscall and IPC interfaces. The environment provides code/constants placement,
 private data and stack layout, C startup and ABI wrappers, and an explicit
-application-lifecycle contract. The fixed diagnostic executable page and
+application-lifecycle contract. The fixed executable capacity and
 separate 4 KiB writable data and stack pages per application constrain
 this work. The static application environment supplies reusable C
 startup for int main(void), fundamental freestanding headers, four memory
@@ -320,7 +320,10 @@ functions, typed syscall/IPC wrappers and normal completion through EXIT.
 The embedded diagnostic application uses ordinary C startup and the public
 runtime. It is selected at build time and admitted explicitly; there is no
 general executable loader or application manager. Normal APPLICATION
-termination uses EXIT and retains a signed completion status.
+termination uses EXIT and retains a signed completion status. The console
+selection adds explicit trusted launch, cooperative printable echo and temporary
+Ctrl-D completion with recovery to the EL1 editor. Line editing and command
+dispatch remain future work.
 
 The [raw console endpoint](ipc.md#raw-console-endpoint) supplies bounded
 READ/WRITE operations with instance-bound authority and explicit side

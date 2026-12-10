@@ -1,9 +1,11 @@
 # Independent userspace images
 
 The kernel embeds one independently linked AArch64 ELF64 application.
-The selected application is `diagnostic`, configured by
-`userspace/applications/diagnostic/application.mk`. Its entry is `_start`.
-It supplies an ordinary C example; application admission and execution are
+The supported selections are `APP=diagnostic` (default) and `APP=console`,
+configured by `userspace/applications/<APP>/application.mk`. Both use `_start`.
+Each firmware embeds exactly one application; all products are isolated under
+`obj/<APP>/`. The paths below illustrate the diagnostic selection.
+The diagnostic selection supplies an ordinary C example; admission and execution are
 explicit trusted operations rather than boot-time application startup.
 
 ## Build boundary

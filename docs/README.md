@@ -61,7 +61,9 @@ compilation/linkage. The image is statically linked, with no PIC/PIE or
 runtime relocation. `make userspace` separately builds a checked application
 image; the normal kernel build embeds it and seals its mappings without
 automatically starting it. Explicit commands admit and step the diagnostic
-application. On-device diagnostics exercise the current execution,
+application. `APP=console` instead embeds the initial interactive client,
+launched cooperatively with `terminal console [0|1]`; see the
+[Pi procedure](testing.md#initial-el0-console-on-pi). On-device diagnostics exercise the current execution,
 IPC, memory and lifecycle interfaces.
 
 - [Build and validation](testing.md)

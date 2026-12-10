@@ -15,8 +15,9 @@ and logical IN/OUT ports with application capability handles.
 Two static, isolated EL0 contexts share read-only code and have separate
 private writable pages. They support foreground system calls and bounded
 copied messages to kernel-owned echo and raw console endpoints. Drivers
-and service handlers execute at EL1; scheduling, executable loading and an
-interactive EL0 console remain unimplemented. See the
+and service handlers execute at EL1. An independently linked EL0 console can
+be explicitly launched for printable echo and Ctrl-D completion; scheduling
+and dynamic executable loading remain unimplemented. See the
 [context interface](docs/el0-contexts.md).
 
 The current hardware targets the supported CME U[2|6]MIDI Pro descriptor and
@@ -63,6 +64,10 @@ application is a small ordinary C example of syscall suspension, echo IPC
 and normal EXIT. It does not start automatically at boot. Use
 `el0ctx application start <0|1>` and explicit `el0ctx resume <0|1>` commands
 to inspect it one entry at a time.
+Use `make APP=console` and `make APP=console userspace-check` for the initial
+EL0 console. Launch with `terminal console [0|1]`; Ctrl-D returns to the EL1
+recovery guard. Press Enter, inspect retained context evidence, then explicitly
+reset before relaunch. See the [Pi procedure](docs/testing.md#initial-el0-console-on-pi).
 The kernel uses a static large code model, with no PIC/PIE or runtime
 relocation. Compiler warnings, exception-frame layout assertions and
 linker bounds remain enabled. See the [build guide](docs/testing.md).

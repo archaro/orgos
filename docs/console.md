@@ -29,6 +29,11 @@ transfer and lifecycle views in `console_usb_devices.c`. Direct transport
 tests remain in `console_usb_midi.c`. Private USB helper declarations do
 not change subsystem ownership or make recovery unconditional.
 
+`terminal console [0|1]` explicitly launches the console build cooperatively;
+see [terminal ownership and recovery](terminal.md#explicit-cooperative-console).
+The initial client echoes input and returns on Ctrl-D; EL1 remains the
+privileged diagnostic command interface.
+
 ## UART interfaces and receive accounting
 
 `src/uart.h` supplies trusted kernel interfaces; applications do not link
@@ -110,7 +115,7 @@ usermem test
 syscall test
 ipc test
 ipc integration
-terminal [status]
+terminal [status | console [0|1]]
 ```
 
 - `kmap` inspects the high kernel, actual C/foreground PCs, permanent
