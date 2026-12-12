@@ -90,7 +90,6 @@ enum {
   CFG_ID = 0x00,
   CFG_COMMAND = 0x04,
   CFG_CLASS = 0x08,
-  CFG_HEADER = 0x0c,
   CFG_BAR_LOW = 0x10,
   CFG_BAR_HIGH = 0x14,
   CFG_BUSES = 0x18,
@@ -101,7 +100,6 @@ enum {
   COMMAND_MEMORY = 2U,
   COMMAND_MASTER = 4U,
   STATUS_CAPABILITIES = 1U << 4,
-  CAP_PM = 1U,
   CAP_MSI = 5U,
   CAP_MSIX = 0x11U,
   MSI_ENABLE = 1U,
@@ -445,37 +443,6 @@ static int capability_read(uint8_t bus, capability_cursor_t *cursor,
   *header = config_read(bus, offset);
   cursor->next = (uint8_t)(*header >> 8);
   return 1;
-}
-
-bool pcie_xhci_diagnose(pcie_xhci_diagnostic_t *result) {
-  uint8_t bus;
-  if (!result || !mapped_endpoint(&bus))
-    return false;
-  *result = (pcie_xhci_diagnostic_t){0};
-  result->class_revision = config_read(bus, CFG_CLASS);
-  result->command_status = config_read(bus, CFG_COMMAND);
-  result->header = config_read(bus, CFG_HEADER);
-  result->capabilities_present =
-      ((result->command_status >> 16) & STATUS_CAPABILITIES) != 0;
-  if (!result->capabilities_present)
-    return true;
-  result->capability_pointer = config_read(bus, CFG_CAPABILITIES);
-  capability_cursor_t cursor = {.next = result->capability_pointer & 0xfcU};
-  uint8_t offset;
-  uint32_t header;
-  int step;
-  while ((step = capability_read(bus, &cursor, &offset, &header)) > 0) {
-    if ((uint8_t)header != CAP_PM)
-      continue;
-    if (offset > 0xf8U)
-      return false;
-    result->pm_present = true;
-    result->pm_offset = offset;
-    result->pm_capabilities = (uint16_t)(header >> 16);
-    result->pm_control = config_half(bus, offset + 4);
-    return true;
-  }
-  return step == 0;
 }
 
 bool pcie_xhci_get_interrupt_info(pcie_xhci_interrupt_info_t *info) {

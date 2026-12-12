@@ -10,6 +10,8 @@ commands are not a shell, process loader or general fault-recovery API.
 `console.c` owns UART line editing, output primitives and top-level command
 registration. Memory/firmware, serial EL0, cooperative contexts, kernel
 state, PCIe and DMA handlers live in their respective console modules.
+`console_terminal.c` provides the EL1 terminal command front end;
+`console_session.c` owns trusted console launch and foreground coordination.
 
 `console_args.h` distinguishes word-prefix parsing for commands with
 arguments from complete-subcommand matching. Complete matches commit the

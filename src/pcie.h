@@ -90,20 +90,6 @@ bool pcie_xhci_ready(void);
 bool pcie_xhci_get_command(uint16_t *command);
 
 typedef struct {
-  uint32_t class_revision;
-  uint32_t command_status;
-  uint32_t header;
-  uint32_t capability_pointer;
-  bool capabilities_present;
-  bool pm_present;
-  uint8_t pm_offset;
-  uint16_t pm_capabilities;
-  uint16_t pm_control;
-} pcie_xhci_diagnostic_t;
-
-bool pcie_xhci_diagnose(pcie_xhci_diagnostic_t *result);
-
-typedef struct {
   uint8_t interrupt_line;
   uint8_t interrupt_pin;
   bool capabilities_present;

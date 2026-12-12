@@ -1,0 +1,20 @@
+#pragma once
+
+// Kernel-private, core-0 foreground coordination for the embedded console.
+// The terminal module remains the sole owner of terminal authority.
+typedef enum {
+  CONSOLE_SESSION_STARTED,
+  CONSOLE_SESSION_UNAVAILABLE,
+  CONSOLE_SESSION_INELIGIBLE,
+  CONSOLE_SESSION_ADMISSION_FAILED,
+  CONSOLE_SESSION_GRANT_FAILED
+} console_session_launch_result_t;
+
+// Trusted launch only: require KERNEL, quiescence and an EMPTY slot. A
+// successful request records the unique instance and awaits a normal grant;
+// it does not enter the application or imply that handover has completed.
+console_session_launch_result_t console_session_launch(unsigned int id);
+
+// Call after USB/MIDI service and terminal reconciliation. At most one entry
+// plus its syscall service; report completion once after reclamation.
+void console_session_step(void);

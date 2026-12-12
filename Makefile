@@ -211,9 +211,9 @@ $(USER_CONFIG) $(USER_IDENTITY) &: user-config-force | $(USER_DIR)
 	@cmp -s $(USER_IDENTITY).tmp $(USER_IDENTITY) && \
 	  rm $(USER_IDENTITY).tmp || mv $(USER_IDENTITY).tmp $(USER_IDENTITY)
 
-$(OBJ_DIR)/main.o $(OBJ_DIR)/console_terminal.o: $(USER_IDENTITY)
+$(OBJ_DIR)/main.o $(OBJ_DIR)/console_session.o: $(USER_IDENTITY)
 
-$(OBJ_DIR)/console_terminal.o: src/console_terminal.c | $(OBJ_DIR)
+$(OBJ_DIR)/console_session.o: src/console_session.c | $(OBJ_DIR)
 	$(KERNEL_IMAGE_C_COMMAND) -c $< -o $@
 
 $(OBJ_DIR)/main.o: src/main.c | $(OBJ_DIR)
@@ -269,7 +269,7 @@ $(COMMAND_DIR)/objcopy: command-force tools/build_stamp.py
 	$(STAMP) $@ $(OBJCOPY_COMMAND)
 
 KERNEL_IMAGE_C_OBJS := $(OBJ_DIR)/main.o $(OBJ_DIR)/application_image.o \
-  $(OBJ_DIR)/console_terminal.o
+  $(OBJ_DIR)/console_session.o
 KERNEL_MEMORY_OBJ := $(OBJ_DIR)/common/memory.o
 $(filter-out $(KERNEL_IMAGE_C_OBJS) $(KERNEL_MEMORY_OBJ),$(C_OBJS)): \
     $(COMMAND_DIR)/kernel-c

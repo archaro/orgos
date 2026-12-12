@@ -131,7 +131,10 @@ Diagnostic firmware reports this operation unavailable. A generated trusted
 build identity selects this policy; no executable inspection or application
 metadata authorizes launch. Each firmware embeds exactly one application.
 
-`console_terminal.c` requires KERNEL ownership, foreground quiescence and an
+`console_terminal.c` parses the EL1 terminal command and reports launch errors
+returned by the kernel-private `console_session.h` interface. `console_session.c`
+owns trusted launch and foreground execution policy independently of command
+parsing. It requires KERNEL ownership, foreground quiescence and an
 EMPTY slot before ordinary application admission. EXITED/FAULTED evidence
 requires explicit `el0ctx reset <id>`. The coordinator records the admitted
 nonzero instance and requests a normal grant. A rejected request resets only
