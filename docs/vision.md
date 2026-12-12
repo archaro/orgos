@@ -323,8 +323,9 @@ general executable loader or application manager. Normal APPLICATION
 termination uses EXIT and retains a signed completion status. The console
 selection adds explicit trusted launch, bounded ASCII line editing with batched
 public console I/O, and temporary Ctrl-D completion with recovery to the EL1
-editor. Completed lines have a synchronous application-local consumer; command
-tokenisation and dispatch remain future work.
+editor. Completed lines are tokenised and dispatched synchronously within EL0
+for local help, literal echo, context identification and normal exit. Privileged
+command migration remains future work.
 
 The [raw console endpoint](ipc.md#raw-console-endpoint) supplies bounded
 READ/WRITE operations with instance-bound authority and explicit side

@@ -154,7 +154,8 @@ one 256-byte line buffer. Tab becomes one space. Backspace and DEL delete the
 last character with `\b \b`; deletion from an empty line produces no output.
 CR or LF completes a line, including empty and whitespace-only lines. An
 immediately consecutive CRLF pair completes only once, even across reads.
-Each completion prints explicit CRLF and exactly one new prompt.
+Each completion prints explicit CRLF and exactly one new prompt if the session
+continues.
 
 The 256th acceptable character marks overflow and rings one bell. Further
 ordinary input, including deletion, is discarded until a terminator prints
@@ -163,10 +164,13 @@ line is never delivered. The following line starts normally.
 
 `editor.c` owns editing state without I/O. Its LINE event exposes a valid
 NUL-terminated buffer, borrowed until the next editor feed. `main.c` flushes
-preceding presentation and calls the private synchronous `completed_line()`
-consumer before processing another byte. The consumer may eventually tokenise
-in place; currently it performs no interpretation or output. No line queue
-or pointer retained beyond the consumer call is permitted.
+preceding presentation and calls `console_command_dispatch()` synchronously.
+`commands.c` splits the command word in place and dispatches the argument
+remainder. No pointers survive dispatch. Command output is flushed before the
+editor buffer is reused. CONTINUE produces one prompt; EXIT flushes and returns
+zero from main without another prompt or processing further bytes in that READ;
+OUTPUT_ERROR returns status 1 without retrying ambiguous output. No command
+queue, editor mutation by handlers or independent lifecycle mechanism is added.
 
 READ requests up to 32 bytes and processes exactly the returned count in order.
 Presentation uses a 128-byte staging buffer to coalesce echo, erases, bells
@@ -183,7 +187,9 @@ returns 1), and later bytes from the same READ are intentionally abandoned.
 Unsupported controls and high-bit bytes are ignored. There is no cursor
 navigation, insertion, history, Unicode/multibyte editing or escape-sequence
 recognition. Ignoring ESC does not discard an entire sequence: printable
-suffix bytes such as `[A` are ordinary input. No command dispatch is present.
+suffix bytes such as `[A` are ordinary input. The local `help`, `echo`,
+`context` and `exit` commands are described in the [console guide](console.md#el0-local-commands).
+They do not expose privileged EL1 commands or forward unknown lines to EL1.
 
 Normal EXIT initiates terminal lifecycle reclamation without an earlier revoke.
 The coordinator retains EXITED/APPLICATION_EXIT and the signed status, or actual

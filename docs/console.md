@@ -36,8 +36,43 @@ supports Backspace/DEL, CR/LF and split CRLF. It discards overflowed lines
 until a terminator; Ctrl-D returns to EL1 even during overflow. Input is read
 in batches of up to 32 bytes and output is coalesced locally. Cursor keys,
 escape sequences and Unicode are unsupported; printable escape suffixes remain
-ordinary input. Complete lines are delivered synchronously without command
-interpretation. EL1 remains the privileged diagnostic command interface.
+ordinary input. Complete lines are dispatched synchronously by the application.
+EL1 remains the privileged diagnostic command interface.
+
+## EL0 local commands
+
+| Command | Behaviour |
+| --- | --- |
+| `help` | List local commands and descriptions from the actual command table |
+| `echo [text]` | Print the literal argument remainder followed by CRLF |
+| `context` | Query the public syscall and display the trusted full-width context ID |
+| `exit` | Return zero from main through normal EXIT and EL1 recovery |
+
+Command names match exactly and case-sensitively: `HELP`, `hel` and `helpful`
+produce `No such command.`. Leading whitespace and all whitespace separating
+the command from its argument remainder are skipped. Empty/whitespace-only
+lines produce only a fresh prompt. `help`, `context` and `exit` accept trailing
+whitespace but reject other arguments with `Usage: <command>`; usage and unknown
+commands leave the session running.
+
+`echo` preserves internal and trailing spaces after the initial separator.
+Quotes and backslashes are literal; there is no quoting, escape processing,
+expansion, chaining, redirection, pipes, globbing or argc/argv parsing. `echo`
+with no text prints an empty line. Commands use explicit CRLF and the existing
+128-byte presentation staging buffer, including output larger than that buffer.
+
+`context` displays `Execution context: 0` or `1` for the selected live context;
+zero is valid. A syscall error displays `Context identification failed.` without
+printing an unverified identity. No launch argument or memory address supplies
+this identity.
+
+A valid `exit` flushes output, prints no further EL0 prompt and stops processing
+later bytes in the same input batch. Ctrl-D remains an independent completion
+control, including during overflow. Reclamation and the Enter recovery guard
+are unchanged; inspect retained completion evidence from EL1 before reset.
+The table and handlers live in application-local `commands.c`; they use the
+existing output callback and public syscall only. Privileged commands such as
+`uptime` remain unavailable in EL0 and are never forwarded to the kernel.
 
 ## UART interfaces and receive accounting
 

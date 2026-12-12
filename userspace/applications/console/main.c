@@ -1,6 +1,7 @@
 #include <orgos/console.h>
 #include <stdbool.h>
 #include "editor.h"
+#include "commands.h"
 
 static console_editor_t editor;
 static unsigned char input[32];
@@ -40,18 +41,12 @@ static bool present(const char *bytes, size_t length) {
   return true;
 }
 
-// Synchronous completed-line consumer. The buffer is borrowed until return
-// and may be tokenised in place by a subsequent package. No interpretation
-// or diagnostic echo is needed here; do not retain the pointer.
-static void completed_line(char *line) {
-  (void)line;
-}
-
 int main(void) {
   static const char banner[] =
       "OrgOS EL0 console\r\n"
       "Line editing: Backspace/DEL, Tab as space; 255 characters maximum.\r\n"
-      "Ctrl-D returns to EL1. No command interpretation.\r\n"
+      "Type help to list local commands.\r\n"
+      "exit or Ctrl-D returns to EL1.\r\n"
       "OrgOS> ";
   if (!output(banner, sizeof(banner) - 1))
     return 1; // WRITE or reply protocol error.
@@ -82,7 +77,14 @@ int main(void) {
           if (!present("\r\n", 2) || !flush())
             return 1;
           if (event.action == EDITOR_LINE) {
-            completed_line(editor.line); // Finish before feeding another byte.
+            console_command_result_t result =
+                console_command_dispatch(editor.line, present);
+            if (result == COMMAND_OUTPUT_ERROR)
+              return 1; // Never retry staged output after failure.
+            if (result == COMMAND_EXIT)
+              return flush() ? 0 : 1; // No prompt or further batch processing.
+            if (!flush()) // Finish command output before reusing the line.
+              return 1;
           } else {
             static const char discarded[] =
                 "Input line too long; command discarded.\r\n";

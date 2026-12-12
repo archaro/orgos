@@ -129,19 +129,43 @@ Check the editing banner, printable input, Tab as one space, both Backspace
 and DEL, and deletion on an empty line without erasing the prompt. Exercise
 empty/whitespace-only lines, CR, LF and CRLF: exactly one prompt per completed
 line. Send CR then LF separately, with a pause, and a small paste containing
-several lines. No command is interpreted (e.g. `uptime` only edits/echoes).
+several lines. Verify the local commands:
+
+```text
+help
+help extra
+echo Hello, OrgOS.
+echo Hello   world
+echo
+context
+context extra
+helpful
+HELP
+uptime
+exit now
+```
+
+Require help from the actual four-command table, literal echo, context ID zero,
+usage for invalid arguments, and `No such command.` for unknown names (including
+`hel`, `helpful`, `HELP` and privileged `uptime`). Check empty/whitespace-only
+lines, leading/trailing whitespace and literal quotes/backslashes. A paced
+255-character line (`echo ` plus 250 printable characters) must echo the full
+250-character remainder across presentation-buffer boundaries.
 
 Use paced input for the 255/256-byte boundary: exactly 255 characters are
 valid; a 256th acceptable character rings once. Further input and backspaces
 must not recover the truncated line. Enter must print the discard notice and
-one prompt, then permit a fresh ordinary line. Before launch and after
-recovery, compare `irq` UART overrun counts around representative pastes;
+one prompt, then permit a fresh ordinary line. Use `exit` followed by 252
+spaces (256 characters total) as an overflow case: require a discard notice
+and continued operation, never truncated command execution. Before launch and
+after recovery, compare `irq` UART overrun counts around representative pastes;
 input loss accompanied by increased overruns is distinct from editor defects.
 Do not use a full-speed long paste as proof of the logical boundary.
 
-Ctrl-D must complete from an ordinary partial line and, on a separate launch,
-from overflow, without delivering incomplete input. Later bytes in the same
-32-byte READ are intentionally abandoned. Ctrl-D must complete with status zero,
+Send a controlled multiline sequence `echo before`, `exit`, `echo after`.
+Require output for `before`, then normal completion with no `after` command
+execution and no additional EL0 prompt. Later bytes in the same 32-byte READ
+are intentionally abandoned. Valid `exit` must complete with status zero,
 normal reclamation and `Terminal returned to EL1.`. Press Enter to clear the
 guard, then inspect:
 
@@ -156,7 +180,10 @@ kernel mismatches, restored idle TTBR0 and valid idle mappings. Inspect actual
 fault evidence if any; do not reset it before diagnosis. Then run
 `el0ctx reset 0` and `terminal console 0` to verify repeatable use; context 1
 is also supported. After completion, another launch into the retained slot
-must be rejected until reset.
+must be rejected until reset. Launch `terminal console 1` into an EMPTY slot,
+run `context` and require identity one, then complete with Ctrl-D. On further
+explicit launches, verify Ctrl-D from an ordinary partial line and overflow;
+it must not deliver incomplete input. Retain status zero in each case.
 
 Send basic MIDI traffic concurrently using the normal device path. Compare
 existing `midi rx status <generation>`, `midi input status <generation>` and
@@ -164,7 +191,9 @@ USB observations before and after the session to establish continued service;
 use an external peer for physical delivery checks. Continuous UART input may
 postpone handover; large pastes are not a throughput acceptance requirement.
 The [terminal guide](terminal.md#explicit-cooperative-console) documents
-current client limitations and nonzero statuses.
+current client limitations and nonzero statuses. Ordinary interpreter behaviour
+is observable here; no separate command-test framework or firmware mode is
+required. The standalone editor test remains unchanged.
 
 For a diagnostic-firmware smoke check, rebuild `APP=diagnostic`, verify normal
 boot and the four-entry application sequence above, and require
