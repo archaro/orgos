@@ -148,14 +148,42 @@ environment. Console IPC still independently checks the terminal authorization
 predicate. Reconciliation follows entry/service; there is no handler re-entry.
 The existing 1 ms idle delay remains even for zero-progress console calls.
 
-The client prints an EL0 banner and `OrgOS> `, reads one byte per public READ,
-and echoes printable ASCII. CR/LF prints CRLF and another prompt; CRLF input
-is treated as one newline. Other control bytes are ignored except temporary
-Ctrl-D (0x04), which returns zero through reusable startup and EXIT. There is
-no command interpretation, backspace editing, history or terminal emulation.
-Each successful partial WRITE retries only its suffix; zero progress retries
-through another IPC suspension. An unsuccessful WRITE stops retries and
-returns status 1; unsuccessful READ returns 2. Requests remain below 256 bytes.
+The client prints an EL0 banner and `OrgOS> `, using public READ/WRITE calls.
+Its application-local editor accepts up to 255 printable ASCII characters in
+one 256-byte line buffer. Tab becomes one space. Backspace and DEL delete the
+last character with `\b \b`; deletion from an empty line produces no output.
+CR or LF completes a line, including empty and whitespace-only lines. An
+immediately consecutive CRLF pair completes only once, even across reads.
+Each completion prints explicit CRLF and exactly one new prompt.
+
+The 256th acceptable character marks overflow and rings one bell. Further
+ordinary input, including deletion, is discarded until a terminator prints
+`Input line too long; command discarded.` and resets the editor. A truncated
+line is never delivered. The following line starts normally.
+
+`editor.c` owns editing state without I/O. Its LINE event exposes a valid
+NUL-terminated buffer, borrowed until the next editor feed. `main.c` flushes
+preceding presentation and calls the private synchronous `completed_line()`
+consumer before processing another byte. The consumer may eventually tokenise
+in place; currently it performs no interpretation or output. No line queue
+or pointer retained beyond the consumer call is permitted.
+
+READ requests up to 32 bytes and processes exactly the returned count in order.
+Presentation uses a 128-byte staging buffer to coalesce echo, erases, bells
+and prompts. It flushes when full, before line consumption, before the next
+READ and on exit. Successful partial WRITE retries only its remaining suffix;
+zero progress retries through another IPC suspension. An unsuccessful WRITE
+stops retries and returns status 1; unsuccessful READ returns 2. All individual
+requests remain within the 256-byte IPC limit.
+
+Temporary Ctrl-D (0x04) returns zero through reusable startup and EXIT,
+regardless of current line length or overflow. It does not deliver incomplete
+input. Pending earlier presentation is flushed first (WRITE failure still
+returns 1), and later bytes from the same READ are intentionally abandoned.
+Unsupported controls and high-bit bytes are ignored. There is no cursor
+navigation, insertion, history, Unicode/multibyte editing or escape-sequence
+recognition. Ignoring ESC does not discard an entire sequence: printable
+suffix bytes such as `[A` are ordinary input. No command dispatch is present.
 
 Normal EXIT initiates terminal lifecycle reclamation without an earlier revoke.
 The coordinator retains EXITED/APPLICATION_EXIT and the signed status, or actual
@@ -167,6 +195,7 @@ The operator can inspect the context, reset it and explicitly launch again.
 
 Continuous UART input can postpone grant/reclamation indefinitely; neither
 handover consumes ordinary input. No overall session timeout is imposed.
-Single-byte read/echo and the 1 ms delay limit paste throughput; measure on Pi
-before adding batching. A nontrapping application cannot be recovered by this
-cooperative model. Trusted exceptional output may still interleave.
+Batching reduces IPC overhead, but the existing 1 ms delay and finite UART
+ring still limit paste throughput; lossless arbitrary-speed input is not
+guaranteed. A nontrapping application cannot be recovered by this cooperative
+model. Trusted exceptional output may still interleave.

@@ -321,9 +321,10 @@ The embedded diagnostic application uses ordinary C startup and the public
 runtime. It is selected at build time and admitted explicitly; there is no
 general executable loader or application manager. Normal APPLICATION
 termination uses EXIT and retains a signed completion status. The console
-selection adds explicit trusted launch, cooperative printable echo and temporary
-Ctrl-D completion with recovery to the EL1 editor. Line editing and command
-dispatch remain future work.
+selection adds explicit trusted launch, bounded ASCII line editing with batched
+public console I/O, and temporary Ctrl-D completion with recovery to the EL1
+editor. Completed lines have a synchronous application-local consumer; command
+tokenisation and dispatch remain future work.
 
 The [raw console endpoint](ipc.md#raw-console-endpoint) supplies bounded
 READ/WRITE operations with instance-bound authority and explicit side

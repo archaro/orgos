@@ -16,7 +16,7 @@ Two static, isolated EL0 contexts share read-only code and have separate
 private writable pages. They support foreground system calls and bounded
 copied messages to kernel-owned echo and raw console endpoints. Drivers
 and service handlers execute at EL1. An independently linked EL0 console can
-be explicitly launched for printable echo and Ctrl-D completion; scheduling
+be explicitly launched for bounded ASCII line editing and Ctrl-D completion; scheduling
 and dynamic executable loading remain unimplemented. See the
 [context interface](docs/el0-contexts.md).
 

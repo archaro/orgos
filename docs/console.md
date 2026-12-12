@@ -31,8 +31,13 @@ not change subsystem ownership or make recovery unconditional.
 
 `terminal console [0|1]` explicitly launches the console build cooperatively;
 see [terminal ownership and recovery](terminal.md#explicit-cooperative-console).
-The initial client echoes input and returns on Ctrl-D; EL1 remains the
-privileged diagnostic command interface.
+The EL0 editor accepts 255 ASCII characters, converts Tab to a space, and
+supports Backspace/DEL, CR/LF and split CRLF. It discards overflowed lines
+until a terminator; Ctrl-D returns to EL1 even during overflow. Input is read
+in batches of up to 32 bytes and output is coalesced locally. Cursor keys,
+escape sequences and Unicode are unsupported; printable escape suffixes remain
+ordinary input. Complete lines are delivered synchronously without command
+interpretation. EL1 remains the privileged diagnostic command interface.
 
 ## UART interfaces and receive accounting
 

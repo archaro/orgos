@@ -95,6 +95,22 @@ EXITED with application status 0. Inspect the retained state before
 Each resume returns to the ordinary foreground loop; there is no scheduler
 or preemption of application code that never traps.
 
+## Focused editor verification
+
+Physical echo does not establish completed buffer contents. One standalone
+host check compiles the actual application editor and inspects completed
+lines, controls, CRLF across calls, multiple lines, exact capacity, overflow
+rejection/recovery, Ctrl-D and buffer boundaries:
+
+```sh
+cc -std=c17 -Wall -Wextra -Werror tools/console_editor_test.c \
+  userspace/applications/console/editor.c -o /tmp/orgos-console-editor-test
+/tmp/orgos-console-editor-test
+```
+
+This has no firmware test mode, kernel mock, framework or generated metadata.
+It establishes editor semantics, not UART timing or physical presentation.
+
 ## Initial EL0 console on Pi
 
 Build/publish `make APP=console`, copy `kernel8.img` to the Pi and boot.
@@ -109,8 +125,23 @@ terminal console 0
 
 Require KERNEL initially and an EMPTY selected slot. After bounded handover,
 require the application banner (`OrgOS EL0 console`) and its `OrgOS> ` prompt.
-Type printable characters and Enter: require echo and no EL1 command dispatch
-(e.g. typing `uptime` only echoes). Ctrl-D must complete with status zero,
+Check the editing banner, printable input, Tab as one space, both Backspace
+and DEL, and deletion on an empty line without erasing the prompt. Exercise
+empty/whitespace-only lines, CR, LF and CRLF: exactly one prompt per completed
+line. Send CR then LF separately, with a pause, and a small paste containing
+several lines. No command is interpreted (e.g. `uptime` only edits/echoes).
+
+Use paced input for the 255/256-byte boundary: exactly 255 characters are
+valid; a 256th acceptable character rings once. Further input and backspaces
+must not recover the truncated line. Enter must print the discard notice and
+one prompt, then permit a fresh ordinary line. Before launch and after
+recovery, compare `irq` UART overrun counts around representative pastes;
+input loss accompanied by increased overruns is distinct from editor defects.
+Do not use a full-speed long paste as proof of the logical boundary.
+
+Ctrl-D must complete from an ordinary partial line and, on a separate launch,
+from overflow, without delivering incomplete input. Later bytes in the same
+32-byte READ are intentionally abandoned. Ctrl-D must complete with status zero,
 normal reclamation and `Terminal returned to EL1.`. Press Enter to clear the
 guard, then inspect:
 
