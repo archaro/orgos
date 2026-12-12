@@ -225,6 +225,50 @@ events while keeping the original stream; do not drop malformed,
 unexpected, missing or extra events. Host submission, USB confirmation
 and physical DIN delivery remain distinct outcomes.
 
+## EL0 console coexistence
+
+Reuse the bidirectional setup and capture/byte-comparison procedure above,
+with the actual current generation `G`, opened logical IN/OUT IDs and cable
+assignments. Preserve unrelated handles and results. The following placeholders
+must be replaced with those actual IDs. Record input/receiver/loss, output,
+page and USB resource observations before arming.
+
+For a practical launch margin, use 100 messages at 5/s (about 20 seconds):
+
+```text
+midi port verify start <IN> 100 auto
+midi port generate start <OUT> 100 5
+terminal console 0
+```
+
+Start the external capture before generation. Prepare the existing 100-message
+sender with `sleep 0.2` instead of `sleep 0.1`; press Enter in that sender only
+after the EL0 banner appears. Its IN sequence is `BF 66 VV`, values 0..99;
+the Pi OUT generator remains `BE 67 VV`. Record ordinary host times/capture
+timing around generator start, application launch and traffic completion.
+Account for generator time spent before launch: require at least ten seconds
+of actual overlap with interactive EL0 editing and commands, rather than merely
+starting services sequentially. If launch consumed the margin, repeat with a
+longer count/interval after normal drain/reset, or report narrower coverage.
+
+Use `help`, edited `echo` lines and `context` while traffic is active. Complete
+with `exit` after the measured interval; clear the EL1 guard. After the sender
+finishes, require generator COMPLETE and allow service queues to drain. Inspect
+`midi port verify status`, `midi input status G`, `midi rx status G`,
+`midi port generate status`, `midi output status G` and `midi output losses`.
+Stop the verifier only after receive queues/FIFO/staging are empty, then require
+frozen AUTO/STOPPED PASS, 100 observed, zero mismatches and no new malformed,
+rejected, overflow or loss observations. Require generator 100 acceptances and
+100 output-service confirmations with no new failures/losses. Compare page/USB
+resources in equivalent states, including legitimate armed receive resources.
+
+Stop and compare the external capture using the existing 100-message expected
+stream. Physical bidirectional acceptance requires both the verified incoming
+sequence and independently observed outgoing delivery; report exactly what was
+measured if only one direction or local USB confirmation was available. Preserve
+unexpected fault/loss evidence and investigate before claiming success. No new
+privileged timing instrumentation or throughput stress suite is required.
+
 ## Target-only synthetic diagnostics
 
 Existing console commands include `midi input selftest`, `usb test stopout`,

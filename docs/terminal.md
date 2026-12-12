@@ -165,7 +165,9 @@ and are not restored. Refilling the buffer and overflowing again rings again.
 Without correction, a terminator prints `Input line too long; command discarded.`
 and resets the editor without dispatching the truncated line. The following
 line starts normally. Thus only an explicit deletion makes an overflowed line
-eligible for execution again.
+eligible for execution again. This EL0 correction policy differs from the EL1
+fallback editor: EL1 overflow remains sticky until Enter and cannot be cleared
+by deletion. The editors intentionally own their policies separately.
 
 `editor.c` owns editing state without I/O. Its LINE event exposes a valid
 NUL-terminated buffer, borrowed until the next editor feed. `main.c` flushes
@@ -185,10 +187,18 @@ zero progress retries through another IPC suspension. An unsuccessful WRITE
 stops retries and returns status 1; unsuccessful READ returns 2. All individual
 requests remain within the 256-byte IPC limit.
 
-Temporary Ctrl-D (0x04) returns zero through reusable startup and EXIT,
-regardless of current line length or overflow. It does not deliver incomplete
+Ctrl-D (0x04), retained as an alternative to `exit`, returns zero through reusable
+startup and EXIT, regardless of current line length or overflow. It does not deliver incomplete
 input. Pending earlier presentation is flushed first (WRITE failure still
 returns 1), and later bytes from the same READ are intentionally abandoned.
+This application-side abandonment concerns already-consumed bytes only. Other
+bytes can remain in the UART path or arrive later: normal handover discards
+queued ring bytes, then the EL1 guard consumes input through a delimiter.
+Driver discard counters, guard-consumed bytes and actual ring overruns describe
+different events. Input arriving after the guard delimiter can become an EL1
+command; neither handover nor the guard authenticates its intended recipient.
+An externally submitted multiline sequence does not prove a single READ batch.
+
 Unsupported controls and high-bit bytes are ignored. There is no cursor
 navigation, insertion, history, Unicode/multibyte editing or escape-sequence
 recognition. Ignoring ESC does not discard an entire sequence: printable
@@ -209,4 +219,6 @@ handover consumes ordinary input. No overall session timeout is imposed.
 Batching reduces IPC overhead, but the existing 1 ms delay and finite UART
 ring still limit paste throughput; lossless arbitrary-speed input is not
 guaranteed. A nontrapping application cannot be recovered by this cooperative
-model. Trusted exceptional output may still interleave.
+model. Trusted exceptional output may still interleave. Selection is static
+at build time and launch is explicit. The raw terminal endpoint remains an EL1
+service, not a separately protected terminal-service process.

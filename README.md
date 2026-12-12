@@ -65,10 +65,10 @@ application is a small ordinary C example of syscall suspension, echo IPC
 and normal EXIT. It does not start automatically at boot. Use
 `el0ctx application start <0|1>` and explicit `el0ctx resume <0|1>` commands
 to inspect it one entry at a time.
-Use `make APP=console` and `make APP=console userspace-check` for the initial
+Use `make APP=console` and `make APP=console userspace-check` for the interactive
 EL0 console. Launch with `terminal console [0|1]`; `exit` or Ctrl-D returns to the EL1
 recovery guard. Press Enter, inspect retained context evidence, then explicitly
-reset before relaunch. See the [Pi procedure](docs/testing.md#initial-el0-console-on-pi).
+reset before relaunch. See the [Pi procedure](docs/testing.md#integrated-el0-console-on-pi).
 The kernel uses a static large code model, with no PIC/PIE or runtime
 relocation. Compiler warnings, exception-frame layout assertions and
 linker bounds remain enabled. See the [build guide](docs/testing.md).

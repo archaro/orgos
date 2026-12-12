@@ -39,7 +39,9 @@ Ctrl-D returns to EL1 even during overflow. Input is read
 in batches of up to 32 bytes and output is coalesced locally. Cursor keys,
 escape sequences and Unicode are unsupported; printable escape suffixes remain
 ordinary input. Complete lines are dispatched synchronously by the application.
-EL1 remains the privileged diagnostic command interface.
+EL1 remains the privileged diagnostic command interface. Its overflow policy
+remains sticky until Enter; the EL0 editor's explicit deletion recovery does
+not change EL1 editing.
 
 ## EL0 local commands
 

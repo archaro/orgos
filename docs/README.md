@@ -8,9 +8,9 @@ planned application and operating-system work from implemented features.
 
 OrgOS boots core 0 of a Raspberry Pi 4B into a fixed higher-half AArch64
 EL1 kernel. TTBR1 supplies kernel code, data, stacks and MMIO mappings.
-TTBR0 selects an empty idle root or one of two static user-only diagnostic
-roots. Exceptions and IRQ handlers execute high; owned user faults return
-to a trusted high kernel continuation.
+TTBR0 selects an empty idle root or one of two static user-only context
+roots for diagnostic or application execution. Exceptions and IRQ handlers
+execute high; owned user faults return to a trusted high kernel continuation.
 
 USB, MIDI and console services run as privileged C in a serial foreground
 loop. The public MIDI API provides nonblocking logical ports and explicit
@@ -18,9 +18,12 @@ ownership. It does not expose a protected service to EL0. Two cooperative
 EL0 contexts can make foreground system calls and bounded, copied IPC
 requests to static kernel-owned echo and raw console endpoints. Drivers
 and endpoints execute at EL1; there are no protected service processes or
-general EL0-to-EL0 IPC. There is no scheduler, preemption, general executable
-loader, EL0 console, dynamic endpoint registration, capability system,
-driver isolation or multicore execution. Touchscreen graphics, USB touch
+general EL0-to-EL0 IPC. The independently linked interactive EL0 console has
+application-owned ASCII editing and local help, echo, context and exit commands.
+Explicit trusted launch and instance-bound terminal authority preserve the EL1
+diagnostic console for recovery. There is no scheduler, preemption, general
+executable loader, dynamic endpoint registration, capability system, driver
+isolation or multicore execution. Touchscreen graphics, USB touch
 input and SD configuration loading remain planned.
 
 ## Architecture and interfaces
@@ -61,10 +64,10 @@ compilation/linkage. The image is statically linked, with no PIC/PIE or
 runtime relocation. `make userspace` separately builds a checked application
 image; the normal kernel build embeds it and seals its mappings without
 automatically starting it. Explicit commands admit and step the diagnostic
-application. `APP=console` instead embeds the initial interactive client,
+application. `APP=console` instead embeds the interactive console,
 launched cooperatively with `terminal console [0|1]`; see the
-[Pi procedure](testing.md#initial-el0-console-on-pi). On-device diagnostics exercise the current execution,
-IPC, memory and lifecycle interfaces.
+[Pi procedure](testing.md#integrated-el0-console-on-pi). On-device diagnostics
+exercise the current execution, IPC, memory and lifecycle interfaces.
 
 - [Build and validation](testing.md)
 - [Console diagnostics](console.md)

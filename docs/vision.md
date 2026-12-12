@@ -309,7 +309,7 @@ to be preferred over broad rewrites.
 
 ### EL0 applications
 
-The initial EL0 console uses the context, controlled-copy,
+The interactive EL0 console uses the context, controlled-copy,
 syscall and IPC interfaces. The environment provides code/constants placement,
 private data and stack layout, C startup and ABI wrappers, and an explicit
 application-lifecycle contract. The fixed executable capacity and
@@ -322,10 +322,18 @@ runtime. It is selected at build time and admitted explicitly; there is no
 general executable loader or application manager. Normal APPLICATION
 termination uses EXIT and retains a signed completion status. The console
 selection adds explicit trusted launch, bounded ASCII line editing with batched
-public console I/O, and temporary Ctrl-D completion with recovery to the EL1
-editor. Completed lines are tokenised and dispatched synchronously within EL0
-for local help, literal echo, context identification and normal exit. Privileged
-command migration remains future work.
+public console I/O, and normal completion by exit or Ctrl-D with recovery to
+the EL1 editor. Completed lines are tokenised and dispatched synchronously
+within EL0 for local help, literal echo, context identification and normal exit. Privileged
+command migration remains future work. Input is read in batches of up to 32
+bytes; a 256-byte line buffer accepts 255 ASCII characters and a 128-byte
+presentation buffer coalesces output. Explicit Backspace/DEL correction can
+recover from overflow; uncorrected overflow is discarded. Execution performs
+at most one entry and applicable syscall service per foreground iteration,
+after USB/MIDI service, retaining the existing idle delay. A nontrapping
+application cannot be preempted. Static build selection, finite buffering,
+absence of cursor navigation/history and the minimal literal command syntax
+remain limits; the terminal endpoint is still an EL1 service.
 
 The [raw console endpoint](ipc.md#raw-console-endpoint) supplies bounded
 READ/WRITE operations with instance-bound authority and explicit side

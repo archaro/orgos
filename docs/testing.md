@@ -13,8 +13,8 @@ make userspace-check
 The default embedded application is `diagnostic`, an ordinary C example using
 NOP, caller identification, echo IPC and normal EXIT. It is linked
 independently from the kernel and does not start automatically at boot.
-`APP=diagnostic` selects it explicitly. `APP=console` selects the initial
-interactive EL0 client; all other application names reject. Validate both:
+`APP=diagnostic` selects it explicitly. `APP=console` selects the
+interactive EL0 console; all other application names reject. Validate both:
 
 ```sh
 make APP=diagnostic
@@ -111,98 +111,63 @@ cc -std=c17 -Wall -Wextra -Werror tools/console_editor_test.c \
 This has no firmware test mode, kernel mock, framework or generated metadata.
 It establishes editor semantics, not UART timing or physical presentation.
 
-## Initial EL0 console on Pi
+## Integrated EL0 console on Pi
 
-Build/publish `make APP=console`, copy `kernel8.img` to the Pi and boot.
-Require `Embedded application: console`, normal USB startup and ordinary EL1
-operation. Disable host terminal local echo. Run:
+Build/publish `make APP=console`, validate with `make APP=console userspace-check`,
+copy `kernel8.img` to the Pi and boot. Require `Embedded application: console`,
+normal USB startup and ordinary EL1 operation. Disable host-terminal local echo.
+This focused integration run complements the standalone editor test.
 
-```text
-terminal status
-el0ctx status
-terminal console 0
-```
+1. Record `terminal status`, `el0ctx status`, `kmap`, `irq`, `page`,
+   `usb devices` and `usb resources`. Preserve unrelated retained evidence;
+   launch requires KERNEL ownership and an EMPTY selected slot. Run
+   `terminal console 0` and require the application banner and prompt.
+2. Run `help`, `echo Hello, OrgOS.`, `context`, `uptime` and `exit now`.
+   Require the four local commands, literal output, context zero, unknown-command
+   rejection for privileged `uptime`, and usage for invalid exit arguments.
+   Check one edited command, leading/trailing whitespace, CRLF and a short
+   multiline input. Exact case-sensitive lookup and the full argument contract
+   are in the [console reference](console.md#el0-local-commands).
+3. Use a paced 255-character line (`echo ` plus 250 printable characters) and
+   require its complete literal output across the 128-byte staging boundary.
+   Overflow a command without correction (`exit` plus 252 spaces is 256 bytes):
+   require a bell and discard on Enter, with no execution. In another attempt,
+   Backspace or DEL must erase one visible character, clear overflow and allow
+   the corrected line to execute. Rejected bytes must not reappear. Compare
+   `irq` overrun counters after recovery; do not confuse UART loss with editor
+   defects or claim lossless arbitrary-speed pastes.
+4. Complete with `exit`. Require no further EL0 prompt, one recovery notice and
+   normal reclamation. Press Enter to clear the guard, then inspect
+   `terminal status`, `el0ctx status 0`, `kmap` and `irq`. Require KERNEL, no
+   active guard, retained EXITED/APPLICATION_EXIT status zero, no kernel
+   mismatches and valid idle mappings. Retain and investigate any actual fault.
+5. A fresh `terminal console 0` must reject the retained completed slot. Explicitly
+   `el0ctx reset 0`, relaunch and confirm fresh editing/output state. Complete
+   normally, then launch `terminal console 1` into an EMPTY slot; require
+   `context` to report one and complete with Ctrl-D. Inspect its retained status
+   zero. Ctrl-D does not dispatch an incomplete line and remains available
+   during overflow. Compare page/USB resources in equivalent service states;
+   a normally allocated USB receive waiter is not an application leak.
 
-Require KERNEL initially and an EMPTY selected slot. After bounded handover,
-require the application banner (`OrgOS EL0 console`) and its `OrgOS> ` prompt.
-Check the editing banner, printable input, Tab as one space, both Backspace
-and DEL, and deletion on an empty line without erasing the prompt. Exercise
-empty/whitespace-only lines, CR, LF and CRLF: exactly one prompt per completed
-line. Send CR then LF separately, with a pause, and a small paste containing
-several lines. Verify the local commands:
+For residual input, a controlled multiline sequence can use `echo BEFORE_EL0`,
+`exit`, then distinctive harmless text such as `RESIDUAL_MARKER_294`.
+Require no further EL0 command dispatch after completion. Do not infer that all
+submitted lines reached the same 32-byte READ: only an already-consumed suffix
+is abandoned by the application. Other bytes may be intentionally discarded
+at handover, consumed by the EL1 delimiter guard, or arrive after the recovery
+boundary. Observe the notice and guard, allow the sender to finish, then press
+Enter deliberately. Text arriving after that delimiter may reach EL1; the
+boundary does not authenticate a sender's intended recipient. Driver discards,
+guard counts and ring overruns are separate observations. No binary UART
+acceptance protocol or additional firmware mode is needed.
 
-```text
-help
-help extra
-echo Hello, OrgOS.
-echo Hello   world
-echo
-context
-context extra
-helpful
-HELP
-uptime
-exit now
-```
+Perform one sustained [EL0 console/MIDI coexistence check](
+midi-testing.md#el0-console-coexistence), overlapping real editing and command
+execution with measured traffic. This can share a session above: arm MIDI
+services at EL1 before launch and perform the command/editing checks during
+the traffic interval. Record the actual directions and timing covered; local
+output acceptance alone is not physical delivery.
 
-Require help from the actual four-command table, literal echo, context ID zero,
-usage for invalid arguments, and `No such command.` for unknown names (including
-`hel`, `helpful`, `HELP` and privileged `uptime`). Check empty/whitespace-only
-lines, leading/trailing whitespace and literal quotes/backslashes. A paced
-255-character line (`echo ` plus 250 printable characters) must echo the full
-250-character remainder across presentation-buffer boundaries.
-
-Use paced input for the 255/256-byte boundary: exactly 255 characters are
-valid; a 256th acceptable character rings once and further ordinary characters
-are ignored. Without correction, Enter must print the discard notice and one
-prompt, then permit a fresh ordinary line. In a separate attempt, press
-Backspace after the bell: one visible character must disappear immediately.
-Replace it and complete the corrected command; require its edited contents to
-execute normally with no discard notice. Repeat using DEL and with several
-rejected characters: one deletion must still erase one visible character and
-restore editing. Refill and overflow again to verify a fresh bell. Rejected
-characters must never appear in the completed command. Use `exit` followed by 252
-spaces (256 characters total) as an overflow case: require a discard notice
-and continued operation when completed without correction, never automatic
-truncated command execution. Before launch and after recovery, compare `irq`
-UART overrun counts around representative pastes;
-input loss accompanied by increased overruns is distinct from editor defects.
-Do not use a full-speed long paste as proof of the logical boundary.
-
-Send a controlled multiline sequence `echo before`, `exit`, `echo after`.
-Require output for `before`, then normal completion with no `after` command
-execution and no additional EL0 prompt. Later bytes in the same 32-byte READ
-are intentionally abandoned. Valid `exit` must complete with status zero,
-normal reclamation and `Terminal returned to EL1.`. Press Enter to clear the
-guard, then inspect:
-
-```text
-terminal status
-el0ctx status 0
-kmap
-```
-
-Require KERNEL, no recovery guard, retained EXITED/application exit 0, no
-kernel mismatches, restored idle TTBR0 and valid idle mappings. Inspect actual
-fault evidence if any; do not reset it before diagnosis. Then run
-`el0ctx reset 0` and `terminal console 0` to verify repeatable use; context 1
-is also supported. After completion, another launch into the retained slot
-must be rejected until reset. Launch `terminal console 1` into an EMPTY slot,
-run `context` and require identity one, then complete with Ctrl-D. On further
-explicit launches, verify Ctrl-D from an ordinary partial line and overflow;
-it must not deliver incomplete input. Retain status zero in each case.
-
-Send basic MIDI traffic concurrently using the normal device path. Compare
-existing `midi rx status <generation>`, `midi input status <generation>` and
-USB observations before and after the session to establish continued service;
-use an external peer for physical delivery checks. Continuous UART input may
-postpone handover; large pastes are not a throughput acceptance requirement.
-The [terminal guide](terminal.md#explicit-cooperative-console) documents
-current client limitations and nonzero statuses. Ordinary interpreter behaviour
-is observable here; no separate command-test framework or firmware mode is
-required. The standalone editor test remains unchanged.
-
-For a diagnostic-firmware smoke check, rebuild `APP=diagnostic`, verify normal
-boot and the four-entry application sequence above, and require
-`terminal console` to report unavailable without changing ownership or slots.
-Build/image validation is separate from these developer hardware checks.
+The diagnostic application uses the four-entry sequence above; `terminal console`
+is unavailable in diagnostic firmware. Build and native checks establish software
+properties; physical console and MIDI operation require the device procedures.
