@@ -32,8 +32,10 @@ not change subsystem ownership or make recovery unconditional.
 `terminal console [0|1]` explicitly launches the console build cooperatively;
 see [terminal ownership and recovery](terminal.md#explicit-cooperative-console).
 The EL0 editor accepts 255 ASCII characters, converts Tab to a space, and
-supports Backspace/DEL, CR/LF and split CRLF. It discards overflowed lines
-until a terminator; Ctrl-D returns to EL1 even during overflow. Input is read
+supports Backspace/DEL, CR/LF and split CRLF. At overflow, further ordinary
+characters are rejected. Backspace/DEL deletes one visible character and clears
+overflow so editing can continue; Enter without correction discards the line.
+Ctrl-D returns to EL1 even during overflow. Input is read
 in batches of up to 32 bytes and output is coalesced locally. Cursor keys,
 escape sequences and Unicode are unsupported; printable escape suffixes remain
 ordinary input. Complete lines are dispatched synchronously by the application.

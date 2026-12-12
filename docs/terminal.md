@@ -157,10 +157,15 @@ immediately consecutive CRLF pair completes only once, even across reads.
 Each completion prints explicit CRLF and exactly one new prompt if the session
 continues.
 
-The 256th acceptable character marks overflow and rings one bell. Further
-ordinary input, including deletion, is discarded until a terminator prints
-`Input line too long; command discarded.` and resets the editor. A truncated
-line is never delivered. The following line starts normally.
+The 256th acceptable character is rejected, marks overflow and rings one bell.
+Further ordinary characters are ignored. Backspace or DEL deletes one visible
+character, emits the normal erase sequence and clears overflow; editing and
+line completion then work normally. Rejected bytes were never stored or echoed
+and are not restored. Refilling the buffer and overflowing again rings again.
+Without correction, a terminator prints `Input line too long; command discarded.`
+and resets the editor without dispatching the truncated line. The following
+line starts normally. Thus only an explicit deletion makes an overflowed line
+eligible for execution again.
 
 `editor.c` owns editing state without I/O. Its LINE event exposes a valid
 NUL-terminated buffer, borrowed until the next editor feed. `main.c` flushes

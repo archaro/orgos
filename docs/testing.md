@@ -100,7 +100,7 @@ or preemption of application code that never traps.
 Physical echo does not establish completed buffer contents. One standalone
 host check compiles the actual application editor and inspects completed
 lines, controls, CRLF across calls, multiple lines, exact capacity, overflow
-rejection/recovery, Ctrl-D and buffer boundaries:
+rejection, Backspace/DEL correction and recovery, Ctrl-D and buffer boundaries:
 
 ```sh
 cc -std=c17 -Wall -Wextra -Werror tools/console_editor_test.c \
@@ -153,12 +153,19 @@ lines, leading/trailing whitespace and literal quotes/backslashes. A paced
 250-character remainder across presentation-buffer boundaries.
 
 Use paced input for the 255/256-byte boundary: exactly 255 characters are
-valid; a 256th acceptable character rings once. Further input and backspaces
-must not recover the truncated line. Enter must print the discard notice and
-one prompt, then permit a fresh ordinary line. Use `exit` followed by 252
+valid; a 256th acceptable character rings once and further ordinary characters
+are ignored. Without correction, Enter must print the discard notice and one
+prompt, then permit a fresh ordinary line. In a separate attempt, press
+Backspace after the bell: one visible character must disappear immediately.
+Replace it and complete the corrected command; require its edited contents to
+execute normally with no discard notice. Repeat using DEL and with several
+rejected characters: one deletion must still erase one visible character and
+restore editing. Refill and overflow again to verify a fresh bell. Rejected
+characters must never appear in the completed command. Use `exit` followed by 252
 spaces (256 characters total) as an overflow case: require a discard notice
-and continued operation, never truncated command execution. Before launch and
-after recovery, compare `irq` UART overrun counts around representative pastes;
+and continued operation when completed without correction, never automatic
+truncated command execution. Before launch and after recovery, compare `irq`
+UART overrun counts around representative pastes;
 input loss accompanied by increased overruns is distinct from editor defects.
 Do not use a full-speed long paste as proof of the logical boundary.
 

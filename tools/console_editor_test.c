@@ -109,8 +109,6 @@ static void boundaries(void) {
   editor->line[255] = 'Z';
   expect(editor, '\t', EDITOR_BELL); // 256th acceptable byte, one bell.
   expect(editor, 'y', EDITOR_NONE);
-  expect(editor, '\b', EDITOR_NONE);
-  expect(editor, 0x7f, EDITOR_NONE);
   assert(editor->overflow && editor->length == 255);
   assert(editor->line[255] == 'Z');
   expect(editor, 4, EDITOR_EXIT); // Available even after overflow.
@@ -131,10 +129,44 @@ static void boundaries(void) {
     assert(guarded.before[i] == 0 && guarded.after[i] == 0);
 }
 
+static void overflow_correction(void) {
+  const unsigned char deletions[] = {'\b', 0x7f};
+  for (size_t control = 0; control < sizeof(deletions); control++) {
+    console_editor_t editor = {0};
+    char expected[256];
+    memset(expected, 'x', 254);
+    expected[254] = '\0';
+    for (size_t i = 0; i < 255; i++)
+      expect(&editor, 'x', EDITOR_ECHO);
+    expect(&editor, 'y', EDITOR_BELL);
+    expect(&editor, 'z', EDITOR_NONE);
+    expect(&editor, '\t', EDITOR_NONE);
+    // One deletion erases a visible x despite several rejected bytes.
+    expect(&editor, deletions[control], EDITOR_ERASE);
+    assert(editor.length == 254 && !editor.overflow);
+    line(&editor, '\r', expected); // Correction can complete without refilling.
+    expect(&editor, '\n', EDITOR_NONE);
+    expect(&editor, deletions[control], EDITOR_NONE); // Protect empty prompt.
+
+    for (size_t i = 0; i < 255; i++)
+      expect(&editor, 'x', EDITOR_ECHO);
+    expect(&editor, '\t', EDITOR_BELL);
+    expect(&editor, deletions[control], EDITOR_ERASE);
+    expect(&editor, 'z', EDITOR_ECHO); // Refill to exactly 255.
+    expect(&editor, 'y', EDITOR_BELL); // A new overflow episode rings again.
+    expect(&editor, deletions[control], EDITOR_ERASE);
+    expect(&editor, 'w', EDITOR_ECHO);
+    expected[254] = 'w';
+    expected[255] = '\0';
+    line(&editor, '\n', expected); // No rejected byte reaches the consumer.
+  }
+}
+
 int main(void) {
   editing();
   batches();
   boundaries();
+  overflow_correction();
   puts("Console editor: PASS");
   return 0;
 }

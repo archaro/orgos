@@ -8,7 +8,7 @@ typedef struct {
   char line[256];
   size_t length;
   bool previous_cr;
-  bool overflow;
+  bool overflow; // Rejected input: discard on Enter unless Backspace/DEL corrects it.
 } console_editor_t;
 
 typedef enum {
@@ -25,7 +25,10 @@ typedef struct {
 // in editor->line, including empty/whitespace-only lines. The caller must
 // finish synchronous consumption (including any in-place tokenisation)
 // BEFORE the next feed, which may reuse the buffer. No queue or retained
-// consumer pointer. EDITOR_DISCARD never delivers the truncated line.
+// consumer pointer. Overflow rejects further ordinary input until a delimiter
+// discards the line or Backspace/DEL deletes one visible byte and clears it.
+// Rejected bytes are never buffered or restored. An uncorrected overflow
+// produces EDITOR_DISCARD and never delivers the truncated line.
 // On EDITOR_EXIT the caller must stop feeding and abandon the input suffix.
 console_editor_result_t console_editor_feed(console_editor_t *editor,
     unsigned char byte);

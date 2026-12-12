@@ -17,14 +17,17 @@ console_editor_result_t console_editor_feed(console_editor_t *editor,
     editor->overflow = false;
     return (console_editor_result_t){action, 0};
   }
-  if (editor->overflow)
-    return (console_editor_result_t){EDITOR_NONE, 0};
   if (byte == '\b' || byte == 0x7f) {
     if (!editor->length)
       return (console_editor_result_t){EDITOR_NONE, 0};
     editor->length--;
+    // Delete one visible character, not a rejected (unbuffered) byte.
+    // Explicit correction makes the retained line eligible again.
+    editor->overflow = false;
     return (console_editor_result_t){EDITOR_ERASE, 0};
   }
+  if (editor->overflow)
+    return (console_editor_result_t){EDITOR_NONE, 0};
   if (byte == '\t')
     byte = ' ';
   if (byte < 0x20 || byte > 0x7e)
