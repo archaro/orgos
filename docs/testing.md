@@ -123,7 +123,7 @@ This focused integration run complements the standalone editor test.
    launch requires KERNEL ownership and an EMPTY selected slot. Run
    `terminal console 0` and require the application banner and prompt.
 2. Run `help`, `echo Hello, OrgOS.`, `context`, `uptime` and `exit now`.
-   Require the five local commands, literal output, context zero, formatted
+   Require the six local commands, literal output, context zero, formatted
    uptime from the time service, and usage for invalid exit arguments.
    Check one edited command, leading/trailing whitespace, CRLF and a short
    multiline input. Exact case-sensitive lookup and the full argument contract
@@ -192,6 +192,46 @@ the usual device/traffic observations during the run, then compare ownership
 and resources in equivalent states. No separate diagnostic-firmware install
 or full editor acceptance rerun is needed. Build/host checks do not execute
 the target time diagnostic or establish physical foreground coexistence.
+
+## Focused USB status check on Pi
+
+Use normal `APP=console` firmware. With EMPTY slots and healthy idle mappings,
+run `ipc test` and `ipc integration`; require PASS, including preserved time
+checks and the USB wire cases. Synthetic arguments under genuine application
+claims exercise the production transport; interactive commands separately
+establish application-originated IPC and public-client decoding.
+
+Record EL1 `usb auto status`, then launch `terminal console 0`. Run `help`,
+`uptime`, `usb auto`, `usb auto status`, `usb auto status extra`,
+`usb auto on`, `usb auto off`, `usb auto ports` and `context`.
+Require matching status forms,
+the USB help entry, local usage rejection and continued interpretation.
+Also reject bare `usb`, `usb automatic`, `usb auto statusx` and wrong case;
+leading/trailing whitespace on valid forms remains acceptable.
+
+Compare with EL1 allowing independent foreground progress. Where practical,
+observe before/after a supported-device connection under existing admission
+and ownership conditions. A counted result makes validity true; initial
+status without any counted result displays `none`. Do not force counters
+near wrap or require another admission while existing ownership blocks it.
+Exit, clear the Enter guard and compare EL1 status/normal completion. Repeat
+in a previously unused context 1 where appropriate. Require no policy change
+from status or rejected on/off commands and a brief existing USB/MIDI smoke
+check. Policy modification acceptance is a separate task.
+
+For client-only malformed replies, a small standalone host check compiles
+the actual client with a substituted IPC function after ABI staging:
+
+```sh
+cc -std=gnu17 -Wall -Wextra -Werror -nostdinc -Iuserspace/include \
+  -Iobj/console/userspace/include tools/usb_status_client_test.c \
+  userspace/runtime/usb.c -o /tmp/orgos-usb-status-client-test
+/tmp/orgos-usb-status-client-test
+```
+
+This checks lengths, canonical fields, error propagation, full uint32 values
+and unfamiliar valid result codes, without a native framework or firmware
+test mode. It does not execute target IPC, scheduler updates or physical USB.
 
 The diagnostic application uses the four-entry sequence above; `terminal console`
 is unavailable in diagnostic firmware. Build and native checks establish software

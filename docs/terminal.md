@@ -206,9 +206,9 @@ Unsupported controls and high-bit bytes are ignored. There is no cursor
 navigation, insertion, history, Unicode/multibyte editing or escape-sequence
 recognition. Ignoring ESC does not discard an entire sequence: printable
 suffix bytes such as `[A` are ordinary input. The local `help`, `echo`,
-`context`, `uptime` and `exit` commands are described in the
-[console guide](console.md#el0-local-commands). Uptime uses the public time
-service independently of terminal authority. Commands do not expose EL1
+`context`, `uptime`, `usb auto [status]` and `exit` commands are described in
+the [console guide](console.md#el0-local-commands). Time and USB status use
+public services independently of terminal authority. Commands do not expose EL1
 handlers or forward unknown lines to EL1.
 
 Normal EXIT initiates terminal lifecycle reclamation without an earlier revoke.

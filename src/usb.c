@@ -1459,6 +1459,7 @@ static void usb_auto_enum_service(void) {
 
   auto_enum_scheduler.status.attempts++;
   auto_enum_scheduler.status.last_result = (uint32_t)result;
+  auto_enum_scheduler.status.last_result_valid = true;
 
   if (result == USB_ENUM_OK)
     auto_enum_scheduler.status.successes++;

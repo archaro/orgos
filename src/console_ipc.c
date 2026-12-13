@@ -15,6 +15,9 @@
 #include "time_abi.h"
 #include "timer.h"
 #include "terminal.h"
+#include "usb.h"
+#include "usb_enumerate.h"
+#include "usb_abi.h"
 
 extern const char ipc_diag_trap[], ipc_diag_after[], __el0_text_start[];
 extern const char syscall_diag_bad_fault[];
@@ -420,22 +423,78 @@ static void ownership(void) {
       SYSCALL_ROUTE, IPC_INVARIANT_NONE);
 }
 
-static void time_cases(unsigned int id) {
-  uint64_t args[6] = {IPC_ENDPOINT_TIME, IPC_TIME_GET_UPTIME, 0, 0,
-    EL0_STACK_VA + 1025, 8};
-  run("time denies DIAGNOSTIC", id, args, SYSCALL_EACCES, 0, 1,
+static bool same_usb_status(const usb_auto_enum_info_t *a,
+    const usb_auto_enum_info_t *b) {
+  return a->enabled == b->enabled && a->pending == b->pending &&
+      a->last_result_valid == b->last_result_valid &&
+      a->attempts == b->attempts && a->successes == b->successes &&
+      a->failures == b->failures && a->last_result == b->last_result;
+}
+
+// Independent oracle: literal wire assignments, not the endpoint translator.
+static uint32_t usb_wire_result(uint32_t result) {
+  static const struct {
+    usb_enum_result_t internal;
+    uint32_t wire;
+  } codes[] = {
+    {USB_ENUM_OK, 0}, {USB_ENUM_NOT_READY, 1},
+    {USB_ENUM_ALREADY_ATTEMPTED, 2}, {USB_ENUM_PORT_FAILED, 6},
+    {USB_ENUM_DEVICE_NOT_FOUND, 7}, {USB_ENUM_UNSUPPORTED_SPEED, 9},
+    {USB_ENUM_RESET_FAILED, 10}, {USB_ENUM_SLOT_FAILED, 11},
+    {USB_ENUM_PREPARE_FAILED, 12}, {USB_ENUM_ADDRESS_FAILED, 13},
+    {USB_ENUM_DESCRIPTOR_FAILED, 14}, {USB_ENUM_MPS_FAILED, 15},
+    {USB_ENUM_CONFIG_FAILED, 16}, {USB_ENUM_PARSE_FAILED, 17},
+    {USB_ENUM_SET_CONFIG_FAILED, 18}, {USB_ENUM_VERIFY_CONFIG_FAILED, 19},
+    {USB_ENUM_BULK_CONFIG_FAILED, 20}, {USB_ENUM_SET_INTERFACE_FAILED, 21},
+    {USB_ENUM_MIDI_QUIRK_FAILED, 22}, {USB_ENUM_DEBOUNCE_FAILED, 23}
+  };
+  for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++)
+    if (result == (uint32_t)codes[i].internal)
+      return codes[i].wire;
+  return UINT32_MAX;
+}
+
+static uint32_t usb_wire_u32(const unsigned char *bytes) {
+  uint32_t value = 0;
+  for (unsigned int n = 4; n; n--)
+    value = value * 256U + bytes[n - 1];
+  return value;
+}
+
+static void check_usb_reply(unsigned int id,
+    const usb_auto_enum_info_t *info) {
+  const unsigned char *bytes = observed + 1025;
+  check(bytes[0] == (info->enabled ? 1 : 0) &&
+      bytes[1] == (info->pending ? 1 : 0) &&
+      bytes[2] == (info->last_result_valid ? 1 : 0) && bytes[3] == 0,
+      "canonical USB flags and reserved byte", id);
+  check(usb_wire_u32(bytes + 4) == info->attempts &&
+      usb_wire_u32(bytes + 8) == info->successes &&
+      usb_wire_u32(bytes + 12) == info->failures &&
+      usb_wire_u32(bytes + 16) == (info->last_result_valid ?
+          usb_wire_result(info->last_result) : 0),
+      "USB counters and translated result match authoritative snapshot", id);
+}
+
+static void service_cases(unsigned int id, uint64_t endpoint) {
+  bool usb = endpoint == IPC_ENDPOINT_USB;
+  uint64_t args[6] = {endpoint, 0, 0, 0,
+    EL0_STACK_VA + 1025, usb ? 20U : 8U};
+  run(usb ? "USB denies DIAGNOSTIC" : "time denies DIAGNOSTIC",
+      id, args, SYSCALL_EACCES, 0, 1,
       REAL_TABLE, IPC_INVARIANT_NONE);
   args[1] = UINT64_MAX;
-  run("time eligibility before operation", id, args, SYSCALL_EACCES, 0, 1,
+  run("service eligibility before operation", id, args, SYSCALL_EACCES, 0, 1,
       REAL_TABLE, IPC_INVARIANT_NONE);
-  args[1] = IPC_TIME_GET_UPTIME;
+  args[1] = 0; // Both observation operations use zero.
   args[2] = EL0_STACK_VA + 17;
   args[3] = 1;
   args[4] = args[5] = 0;
-  run("time eligibility before payload/capacity", id, args,
+  run("service eligibility before payload/capacity", id, args,
       SYSCALL_EACCES, 0, 1, REAL_TABLE, IPC_INVARIANT_NONE);
 
-  case_name = "time APPLICATION wire contract";
+  case_name = usb ? "USB APPLICATION wire contract" :
+      "time APPLICATION wire contract";
   if (!reset())
     return;
   unsigned int peer_id = 1U - id;
@@ -473,12 +532,13 @@ static void time_cases(unsigned int id) {
   check(user_memory_copy_from(id, model[id], EL0_STACK_VA,
       sizeof(model[id])), "snapshot application stack", id);
 
-  static const struct {
+  typedef struct {
     uint64_t operation;
     size_t length, capacity, reply_offset;
     int64_t status;
     unsigned int invocations;
-  } cases[] = {
+  } service_case_t;
+  static const service_case_t time_cases[] = {
     {0, 0, 8, 1025, SYSCALL_OK, 1},
     {0, 0, 32, 1025, SYSCALL_OK, 1},
     {0, 1, 8, 1025, SYSCALL_EINVAL, 1},
@@ -490,16 +550,35 @@ static void time_cases(unsigned int id) {
     {0, 1, 0, 0, SYSCALL_EINVAL, 1},
     {0, 0, 16, 4092, SYSCALL_EFAULT, 0}
   };
-  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+  static const service_case_t usb_cases[] = {
+    {0, 0, 20, 1025, SYSCALL_OK, 1},
+    {0, 0, 32, 1025, SYSCALL_OK, 1},
+    {0, 1, 20, 1025, SYSCALL_EINVAL, 1},
+    {0, 0, 0, 0, SYSCALL_ENOBUFS, 1},
+    {0, 0, 19, 1025, SYSCALL_ENOBUFS, 1},
+    {1, 0, 20, 1025, SYSCALL_ENOSYS, 1},
+    {UINT64_MAX, 0, 20, 1025, SYSCALL_ENOSYS, 1},
+    {1ULL << 32, 0, 20, 1025, SYSCALL_ENOSYS, 1},
+    {1, 1, 0, 0, SYSCALL_ENOSYS, 1},
+    {0, 1, 0, 0, SYSCALL_EINVAL, 1},
+    {0, 0, 32, 4076, SYSCALL_EFAULT, 0}
+  };
+  const service_case_t *cases = usb ? usb_cases : time_cases;
+  size_t count = usb ? sizeof(usb_cases) / sizeof(usb_cases[0]) :
+      sizeof(time_cases) / sizeof(time_cases[0]);
+  for (size_t i = 0; i < count; i++) {
     cases_run++;
     memset(model[id] + 1025, 0xa7, 32);
     check(user_memory_copy_to(id, EL0_STACK_VA + 1025, model[id] + 1025,
         32), "seed reply and unused-capacity guards", id);
-    uint64_t synthetic[6] = {IPC_ENDPOINT_TIME, cases[i].operation,
+    uint64_t synthetic[6] = {endpoint, cases[i].operation,
       cases[i].length ? EL0_STACK_VA + 17 : 0, cases[i].length,
       cases[i].capacity ? EL0_STACK_VA + cases[i].reply_offset : 0,
       cases[i].capacity};
     ipc_outcome_t outcome;
+    usb_auto_enum_info_t usb_before = {0}, usb_after = {0};
+    if (usb)
+      check(usb_auto_enum_get_info(&usb_before), "USB snapshot before", id);
     uint64_t first = timer_uptime_us();
     bool transferred = ipc_transfer(id, synthetic, ipc_endpoints,
         ipc_endpoint_count, &outcome);
@@ -507,29 +586,40 @@ static void time_cases(unsigned int id) {
     check(transferred, "checked synthetic transfer under real claim", id);
     if (!transferred)
       break;
+    if (usb) {
+      check(usb_auto_enum_get_info(&usb_after), "USB snapshot after", id);
+      check(same_usb_status(&usb_before, &usb_after),
+          "USB service preserves scheduler status", id);
+    }
+    size_t reply_length = cases[i].status == SYSCALL_OK ?
+        (usb ? 20U : 8U) : 0;
     check(outcome.invariant == IPC_INVARIANT_NONE &&
         outcome.result.status == cases[i].status &&
-        outcome.result.length == (cases[i].status == SYSCALL_OK ? 8U : 0U) &&
+        outcome.result.length == reply_length &&
         outcome.invocations == cases[i].invocations,
-        "time status, length and dispatch count", id);
+        "service status, length and dispatch count", id);
     check(user_memory_copy_from(id, observed, EL0_STACK_VA,
-        sizeof(observed)), "observe time reply", id);
+        sizeof(observed)), "observe service reply", id);
     if (cases[i].status == SYSCALL_OK) {
-      // Independent decoding, not the production encoder or public client.
-      uint64_t decoded = 0;
-      for (unsigned int n = 8; n; n--)
-        decoded = decoded * 256U + observed[1025 + n - 1];
-      check(decoded - first <= last - first,
-          "little-endian uptime within modulo observation interval", id);
-      memcpy(model[id] + 1025, observed + 1025, 8);
+      if (usb) {
+        check_usb_reply(id, &usb_before);
+      } else {
+        // Independent decoding, not the encoder or public client.
+        uint64_t decoded = 0;
+        for (unsigned int n = 8; n; n--)
+          decoded = decoded * 256U + observed[1025 + n - 1];
+        check(decoded - first <= last - first,
+            "little-endian uptime within modulo observation interval", id);
+      }
+      memcpy(model[id] + 1025, observed + 1025, reply_length);
     }
     pages(); // Whole-page guards, unused capacity, errors and peer bytes.
     el0_context_get_info(peer_id, &peer_after);
     check(memcmp(&peer_before, &peer_after, sizeof(peer_before)) == 0,
-        "time preserves peer lifecycle", id);
+        "service preserves peer lifecycle", id);
     el0_context_get_frame(peer_id, &after);
     check(memcmp(&peer_frame, &after, sizeof(after)) == 0,
-        "time preserves peer frame", id);
+        "service preserves peer frame", id);
     el0_context_get_frame(id, &after);
     check(memcmp(&before, &after, sizeof(after)) == 0,
         "synthetic transfers do not complete genuine call", id);
@@ -537,7 +627,7 @@ static void time_cases(unsigned int id) {
   check(el0_context_syscall_complete(id, SYSCALL_EINVAL, 0),
       "complete genuine application claim exactly once", id);
   check(!el0_context_syscall_complete(id, SYSCALL_EINVAL, 0),
-      "time duplicate completion rejected", id);
+      "service duplicate completion rejected", id);
   // The substituted result is deliberately not consumed by the application.
   reset();
 }
@@ -568,7 +658,8 @@ void cmd_ipc(const char *args) {
     arguments(id);
     invalid_memory(id);
     confidentiality(id);
-    time_cases(id);
+    service_cases(id, IPC_ENDPOINT_TIME);
+    service_cases(id, IPC_ENDPOINT_USB);
   }
   ownership();
   case_name = "cleanup";
@@ -584,8 +675,8 @@ void cmd_ipc(const char *args) {
   }
   console_puts("Real EL0 traps establish ownership; transport assertions "
       "run in EL1. Client reply observation is not tested.\n"
-      "Time cases use synthetic arguments under genuine APPLICATION claims; "
-      "interactive uptime checks application-originated IPC separately.\n"
+      "Time/USB cases use synthetic arguments under genuine APPLICATION "
+      "claims; interactive commands check application-originated IPC.\n"
       "RUNNING/active transitions and post-validation copy failures: "
       "source-inspected only.\n");
   console_printf("IPC transport "

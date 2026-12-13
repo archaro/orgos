@@ -53,6 +53,7 @@ not change EL1 editing.
 | `echo [text]` | Print the literal argument remainder followed by CRLF |
 | `context` | Query the public syscall and display the trusted full-width context ID |
 | `uptime` | Display elapsed days/hours/minutes/seconds via the time service |
+| `usb auto [status]` | Observe USB automatic-enumeration scheduler status |
 | `exit` | Return zero from main through normal EXIT and EL1 recovery |
 
 Command names match exactly and case-sensitively: `HELP`, `hel` and `helpful`
@@ -89,6 +90,18 @@ The table and handlers live in application-local `commands.c`; they use the
 existing output callback and public runtime. The trusted EL1 uptime command
 remains available through the same authoritative timer mechanism. Unknown
 commands are never forwarded to EL1.
+
+`usb auto` and `usb auto status` use the same public read-only USB status
+client, displaying enabled/pending flags, uint32 counters and the last
+counted result, or `Last result: none` when invalid. Pending is scheduler
+bookkeeping rather than a hardware-busy indication. All formatting is local
+with CRLF. Leading/trailing whitespace is accepted; words match exactly
+and case-sensitively. Bare `usb`, `automatic`, `statusx`, extra arguments,
+and `usb auto on`, `off` or `ports` return `Usage: usb auto [status]` before
+making a service call. Permission denial, unavailable service and other
+query errors have distinct messages and leave the session running when
+presentation succeeds. EL1 retains its complete USB command family,
+including on/off/ports; its status uses the same authoritative validity.
 
 ## UART interfaces and receive accounting
 

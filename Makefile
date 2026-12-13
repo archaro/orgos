@@ -145,7 +145,7 @@ userspace-check:
 	$(USER_CHECK) check $(USER_CHECK_ARGS)
 
 USER_HEADERS := $(addprefix $(USER_DIR)/include/,syscall_abi.h ipc_abi.h \
-  console_abi.h time_abi.h)
+  console_abi.h time_abi.h usb_abi.h)
 
 $(USER_DIR)/%.o: userspace/%.c $(USER_HEADERS) | $(USER_DIR)
 	rm -f $(USER_INVALID)
@@ -167,7 +167,7 @@ $(USER_DIR)/common/memory.o: common/memory.c | $(USER_DIR)
 	mkdir -p $(@D)
 	$(USER_MEMORY_COMMAND) -c $< -o $@
 
-# Only the explicit syscall, IPC, console and time ABI constants cross here.
+# Only explicitly approved syscall and service ABI constants cross here.
 # Do not add -Isrc to application compilation.
 $(USER_HEADERS): $(USER_DIR)/include/%.h: src/%.h | $(USER_DIR)
 	rm -f $(USER_INVALID)

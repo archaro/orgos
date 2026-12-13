@@ -499,8 +499,10 @@ void cmd_usb_auto_status(void) {
   console_printf("  Attempts   : %u\n", (unsigned int)info.attempts);
   console_printf("  Successful : %u\n", (unsigned int)info.successes);
   console_printf("  Failed     : %u\n", (unsigned int)info.failures);
-  if (info.attempts != 0U)
+  if (info.last_result_valid)
     console_printf("  Last result: %u\n", (unsigned int)info.last_result);
+  else
+    console_puts("  Last result: none\n");
 }
 
 void cmd_usb_auto_ports(void) {

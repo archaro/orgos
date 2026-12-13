@@ -159,6 +159,39 @@ zero. Callers must check status; no automatic retries, allocation, hidden
 output, wall-clock interpretation or narrowed time value are provided.
 The [IPC contract](ipc.md#time-endpoint) defines eligibility and precedence.
 
+## USB status API
+
+Include `orgos/usb.h` independently. It exposes the staged `IPC_USB_ENUM_*`
+result constants and these native C types, without private USB headers:
+
+```c
+typedef struct {
+  bool enabled, pending, last_result_valid;
+  uint32_t attempts, successes, failures, last_result;
+} orgos_usb_auto_info_t;
+typedef struct {
+  orgos_status_t status;
+  orgos_usb_auto_info_t info;
+} orgos_usb_auto_result_t;
+
+orgos_usb_auto_result_t orgos_usb_get_auto_status(void);
+```
+
+One IPC call submits an empty request to endpoint 4, operation 0, with a
+local 20-byte reply. It requires exactly 20 successful bytes, three boolean
+encodings of 0/1, reserved zero and last-result zero when validity is false.
+Integers decode explicitly as little-endian. No inferred counter relation
+or known-result-code restriction is imposed. These native types are not
+wire structures. See the
+[wire contract](ipc.md#usb-automatic-enumeration-status)
+for scheduler meanings, validity and stable result-code assignments.
+
+Ordinary errors propagate signed status with all information zero/false,
+without decoding. Any malformed successful reply returns EINVAL with all
+information zero/false; no partial result escapes. There are no retries,
+hidden output or policy effects. Eligible APPLICATION callers need neither
+terminal ownership nor administrative authority. There is no public setter.
+
 ## Private bridge and compiler contract
 
 `userspace/runtime/internal.h` declares the internal two-word signed-status
@@ -191,13 +224,13 @@ support archive is incorporated.
 
 Both application configurations explicitly list `common/memory.c`,
 `userspace/runtime/start.S`, `syscall.S`, `syscall.c`, `ipc.c`, `console.c`
-and `time.c` in USER_RUNTIME_SOURCES. The build retains application isolation,
+and `time.c`, `usb.c` in USER_RUNTIME_SOURCES. The build retains isolation,
 `-nostdinc`, explicit owned/staged include paths, general-register-only and
 strict-alignment compilation, and independent ELF linking. No kernel object,
 privileged function address, library-search path or libgcc archive resolves
 application calls. The existing selected-image publication contract remains.
 
-The input validator admits the five public OrgOS headers and exact runtime
+The input validator admits the six public OrgOS headers and exact runtime
 sources, including optional start.S. It admits `internal.h` only for those
 runtime inputs. Kernel-private and unrelated external dependencies still
 reject. Dependency files track

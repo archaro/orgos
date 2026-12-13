@@ -2,12 +2,14 @@
 #include "ipc_abi.h"
 #include "console_abi.h"
 #include "time_abi.h"
+#include "usb_abi.h"
 #include "el0_layout.h"
 
 const ipc_endpoint_t ipc_endpoints[] = {
   {IPC_ENDPOINT_ECHO, (1U << 0) | (1U << 1), ipc_echo},
   {IPC_ENDPOINT_CONSOLE, (1U << 0) | (1U << 1), ipc_console},
-  {IPC_ENDPOINT_TIME, (1U << 0) | (1U << 1), ipc_time}
+  {IPC_ENDPOINT_TIME, (1U << 0) | (1U << 1), ipc_time},
+  {IPC_ENDPOINT_USB, (1U << 0) | (1U << 1), ipc_usb}
 };
 const size_t ipc_endpoint_count =
     sizeof(ipc_endpoints) / sizeof(ipc_endpoints[0]);

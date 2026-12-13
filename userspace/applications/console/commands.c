@@ -1,6 +1,7 @@
 #include "commands.h"
 #include <orgos/syscall.h>
 #include <orgos/time.h>
+#include <orgos/usb.h>
 
 typedef console_command_result_t (*command_handler_t)(const char *args,
     console_command_output_t output);
@@ -9,6 +10,7 @@ static console_command_result_t help(const char *, console_command_output_t);
 static console_command_result_t echo(const char *, console_command_output_t);
 static console_command_result_t context(const char *, console_command_output_t);
 static console_command_result_t uptime(const char *, console_command_output_t);
+static console_command_result_t usb(const char *, console_command_output_t);
 static console_command_result_t exit_command(const char *,
     console_command_output_t);
 
@@ -22,6 +24,7 @@ static const struct {
   {"echo", echo, "Print literal argument text"},
   {"context", context, "Show execution context ID"},
   {"uptime", uptime, "Show time since OrgOS started"},
+  {"usb", usb, "Inspect USB automatic enumeration: auto [status]"},
   {"exit", exit_command, "Return to the EL1 diagnostic console"}
 };
 
@@ -42,6 +45,19 @@ static bool equal(const char *left, const char *right) {
     right++;
   }
   return *left == *right;
+}
+
+// Match one complete word; commit only on success. No retained tokens.
+static bool word(const char **input, const char *expected) {
+  const char *next = skip_space(*input);
+  while (*expected && *next == *expected) {
+    next++;
+    expected++;
+  }
+  if (*expected || (*next && !is_space(*next)))
+    return false;
+  *input = skip_space(next);
+  return true;
 }
 
 static bool text(console_command_output_t output, const char *string) {
@@ -127,6 +143,37 @@ static console_command_result_t uptime(const char *args,
       !decimal(output, seconds) || !text(output, "s\r\n"))
     return COMMAND_OUTPUT_ERROR;
   return COMMAND_CONTINUE;
+}
+
+static console_command_result_t usb(const char *args,
+    console_command_output_t output) {
+  if (!word(&args, "auto") ||
+      (*args && (!word(&args, "status") || *args)))
+    return message(output, "Usage: usb auto [status]\r\n");
+  orgos_usb_auto_result_t result = orgos_usb_get_auto_status();
+  if (result.status == SYSCALL_EACCES)
+    return message(output, "USB status: permission denied.\r\n");
+  if (result.status == SYSCALL_ENOENT || result.status == SYSCALL_ENOSYS)
+    return message(output, "USB status service unavailable.\r\n");
+  if (result.status != SYSCALL_OK)
+    return message(output, "USB status query failed.\r\n");
+  const orgos_usb_auto_info_t *info = &result.info;
+  if (!text(output, "USB automatic enumeration:\r\n  Enabled    : ") ||
+      !text(output, info->enabled ? "Yes" : "No") ||
+      !text(output, "\r\n  Pending    : ") ||
+      !text(output, info->pending ? "Yes" : "No") ||
+      !text(output, "\r\n  Attempts   : ") ||
+      !decimal(output, info->attempts) ||
+      !text(output, "\r\n  Successful : ") ||
+      !decimal(output, info->successes) ||
+      !text(output, "\r\n  Failed     : ") ||
+      !decimal(output, info->failures) ||
+      !text(output, "\r\n  Last result: "))
+    return COMMAND_OUTPUT_ERROR;
+  if (info->last_result_valid ? !decimal(output, info->last_result) :
+      !text(output, "none"))
+    return COMMAND_OUTPUT_ERROR;
+  return message(output, "\r\n");
 }
 
 static console_command_result_t exit_command(const char *args,

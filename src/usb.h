@@ -94,6 +94,7 @@ bool usb_event_dispatch_get_stats(usb_event_dispatch_stats_t *stats);
 typedef struct {
   bool enabled;
   bool pending;
+  bool last_result_valid; // Sticky after a counted automatic result.
   uint32_t attempts;
   uint32_t successes;
   uint32_t failures;

@@ -118,8 +118,8 @@ identities 0 and 1 explicitly. Operation 0, `IPC_ECHO`, returns the entire
 request unchanged and its length, including empty requests. Unknown
 64-bit operations return ENOSYS. Insufficient capacity returns ENOBUFS
 before reply storage is modified. Echo has no persistent service effects.
-The console and time endpoints are described below. There are no MIDI/USB
-endpoints or general endpoint handles.
+The console, time and read-only USB endpoints are described below. There
+are no MIDI endpoints or general endpoint handles.
 
 ## Raw console endpoint
 
@@ -210,6 +210,80 @@ state, terminal I/O, recursive service call or new syscall operation.
 The public [time client](application-runtime.md#uptime-api) owns decoding;
 the EL0 and trusted EL1 uptime frontends format independently.
 
+## USB automatic-enumeration status
+
+Endpoint 4 (`IPC_ENDPOINT_USB`), operation 0 (`IPC_USB_GET_AUTO_STATUS`),
+accepts an exactly empty request and returns exactly 20 bytes.
+`usb_abi.h` stages assembler-compatible identifiers, offsets, reply size
+and stable enumeration result constants. Operation 1 remains unsupported;
+there is no application policy setter or USB authority grant.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 1 | Enabled, exactly 0 or 1 |
+| 1 | 1 | Pending, exactly 0 or 1 |
+| 2 | 1 | Last-result valid, exactly 0 or 1 |
+| 3 | 1 | Reserved, zero |
+| 4 | 4 | Attempts, uint32 little-endian |
+| 8 | 4 | Successes, uint32 little-endian |
+| 12 | 4 | Failures, uint32 little-endian |
+| 16 | 4 | Last result, uint32 little-endian; zero when invalid |
+
+Enabled is admission policy, not hardware health or ownership. Pending is
+scheduler bookkeeping, not a hardware-busy flag, port census or admission
+guarantee. Attempts count automatic invocations that consume their observed
+request; successes/failures classify those invocations. Counters wrap
+modulo 2^32. Do not infer additional counter relationships. Last-result
+validity starts false and becomes sticky at the authoritative counted-result
+update, independently of counter wrap. Manual enumeration, policy changes
+and uncounted admission work do not make it valid.
+
+The service explicitly translates private enumeration outcomes into these
+stable `IPC_USB_ENUM_*` values, preserving numeric gaps:
+
+| Value | Suffix / meaning |
+| --- | --- |
+| 0 | OK |
+| 1 | NOT_READY |
+| 2 | ALREADY_ATTEMPTED |
+| 6 | PORT_FAILED |
+| 7 | DEVICE_NOT_FOUND |
+| 9 | UNSUPPORTED_SPEED |
+| 10 | RESET_FAILED |
+| 11 | SLOT_FAILED |
+| 12 | PREPARE_FAILED |
+| 13 | ADDRESS_FAILED |
+| 14 | DESCRIPTOR_FAILED |
+| 15 | MPS_FAILED |
+| 16 | CONFIG_FAILED |
+| 17 | PARSE_FAILED |
+| 18 | SET_CONFIG_FAILED |
+| 19 | VERIFY_CONFIG_FAILED |
+| 20 | BULK_CONFIG_FAILED |
+| 21 | SET_INTERFACE_FAILED |
+| 22 | MIDI_QUIRK_FAILED |
+| 23 | DEBOUNCE_FAILED |
+| 0xffffffff | UNRECOGNIZED internal outcome; never success |
+
+Validity is independent of the code: invalid observations encode zero;
+valid unfamiliar codes remain usable as numeric results.
+
+The static sender mask admits slots 0 and 1. Time and USB share the same
+private, observational APPLICATION eligibility predicate, preserving the
+time contract. No terminal ownership, application name or administrative
+authority is required. Generic transport validation/staging is unchanged.
+Handler precedence is eligibility (EACCES), full-width operation (ENOSYS),
+empty request (EINVAL), capacity at least 20 (ENOBUFS), then snapshot
+(ENOENT if unavailable). Ordinary errors publish nothing and return length
+zero. Larger valid capacities are accepted; unused bytes remain unchanged.
+
+The handler obtains one foreground-serialized `usb_auto_enum_get_info()`
+snapshot and encodes only scalar fields. It performs no hardware polling,
+enumeration, recovery, allocation, scheduler mutation or extra service
+pass. Hardware availability is not an admission gate. The public
+[USB client](application-runtime.md#usb-status-api) owns wire decoding.
+The trusted EL1 status frontend uses the same authoritative snapshot.
+
 ## Publication and failures
 
 Success writes exactly the actual reply length, preserving surrounding
@@ -249,6 +323,15 @@ invalid advertised extents, no terminal authority, whole-page guards and
 peer preservation are checked. The genuine claim completes exactly once;
 the application is reset without consuming its substituted result.
 Interactive EL0 `uptime` separately checks real client invocation/decoding.
+USB cases reuse the same claim setup, cleanup and guarded verification.
+They compare decoded fields with an independent authoritative snapshot and
+literal result-code oracle, checking canonical flags, exact lengths,
+short capacities, operation 1, full-width selectors, malformed requests,
+invalid complete extents and scheduler nonmutation. Snapshot comparisons
+use semantic fields, not structure padding. No scheduler state is forced
+to manufacture wraparound or result codes; sticky validity is also reviewed
+at its sole update site. Interactive `usb auto [status]` provides separate
+application-originated evidence.
 Endpoint 3 remains unknown to the private echo-only fixture table even
 though production registers it. Production integration retains UINT64_MAX
 as its unknown endpoint.
@@ -265,11 +348,11 @@ EL1 transport checks and private malformed-handler/admission fixtures.
 
 ## Foreground service constraints
 
-The production table contains echo, console and time endpoints. Descriptors
-are trusted static kernel definitions, not dynamically registered user
-capabilities. An additional endpoint needs explicit operation, caller
-admission, message and side-effect contracts; a numeric selector alone
-confers no authority.
+The production table contains echo, console, time and USB endpoints.
+Descriptors are trusted static kernel definitions, not dynamically
+registered user capabilities. An additional endpoint needs explicit
+operation, caller admission, message and side-effect contracts. A numeric
+selector alone confers no authority.
 
 Handlers run synchronously at EL1 in the serial foreground path. They must
 finish bounded work: waiting indefinitely for interactive input would stop
