@@ -11,11 +11,12 @@ explicit trusted operations rather than boot-time application startup.
 ## Build boundary
 
 Application compilation admits OrgOS-owned fundamental/runtime headers and
-staged `syscall_abi.h`, `ipc_abi.h` and `console_abi.h`. Kernel implementation
-headers are not application dependencies. `-nostdinc` prevents accidental
-host/compiler-header coupling. Application sources, common memory support
-and syscall/IPC/console wrappers are independently compiled with the small
-code model, strict alignment and general-register-only instructions.
+staged `syscall_abi.h`, `ipc_abi.h`, `console_abi.h` and `time_abi.h`.
+Kernel implementation headers are not application dependencies. `-nostdinc`
+prevents accidental host/compiler-header coupling. Application sources,
+common memory support and syscall/IPC/console/time wrappers are independently
+compiled with the small code model, strict alignment and general-register-only
+instructions.
 
 No kernel object, kernel symbol export, archive search, dynamic linker,
 libgcc or libc supplies application calls. Kernel and userspace memory

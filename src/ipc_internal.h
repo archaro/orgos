@@ -26,6 +26,9 @@ ipc_result_t ipc_echo(unsigned int sender, uint64_t operation,
 ipc_result_t ipc_console(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity);
+ipc_result_t ipc_time(unsigned int sender, uint64_t operation,
+    const unsigned char *request, size_t length, unsigned char *reply,
+    size_t capacity);
 
 typedef enum {
   IPC_INVARIANT_NONE,

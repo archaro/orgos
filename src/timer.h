@@ -6,7 +6,7 @@
 uint64_t timer_now_us(void);
 // Establish the OrgOS startup time
 void timer_init(void);
-// Microseconds since timer_start()
+// Microseconds since timer_init(), modulo 2^64
 uint64_t timer_uptime_us(void);
 
 // Busy-wait for the specified duration

@@ -123,8 +123,8 @@ This focused integration run complements the standalone editor test.
    launch requires KERNEL ownership and an EMPTY selected slot. Run
    `terminal console 0` and require the application banner and prompt.
 2. Run `help`, `echo Hello, OrgOS.`, `context`, `uptime` and `exit now`.
-   Require the four local commands, literal output, context zero, unknown-command
-   rejection for privileged `uptime`, and usage for invalid exit arguments.
+   Require the five local commands, literal output, context zero, formatted
+   uptime from the time service, and usage for invalid exit arguments.
    Check one edited command, leading/trailing whitespace, CRLF and a short
    multiline input. Exact case-sensitive lookup and the full argument contract
    are in the [console reference](console.md#el0-local-commands).
@@ -167,6 +167,31 @@ execution with measured traffic. This can share a session above: arm MIDI
 services at EL1 before launch and perform the command/editing checks during
 the traffic interval. Record the actual directions and timing covered; local
 output acceptance alone is not physical delivery.
+
+## Focused time-service check on Pi
+
+Use normal `APP=console` firmware. With both contexts EMPTY and healthy idle
+mappings, run `ipc test` and `ipc integration` before launching. Require
+the aggregate PASS including focused time cases and the existing applicable
+assertions. The time transport cases use synthetic arguments under actual
+application claims, not messages sent by the application client.
+
+Record EL1 `uptime`, then run `terminal console 0`. Check `help`, `uptime`,
+`uptime extra`, `UPTIME` and `uptimex`: require the actual help entry,
+days/hours/minutes/seconds output, usage rejection, and exact case-sensitive
+unknown-command rejection. Leading/trailing whitespace around `uptime`
+is valid. Repeat uptime after a brief interval; it must progress plausibly
+from startup rather than restart at admission. Run `echo STILL_RUNNING`
+and `context`, then `exit`. Clear the recovery guard with Enter and compare
+EL1 `uptime`, allowing elapsed time. Inspect `terminal status` and
+`el0ctx status 0`: require KERNEL and retained APPLICATION_EXIT status zero.
+
+Launch `terminal console 1` into an EMPTY slot and check `context`, `uptime`
+and normal exit/recovery there too. Observe existing USB/MIDI activity with
+the usual device/traffic observations during the run, then compare ownership
+and resources in equivalent states. No separate diagnostic-firmware install
+or full editor acceptance rerun is needed. Build/host checks do not execute
+the target time diagnostic or establish physical foreground coexistence.
 
 The diagnostic application uses the four-entry sequence above; `terminal console`
 is unavailable in diagnostic firmware. Build and native checks establish software

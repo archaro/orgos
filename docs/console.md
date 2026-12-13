@@ -52,14 +52,15 @@ not change EL1 editing.
 | `help` | List local commands and descriptions from the actual command table |
 | `echo [text]` | Print the literal argument remainder followed by CRLF |
 | `context` | Query the public syscall and display the trusted full-width context ID |
+| `uptime` | Display elapsed days/hours/minutes/seconds via the time service |
 | `exit` | Return zero from main through normal EXIT and EL1 recovery |
 
 Command names match exactly and case-sensitively: `HELP`, `hel` and `helpful`
 produce `No such command.`. Leading whitespace and all whitespace separating
 the command from its argument remainder are skipped. Empty/whitespace-only
-lines produce only a fresh prompt. `help`, `context` and `exit` accept trailing
-whitespace but reject other arguments with `Usage: <command>`; usage and unknown
-commands leave the session running.
+lines produce only a fresh prompt. `help`, `context`, `uptime` and `exit`
+accept trailing whitespace but reject other arguments with `Usage: <command>`;
+usage and unknown commands leave the session running.
 
 `echo` preserves internal and trailing spaces after the initial separator.
 Quotes and backslashes are literal; there is no quoting, escape processing,
@@ -76,9 +77,18 @@ A valid `exit` flushes output, prints no further EL0 prompt and stops processing
 later bytes in the same input batch. Ctrl-D remains an independent completion
 control, including during overflow. Reclamation and the Enter recovery guard
 are unchanged; inspect retained completion evidence from EL1 before reset.
+
+`uptime` uses `orgos_get_uptime()` and formats whole seconds locally, for
+example `OrgOS uptime: 2h 14m 36s` or `OrgOS uptime: 1 day, 2h 14m 36s`.
+The origin remains OrgOS startup across application launches. Permission
+denial, unavailable service/operation and other query errors have distinct
+messages and leave the interpreter running when presentation succeeds.
+No unverified value is printed; output failure retains OUTPUT_ERROR.
+
 The table and handlers live in application-local `commands.c`; they use the
-existing output callback and public syscall only. Privileged commands such as
-`uptime` remain unavailable in EL0 and are never forwarded to the kernel.
+existing output callback and public runtime. The trusted EL1 uptime command
+remains available through the same authoritative timer mechanism. Unknown
+commands are never forwarded to EL1.
 
 ## UART interfaces and receive accounting
 

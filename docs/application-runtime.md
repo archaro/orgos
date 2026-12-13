@@ -1,8 +1,8 @@
 # Application-facing syscall and IPC interfaces
 
 OrgOS applications can use typed C calls through `userspace/include/orgos/`.
-These interfaces encapsulate the existing [register-level ABI](syscalls.md);
-they do not add operations, endpoints, scheduling or lifecycle mechanisms.
+These interfaces encapsulate the existing [register-level ABI](syscalls.md)
+and service protocols without scheduling or new lifecycle mechanisms.
 [Reusable startup](application-startup.md) supports ordinary `int main(void)`
 and completion through EXIT. The public console API uses the existing raw
 console IPC service. The [initial console client](terminal.md#explicit-cooperative-console)
@@ -133,6 +133,32 @@ Because public EINVAL does not distinguish these cases, treat unsuccessful
 results conservatively. The wrappers never retry or promise rollback. The
 kernel's existing fatal publication-invariant policy is unchanged.
 
+## Uptime API
+
+Include `orgos/time.h` independently:
+
+```c
+typedef struct {
+  orgos_status_t status;
+  uint64_t microseconds;
+} orgos_uptime_result_t;
+
+orgos_uptime_result_t orgos_get_uptime(void);
+```
+
+The native C result is not the wire format. Each invocation makes exactly
+one `orgos_ipc_call()` to time endpoint 3, operation 0, with an empty
+request and a local eight-byte reply. Eligible APPLICATION callers need
+no terminal grant. Success requires exactly eight actual reply bytes,
+decoded explicitly as unsigned little-endian microseconds since
+`timer_init()` at startup, modulo 2^64. Successful zero is valid.
+
+Ordinary errors propagate their signed status with microseconds zero,
+without decoding. An impossible successful length returns EINVAL and
+zero. Callers must check status; no automatic retries, allocation, hidden
+output, wall-clock interpretation or narrowed time value are provided.
+The [IPC contract](ipc.md#time-endpoint) defines eligibility and precedence.
+
 ## Private bridge and compiler contract
 
 `userspace/runtime/internal.h` declares the internal two-word signed-status
@@ -163,15 +189,15 @@ The runtime sources are independently implemented MIT-licensed OrgOS code,
 using documented ABI and compiler contracts. No third-party wrapper, compiler-header source or
 support archive is incorporated.
 
-The diagnostic application configuration explicitly lists `common/memory.c`,
-`userspace/runtime/syscall.S`, `syscall.c`, `ipc.c` and `console.c` in
-USER_RUNTIME_SOURCES. The build retains selected-application isolation,
+Both application configurations explicitly list `common/memory.c`,
+`userspace/runtime/start.S`, `syscall.S`, `syscall.c`, `ipc.c`, `console.c`
+and `time.c` in USER_RUNTIME_SOURCES. The build retains application isolation,
 `-nostdinc`, explicit owned/staged include paths, general-register-only and
 strict-alignment compilation, and independent ELF linking. No kernel object,
 privileged function address, library-search path or libgcc archive resolves
 application calls. The existing selected-image publication contract remains.
 
-The input validator admits the four public OrgOS headers and exact runtime
+The input validator admits the five public OrgOS headers and exact runtime
 sources, including optional start.S. It admits `internal.h` only for those
 runtime inputs. Kernel-private and unrelated external dependencies still
 reject. Dependency files track

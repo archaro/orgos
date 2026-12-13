@@ -118,7 +118,7 @@ identities 0 and 1 explicitly. Operation 0, `IPC_ECHO`, returns the entire
 request unchanged and its length, including empty requests. Unknown
 64-bit operations return ENOSYS. Insufficient capacity returns ENOBUFS
 before reply storage is modified. Echo has no persistent service effects.
-The separate console endpoint is described below. There are no MIDI/USB
+The console and time endpoints are described below. There are no MIDI/USB
 endpoints or general endpoint handles.
 
 ## Raw console endpoint
@@ -180,6 +180,36 @@ API](application-runtime.md#bounded-raw-console-api) encapsulates these
 operations; the [initial EL0 console](terminal.md#explicit-cooperative-console)
 uses these public calls.
 
+## Time endpoint
+
+`time_abi.h` supplies assembler-compatible staged constants: endpoint 3
+is `IPC_ENDPOINT_TIME`, operation 0 is `IPC_TIME_GET_UPTIME`, and
+`IPC_TIME_UPTIME_REPLY_SIZE` is 8. The static mask admits slots 0 and 1.
+The handler independently requires a trusted live APPLICATION caller:
+nonzero current instance, SYSCALL state, no kernel execution failures and
+an owned foreground syscall claim. DIAGNOSTIC trap workloads receive
+EACCES; the embedded C diagnostic admitted as APPLICATION is eligible.
+Neither terminal ownership nor an application name grants eligibility.
+
+After unchanged generic transport validation and staging, precedence is:
+APPLICATION eligibility (EACCES), full-width operation recognition
+(ENOSYS), exactly empty request (EINVAL), then capacity at least eight
+(ENOBUFS). All ordinary errors have zero reply length and publish no bytes.
+Larger valid capacities are accepted; only eight bytes are published,
+leaving unused capacity unchanged.
+
+Success returns an unsigned 64-bit little-endian count of microseconds
+since the counter observation in `timer_init()` at OrgOS startup. Zero is
+valid. Subtraction wraps modulo 2^64; this is not wall-clock, firmware or
+application-lifetime time. The handler validates first, calls the existing
+`timer_uptime_us()` once, then encodes eight bytes into staging storage.
+The timer's high-low-high consistency retry handles counter rollover; it
+does not deliberately wait for elapsed time. No fixed iteration count or
+absolute elapsed-time guarantee is imposed. There is no retained endpoint
+state, terminal I/O, recursive service call or new syscall operation.
+The public [time client](application-runtime.md#uptime-api) owns decoding;
+the EL0 and trusted EL1 uptime frontends format independently.
+
 ## Publication and failures
 
 Success writes exactly the actual reply length, preserving surrounding
@@ -204,8 +234,24 @@ and a synchronous claim; a handler cannot be assumed safe to retry.
 EL0 trap establishes each captured request; EL1 diagnostics inspect the
 production transport, copy bounds, reply publication and error precedence.
 Private malformed-handler fixtures are not production endpoints. The
-command releases its own claims and resets only its diagnostic contexts.
+command releases its own claims and resets only its test-owned contexts.
 It never resumes a trap's following BRK.
+
+Focused time cases check DIAGNOSTIC denial before operation-specific
+validation. Actual application admission and its first returning syscall
+provide a genuine APPLICATION claim under either firmware selection. The
+diagnostic supplies synthetic arguments to `ipc_transfer()` and the
+production endpoint table; these are not application-originated requests.
+It checks eight-byte and larger-capacity replies with independent decoding
+bracketed by trusted timer samples, using unsigned modulo differences.
+Malformed requests, short/zero capacities, full-width unknown operations,
+invalid advertised extents, no terminal authority, whole-page guards and
+peer preservation are checked. The genuine claim completes exactly once;
+the application is reset without consuming its substituted result.
+Interactive EL0 `uptime` separately checks real client invocation/decoding.
+Endpoint 3 remains unknown to the private echo-only fixture table even
+though production registers it. Production integration retains UINT64_MAX
+as its unknown endpoint.
 
 ## Resumed EL0 clients
 
@@ -219,7 +265,7 @@ EL1 transport checks and private malformed-handler/admission fixtures.
 
 ## Foreground service constraints
 
-The production table contains echo and console endpoints. Descriptors
+The production table contains echo, console and time endpoints. Descriptors
 are trusted static kernel definitions, not dynamically registered user
 capabilities. An additional endpoint needs explicit operation, caller
 admission, message and side-effect contracts; a numeric selector alone

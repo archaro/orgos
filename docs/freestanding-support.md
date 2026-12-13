@@ -122,15 +122,16 @@ existing freestanding, general-register-only and strict-alignment flags.
 
 Userspace retains `-nostdinc`. Explicit include paths admit only
 `userspace/include/` and the selected build's staged ABI directory.
-Only `syscall_abi.h`, `ipc_abi.h` and `console_abi.h` are staged from the
-kernel. Common memory compilation needs only the OrgOS public include path.
+Only `syscall_abi.h`, `ipc_abi.h`, `console_abi.h` and `time_abi.h` are
+staged from the kernel. Common memory compilation needs only the OrgOS
+public include path.
 It never gains `-Isrc`, compiler include directories, host headers or
 sysroot headers.
 
 Userspace uses `-MD -MP` so dependency observations include system-marked
 headers as well. The validator checks every observed dependency: the
 selected application's own sources/private headers, the owned freestanding
-and OrgOS public headers, three staged ABI headers, and approved shared image
+and OrgOS public headers, four staged ABI headers, and approved shared image
 and memory sources. Kernel-private and other external dependencies reject.
 Input objects must belong to the selected userspace output tree. Existing
 ELF, section, relocation, namespace and artifact-publication checks remain.

@@ -1,5 +1,6 @@
 #include "commands.h"
 #include <orgos/syscall.h>
+#include <orgos/time.h>
 
 typedef console_command_result_t (*command_handler_t)(const char *args,
     console_command_output_t output);
@@ -7,6 +8,7 @@ typedef console_command_result_t (*command_handler_t)(const char *args,
 static console_command_result_t help(const char *, console_command_output_t);
 static console_command_result_t echo(const char *, console_command_output_t);
 static console_command_result_t context(const char *, console_command_output_t);
+static console_command_result_t uptime(const char *, console_command_output_t);
 static console_command_result_t exit_command(const char *,
     console_command_output_t);
 
@@ -19,6 +21,7 @@ static const struct {
   {"help", help, "List local commands"},
   {"echo", echo, "Print literal argument text"},
   {"context", context, "Show execution context ID"},
+  {"uptime", uptime, "Show time since OrgOS started"},
   {"exit", exit_command, "Return to the EL1 diagnostic console"}
 };
 
@@ -92,6 +95,36 @@ static console_command_result_t context(const char *args,
     return message(output, "Context identification failed.\r\n");
   if (!text(output, "Execution context: ") ||
       !decimal(output, result.context_id) || !text(output, "\r\n"))
+    return COMMAND_OUTPUT_ERROR;
+  return COMMAND_CONTINUE;
+}
+
+static console_command_result_t uptime(const char *args,
+    console_command_output_t output) {
+  if (*skip_space(args))
+    return message(output, "Usage: uptime\r\n");
+  orgos_uptime_result_t result = orgos_get_uptime();
+  if (result.status == SYSCALL_EACCES)
+    return message(output, "Uptime: permission denied.\r\n");
+  if (result.status == SYSCALL_ENOENT || result.status == SYSCALL_ENOSYS)
+    return message(output, "Time service unavailable.\r\n");
+  if (result.status != SYSCALL_OK)
+    return message(output, "Uptime query failed.\r\n");
+  uint64_t seconds = result.microseconds / 1000000U;
+  uint64_t days = seconds / 86400U;
+  seconds %= 86400U;
+  uint64_t hours = seconds / 3600U;
+  seconds %= 3600U;
+  uint64_t minutes = seconds / 60U;
+  seconds %= 60U;
+  if (!text(output, "OrgOS uptime: "))
+    return COMMAND_OUTPUT_ERROR;
+  if (days && (!decimal(output, days) ||
+      !text(output, days == 1 ? " day, " : " days, ")))
+    return COMMAND_OUTPUT_ERROR;
+  if (!decimal(output, hours) || !text(output, "h ") ||
+      !decimal(output, minutes) || !text(output, "m ") ||
+      !decimal(output, seconds) || !text(output, "s\r\n"))
     return COMMAND_OUTPUT_ERROR;
   return COMMAND_CONTINUE;
 }

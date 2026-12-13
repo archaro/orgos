@@ -12,6 +12,9 @@
 #include "syscall_abi.h"
 #include "user_memory.h"
 #include "application_image.h"
+#include "time_abi.h"
+#include "timer.h"
+#include "terminal.h"
 
 extern const char ipc_diag_trap[], ipc_diag_after[], __el0_text_start[];
 extern const char syscall_diag_bad_fault[];
@@ -257,7 +260,8 @@ static void echo_cases(unsigned int id) {
 static void arguments(unsigned int id) {
   uint64_t args[6] = {IPC_ENDPOINT_ECHO, IPC_ECHO, EL0_STACK_VA + 17, 8,
     EL0_STACK_VA + 1025, 8};
-  // Private fixture table still contains only echo; use unassigned IDs.
+  // These IDs are absent from the private echo-only fixture table.
+  // Endpoint 3 exists in production: this also checks table independence.
   const uint64_t bad_ids[] = {0, 3, UINT64_MAX,
     (1ULL << 32) | IPC_ENDPOINT_ECHO};
   for (size_t i = 0; i < sizeof(bad_ids) / sizeof(bad_ids[0]); i++) {
@@ -416,8 +420,127 @@ static void ownership(void) {
       SYSCALL_ROUTE, IPC_INVARIANT_NONE);
 }
 
-// A genuine APPLICATION NOP establishes the existing service claim. Only
-// test arguments are synthetic: no saved frame or ownership is fabricated.
+static void time_cases(unsigned int id) {
+  uint64_t args[6] = {IPC_ENDPOINT_TIME, IPC_TIME_GET_UPTIME, 0, 0,
+    EL0_STACK_VA + 1025, 8};
+  run("time denies DIAGNOSTIC", id, args, SYSCALL_EACCES, 0, 1,
+      REAL_TABLE, IPC_INVARIANT_NONE);
+  args[1] = UINT64_MAX;
+  run("time eligibility before operation", id, args, SYSCALL_EACCES, 0, 1,
+      REAL_TABLE, IPC_INVARIANT_NONE);
+  args[1] = IPC_TIME_GET_UPTIME;
+  args[2] = EL0_STACK_VA + 17;
+  args[3] = 1;
+  args[4] = args[5] = 0;
+  run("time eligibility before payload/capacity", id, args,
+      SYSCALL_EACCES, 0, 1, REAL_TABLE, IPC_INVARIANT_NONE);
+
+  case_name = "time APPLICATION wire contract";
+  if (!reset())
+    return;
+  unsigned int peer_id = 1U - id;
+  if (!start(peer_id, args, ipc_diag_trap))
+    return;
+  memset(model[peer_id], 0x5b, sizeof(model[peer_id]));
+  check(user_memory_copy_to(peer_id, EL0_STACK_VA, model[peer_id],
+      sizeof(model[peer_id])), "seed peer guards", id);
+  bool admitted = el0_context_start_application(id);
+  check(admitted, "actual APPLICATION admission", id);
+  if (!admitted)
+    return;
+  // Either embedded application first makes a returning syscall: NOP in
+  // diagnostic, console WRITE in console. Do not service its original call
+  // or resume it after substituting results; only borrow its genuine claim.
+  bool resumed = el0_context_resume(id);
+  check(resumed, "actual application first trap", id);
+  if (!resumed)
+    return;
+  el0_syscall_request_t call;
+  bool claimed = el0_context_syscall_begin(id, &call);
+  check(claimed, "claim genuine application request", id);
+  if (!claimed)
+    return;
+  el0_context_info_t info, peer_before, peer_after;
+  el0_context_get_info(id, &info);
+  check(info.workload == EL0_WORKLOAD_APPLICATION && info.instance &&
+      info.state == EL0_CONTEXT_SYSCALL && !info.kernel_failures &&
+      call.operation != SYSCALL_EXIT, "live returning APPLICATION claim", id);
+  check(!terminal_syscall_authorized(id), "no terminal authority", id);
+  el0_context_get_info(peer_id, &peer_before);
+  el0_context_get_frame(peer_id, &peer_frame);
+  exception_frame_t before, after;
+  el0_context_get_frame(id, &before);
+  check(user_memory_copy_from(id, model[id], EL0_STACK_VA,
+      sizeof(model[id])), "snapshot application stack", id);
+
+  static const struct {
+    uint64_t operation;
+    size_t length, capacity, reply_offset;
+    int64_t status;
+    unsigned int invocations;
+  } cases[] = {
+    {0, 0, 8, 1025, SYSCALL_OK, 1},
+    {0, 0, 32, 1025, SYSCALL_OK, 1},
+    {0, 1, 8, 1025, SYSCALL_EINVAL, 1},
+    {0, 0, 0, 0, SYSCALL_ENOBUFS, 1},
+    {0, 0, 7, 1025, SYSCALL_ENOBUFS, 1},
+    {UINT64_MAX, 0, 8, 1025, SYSCALL_ENOSYS, 1},
+    {1ULL << 32, 0, 8, 1025, SYSCALL_ENOSYS, 1},
+    {UINT64_MAX, 1, 0, 0, SYSCALL_ENOSYS, 1},
+    {0, 1, 0, 0, SYSCALL_EINVAL, 1},
+    {0, 0, 16, 4092, SYSCALL_EFAULT, 0}
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    cases_run++;
+    memset(model[id] + 1025, 0xa7, 32);
+    check(user_memory_copy_to(id, EL0_STACK_VA + 1025, model[id] + 1025,
+        32), "seed reply and unused-capacity guards", id);
+    uint64_t synthetic[6] = {IPC_ENDPOINT_TIME, cases[i].operation,
+      cases[i].length ? EL0_STACK_VA + 17 : 0, cases[i].length,
+      cases[i].capacity ? EL0_STACK_VA + cases[i].reply_offset : 0,
+      cases[i].capacity};
+    ipc_outcome_t outcome;
+    uint64_t first = timer_uptime_us();
+    bool transferred = ipc_transfer(id, synthetic, ipc_endpoints,
+        ipc_endpoint_count, &outcome);
+    uint64_t last = timer_uptime_us();
+    check(transferred, "checked synthetic transfer under real claim", id);
+    if (!transferred)
+      break;
+    check(outcome.invariant == IPC_INVARIANT_NONE &&
+        outcome.result.status == cases[i].status &&
+        outcome.result.length == (cases[i].status == SYSCALL_OK ? 8U : 0U) &&
+        outcome.invocations == cases[i].invocations,
+        "time status, length and dispatch count", id);
+    check(user_memory_copy_from(id, observed, EL0_STACK_VA,
+        sizeof(observed)), "observe time reply", id);
+    if (cases[i].status == SYSCALL_OK) {
+      // Independent decoding, not the production encoder or public client.
+      uint64_t decoded = 0;
+      for (unsigned int n = 8; n; n--)
+        decoded = decoded * 256U + observed[1025 + n - 1];
+      check(decoded - first <= last - first,
+          "little-endian uptime within modulo observation interval", id);
+      memcpy(model[id] + 1025, observed + 1025, 8);
+    }
+    pages(); // Whole-page guards, unused capacity, errors and peer bytes.
+    el0_context_get_info(peer_id, &peer_after);
+    check(memcmp(&peer_before, &peer_after, sizeof(peer_before)) == 0,
+        "time preserves peer lifecycle", id);
+    el0_context_get_frame(peer_id, &after);
+    check(memcmp(&peer_frame, &after, sizeof(after)) == 0,
+        "time preserves peer frame", id);
+    el0_context_get_frame(id, &after);
+    check(memcmp(&before, &after, sizeof(after)) == 0,
+        "synthetic transfers do not complete genuine call", id);
+  }
+  check(el0_context_syscall_complete(id, SYSCALL_EINVAL, 0),
+      "complete genuine application claim exactly once", id);
+  check(!el0_context_syscall_complete(id, SYSCALL_EINVAL, 0),
+      "time duplicate completion rejected", id);
+  // The substituted result is deliberately not consumed by the application.
+  reset();
+}
 
 void cmd_ipc(const char *args) {
   if (console_arg_command(&args, "integration")) {
@@ -445,6 +568,7 @@ void cmd_ipc(const char *args) {
     arguments(id);
     invalid_memory(id);
     confidentiality(id);
+    time_cases(id);
   }
   ownership();
   case_name = "cleanup";
@@ -460,6 +584,8 @@ void cmd_ipc(const char *args) {
   }
   console_puts("Real EL0 traps establish ownership; transport assertions "
       "run in EL1. Client reply observation is not tested.\n"
+      "Time cases use synthetic arguments under genuine APPLICATION claims; "
+      "interactive uptime checks application-originated IPC separately.\n"
       "RUNNING/active transitions and post-validation copy failures: "
       "source-inspected only.\n");
   console_printf("IPC transport "

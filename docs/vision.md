@@ -324,8 +324,11 @@ termination uses EXIT and retains a signed completion status. The console
 selection adds explicit trusted launch, bounded ASCII line editing with batched
 public console I/O, and normal completion by exit or Ctrl-D with recovery to
 the EL1 editor. Completed lines are tokenised and dispatched synchronously
-within EL0 for local help, literal echo, context identification and normal exit. Privileged
-command migration remains future work. Input is read in batches of up to 32
+within EL0 for local help, literal echo, context identification, structured
+uptime observation and normal exit. The time endpoint returns numeric
+microseconds through a reusable client; presentation remains in EL0 and
+the trusted EL1 uptime frontend remains available. USB/MIDI service IPC
+remains future work. Input is read in batches of up to 32
 bytes; a 256-byte line buffer accepts 255 ASCII characters and a 128-byte
 presentation buffer coalesces output. Explicit Backspace/DEL correction can
 recover from overflow; uncorrected overflow is discarded. Execution performs
