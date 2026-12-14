@@ -1,9 +1,8 @@
 # OrgOS
 
-OrgOS is a small bare-metal operating system for the Raspberry Pi 4B. Its goal is
-a touchscreen MIDI controller whose buttons and behaviour come from a
-configuration file. The touchscreen application and configuration-file workflow
-are planned; they are not implemented features.
+OrgOS is a small bare-metal operating system for the Raspberry Pi 4B.
+The touchscreen application and configuration-file workflow are not currently
+implemented features.
 
 The current implementation provides boot and FDT-based memory initialisation,
 MMU/page allocation and DMA support, a UART diagnostic console, and PCIe/VL805
@@ -14,11 +13,15 @@ and logical IN/OUT ports with application capability handles.
 
 Two static, isolated EL0 contexts share read-only code and have separate
 private writable pages. They support foreground system calls and bounded
-copied messages to kernel-owned echo and raw console endpoints. Drivers
-and service handlers execute at EL1. An independently linked EL0 console can
-be explicitly launched for bounded ASCII line editing and local `help`, `echo`,
-`context` and `exit` commands. Scheduling and dynamic executable loading remain
-unimplemented. See the
+copied messages to kernel-owned echo, raw console, time and USB endpoints.
+Applications interpret commands and format structured results through public
+clients. Time and USB status need no terminal or USB policy grant; USB policy
+changes require explicit live instance-bound authority and persist after EXIT.
+Drivers and service handlers execute at EL1. An independently linked EL0
+console can be explicitly launched for bounded ASCII editing and local
+`help`, `echo`, `context`, `uptime`, `usb auto [status|on|off]` and `exit`
+commands.
+Scheduling and dynamic executable loading remain unimplemented. See the
 [context interface](docs/el0-contexts.md).
 
 The current hardware targets the supported CME U[2|6]MIDI Pro descriptor and
@@ -42,13 +45,13 @@ into the EL1 kernel uses that interface and foreground integration in
 - [Copied IPC and static EL1 endpoints](docs/ipc.md)
 - [EL0 IPC client integration and isolation](docs/ipc-integration.md)
 - [Console commands and diagnostic boundaries](docs/console.md)
-- [Build and validation](docs/testing.md)
+- [Building and running](docs/testing.md)
 - [Freestanding types and memory support](docs/freestanding-support.md)
 - [Application-facing runtime interfaces](docs/application-runtime.md)
 - [Ordinary C application startup](docs/application-startup.md)
 - [Application MIDI API and GNU17 examples](docs/midi-api.md)
 - [MIDI architecture and ownership](docs/midi-architecture.md)
-- [MIDI diagnostics and physical tests](docs/midi-testing.md)
+- [MIDI diagnostic commands](docs/midi-testing.md)
 
 Build the Pi image with GNU Make and an AArch64 GNU toolchain:
 
@@ -66,15 +69,17 @@ and normal EXIT. It does not start automatically at boot. Use
 `el0ctx application start <0|1>` and explicit `el0ctx resume <0|1>` commands
 to inspect it one entry at a time.
 Use `make APP=console` and `make APP=console userspace-check` for the interactive
-EL0 console. Launch with `terminal console [0|1]`; `exit` or Ctrl-D returns to the EL1
-recovery guard. Press Enter, inspect retained context evidence, then explicitly
-reset before relaunch. See the [Pi procedure](docs/testing.md#integrated-el0-console-on-pi).
+EL0 console. Launch with `terminal console [0|1] [usb-policy]`; the option
+explicitly grants USB enumeration-policy control. `exit` or Ctrl-D returns
+to the EL1 recovery guard. Press Enter, inspect retained evidence, then
+explicitly reset before relaunch. See the
+[console operation](docs/testing.md#interactive-console).
 The kernel uses a static large code model, with no PIC/PIE or runtime
 relocation. Compiler warnings, exception-frame layout assertions and
 linker bounds remain enabled. See the [build guide](docs/testing.md).
 
-See the [console diagnostics](docs/testing.md) for
-hardware checks and expected diagnostic outcomes.
+See the [console reference](docs/console.md) for command behaviour and
+resource ownership requirements.
 
 OrgOS is developed with the assistance of Codex.
 

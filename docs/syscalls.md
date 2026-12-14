@@ -147,38 +147,10 @@ no automatic EL0 re-entry occurs.
 
 `syscall test` requires both slots EMPTY and healthy idle mappings. It
 refuses existing workloads/results without implicitly resetting them.
-Only fixed test-owned contexts are reset on completion or failure; an
-aggregate failure remains a failure after cleanup. No arbitrary request,
-completion or frame-mutation console interface is provided.
-
-The actual finite EL0 workload invokes 21 successive `svc #0` calls per
-context, independently and interleaved, before its narrowly admitted exit:
-
-- NOP and GET_CONTEXT_ID, with successful calls after rejected calls.
-- Unknown operation 4, UINT64_MAX and NOP/GET_CONTEXT_ID with bit 32 set.
-- Each of six argument positions nonzero, separately for both operations.
-- Attempted peer identity: nonzero is EINVAL; zero still returns the real
-  caller identity and never selects context 0 for caller 1.
-- Known x2-x30 patterns/arguments, full saved PSTATE, SP_EL0, actual user
-  root on each entry/trap and idle root after return. Completion's saved
-  PC is checked against the instruction immediately following SVC.
-- All resumed GPRs are stored before scratch use; snapshots verify actual
-  EL0-observed status/result and preservation, including after the last
-  call. The existing assembly checks trusted kernel register preservation.
-
-Focused tests use real raw EL0 traps to leave both requests pending. They
-check pre-completion resume rejection, single service ownership, wrong
-completion while the peer is also pending, duplicate/unclaimed completion,
-invalid IDs, NULL request output, inactive/faulted requests, reset/reuse,
-completion limited to x0/x1 and foreground user-memory validation. Peer
-frames, lifecycle and backing are compared around calls and faults.
-Unsupported immediates 0x42, 0x40/0x41 at unapproved sites and an unexpected
-BRK are contained; the peer remains usable. Each independent fault case
-uses the production ownership path rather than synthetic exception input.
-
-RUNNING/active-transition calls are rejected. Unowned exceptions, EL1
-faults and SError use the fatal path. The [console guide](console.md)
-describes command setup and expected cleanup.
+Only its admitted contexts are reset on completion or failure; earlier
+failures remain failures after cleanup. The command exercises actual EL0
+suspension, foreground service and resumption. It provides no arbitrary
+request, completion or saved-frame mutation interface.
 
 ## Application lifecycle constraints
 

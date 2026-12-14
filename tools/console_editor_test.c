@@ -1,5 +1,4 @@
 // Focused host check of the actual application editor, without kernel mocks.
-// Build/run instructions and physical acceptance are in docs/testing.md.
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

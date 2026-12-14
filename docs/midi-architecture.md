@@ -238,9 +238,14 @@ verifier's pinned handle snapshot. Service inspection/dispatch is separate
 in [`console_midi.c`](../src/console_midi.c); event formatting consumes
 copies and retains no parser or capability ownership.
 
-The main loop in [`main.c`](../src/main.c) calls `usb_service()`, then bounded
-`console_midi_service()`, then `console_poll()`. It currently delays 1 ms on idle
-console iterations. Application calls do not recursively service USB.
+The main loop in [`main.c`](../src/main.c) calls `kernel_observe()`,
+`usb_service()`, bounded `console_midi_service()`, `terminal_step()`,
+`console_session_step()`, `usb_policy_authority_step()` and `console_poll()`
+in that order. At most one console application entry and applicable syscall
+service occurs per ordinary iteration; authority reconciliation follows it
+before EL1 input resumes. The loop retains its 1 ms idle delay. Application
+calls do not recursively service USB, and cooperative execution alone
+cannot recover a nontrapping application.
 
 The housekeeping path in [`usb.c`](../src/usb.c) processes port/hub changes,
 services xHCI Bulk IN/OUT, reconciles MIDI output, handles diagnostic input,

@@ -53,7 +53,7 @@ admission, operations, size limits, complete ranges, ownership, overlap and
 error precedence. The existing 256-byte request/reply bounds, complete
 advertised-capacity validation and staged overlap semantics are unchanged.
 Typed empty-pointer canonicalisation is intentionally different from a
-noncanonical raw register request. Existing raw-ABI negative tests remain.
+noncanonical raw register request.
 
 `orgos_exit` sign-extends the 32-bit C int through int64_t to the uint64_t ABI
 argument and submits SYSCALL_EXIT with every other argument zero. It supplies

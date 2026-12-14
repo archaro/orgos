@@ -16,9 +16,13 @@ USB, MIDI and console services run as privileged C in a serial foreground
 loop. The public MIDI API provides nonblocking logical ports and explicit
 ownership. It does not expose a protected service to EL0. Two cooperative
 EL0 contexts can make foreground system calls and bounded, copied IPC
-requests to static kernel-owned echo, raw console, time and USB
-endpoints. Drivers
-and endpoints execute at EL1; there are no protected service processes or
+requests to static kernel-owned echo, raw console, time and USB endpoints.
+Applications own interpretation and presentation; reusable clients encode
+structured requests and decode scalar service results. Time and USB status
+need no terminal grant; USB policy changes require independent authority
+bound to a live application instance. Normal EXIT retains completion status
+and ends usable authority without restoring global USB policy. Drivers and
+endpoints execute at EL1; there are no protected service processes or
 general EL0-to-EL0 IPC. The independently linked interactive EL0 console has
 application-owned ASCII editing and local help, echo, context, uptime,
 USB status/policy and exit commands.
@@ -52,7 +56,7 @@ execution](higher-half-kernel.md)
 - [Console commands and diagnostic boundaries](console.md)
 - [Trusted terminal ownership and input recovery](terminal.md)
 
-## Build and verification
+## Build and operation
 
 Run from the repository root:
 
@@ -69,13 +73,14 @@ automatically starting it. Explicit commands admit and step the diagnostic
 application. `APP=console` instead embeds the interactive console,
 launched with `terminal console [0|1] [usb-policy]`; only the explicit option
 grants this instance USB enumeration-policy control. See the
-[Pi procedure](testing.md#integrated-el0-console-on-pi). On-device diagnostics
-exercise the current execution, IPC, memory and lifecycle interfaces.
+[console operation](testing.md#interactive-console).
+On-device diagnostics exercise the current execution, IPC, memory and
+lifecycle interfaces.
 
-- [Build and validation](testing.md)
+- [Building and running](testing.md)
 - [Console diagnostics](console.md)
-- [MIDI receive verifier and physical procedure](midi-testing.md)
+- [MIDI diagnostic commands](midi-testing.md)
 
-The validation guides describe commands and expected outcomes. A
-successful build establishes compilation and linkage; physical hardware
-checks establish device operation.
+The command guides describe implemented behaviour, ownership and side
+effects. A successful build establishes compilation and linkage, not
+physical device operation.

@@ -307,9 +307,7 @@ sticky, even after a late completion. It never authorises release.
 `retire` arms asynchronous generation teardown. RECLAIMED reports the
 selected buffer; also require completed lifecycle and equivalent-state
 resource accounting before another session. A replacement generation may
-supersede the old lifecycle record. See the [compact Pi check][pi-check].
-
-[pi-check]: midi-testing.md#bidirectional-traffic-check
+supersede the old lifecycle record.
 
 ## PCIe and MSI
 
@@ -454,5 +452,5 @@ Bare `midi auto`, `usb auto` and `el0ctx` are status defaults. Explicit
 status spellings also support interactive inspection.
 Manual and automatic receive verification remain distinct: a bounded
 manual drain versus continuous foreground consumption. See the
-[MIDI test guide](midi-testing.md) for all verifier syntax and outcomes,
+[MIDI diagnostic guide](midi-testing.md) for verifier syntax and outcomes,
 and the [MIDI API](midi-api.md) for claims, backpressure and loss recovery.

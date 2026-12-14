@@ -89,10 +89,11 @@ relocation and reservation handling remain defined by the application layout. Fi
 already have destroyed overlapping bytes; this guard prevents subsequent
 clearing and cannot recover previously overwritten data.
 
-## User mappings and fault expectations
+## User mappings
 
-Each user root retains exactly five pages. The diagnostic executable keeps
-VA = PA, but its code L3 attaches at the L2 index containing that page.
+Each user root maps the dedicated diagnostic executable, occupied application
+code/constants, private writable backing and stack. The diagnostic executable
+keeps VA = PA, but its code L3 attaches at the L2 index containing that page.
 Its leaf index is relative to that block. Only the intended diagnostic page
 is mapped there. Application virtual addresses and immutable/private
 mappings, empty idle TTBR0, controlled copies, syscalls, IPC and EXIT are
@@ -101,15 +102,6 @@ defined by the application layout.
 Stack probes bind the exact owner/peer reserved pages, full extents,
 alignment and selected root, then verify the expected private translation
 and absent aliases. Being a numerically valid RAM address is insufficient.
-
-`kernel_user_alias_fault()` derives low-alias expectations only from linked
-diagnostic bounds, independently of the tables under test. An absent alias
-inside the diagnostic block requires FSC 7; elsewhere below 1 GiB requires
-FSC 6. The diagnostic page itself is not an absent alias. The stack guard
-retains FSC 5; mapped-page permission cases retain FSC 15. Verifiers retain
-exact class, instruction, direction, FAR, ownership, peer and root checks.
-General console classification distinguishes translation from permission
-faults without replacing these precise per-test expectations.
 
 ## Build boundaries
 

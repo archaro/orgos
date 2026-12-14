@@ -341,67 +341,23 @@ truncates, retries or publishes a reply for an invalid handler result.
 Post-validation copy failure is unexpected under static immutable mappings
 and a synchronous claim; a handler cannot be assumed safe to retry.
 
-## Transport diagnostic
+## Operational diagnostics
 
-`ipc test` requires both contexts EMPTY and healthy idle mappings. A fixed
-EL0 trap establishes each captured request; EL1 diagnostics inspect the
-production transport, copy bounds, reply publication and error precedence.
-Private malformed-handler fixtures are not production endpoints. The
-command releases its own claims and resets only its test-owned contexts.
-It never resumes a trap's following BRK.
+`ipc test` and `ipc integration` require both contexts EMPTY and healthy
+idle mappings. They own their admitted contexts and release claims before
+resetting those slots. Failures remain recorded across cleanup; production
+kernel invariant failures remain fatal.
 
-Focused time cases check DIAGNOSTIC denial before operation-specific
-validation. Actual application admission and its first returning syscall
-provide a genuine APPLICATION claim under either firmware selection. The
-diagnostic supplies synthetic arguments to `ipc_transfer()` and the
-production endpoint table; these are not application-originated requests.
-It checks eight-byte and larger-capacity replies with independent decoding
-bracketed by trusted timer samples, using unsigned modulo differences.
-Malformed requests, short/zero capacities, full-width unknown operations,
-invalid advertised extents, no terminal authority, whole-page guards and
-peer preservation are checked. The genuine claim completes exactly once;
-the application is reset without consuming its substituted result.
-Interactive EL0 `uptime` separately checks real client invocation/decoding.
-USB cases reuse the same claim setup, cleanup and guarded verification.
-They compare decoded fields with an independent authoritative snapshot and
-literal result-code oracle, checking canonical flags, exact lengths,
-short capacities, operation 1, full-width selectors, malformed requests,
-invalid complete extents and scheduler nonmutation. Snapshot comparisons
-use semantic fields, not structure padding. No scheduler state is forced
-to manufacture wraparound or result codes; sticky validity is also reviewed
-at its sole update site. Interactive `usb auto [status]` provides separate
-application-originated evidence.
-Policy cases reuse genuine APPLICATION admission and returning claims for
-grant/peer denial, matching and mismatched revoke, live-grant replacement
-refusal, and stale-instance denial before reconciliation. SET cases cover
-canonical values, malformed payloads, full-width unknown operations and
-invalid-buffer precedence. They check zero-byte publication, guards, peer
-state, terminal/grant nonmutation and meaningful scheduler fields.
-No context or grant record is fabricated; substituted results are not
-resumed. Normal EXIT is covered by interactive acceptance; fault and launch
-failure cleanup are source-reviewed without artificial application modes.
+`ipc test` exercises transport and service operations using real syscall
+claims. It briefly changes the global USB automatic-enumeration policy and
+restores the initial enabled setting through the normal setter. Enabling
+requests reconsideration; pending flags and deadlines are not restored.
+The command's synthetic service arguments are separate from application
+requests issued through the public runtime.
 
-`ipc test` briefly changes the global automatic-enumeration policy in its
-successful SET cases. Run it in a controlled operational state. It saves
-the initial enabled setting and restores that setting through the normal
-setter, reporting restoration separately from test success. Enabling may
-leave a fresh reconsideration request; pending flags and deadlines are not
-restored. No private scheduler state is copied back. Cleanup revokes only
-test-owned instance associations and releases test-owned claims/contexts.
-The EMPTY-slot precondition excludes an unrelated live grant.
-Endpoint 3 remains unknown to the private echo-only fixture table even
-though production registers it. Production integration retains UINT64_MAX
-as its unknown endpoint.
-
-## Resumed EL0 clients
-
-`ipc integration` separately exercises request generation, actual resumed
-EL0 status/reply/guard verification, register preservation and two-client
-isolation through `syscall_resume()` and the production echo endpoint.
-It includes asymmetric stepping, fault containment and context reuse.
-The [client diagnostic guide](ipc-integration.md) describes its records,
-resource bounds and verification oracles. `ipc test` retains its focused
-EL1 transport checks and private malformed-handler/admission fixtures.
+`ipc integration` uses resumed EL0 clients and the production echo endpoint.
+See its [command description](ipc-integration.md). Neither command changes
+endpoint registration or exposes its private fixtures through IPC.
 
 ## Foreground service constraints
 
@@ -424,5 +380,3 @@ protocol above; they never block for input or output space.
 [C interface](application-runtime.md). It canonicalises ignored empty
 pointers to VA zero, otherwise preserves full-width values and leaves all
 validation and staging here. It does not allocate, stage, copy or add errno.
-The existing raw diagnostics still test noncanonical arguments and error
-precedence independently of this typed convenience interface.

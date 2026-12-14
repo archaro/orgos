@@ -271,10 +271,13 @@ OrgOS provides the following working infrastructure:
 - Two static cooperative EL0 contexts with independent user-only TTBR0
   roots, shared immutable diagnostic/application code and constants, and
   isolated private application data/BSS and stack backing.
-- Workload-specific controlled copies and an EL0 system-call ABI with NOP and
-  trusted caller identification, plus IPC_CALL, dispatched in foreground EL1.
+- Workload-specific controlled copies and an EL0 system-call ABI with NOP,
+  trusted caller identification, IPC_CALL and normal APPLICATION EXIT,
+  dispatched in foreground EL1 with retained signed completion status.
 - Bounded copied IPC to static kernel-owned EL1 endpoints, with diagnostic
-  echo and raw console operations, sender admission and terminal ownership.
+  echo, raw console I/O, numeric uptime and structured USB scheduler status.
+  USB policy modification requires an independent live instance-bound grant;
+  terminal ownership authorizes only console I/O.
 - Firmware Device Tree processing and private relocation.
 - Memory discovery, persistent TTBR1 kernel mappings and page allocation.
 - DMA allocation and cache synchronization.
@@ -371,6 +374,58 @@ For new facilities, consider:
 
 These considerations should influence design without forcing immediate
 implementation of IPC or process isolation.
+
+### Horizon II milestone sequence
+
+The approved direction is incremental; the later execution-model milestones
+and their ordering remain provisional.
+
+| Milestone | Objective |
+| --- | --- |
+| H2.9 | Unprivileged console foundations and representative services |
+| H2.10 | Complete console migration, including EL1 interpreter retirement |
+| H2.11 | Generalized application and process model |
+| H2.12 | Scheduling and execution management |
+| H2.13 | Independently executing protected services |
+
+H2.9 establishes application interpretation/presentation, reusable public
+clients, structured IPC, authoritative subsystem mechanisms and explicit
+resource authority. The current cooperative implementation retains trusted
+EL1 recovery and diagnostic command handling.
+
+H2.10 is one coherent milestone covering operational command migration and
+retirement of the ordinary privileged interpreter. Its initial command
+inventory and migration/retirement audit will determine the subdivisions.
+Provisional work includes:
+
+- Memory/allocator and system/hardware information services.
+- USB discovery/status and USB/MIDI administrative controls.
+- MIDI logical port discovery, resource ownership, input, output and SysEx.
+- Remaining useful operational commands and historical diagnostic review.
+- Default console selection, automatic EL0 startup, lifecycle and recovery.
+- EL1 interpreter removal, integrated acceptance and architectural closure.
+
+Completion requires ordinary startup into the EL0 console and ordinary
+system administration from EL0, useful public USB/MIDI application APIs,
+explicit resource ownership/authority, and defined console completion and
+fault recovery. Historical diagnostics must be justifiably migrated,
+isolated or retired; they are not all automatically migration candidates.
+Redundant EL1 handlers should retire progressively after replacement
+acceptance and when recovery needs permit. Interpreter retirement is part
+of H2.10, not a separate major milestone.
+
+The production kernel should ultimately contain neither an ordinary
+command registration table nor an interactive line editor. Essential
+privileged bootstrap, exception and panic reporting may remain separately.
+The initial audit must consider whether limited execution-control or
+recovery mechanisms need to arrive earlier: the present cooperative model
+cannot recover a nontrapping EL0 application and must not silently be
+assumed sufficient for removing the fallback interpreter.
+
+H2.11 onward, particularly the dependencies among processes, scheduling
+and protected service execution, remains provisional. The three horizons
+remain independent: Horizon I graphics, touchscreen and configuration work
+does not depend on completing this entire Horizon II sequence.
 
 ## 6. Horizon III — Wider operating-system capabilities
 
