@@ -118,7 +118,7 @@ identities 0 and 1 explicitly. Operation 0, `IPC_ECHO`, returns the entire
 request unchanged and its length, including empty requests. Unknown
 64-bit operations return ENOSYS. Insufficient capacity returns ENOBUFS
 before reply storage is modified. Echo has no persistent service effects.
-The console, time and read-only USB endpoints are described below. There
+The console, time and USB endpoints are described below. There
 are no MIDI endpoints or general endpoint handles.
 
 ## Raw console endpoint
@@ -215,8 +215,8 @@ the EL0 and trusted EL1 uptime frontends format independently.
 Endpoint 4 (`IPC_ENDPOINT_USB`), operation 0 (`IPC_USB_GET_AUTO_STATUS`),
 accepts an exactly empty request and returns exactly 20 bytes.
 `usb_abi.h` stages assembler-compatible identifiers, offsets, reply size
-and stable enumeration result constants. Operation 1 remains unsupported;
-there is no application policy setter or USB authority grant.
+and stable enumeration result constants. Operation 1 is the separately
+authorized policy setter described below. GET needs no policy grant.
 
 | Offset | Size | Field |
 | --- | --- | --- |
@@ -284,6 +284,45 @@ pass. Hardware availability is not an admission gate. The public
 [USB client](application-runtime.md#usb-status-api) owns wire decoding.
 The trusted EL1 status frontend uses the same authoritative snapshot.
 
+## USB policy modification
+
+Endpoint 4, operation 1 (`IPC_USB_SET_AUTO_ENABLED`), requires exactly one
+request byte: 0 disables automatic enumeration; 1 enables it. Every other
+value and every other length is invalid. Success returns zero actual reply
+bytes, accepting any transport-valid capacity, including zero. GET and its
+20-byte reply remain unchanged.
+
+Generic transport checks retain their precedence, including validation of
+the complete advertised reply extent before dispatch, even for empty SET
+replies. Within the handler: APPLICATION eligibility (EACCES), full-width
+operation recognition (ENOSYS), independent USB policy authority for SET
+(EACCES), then operation payload validation (EINVAL), and GET capacity
+validation (ENOBUFS). Unknown operations require no policy grant.
+Unauthorized recognized SET returns EACCES before payload errors. All
+ordinary errors precede mutation and publish no reply bytes.
+
+Only a trusted, instance-bound grant permits SET. The private
+`usb_policy_authority` module owns one context/nonzero-instance association;
+it is independent of terminal ownership and is not general USB or system
+administration authority. Authorization is observational and checks the
+trusted sender, matching current instance and existing APPLICATION syscall
+eligibility. A stale record cannot authorize a replacement before cleanup.
+The [trusted launch contract](terminal.md#explicit-cooperative-console)
+describes grant admission, cleanup and the explicit `usb-policy` option.
+There is no application grant/revoke operation or caller-supplied identity.
+
+After validation, SET calls `usb_auto_enum_set_enabled()` exactly once.
+Disabling preserves existing devices and pending port requests. Enabling,
+including repeated enabling, requests another admission check under existing
+resource/lifecycle gates. No enumeration, recovery, hardware transfer or
+recursive foreground service runs inside the handler. Success means policy
+applied, not device enumeration or hardware completion.
+
+The global policy persists through EXIT, fault, reset and grant revocation.
+Neither authority cleanup nor session completion restores a previous value.
+Unexpected post-validation failures retain the fatal invariant policy;
+there is no transactional rollback or automatic mutation retry.
+
 ## Publication and failures
 
 Success writes exactly the actual reply length, preserving surrounding
@@ -332,6 +371,24 @@ use semantic fields, not structure padding. No scheduler state is forced
 to manufacture wraparound or result codes; sticky validity is also reviewed
 at its sole update site. Interactive `usb auto [status]` provides separate
 application-originated evidence.
+Policy cases reuse genuine APPLICATION admission and returning claims for
+grant/peer denial, matching and mismatched revoke, live-grant replacement
+refusal, and stale-instance denial before reconciliation. SET cases cover
+canonical values, malformed payloads, full-width unknown operations and
+invalid-buffer precedence. They check zero-byte publication, guards, peer
+state, terminal/grant nonmutation and meaningful scheduler fields.
+No context or grant record is fabricated; substituted results are not
+resumed. Normal EXIT is covered by interactive acceptance; fault and launch
+failure cleanup are source-reviewed without artificial application modes.
+
+`ipc test` briefly changes the global automatic-enumeration policy in its
+successful SET cases. Run it in a controlled operational state. It saves
+the initial enabled setting and restores that setting through the normal
+setter, reporting restoration separately from test success. Enabling may
+leave a fresh reconsideration request; pending flags and deadlines are not
+restored. No private scheduler state is copied back. Cleanup revokes only
+test-owned instance associations and releases test-owned claims/contexts.
+The EMPTY-slot precondition excludes an unrelated live grant.
 Endpoint 3 remains unknown to the private echo-only fixture table even
 though production registers it. Production integration retains UINT64_MAX
 as its unknown endpoint.

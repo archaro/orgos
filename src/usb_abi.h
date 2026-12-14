@@ -1,8 +1,10 @@
 #pragma once
 
-// Read-only automatic-enumeration status; preprocessed-assembly compatible.
+// Automatic-enumeration service; preprocessed-assembly compatible.
 #define IPC_ENDPOINT_USB 4
 #define IPC_USB_GET_AUTO_STATUS 0
+#define IPC_USB_SET_AUTO_ENABLED 1
+#define IPC_USB_SET_AUTO_ENABLED_REQUEST_SIZE 1
 #define IPC_USB_AUTO_STATUS_REPLY_SIZE 20
 #define IPC_USB_AUTO_ENABLED_OFFSET 0
 #define IPC_USB_AUTO_PENDING_OFFSET 1

@@ -4,6 +4,7 @@
 #include "syscall_abi.h"
 #include "usb.h"
 #include "usb_enumerate.h"
+#include "usb_policy_authority.h"
 
 static uint32_t enumeration_result(uint32_t result) {
   switch (result) {
@@ -41,9 +42,16 @@ static void encode_u32(unsigned char *bytes, uint32_t value) {
 ipc_result_t ipc_usb(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
-  (void)request;
   if (!ipc_application_eligible(sender))
     return (ipc_result_t){SYSCALL_EACCES, 0};
+  if (operation == IPC_USB_SET_AUTO_ENABLED) {
+    if (!usb_policy_authority_authorized(sender))
+      return (ipc_result_t){SYSCALL_EACCES, 0};
+    if (length != IPC_USB_SET_AUTO_ENABLED_REQUEST_SIZE || request[0] > 1)
+      return (ipc_result_t){SYSCALL_EINVAL, 0};
+    usb_auto_enum_set_enabled(request[0] != 0);
+    return (ipc_result_t){SYSCALL_OK, 0};
+  }
   if (operation != IPC_USB_GET_AUTO_STATUS)
     return (ipc_result_t){SYSCALL_ENOSYS, 0};
   if (length)

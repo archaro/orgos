@@ -6,10 +6,18 @@ static unsigned char wire[20];
 static size_t actual = 20;
 static orgos_status_t status;
 static unsigned int calls, failures;
+static bool set_value;
 
 orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint, uint64_t operation,
     const void *request, size_t length, void *reply, size_t capacity) {
   calls++;
+  if (operation == 1) {
+    if (endpoint != 4 || !request || length != 1 || reply || capacity ||
+        (request && ((const unsigned char *)request)[0] !=
+            (set_value ? 1 : 0)))
+      failures++;
+    return (orgos_ipc_result_t){status, actual};
+  }
   if (endpoint != 4 || operation || request || length || capacity != 20)
     failures++;
   if (capacity >= 20)
@@ -32,6 +40,13 @@ static void rejected(orgos_status_t expected) {
   if (result.status != expected || info->enabled || info->pending ||
       info->last_result_valid || info->attempts || info->successes ||
       info->failures || info->last_result)
+    failures++;
+}
+
+static void setter(bool enabled, orgos_status_t expected) {
+  set_value = enabled;
+  unsigned int before = calls;
+  if (orgos_usb_set_auto_enabled(enabled) != expected || calls != before + 1)
     failures++;
 }
 
@@ -86,5 +101,14 @@ int main(void) {
   rejected(status);
   status = SYSCALL_ENOENT;
   rejected(status);
+  status = SYSCALL_OK;
+  actual = 0;
+  setter(false, SYSCALL_OK);
+  setter(true, SYSCALL_OK);
+  status = SYSCALL_EACCES;
+  actual = 1;
+  setter(true, SYSCALL_EACCES);
+  status = SYSCALL_OK;
+  setter(false, SYSCALL_EINVAL); // Possible applied change: never retry.
   return failures ? 1 : 0;
 }

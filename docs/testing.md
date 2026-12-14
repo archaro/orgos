@@ -204,8 +204,9 @@ establish application-originated IPC and public-client decoding.
 Record EL1 `usb auto status`, then launch `terminal console 0`. Run `help`,
 `uptime`, `usb auto`, `usb auto status`, `usb auto status extra`,
 `usb auto on`, `usb auto off`, `usb auto ports` and `context`.
-Require matching status forms,
-the USB help entry, local usage rejection and continued interpretation.
+Require matching status forms, the USB help entry, local usage rejection
+for malformed syntax, policy permission denial for on/off in this ordinary
+session, and continued interpretation.
 Also reject bare `usb`, `usb automatic`, `usb auto statusx` and wrong case;
 leading/trailing whitespace on valid forms remains acceptable.
 
@@ -217,7 +218,49 @@ near wrap or require another admission while existing ownership blocks it.
 Exit, clear the Enter guard and compare EL1 status/normal completion. Repeat
 in a previously unused context 1 where appropriate. Require no policy change
 from status or rejected on/off commands and a brief existing USB/MIDI smoke
-check. Policy modification acceptance is a separate task.
+check. Explicitly authorized mutation is checked below.
+
+## Focused USB policy check on Pi
+
+Record the initial enabled policy, device generations and relevant USB
+resource observations. Run `ipc test` and `ipc integration` with EMPTY slots
+and healthy idle mappings. `ipc test` briefly disables/enables the global
+policy and restores its initial enabled setting through the normal setter.
+Its restoration message does not promise restoration of pending flags or
+deadlines: enabling requests reconsideration. Use a controlled operational
+state and require both diagnostic PASS and successful policy restoration.
+
+1. Launch `terminal console 0`. Require `uptime` and `usb auto status` to
+   succeed, and `usb auto on`/`off` to return permission denial without
+   attributable policy changes. Exit, clear the Enter guard and inspect
+   retained normal completion. Explicitly reset the completed context.
+2. Launch `terminal console 0 usb-policy`. Exercise on/off and explicit
+   status; require applied policy, not an enumeration-completed claim.
+   Reject `usb auto on extra`, `usb auto off status`, `usb auto onward`,
+   `usb auto ON` and `usb auto ports` without mutation. Exit with a chosen
+   policy, clear recovery and confirm it persists in EL1 `usb auto status`.
+3. Reset and relaunch that slot without the option. Require GET success and
+   SET denial, proving fresh launch does not inherit authority. Exercise
+   authorized context 1 as appropriate. Malformed trusted launch options
+   such as ID 2, duplicated `usb-policy`, `usb-policy 1`, trailing arguments
+   or `usb-policy-extra` must leave admission and authority unchanged.
+4. Observe continued USB/MIDI operation with automatic enumeration off;
+   existing owned devices must remain owned. Where practical, connect a
+   supported test device while off and enable through the authorized EL0
+   session. Require later admission only under existing resource/lifecycle
+   restrictions. Repeated enable must not duplicate or displace an owned
+   device. Use controlled disconnect/reconnect if simultaneous admission is
+   unavailable. Restore the operator's intended policy afterward.
+
+The diagnostic uses real APPLICATION admissions and real returning syscall
+claims, with synthetic test IPC arguments. It tests peer denial, grant
+replacement refusal, matching/mismatched revoke, stale-instance rejection
+before reconciliation and fresh grant afterward. Every borrowed claim is
+completed once; incompatible substituted results are never resumed.
+Normal EXIT uses ordinary application acceptance; fault and launch-failure
+cleanup are source-reviewed without artificial application modes. These
+checks do not replace integrated physical closure or prove hardware
+enumeration merely from a successful SET.
 
 For client-only malformed replies, a small standalone host check compiles
 the actual client with a substituted IPC function after ABI staging:
@@ -229,9 +272,11 @@ cc -std=gnu17 -Wall -Wextra -Werror -nostdinc -Iuserspace/include \
 /tmp/orgos-usb-status-client-test
 ```
 
-This checks lengths, canonical fields, error propagation, full uint32 values
-and unfamiliar valid result codes, without a native framework or firmware
-test mode. It does not execute target IPC, scheduler updates or physical USB.
+This checks GET lengths, canonical fields, error propagation, full uint32
+values and unfamiliar valid result codes, plus SET's canonical byte, single
+call, empty reply and malformed-length handling. There is no framework or
+firmware test mode. It does not execute target IPC, scheduler updates or
+physical USB.
 
 The diagnostic application uses the four-entry sequence above; `terminal console`
 is unavailable in diagnostic firmware. Build and native checks establish software

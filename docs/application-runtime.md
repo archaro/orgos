@@ -190,7 +190,23 @@ Ordinary errors propagate signed status with all information zero/false,
 without decoding. Any malformed successful reply returns EINVAL with all
 information zero/false; no partial result escapes. There are no retries,
 hidden output or policy effects. Eligible APPLICATION callers need neither
-terminal ownership nor administrative authority. There is no public setter.
+terminal ownership nor USB policy authority.
+
+The same header exposes:
+
+```c
+orgos_status_t orgos_usb_set_auto_enabled(bool enabled);
+```
+
+SET makes one IPC call to endpoint 4, operation 1, with one canonical byte
+(0/1), NULL reply and zero capacity. It requires an independent live USB
+policy grant; linking or terminal ownership grants no permission. Ordinary
+errors propagate unchanged; successful completion requires reply length
+zero, otherwise the client returns EINVAL. It never retries or performs a
+compensating change. A malformed successful response may follow an applied
+change, so an error is not a general unchanged-policy guarantee. An explicit
+subsequent status query can observe current policy. Success applies persistent
+global policy, not hardware enumeration or completion.
 
 ## Private bridge and compiler contract
 

@@ -126,7 +126,8 @@ callers. The diagnostic application does not request terminal access.
 
 ## Explicit cooperative console
 
-Build with `APP=console`, then use `terminal console [0|1]` (default 0).
+Build with `APP=console`, then use
+`terminal console [0|1] [usb-policy]` (default context 0, no USB grant).
 Diagnostic firmware reports this operation unavailable. A generated trusted
 build identity selects this policy; no executable inspection or application
 metadata authorizes launch. Each firmware embeds exactly one application.
@@ -140,6 +141,39 @@ requires explicit `el0ctx reset <id>`. The coordinator records the admitted
 nonzero instance and requests a normal grant. A rejected request resets only
 that newly admitted instance after checking identity, without discarding input.
 An accepted request always uses normal reclamation on subsequent failure.
+
+The optional exact, case-sensitive `usb-policy` word requests only USB
+automatic-enumeration policy control for this live instance. It may appear
+alone or after the context ID. Duplicate/unknown options, invalid IDs and
+trailing arguments reject before admission; `usb-policy 1` is invalid.
+After admission, the coordinator obtains the trusted instance, grants USB
+permission if requested, then requests terminal ownership. There is no EL0
+entry before successful grant requests. A failed USB grant resets only that
+new admission; terminal-request failure revokes its matching USB grant and
+uses instance-checked admission cleanup without touching RX. These failures
+have distinct launch results. Once terminal handover was accepted, failures
+use normal reclamation.
+
+`usb_policy_authority.c` owns exactly one context/nonzero-instance grant,
+without a second permission flag in the session coordinator. Grant admission
+requires quiescence, READY/YIELDED APPLICATION state, no kernel failures and
+a valid user-memory environment. It obtains the instance from trusted context
+observations. Existing live grants, including the same instance, reject
+replacement. Stale records are reconciled before admitting a new grant.
+Explicit revoke matches both ID and instance, so old cleanup cannot revoke
+a replacement instance. No application or new interactive grant API exists.
+
+Every SET independently checks current APPLICATION syscall eligibility and
+the matching recorded instance. EXIT, fault, reset, replacement and integrity
+failure immediately make permission unusable, even before reconciliation.
+The main loop reconciles after console execution and before EL1 input;
+reconciliation runs only while quiescent. READY/YIELDED and valid suspended
+SYSCALL associations remain live. Cleanup neither resets contexts nor loses
+retained fault evidence. Session cancellation explicitly revokes its matching
+USB grant; normal completion/fault makes it obsolete for reconciliation.
+Terminal revocation itself does not generally revoke an independent USB
+grant. Read-only services need no USB grant. No authority path restores the
+global USB policy on completion, reset or revocation.
 
 Its session phases distinguish pending grant, execution, reclamation and
 finished reporting; terminal authority remains solely in `terminal.c`.
@@ -206,7 +240,7 @@ Unsupported controls and high-bit bytes are ignored. There is no cursor
 navigation, insertion, history, Unicode/multibyte editing or escape-sequence
 recognition. Ignoring ESC does not discard an entire sequence: printable
 suffix bytes such as `[A` are ordinary input. The local `help`, `echo`,
-`context`, `uptime`, `usb auto [status]` and `exit` commands are described in
+`context`, `uptime`, `usb auto [status|on|off]` and `exit` are described in
 the [console guide](console.md#el0-local-commands). Time and USB status use
 public services independently of terminal authority. Commands do not expose EL1
 handlers or forward unknown lines to EL1.

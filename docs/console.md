@@ -31,7 +31,7 @@ transfer and lifecycle views in `console_usb_devices.c`. Direct transport
 tests remain in `console_usb_midi.c`. Private USB helper declarations do
 not change subsystem ownership or make recovery unconditional.
 
-`terminal console [0|1]` explicitly launches the console build cooperatively;
+`terminal console [0|1] [usb-policy]` launches the console cooperatively;
 see [terminal ownership and recovery](terminal.md#explicit-cooperative-console).
 The EL0 editor accepts 255 ASCII characters, converts Tab to a space, and
 supports Backspace/DEL, CR/LF and split CRLF. At overflow, further ordinary
@@ -53,7 +53,7 @@ not change EL1 editing.
 | `echo [text]` | Print the literal argument remainder followed by CRLF |
 | `context` | Query the public syscall and display the trusted full-width context ID |
 | `uptime` | Display elapsed days/hours/minutes/seconds via the time service |
-| `usb auto [status]` | Observe USB automatic-enumeration scheduler status |
+| `usb auto [status|on|off]` | Observe or request USB enumeration policy |
 | `exit` | Return zero from main through normal EXIT and EL1 recovery |
 
 Command names match exactly and case-sensitively: `HELP`, `hel` and `helpful`
@@ -97,11 +97,23 @@ counted result, or `Last result: none` when invalid. Pending is scheduler
 bookkeeping rather than a hardware-busy indication. All formatting is local
 with CRLF. Leading/trailing whitespace is accepted; words match exactly
 and case-sensitively. Bare `usb`, `automatic`, `statusx`, extra arguments,
-and `usb auto on`, `off` or `ports` return `Usage: usb auto [status]` before
+and `usb auto ports` return `Usage: usb auto [status|on|off]` before
 making a service call. Permission denial, unavailable service and other
 query errors have distinct messages and leave the session running when
 presentation succeeds. EL1 retains its complete USB command family,
 including on/off/ports; its status uses the same authoritative validity.
+
+`usb auto on` and `usb auto off` use the public setter. They require the
+entire exact subcommand: `on extra`, `off status`, `onward` and `ON` produce
+usage without a mutation call. Ordinary launches receive `USB policy
+permission denied.`; an explicit `usb-policy` launch may change the policy.
+Both launch forms use the same application image. No local permission flag
+substitutes for kernel authorization. Success prints
+`USB auto enumeration: ON` or `OFF`, without claiming enumeration completion.
+Unavailable operations and other failures have distinct messages and leave
+the interpreter running when output succeeds. Failure does not promise that
+policy is unchanged; use an explicit status query if needed. No retry or
+compensating mutation is automatic. Successful policy persists after exit.
 
 ## UART interfaces and receive accounting
 
@@ -184,7 +196,7 @@ usermem test
 syscall test
 ipc test
 ipc integration
-terminal [status | console [0|1]]
+terminal [status | console [0|1] [usb-policy]]
 ```
 
 - `kmap` inspects the high kernel, actual C/foreground PCs, permanent

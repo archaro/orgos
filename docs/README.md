@@ -16,12 +16,12 @@ USB, MIDI and console services run as privileged C in a serial foreground
 loop. The public MIDI API provides nonblocking logical ports and explicit
 ownership. It does not expose a protected service to EL0. Two cooperative
 EL0 contexts can make foreground system calls and bounded, copied IPC
-requests to static kernel-owned echo, raw console, time and read-only USB
+requests to static kernel-owned echo, raw console, time and USB
 endpoints. Drivers
 and endpoints execute at EL1; there are no protected service processes or
 general EL0-to-EL0 IPC. The independently linked interactive EL0 console has
 application-owned ASCII editing and local help, echo, context, uptime,
-USB status and exit commands.
+USB status/policy and exit commands.
 Explicit trusted launch and instance-bound terminal authority preserve the EL1
 diagnostic console for recovery. There is no scheduler, preemption, general
 executable loader, dynamic endpoint registration, capability system, driver
@@ -67,7 +67,8 @@ runtime relocation. `make userspace` separately builds a checked application
 image; the normal kernel build embeds it and seals its mappings without
 automatically starting it. Explicit commands admit and step the diagnostic
 application. `APP=console` instead embeds the interactive console,
-launched cooperatively with `terminal console [0|1]`; see the
+launched with `terminal console [0|1] [usb-policy]`; only the explicit option
+grants this instance USB enumeration-policy control. See the
 [Pi procedure](testing.md#integrated-el0-console-on-pi). On-device diagnostics
 exercise the current execution, IPC, memory and lifecycle interfaces.
 

@@ -326,9 +326,12 @@ public console I/O, and normal completion by exit or Ctrl-D with recovery to
 the EL1 editor. Completed lines are tokenised and dispatched synchronously
 within EL0 for local help, literal echo, context identification, structured
 uptime and USB automatic-enumeration status observations, and normal exit.
-Time and read-only USB endpoints return structured results through reusable
+Time and USB endpoints return structured results through reusable
 clients; presentation remains in EL0 and trusted EL1 frontends remain
-available. USB policy mutation and MIDI service IPC remain future work.
+available. A separate context/instance-bound USB policy grant, requested
+explicitly at trusted launch, permits on/off without granting general
+administrative privilege. Policy persists beyond application lifetime;
+read-only calls need no grant. MIDI service IPC remains future work.
 Input is read in batches of up to 32
 bytes; a 256-byte line buffer accepts 255 ASCII characters and a 128-byte
 presentation buffer coalesces output. Explicit Backspace/DEL correction can

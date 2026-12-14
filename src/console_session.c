@@ -3,6 +3,7 @@
 #include "terminal.h"
 #include "el0_context.h"
 #include "syscall.h"
+#include "usb_policy_authority.h"
 #include "application.identity.h"
 #include <stddef.h>
 
@@ -28,6 +29,7 @@ static bool session_owner(terminal_info_t owner) {
 }
 
 static void stop_session(const char *outcome) {
+  usb_policy_authority_revoke(session.id, session.instance);
   session.outcome = outcome;
   session.phase = SESSION_RECLAIM;
   // A numeric slot alone never authorizes revoking a replacement owner.
@@ -96,9 +98,11 @@ void console_session_step(void) {
   }
 }
 
-console_session_launch_result_t console_session_launch(unsigned int id) {
+console_session_launch_result_t console_session_launch(unsigned int id,
+    bool usb_policy) {
 #if !EMBEDDED_APPLICATION_IS_CONSOLE
   (void)id;
+  (void)usb_policy;
   return CONSOLE_SESSION_UNAVAILABLE;
 #else
   el0_context_info_t info;
@@ -113,7 +117,13 @@ console_session_launch_result_t console_session_launch(unsigned int id) {
   }
   el0_context_get_info(id, &info);
   uint64_t instance = info.instance;
+  if (usb_policy && !usb_policy_authority_grant(id)) {
+    if (el0_context_get_info(id, &info) && info.instance == instance)
+      el0_context_reset(id);
+    return CONSOLE_SESSION_POLICY_GRANT_FAILED;
+  }
   if (!terminal_request_grant(id)) {
+    usb_policy_authority_revoke(id, instance);
     // No accepted grant: clean up only this admission, without touching RX.
     if (el0_context_get_info(id, &info) && info.instance == instance)
       el0_context_reset(id);

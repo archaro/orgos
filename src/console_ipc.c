@@ -18,6 +18,7 @@
 #include "usb.h"
 #include "usb_enumerate.h"
 #include "usb_abi.h"
+#include "usb_policy_authority.h"
 
 extern const char ipc_diag_trap[], ipc_diag_after[], __el0_text_start[];
 extern const char syscall_diag_bad_fault[];
@@ -27,6 +28,7 @@ static unsigned char model[EL0_CONTEXT_COUNT][4096], observed[4096];
 static unsigned char payload[IPC_MAX_REQUEST];
 static unsigned int checks, failures, cases_run, fixture_calls, fixture_sender;
 static bool staging_clean, nested_rejected;
+static bool policy_exercised;
 static exception_frame_t peer_frame;
 static const char *case_name;
 static mmu_info_t kernel_mmu;
@@ -556,10 +558,12 @@ static void service_cases(unsigned int id, uint64_t endpoint) {
     {0, 1, 20, 1025, SYSCALL_EINVAL, 1},
     {0, 0, 0, 0, SYSCALL_ENOBUFS, 1},
     {0, 0, 19, 1025, SYSCALL_ENOBUFS, 1},
-    {1, 0, 20, 1025, SYSCALL_ENOSYS, 1},
+    {1, 0, 20, 1025, SYSCALL_EACCES, 1},
     {UINT64_MAX, 0, 20, 1025, SYSCALL_ENOSYS, 1},
     {1ULL << 32, 0, 20, 1025, SYSCALL_ENOSYS, 1},
-    {1, 1, 0, 0, SYSCALL_ENOSYS, 1},
+    {1, 1, 0, 0, SYSCALL_EACCES, 1},
+    {1, 1, 32, 4076, SYSCALL_EFAULT, 0},
+    {(1ULL << 32) | 1, 1, 32, 1025, SYSCALL_ENOSYS, 1},
     {0, 1, 0, 0, SYSCALL_EINVAL, 1},
     {0, 0, 32, 4076, SYSCALL_EFAULT, 0}
   };
@@ -632,6 +636,207 @@ static void service_cases(unsigned int id, uint64_t endpoint) {
   reset();
 }
 
+// Borrow only a real returning application syscall. The caller never resumes
+// the workload after synthetic transport results have been substituted.
+static bool application_claim(unsigned int id) {
+  bool resumed = el0_context_resume(id);
+  check(resumed, "policy actual application trap", id);
+  if (!resumed)
+    return false;
+  el0_syscall_request_t call;
+  bool claimed = el0_context_syscall_begin(id, &call);
+  check(claimed && call.operation != SYSCALL_EXIT,
+      "policy genuine returning claim", id);
+  if (!claimed || call.operation == SYSCALL_EXIT)
+    return false;
+  for (unsigned int n = 0; n < EL0_CONTEXT_COUNT; n++)
+    check(user_memory_copy_from(n, model[n], EL0_STACK_VA, sizeof(model[n])),
+        "policy snapshot caller/peer bytes", id);
+  return true;
+}
+
+static void finish_application_claim(unsigned int id) {
+  check(el0_context_syscall_complete(id, SYSCALL_EINVAL, 0),
+      "policy complete genuine claim once", id);
+  check(!el0_context_syscall_complete(id, SYSCALL_EINVAL, 0),
+      "policy duplicate completion rejected", id);
+}
+
+static void policy_transfer(unsigned int id, uint64_t operation,
+    size_t length, unsigned char value, size_t capacity, bool bad_reply,
+    int64_t expected) {
+  cases_run++;
+  model[id][17] = value;
+  model[id][18] = 0xa5;
+  memset(model[id] + 1025, 0x6d, 32);
+  check(user_memory_copy_to(id, EL0_STACK_VA + 17, model[id] + 17, 2) &&
+      user_memory_copy_to(id, EL0_STACK_VA + 1025, model[id] + 1025, 32),
+      "policy request and reply guards", id);
+  usb_auto_enum_info_t before, after;
+  check(usb_auto_enum_get_info(&before), "policy snapshot before", id);
+  bool authorized = usb_policy_authority_authorized(id);
+  terminal_info_t terminal_before = terminal_get_info();
+  exception_frame_t frame_before, frame_after;
+  el0_context_info_t peer_before, peer_after;
+  el0_context_get_frame(id, &frame_before);
+  el0_context_get_frame(1U - id, &peer_frame);
+  el0_context_get_info(1U - id, &peer_before);
+  uint64_t args[6] = {IPC_ENDPOINT_USB, operation,
+    length ? EL0_STACK_VA + 17 : 0, length,
+    capacity ? (bad_reply ? EL0_STACK_TOP - 4 : EL0_STACK_VA + 1025) : 0,
+    capacity};
+  ipc_outcome_t outcome;
+  bool done = ipc_transfer(id, args, ipc_endpoints, ipc_endpoint_count,
+      &outcome);
+  size_t reply_length = operation == IPC_USB_GET_AUTO_STATUS &&
+      expected == SYSCALL_OK ? IPC_USB_AUTO_STATUS_REPLY_SIZE : 0;
+  check(done && outcome.invariant == IPC_INVARIANT_NONE &&
+      outcome.result.status == expected &&
+      outcome.result.length == reply_length &&
+      outcome.invocations == (bad_reply ? 0U : 1U),
+      "policy transport status, publication and invocation count", id);
+  check(usb_auto_enum_get_info(&after), "policy snapshot after", id);
+  if (done && outcome.result.status == SYSCALL_OK &&
+      operation == IPC_USB_SET_AUTO_ENABLED) {
+    policy_exercised = true;
+    before.enabled = value != 0;
+    if (value)
+      before.pending = true; // Enabling requests admission reconsideration.
+  }
+  check(same_usb_status(&before, &after),
+      "policy effects limited to enabled/pending bookkeeping", id);
+  check(usb_policy_authority_authorized(id) == authorized,
+      "policy endpoint leaves authority unchanged", id);
+  terminal_info_t terminal_after = terminal_get_info();
+  check(terminal_before.state == terminal_after.state &&
+      terminal_before.context_id == terminal_after.context_id &&
+      terminal_before.instance == terminal_after.instance &&
+      terminal_before.transitions == terminal_after.transitions,
+      "policy endpoint leaves terminal unchanged", id);
+  if (reply_length) {
+    check(user_memory_copy_from(id, observed, EL0_STACK_VA, sizeof(observed)),
+        "policy GET reply observation", id);
+    check_usb_reply(id, &before);
+    memcpy(model[id] + 1025, observed + 1025, reply_length);
+  }
+  pages();
+  el0_context_get_frame(id, &frame_after);
+  check(memcmp(&frame_before, &frame_after, sizeof(frame_before)) == 0,
+      "policy transfer retains genuine pending frame", id);
+  el0_context_get_frame(1U - id, &frame_after);
+  el0_context_get_info(1U - id, &peer_after);
+  check(memcmp(&peer_frame, &frame_after, sizeof(peer_frame)) == 0 &&
+      memcmp(&peer_before, &peer_after, sizeof(peer_before)) == 0,
+      "policy preserves peer frame and lifecycle", id);
+}
+
+static void policy_cases(void) {
+  case_name = "USB instance authority and SET";
+  uint64_t instances[EL0_CONTEXT_COUNT] = {0}, old_instance = 0;
+  uint64_t args[6] = {IPC_ENDPOINT_USB, IPC_USB_SET_AUTO_ENABLED,
+    EL0_STACK_VA + 17, 1, 0, 0};
+  if (!reset())
+    return;
+  usb_policy_authority_step(); // Both slots EMPTY: no unrelated live grant.
+  if (!start(0, args, ipc_diag_trap))
+    return;
+  check(!usb_policy_authority_grant(0), "deny DIAGNOSTIC grant", 0);
+  run("SET denies DIAGNOSTIC", 0, args, SYSCALL_EACCES, 0, 1,
+      REAL_TABLE, IPC_INVARIANT_NONE);
+  if (!reset())
+    return;
+  case_name = "USB instance authority and SET";
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    bool admitted = el0_context_start_application(id);
+    check(admitted, "policy actual APPLICATION admission", id);
+    if (!admitted)
+      goto cleanup;
+    el0_context_info_t info;
+    el0_context_get_info(id, &info);
+    instances[id] = info.instance;
+  }
+  check(!usb_policy_authority_grant(EL0_CONTEXT_COUNT),
+      "deny invalid grant ID", 0);
+  check(usb_policy_authority_grant(0),
+      "grant READY instance without terminal", 0);
+  check(!usb_policy_authority_grant(0) && !usb_policy_authority_grant(1),
+      "cannot replace same or peer live grant", 0);
+  usb_policy_authority_step(); // READY owner remains live.
+  if (!application_claim(1))
+    goto cleanup;
+  check(!usb_policy_authority_authorized(1), "peer not authorized", 1);
+  policy_transfer(1, 0, 0, 0, 32, false, SYSCALL_OK);
+  policy_transfer(1, 1, 1, 1, 0, false, SYSCALL_EACCES);
+  policy_transfer(1, 1, 0, 0, 0, false, SYSCALL_EACCES);
+  policy_transfer(1, 1, 1, 1, 32, true, SYSCALL_EFAULT);
+  finish_application_claim(1);
+  if (!application_claim(0))
+    goto cleanup;
+  check(!terminal_syscall_authorized(0) && usb_policy_authority_authorized(0),
+      "SET authority independent of terminal", 0);
+  usb_policy_authority_step(); // Claimed service: no reconciliation.
+  usb_policy_authority_revoke(1, instances[0]);
+  usb_policy_authority_revoke(0, instances[1]);
+  check(usb_policy_authority_authorized(0),
+      "mismatched revokes have no effect", 0);
+  policy_transfer(0, 1, 0, 0, 0, false, SYSCALL_EINVAL);
+  policy_transfer(0, 1, 2, 0, 0, false, SYSCALL_EINVAL);
+  policy_transfer(0, 1, 1, 2, 0, false, SYSCALL_EINVAL);
+  policy_transfer(0, 1, 1, 255, 0, false, SYSCALL_EINVAL);
+  policy_transfer(0, 2, 2, 0, 0, false, SYSCALL_ENOSYS);
+  policy_transfer(0, UINT64_MAX, 0, 0, 0, false, SYSCALL_ENOSYS);
+  policy_transfer(0, 1ULL << 32, 0, 0, 0, false, SYSCALL_ENOSYS);
+  policy_transfer(0, 1, 1, 1, 32, true, SYSCALL_EFAULT);
+  policy_transfer(0, 1, 1, 0, 0, false, SYSCALL_OK);
+  policy_transfer(0, 1, 1, 1, 0, false, SYSCALL_OK);
+  policy_transfer(0, 1, 1, 1, 32, false, SYSCALL_OK); // Repeated enable.
+  policy_transfer(0, 1, 1, 0, 32, false, SYSCALL_OK);
+  usb_policy_authority_revoke(0, instances[0]);
+  check(!usb_policy_authority_authorized(0), "matching explicit revoke", 0);
+  policy_transfer(0, 1, 1, 1, 0, false, SYSCALL_EACCES);
+  finish_application_claim(0);
+  check(usb_policy_authority_grant(0),
+      "grant YIELDED after explicit revoke", 0);
+  usb_policy_authority_step();
+  check(!usb_policy_authority_grant(1),
+      "YIELDED owner survives reconciliation", 1);
+  old_instance = instances[0];
+  check(el0_context_reset(0), "reset old owner after releasing claim", 0);
+  bool replaced = el0_context_start_application(0);
+  check(replaced, "actual replacement admission without reconciliation", 0);
+  if (!replaced)
+    goto cleanup;
+  el0_context_info_t replacement;
+  el0_context_get_info(0, &replacement);
+  instances[0] = replacement.instance;
+  check(instances[0] && instances[0] != old_instance,
+      "fresh trusted instance", 0);
+  if (!application_claim(0))
+    goto cleanup;
+  check(!usb_policy_authority_authorized(0),
+      "stale association denied before step", 0);
+  policy_transfer(0, 1, 1, 1, 0, false, SYSCALL_EACCES);
+  policy_transfer(0, 0, 0, 0, 32, false, SYSCALL_OK);
+  finish_application_claim(0);
+  usb_policy_authority_step();
+  check(usb_policy_authority_grant(0),
+      "fresh grant after stale reconciliation", 0);
+  usb_policy_authority_revoke(0, old_instance);
+  check(!usb_policy_authority_grant(1),
+      "old cleanup cannot revoke fresh grant", 1);
+  usb_policy_authority_revoke(0, instances[0]);
+  check(usb_policy_authority_grant(1),
+      "matching revoke frees sole association", 1);
+  usb_policy_authority_revoke(1, instances[1]);
+  check(usb_policy_authority_grant(0), "no surviving peer test grant", 0);
+cleanup:
+  usb_policy_authority_revoke(0, old_instance);
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
+    usb_policy_authority_revoke(id, instances[id]);
+  reset(); // Releases any test-owned claim after a setup failure.
+  usb_policy_authority_step();
+}
+
 void cmd_ipc(const char *args) {
   if (console_arg_command(&args, "integration")) {
     ipc_client_integration();
@@ -652,6 +857,12 @@ void cmd_ipc(const char *args) {
     return;
   }
   checks = failures = cases_run = 0;
+  policy_exercised = false;
+  usb_auto_enum_info_t initial_policy;
+  if (!usb_auto_enum_get_info(&initial_policy)) {
+    console_puts("IPC test refused: USB policy observation unavailable.\n");
+    return;
+  }
   mmu_get_info(&kernel_mmu);
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     echo_cases(id);
@@ -661,8 +872,20 @@ void cmd_ipc(const char *args) {
     service_cases(id, IPC_ENDPOINT_TIME);
     service_cases(id, IPC_ENDPOINT_USB);
   }
+  policy_cases();
   ownership();
   case_name = "cleanup";
+  if (policy_exercised) {
+    usb_auto_enum_set_enabled(initial_policy.enabled);
+    usb_auto_enum_info_t restored;
+    bool restored_ok = usb_auto_enum_get_info(&restored) &&
+        restored.enabled == initial_policy.enabled;
+    check(restored_ok, "restore USB enabled policy", 0);
+    console_printf("USB policy restoration: %s (requested %s). Enabling "
+        "requests "
+        "reconsideration; pending/deadlines are not restored.\n",
+        restored_ok ? "OK" : "FAILED", initial_policy.enabled ? "ON" : "OFF");
+  }
   idle();
   if (mmu_current_root() != kernel->root_physical)
     check(mmu_restore_kernel_space(), "recover idle root after failure", 0);

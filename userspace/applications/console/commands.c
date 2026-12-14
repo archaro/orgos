@@ -24,7 +24,7 @@ static const struct {
   {"echo", echo, "Print literal argument text"},
   {"context", context, "Show execution context ID"},
   {"uptime", uptime, "Show time since OrgOS started"},
-  {"usb", usb, "Inspect USB automatic enumeration: auto [status]"},
+  {"usb", usb, "USB automatic enumeration: auto [status|on|off]"},
   {"exit", exit_command, "Return to the EL1 diagnostic console"}
 };
 
@@ -147,9 +147,32 @@ static console_command_result_t uptime(const char *args,
 
 static console_command_result_t usb(const char *args,
     console_command_output_t output) {
-  if (!word(&args, "auto") ||
-      (*args && (!word(&args, "status") || *args)))
-    return message(output, "Usage: usb auto [status]\r\n");
+  if (!word(&args, "auto"))
+    return message(output, "Usage: usb auto [status|on|off]\r\n");
+  bool change = false, enabled = false;
+  if (*args) {
+    if (word(&args, "on")) {
+      change = true;
+      enabled = true;
+    } else if (word(&args, "off")) {
+      change = true;
+    } else if (!word(&args, "status")) {
+      return message(output, "Usage: usb auto [status|on|off]\r\n");
+    }
+    if (*args)
+      return message(output, "Usage: usb auto [status|on|off]\r\n");
+  }
+  if (change) {
+    orgos_status_t status = orgos_usb_set_auto_enabled(enabled);
+    if (status == SYSCALL_EACCES)
+      return message(output, "USB policy permission denied.\r\n");
+    if (status == SYSCALL_ENOENT || status == SYSCALL_ENOSYS)
+      return message(output, "USB policy service/operation unavailable.\r\n");
+    if (status != SYSCALL_OK)
+      return message(output, "USB policy change failed.\r\n");
+    return message(output, enabled ? "USB auto enumeration: ON\r\n" :
+        "USB auto enumeration: OFF\r\n");
+  }
   orgos_usb_auto_result_t result = orgos_usb_get_auto_status();
   if (result.status == SYSCALL_EACCES)
     return message(output, "USB status: permission denied.\r\n");

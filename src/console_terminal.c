@@ -18,12 +18,18 @@ static const char *state_name(terminal_state_t state) {
 void cmd_terminal(const char *args) {
   if (console_arg_word(&args, "console")) {
     unsigned int id = 0;
-    if ((!console_arg_end(args) && !console_arg_uint(&args, &id)) ||
-        id >= EL0_CONTEXT_COUNT || !console_arg_end(args)) {
-      console_puts("Usage: terminal console [0|1]\n");
+    bool valid = true;
+    bool usb_policy = console_arg_word(&args, "usb-policy");
+    if (!usb_policy && !console_arg_end(args)) {
+      valid = console_arg_uint(&args, &id);
+      if (valid)
+        usb_policy = console_arg_word(&args, "usb-policy");
+    }
+    if (!valid || id >= EL0_CONTEXT_COUNT || !console_arg_end(args)) {
+      console_puts("Usage: terminal console [0|1] [usb-policy]\n");
       return;
     }
-    switch (console_session_launch(id)) {
+    switch (console_session_launch(id, usb_policy)) {
       case CONSOLE_SESSION_STARTED:
         break;
       case CONSOLE_SESSION_UNAVAILABLE:
@@ -38,11 +44,14 @@ void cmd_terminal(const char *args) {
       case CONSOLE_SESSION_GRANT_FAILED:
         console_puts("Cannot request console terminal grant.\n");
         break;
+      case CONSOLE_SESSION_POLICY_GRANT_FAILED:
+        console_puts("Cannot grant console USB policy authority.\n");
+        break;
     }
     return;
   }
   if (!console_arg_end(args) && !console_arg_command(&args, "status")) {
-    console_puts("Usage: terminal [status | console [0|1]]\n");
+    console_puts("Usage: terminal [status | console [0|1] [usb-policy]]\n");
     return;
   }
   terminal_info_t info = terminal_get_info();
