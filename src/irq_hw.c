@@ -1,5 +1,5 @@
 #include "irq.h"
-#include "console.h"
+#include "console_output.h"
 
 void irq_unexpected(uint32_t id, uint32_t token) {
   // Preserve the existing unexpected-source diagnostic and masked halt.

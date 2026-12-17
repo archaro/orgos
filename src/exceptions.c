@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 
-#include "console.h"
+#include "console_output.h"
 #include "exceptions.h"
 
 // Print a 64-bit value as sixteen hexadecimal digits.

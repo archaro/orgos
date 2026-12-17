@@ -394,10 +394,13 @@ resource authority. The current cooperative implementation retains trusted
 EL1 recovery and diagnostic command handling.
 
 H2.10 is one coherent milestone covering operational command migration and
-retirement of the ordinary privileged interpreter. Its initial command
-inventory and migration/retirement audit will determine the subdivisions.
-Provisional work includes:
+retirement of the ordinary privileged interpreter. The accepted audit and
+[implementation plan](console-migration-plan.md) order the bounded
+packages and their build, verification and developer acceptance gates.
+The sequence includes:
 
+- Shared formatting/parsing and controlled static application capacity.
+- Application-independent lifetime/reclamation and execution interruption.
 - Memory/allocator and system/hardware information services.
 - USB discovery/status and USB/MIDI administrative controls.
 - MIDI logical port discovery, resource ownership, input, output and SysEx.
@@ -417,10 +420,14 @@ of H2.10, not a separate major milestone.
 The production kernel should ultimately contain neither an ordinary
 command registration table nor an interactive line editor. Essential
 privileged bootstrap, exception and panic reporting may remain separately.
-The initial audit must consider whether limited execution-control or
-recovery mechanisms need to arrive earlier: the present cooperative model
-cannot recover a nontrapping EL0 application and must not silently be
-assumed sufficient for removing the fallback interpreter.
+Timer-driven application interruption precedes fallback removal. The
+mechanism preserves execution evidence separately from watchdog termination
+policy, without introducing a scheduler. The present cooperative model
+cannot recover a nontrapping EL0 application. Console supervision consumes
+application-independent lifetime and cleanup mechanisms. Trusted boot
+policy supplies independent live instance-bound administrative grants;
+terminal ownership and image identity confer no administration authority.
+Restart/backoff policy is selected with automatic-startup recovery work.
 
 H2.11 onward, particularly the dependencies among processes, scheduling
 and protected service execution, remains provisional. The three horizons

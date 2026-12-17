@@ -48,6 +48,7 @@ execution](higher-half-kernel.md)
 - [Independent userspace application images](userspace-images.md)
 - [Ordinary C application startup](application-startup.md)
 - [Application-facing runtime interfaces](application-runtime.md)
+- [Freestanding headers, memory and formatting](freestanding-support.md)
 - [Trusted image-aware context admission](application-admission.md)
 - [Normal application termination](application-termination.md)
 - [Application MIDI API and examples](midi-api.md)
@@ -55,6 +56,10 @@ execution](higher-half-kernel.md)
 
 - [Console commands and diagnostic boundaries](console.md)
 - [Trusted terminal ownership and input recovery](terminal.md)
+
+The [console migration plan](console-migration-plan.md) describes the
+approved remaining packages, architectural constraints and acceptance
+boundaries. It distinguishes planned services from implemented interfaces.
 
 ## Build and operation
 

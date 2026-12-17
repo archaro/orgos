@@ -7,8 +7,11 @@ commands are not a shell, process loader or general fault-recovery API.
 
 ## Implementation boundaries
 
-`console.c` owns UART line editing, output primitives and top-level command
-registration. Memory/firmware, serial EL0, cooperative contexts, kernel
+`console.c` owns UART line editing and top-level command registration.
+`console_output.c` and `console_output.h` supply trusted blocking UART
+output independently of that editor and dispatcher. Boot, panic and
+subsystem failure output can use them without command interpretation.
+Memory/firmware, serial EL0, cooperative contexts, kernel
 state, PCIe and DMA handlers live in their respective console modules.
 `console_terminal.c` provides the EL1 terminal command front end;
 `console_session.c` owns trusted console launch and foreground coordination.
@@ -87,7 +90,13 @@ messages and leave the interpreter running when presentation succeeds.
 No unverified value is printed; output failure retains OUTPUT_ERROR.
 
 The table and handlers live in application-local `commands.c`; they use the
-existing output callback and public runtime. The trusted EL1 uptime command
+existing output callback and public runtime. Shared-source formatting uses
+the checked sink interface, stopping on presentation failure and preserving
+COMMAND_OUTPUT_ERROR through the existing session exit path. The 128-byte
+application staging buffer still owns batching and final flush. Argument
+helpers in application-private `args.h` match complete tokens/subcommands
+and check decimal/hexadecimal overflow without privileged dependencies.
+The trusted EL1 uptime command
 remains available through the same authoritative timer mechanism. Unknown
 commands are never forwarded to EL1.
 

@@ -1,4 +1,6 @@
 #include "commands.h"
+#include "args.h"
+#include <orgos/format.h>
 #include <orgos/syscall.h>
 #include <orgos/time.h>
 #include <orgos/usb.h>
@@ -28,17 +30,6 @@ static const struct {
   {"exit", exit_command, "Return to the EL1 diagnostic console"}
 };
 
-static bool is_space(char byte) {
-  return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n' ||
-      byte == '\v' || byte == '\f';
-}
-
-static const char *skip_space(const char *text) {
-  while (is_space(*text))
-    text++;
-  return text;
-}
-
 static bool equal(const char *left, const char *right) {
   while (*left && *left == *right) {
     left++;
@@ -47,17 +38,21 @@ static bool equal(const char *left, const char *right) {
   return *left == *right;
 }
 
-// Match one complete word; commit only on success. No retained tokens.
-static bool word(const char **input, const char *expected) {
-  const char *next = skip_space(*input);
-  while (*expected && *next == *expected) {
-    next++;
-    expected++;
-  }
-  if (*expected || (*next && !is_space(*next)))
-    return false;
-  *input = skip_space(next);
-  return true;
+// Adapt the checked shared formatter to application-local presentation.
+static bool formatted_putc(char c, void *context) {
+  console_command_output_t output = *(console_command_output_t *)context;
+  return output(&c, 1);
+}
+
+static bool formatted(console_command_output_t output, const char *fmt, ...)
+    __attribute__((format(printf, 2, 3)));
+
+static bool formatted(console_command_output_t output, const char *fmt, ...) {
+  va_list args;
+  va_start(args, fmt);
+  bool ok = format_vprintf_checked(formatted_putc, &output, fmt, args);
+  va_end(args);
+  return ok;
 }
 
 static bool text(console_command_output_t output, const char *string) {
@@ -74,11 +69,11 @@ static console_command_result_t message(console_command_output_t output,
 
 static console_command_result_t help(const char *args,
     console_command_output_t output) {
-  if (*skip_space(args))
+  if (!console_arg_end(args))
     return message(output, "Usage: help\r\n");
   for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
-    if (!text(output, commands[i].name) || !text(output, " - ") ||
-        !text(output, commands[i].description) || !text(output, "\r\n"))
+    if (!formatted(output, "%s - %s\r\n", commands[i].name,
+            commands[i].description))
       return COMMAND_OUTPUT_ERROR;
   }
   return COMMAND_CONTINUE;
@@ -92,32 +87,22 @@ static console_command_result_t echo(const char *args,
   return COMMAND_CONTINUE;
 }
 
-static bool decimal(console_command_output_t output, uint64_t value) {
-  char digits[20]; // Full UINT64_MAX needs twenty decimal digits.
-  size_t start = sizeof(digits);
-  do {
-    digits[--start] = (char)('0' + value % 10);
-    value /= 10;
-  } while (value);
-  return output(digits + start, sizeof(digits) - start);
-}
-
 static console_command_result_t context(const char *args,
     console_command_output_t output) {
-  if (*skip_space(args))
+  if (!console_arg_end(args))
     return message(output, "Usage: context\r\n");
   orgos_context_result_t result = orgos_get_context_id();
   if (result.status != SYSCALL_OK)
     return message(output, "Context identification failed.\r\n");
-  if (!text(output, "Execution context: ") ||
-      !decimal(output, result.context_id) || !text(output, "\r\n"))
+  if (!formatted(output, "Execution context: %llu\r\n",
+          (unsigned long long)result.context_id))
     return COMMAND_OUTPUT_ERROR;
   return COMMAND_CONTINUE;
 }
 
 static console_command_result_t uptime(const char *args,
     console_command_output_t output) {
-  if (*skip_space(args))
+  if (!console_arg_end(args))
     return message(output, "Usage: uptime\r\n");
   orgos_uptime_result_t result = orgos_get_uptime();
   if (result.status == SYSCALL_EACCES)
@@ -135,32 +120,30 @@ static console_command_result_t uptime(const char *args,
   seconds %= 60U;
   if (!text(output, "OrgOS uptime: "))
     return COMMAND_OUTPUT_ERROR;
-  if (days && (!decimal(output, days) ||
-      !text(output, days == 1 ? " day, " : " days, ")))
+  if (days && !formatted(output, "%llu%s", (unsigned long long)days,
+          days == 1 ? " day, " : " days, "))
     return COMMAND_OUTPUT_ERROR;
-  if (!decimal(output, hours) || !text(output, "h ") ||
-      !decimal(output, minutes) || !text(output, "m ") ||
-      !decimal(output, seconds) || !text(output, "s\r\n"))
+  if (!formatted(output, "%lluh %llum %llus\r\n",
+          (unsigned long long)hours, (unsigned long long)minutes,
+          (unsigned long long)seconds))
     return COMMAND_OUTPUT_ERROR;
   return COMMAND_CONTINUE;
 }
 
 static console_command_result_t usb(const char *args,
     console_command_output_t output) {
-  if (!word(&args, "auto"))
+  if (!console_arg_word(&args, "auto"))
     return message(output, "Usage: usb auto [status|on|off]\r\n");
   bool change = false, enabled = false;
-  if (*args) {
-    if (word(&args, "on")) {
+  if (!console_arg_end(args)) {
+    if (console_arg_command(&args, "on")) {
       change = true;
       enabled = true;
-    } else if (word(&args, "off")) {
+    } else if (console_arg_command(&args, "off")) {
       change = true;
-    } else if (!word(&args, "status")) {
+    } else if (!console_arg_command(&args, "status")) {
       return message(output, "Usage: usb auto [status|on|off]\r\n");
     }
-    if (*args)
-      return message(output, "Usage: usb auto [status|on|off]\r\n");
   }
   if (change) {
     orgos_status_t status = orgos_usb_set_auto_enabled(enabled);
@@ -181,19 +164,15 @@ static console_command_result_t usb(const char *args,
   if (result.status != SYSCALL_OK)
     return message(output, "USB status query failed.\r\n");
   const orgos_usb_auto_info_t *info = &result.info;
-  if (!text(output, "USB automatic enumeration:\r\n  Enabled    : ") ||
-      !text(output, info->enabled ? "Yes" : "No") ||
-      !text(output, "\r\n  Pending    : ") ||
-      !text(output, info->pending ? "Yes" : "No") ||
-      !text(output, "\r\n  Attempts   : ") ||
-      !decimal(output, info->attempts) ||
-      !text(output, "\r\n  Successful : ") ||
-      !decimal(output, info->successes) ||
-      !text(output, "\r\n  Failed     : ") ||
-      !decimal(output, info->failures) ||
-      !text(output, "\r\n  Last result: "))
+  if (!formatted(output, "USB automatic enumeration:\r\n  Enabled    : %s"
+          "\r\n  Pending    : %s\r\n  Attempts   : %u"
+          "\r\n  Successful : %u\r\n  Failed     : %u"
+          "\r\n  Last result: ", info->enabled ? "Yes" : "No",
+          info->pending ? "Yes" : "No", (unsigned int)info->attempts,
+          (unsigned int)info->successes, (unsigned int)info->failures))
     return COMMAND_OUTPUT_ERROR;
-  if (info->last_result_valid ? !decimal(output, info->last_result) :
+  if (info->last_result_valid ?
+      !formatted(output, "%u", (unsigned int)info->last_result) :
       !text(output, "none"))
     return COMMAND_OUTPUT_ERROR;
   return message(output, "\r\n");
@@ -201,23 +180,23 @@ static console_command_result_t usb(const char *args,
 
 static console_command_result_t exit_command(const char *args,
     console_command_output_t output) {
-  if (*skip_space(args))
+  if (!console_arg_end(args))
     return message(output, "Usage: exit\r\n");
   return COMMAND_EXIT;
 }
 
 console_command_result_t console_command_dispatch(char *line,
     console_command_output_t output) {
-  while (is_space(*line))
+  while (console_arg_space(*line))
     line++;
   if (!*line)
     return COMMAND_CONTINUE;
   char *args = line;
-  while (*args && !is_space(*args))
+  while (*args && !console_arg_space(*args))
     args++;
   if (*args)
     *args++ = '\0';
-  const char *remainder = skip_space(args);
+  const char *remainder = console_arg_skip(args);
   for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
     if (equal(line, commands[i].name))
       return commands[i].handler(remainder, output);

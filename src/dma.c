@@ -8,7 +8,7 @@
 #include "cache.h"
 #include "pcie.h"
 #include "string.h"
-#include "console.h"
+#include "console_output.h"
 #include "dma_io.h"
 
 // Current firmware-advertised inbound DMA limit.

@@ -4,7 +4,7 @@
 #include "el0_context.h"
 #include "user_memory.h"
 #include "string.h"
-#include "console.h"
+#include "console_output.h"
 
 // The service claim serialises callers; this additionally excludes a
 // handler recursively invoking IPC under its still-owned claim.

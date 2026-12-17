@@ -138,19 +138,22 @@ def check_inputs(objects, dependencies, output):
                          output.parent.name).resolve()
   public_headers = {(Path("userspace/include") / name).resolve()
                     for name in ("stddef.h", "stdint.h", "stdbool.h",
-                                 "limits.h", "string.h", "orgos/runtime.h",
+                                 "limits.h", "string.h", "stdarg.h",
+                                 "orgos/format.h", "orgos/runtime.h",
                                  "orgos/syscall.h", "orgos/ipc.h",
                                  "orgos/console.h", "orgos/time.h",
                                  "orgos/usb.h")}
   public_headers |= {(output / "include" / name).resolve()
                      for name in ("syscall_abi.h", "ipc_abi.h",
                                   "console_abi.h", "time_abi.h", "usb_abi.h")}
+  public_headers.add(Path("common/format.h").resolve())
   runtime_sources = {Path("userspace/runtime", name).resolve()
                      for name in ("start.S", "syscall.S", "syscall.c", "ipc.c",
                                   "console.c", "time.c", "usb.c")}
   runtime_header = Path("userspace/runtime/internal.h").resolve()
   shared_sources = runtime_sources | {Path(name).resolve() for name in
-                    ("common/memory.c", "userspace/image_layout.S")}
+                    ("common/memory.c", "common/format.c",
+                     "userspace/image_layout.S")}
   for path in dependencies:
     # -MP emits extra empty header rules; only the first dependency rule
     # names files actually read. Build paths deliberately contain no spaces.

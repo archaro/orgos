@@ -3,7 +3,8 @@ override USER_NAME := diagnostic
 override USER_SOURCES := userspace/applications/diagnostic/main.c
 override USER_ENTRY := _start
 override USER_SHARED_SOURCES := userspace/image_layout.S
-override USER_RUNTIME_SOURCES := common/memory.c userspace/runtime/start.S \
+override USER_RUNTIME_SOURCES := common/memory.c common/format.c \
+  userspace/runtime/start.S \
   userspace/runtime/syscall.S userspace/runtime/syscall.c \
   userspace/runtime/ipc.c userspace/runtime/console.c \
   userspace/runtime/time.c userspace/runtime/usb.c

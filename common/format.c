@@ -1,4 +1,3 @@
-
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -6,20 +5,18 @@
 
 #include "format.h"
 
-static void put_char(format_putc_fn output, void *context, char c) {
-  output(c, context);
-}
-
-static void put_string(format_putc_fn output, void *context,
+static bool put_string(format_checked_putc_fn output, void *context,
     const char *s) {
   if (!s)
     s = "(null)";
 
   while (*s)
-    put_char(output, context, *s++);
+    if (!output(*s++, context))
+      return false;
+  return true;
 }
 
-static void put_number(format_putc_fn output, void *context,
+static bool put_number(format_checked_putc_fn output, void *context,
     uint64_t value, unsigned int base, unsigned int width,
     bool zero_pad, bool uppercase, bool negative) {
 
@@ -36,18 +33,21 @@ static void put_number(format_putc_fn output, void *context,
   unsigned int total = count + (negative ? 1U : 0U);
   unsigned int padding = width > total ? width - total : 0U;
 
-  if (negative && zero_pad)
-    put_char(output, context, '-');
+  if (negative && zero_pad && !output('-', context))
+    return false;
 
   while (padding--) {
-    put_char(output, context, zero_pad ? '0' : ' ');
+    if (!output(zero_pad ? '0' : ' ', context))
+      return false;
   }
 
-  if (negative && !zero_pad)
-    put_char(output, context, '-');
+  if (negative && !zero_pad && !output('-', context))
+    return false;
 
   while (count)
-    put_char(output, context, digits[--count]);
+    if (!output(digits[--count], context))
+      return false;
+  return true;
 }
 
 static uint64_t signed_magnitude(int64_t value) {
@@ -58,28 +58,31 @@ static uint64_t signed_magnitude(int64_t value) {
   return (uint64_t)(-(value + 1)) + 1U;
 }
 
-void format_vprintf(format_putc_fn output, void *context,
+bool format_vprintf_checked(format_checked_putc_fn output, void *context,
     const char *fmt, va_list args) {
 
   if (!output || !fmt)
-    return;
+    return false;
 
   while (*fmt) {
     if (*fmt != '%') {
-      put_char(output, context, *fmt++);
+      if (!output(*fmt++, context))
+        return false;
       continue;
     }
 
     fmt++;
 
     if (*fmt == '%') {
-      put_char(output, context, '%');
+      if (!output('%', context))
+        return false;
       fmt++;
       continue;
     }
 
     if (*fmt == '\0') {
-      put_char(output, context, '%');
+      if (!output('%', context))
+        return false;
       break;
     }
 
@@ -122,21 +125,24 @@ void format_vprintf(format_putc_fn output, void *context,
     fmt++;
 
     if (specifier == 's' && length == 0U) {
-      put_string(output, context, va_arg(args, const char *));
+      if (!put_string(output, context, va_arg(args, const char *)))
+        return false;
       continue;
     }
 
     if (specifier == 'c' && length == 0U) {
-      put_char(output, context, (char)va_arg(args, int));
+      if (!output((char)va_arg(args, int), context))
+        return false;
       continue;
     }
 
     if (specifier == 'p' && length == 0U) {
       uintptr_t value = (uintptr_t)va_arg(args, void *);
 
-      put_string(output, context, "0x");
-      put_number(output, context, (uint64_t)value, 16U,
-          2U * sizeof(void *), true, false, false);
+      if (!put_string(output, context, "0x") ||
+          !put_number(output, context, (uint64_t)value, 16U,
+              2U * sizeof(void *), true, false, false))
+        return false;
       continue;
     }
 
@@ -152,8 +158,9 @@ void format_vprintf(format_putc_fn output, void *context,
       else
         value = va_arg(args, int);
 
-      put_number(output, context, signed_magnitude(value),
-          10U, width, zero_pad, false, value < 0);
+      if (!put_number(output, context, signed_magnitude(value),
+              10U, width, zero_pad, false, value < 0))
+        return false;
       continue;
     }
 
@@ -170,14 +177,36 @@ void format_vprintf(format_putc_fn output, void *context,
         value = va_arg(args, unsigned int);
 
       unsigned int base = specifier == 'u' ? 10U : 16U;
-      put_number(output, context, value, base, width,
-          zero_pad, specifier == 'X', false);
+      if (!put_number(output, context, value, base, width,
+              zero_pad, specifier == 'X', false))
+        return false;
       continue;
     }
 
     // Unsupported conversion. Display a visible marker
     // instead of silently discarding the format error.
-    put_string(output, context, "%?");
+    if (!put_string(output, context, "%?"))
+      return false;
   }
+  return true;
 }
 
+// Preserve the kernel callback contract without duplicating formatting.
+typedef struct {
+  format_putc_fn output;
+  void *context;
+} trusted_output_t;
+
+static bool trusted_putc(char c, void *context) {
+  trusted_output_t *sink = context;
+  sink->output(c, sink->context);
+  return true;
+}
+
+void format_vprintf(format_putc_fn output, void *context,
+    const char *fmt, va_list args) {
+  if (!output || !fmt)
+    return;
+  trusted_output_t sink = {output, context};
+  (void)format_vprintf_checked(trusted_putc, &sink, fmt, args);
+}

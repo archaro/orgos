@@ -6,8 +6,9 @@ and service protocols without scheduling or new lifecycle mechanisms.
 [Reusable startup](application-startup.md) supports ordinary `int main(void)`
 and completion through EXIT. The public console API uses the existing raw
 console IPC service. The [initial console client](terminal.md#explicit-cooperative-console)
-uses it for cooperative input and output. Argument processing and a complete C
-runtime remain unimplemented.
+uses it for cooperative input and output. Startup process arguments and a
+complete C runtime remain unimplemented. Shared formatting and local console
+parsing are described in [freestanding support](freestanding-support.md).
 
 ## Public interface
 
@@ -239,14 +240,15 @@ using documented ABI and compiler contracts. No third-party wrapper, compiler-he
 support archive is incorporated.
 
 Both application configurations explicitly list `common/memory.c`,
-`userspace/runtime/start.S`, `syscall.S`, `syscall.c`, `ipc.c`, `console.c`
+`common/format.c`, `userspace/runtime/start.S`, `syscall.S`, `syscall.c`,
+`ipc.c`, `console.c`
 and `time.c`, `usb.c` in USER_RUNTIME_SOURCES. The build retains isolation,
 `-nostdinc`, explicit owned/staged include paths, general-register-only and
 strict-alignment compilation, and independent ELF linking. No kernel object,
 privileged function address, library-search path or libgcc archive resolves
 application calls. The existing selected-image publication contract remains.
 
-The input validator admits the six public OrgOS headers and exact runtime
+The input validator admits the public OrgOS headers and exact runtime
 sources, including optional start.S. It admits `internal.h` only for those
 runtime inputs. Kernel-private and unrelated external dependencies still
 reject. Dependency files track

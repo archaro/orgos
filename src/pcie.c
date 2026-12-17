@@ -23,7 +23,7 @@
 #include "pcie_io.h"
 #include "fdt.h"
 #include "timer.h"
-#include "console.h"
+#include "console_output.h"
 
 // Register constants are physical; pcie_io maps Device CPU accesses high.
 #define RC_ADDRESS 0xfd500000UL

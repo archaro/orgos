@@ -120,3 +120,53 @@ current cooperative execution model alone.
 See the [console command reference](console.md),
 [terminal ownership](terminal.md) and [public runtime](application-runtime.md)
 for current syntax, authority and error behaviour.
+
+## Shared presentation and argument checks
+
+The focused standalone host check uses the actual shared formatter,
+application argument helpers and command dispatcher. Stub service calls
+only establish invocation/formatting behavior; they do not execute IPC or
+validate hardware. Run after building the console's staged ABI headers:
+
+```sh
+cc -std=gnu17 -Wall -Wextra -Werror -O2 \
+  -idirafter userspace/include \
+  -idirafter obj/console/userspace/include \
+  common/format.c userspace/applications/console/commands.c \
+  tools/console_support_test.c -o /tmp/orgos-console-support-test
+/tmp/orgos-console-support-test
+```
+
+It checks full-width signed/unsigned formatting, length modifiers, bounded
+padding, compatibility with trusted output and immediate sink-failure
+propagation. Parsing checks include full-width boundaries, overflow,
+complete tokens, exact hex bytes and unchanged destinations on rejection.
+Dispatcher checks establish literal echo, full-width presentation and no
+service invocation for malformed USB subcommands. Output failures at each
+position must stop the command without further callbacks.
+
+For on-device presentation acceptance, build/publish `make APP=console`,
+copy `kernel8.img` to the Pi and cold boot. Require normal boot output,
+numeric memory reporting and the trusted `help`/`uptime` output. Launch
+`terminal console` and run:
+
+```text
+help
+context
+uptime
+usb auto status
+echo %llu remains literal
+usb auto on extra
+usb auto on
+exit
+```
+
+Require complete CRLF output with unchanged command meanings, the selected
+context ID, plausible uptime and structured USB status. Help spans several
+128-byte presentation batches. Malformed `on extra` prints usage; ordinary
+launch's complete `on` reports permission denied. Neither changes policy.
+After exit, press Enter at the recovery guard and inspect `el0ctx status 0`:
+require EXITED with status zero before explicit reset. Check that ordinary
+USB/MIDI foreground operation continues while using the EL0 console.
+These target observations remain developer acceptance work; a host PASS or
+successful image validation cannot establish them.

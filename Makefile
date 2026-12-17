@@ -32,7 +32,7 @@ S_SRCS := $(wildcard $(SRC_DIR)/*.S)
 C_OBJS := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(C_SRCS))
 S_OBJS := $(patsubst $(SRC_DIR)/%.S,$(OBJ_DIR)/%.S.o,$(S_SRCS))
 
-C_OBJS += $(OBJ_DIR)/common/memory.o
+C_OBJS += $(OBJ_DIR)/common/memory.o $(OBJ_DIR)/common/format.o
 OBJS    := $(S_OBJS) $(C_OBJS)
 DEPS    := $(OBJS:.o=.d)
 
@@ -161,6 +161,15 @@ $(USER_DIR)/%.S.o: userspace/%.S $(USER_HEADERS) | $(USER_DIR)
 $(OBJ_DIR)/common/memory.o: common/memory.c | $(OBJ_DIR)
 	mkdir -p $(@D)
 	$(KERNEL_MEMORY_COMMAND) -c $< -o $@
+
+$(OBJ_DIR)/common/format.o: common/format.c | $(OBJ_DIR)
+	mkdir -p $(@D)
+	$(KERNEL_C_COMMAND) -c $< -o $@
+
+$(USER_DIR)/common/format.o: common/format.c | $(USER_DIR)
+	rm -f $(USER_INVALID)
+	mkdir -p $(@D)
+	$(USER_C_COMMAND) -c $< -o $@
 
 $(USER_DIR)/common/memory.o: common/memory.c | $(USER_DIR)
 	rm -f $(USER_INVALID)
