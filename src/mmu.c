@@ -307,7 +307,7 @@ bool mmu_init(const physmem_map_t *memory) {
   // root that could expose it; no EL0 context can be live during mmu_init.
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
     memset(application_data_backing(id), 0,
-           EL0_APP_DATA_TOP - EL0_APP_DATA_VA);
+           EL0_APP_DATA_BYTES);
   ram = memory;
   if (!register_owned_tables()) {
     unlock(f);

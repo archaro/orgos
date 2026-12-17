@@ -65,7 +65,7 @@ typedef struct {
 // reset. Exhaustion rejects start. Instance is observation, not authority.
 bool el0_context_start(unsigned int id, const exception_frame_t *initial);
 // Sole trusted static image; zero GPRs/NZCV/LR, descriptor entry and stack
-// top. Clears both private pages, then restores only initialised data.
+// top. Clears the full private extents, then restores only initialised data.
 // All validation precedes mutation; no arbitrary image/frame arguments.
 bool el0_context_start_application(unsigned int id);
 bool el0_context_resume(unsigned int id);

@@ -1,7 +1,8 @@
 #include "application_image.h"
 #include "kernel_address.h"
 
-extern unsigned char __app_data0_start[], __app_data1_start[];
+extern unsigned char __app_data0_start[], __app_data0_end[];
+extern unsigned char __app_data1_start[], __app_data1_end[];
 
 const application_image_t application_image =
 #include "application.image.inc"
@@ -29,28 +30,34 @@ static bool immutable_valid(const application_immutable_t *region,
       (pa & (EL0_APP_PAGE_SIZE - 1U)) == 0;
 }
 
-static bool descriptor_valid(const application_image_t *a) {
-  uint64_t text_size = a->text.mapping_end - a->text.start;
-  uint64_t constant_size = a->constants.mapping_end - a->constants.start;
-  uint64_t payload_size = (uintptr_t)__app_payload_end -
-      (uintptr_t)__app_payload_start;
+bool application_image_descriptor_valid(const application_image_t *a) {
+  uintptr_t first = (uintptr_t)__app_payload_start;
+  uintptr_t end = (uintptr_t)__app_payload_end;
   paddr_t pa;
-  return payload_size <= EL0_APP_TEXT_TOP - EL0_APP_TEXT_VA +
-          EL0_APP_RODATA_TOP - EL0_APP_RODATA_VA +
-          EL0_APP_DATA_TOP - EL0_APP_DATA_VA &&
-      a->payload_size == payload_size &&
-      a->data_offset <= payload_size &&
-      a->data_size == payload_size - a->data_offset &&
-      immutable_valid(&a->text, EL0_APP_TEXT_VA, EL0_APP_TEXT_TOP, 0,
-                      payload_size, false) &&
-      immutable_valid(&a->constants, EL0_APP_RODATA_VA, EL0_APP_RODATA_TOP,
-                      text_size, payload_size, true) &&
-      a->entry >= a->text.start && a->entry < a->text.end &&
+  if (!a || end <= first ||
+      end - first > EL0_APP_TEXT_BYTES + EL0_APP_RODATA_BYTES +
+          EL0_APP_DATA_BYTES ||
+      a->payload_size != end - first ||
+      !kernel_pointer_physical(__app_payload_start, end - first, &pa) ||
+      (pa & (EL0_APP_PAGE_SIZE - 1U)) ||
+      !immutable_valid(&a->text, EL0_APP_TEXT_VA, EL0_APP_TEXT_TOP, 0,
+                       end - first, false))
+    return false;
+  // Only derive offsets and pointers after bounds checks. Malformed copies
+  // must not wrap a size or manufacture an out-of-payload C pointer.
+  uint64_t text_size = a->text.mapping_end - a->text.start;
+  if (!immutable_valid(&a->constants, EL0_APP_RODATA_VA,
+          EL0_APP_RODATA_TOP, text_size, end - first, true))
+    return false;
+  uint64_t immutable_size = text_size +
+      a->constants.mapping_end - a->constants.start;
+  return a->entry >= a->text.start && a->entry < a->text.end &&
       !(a->entry & 3U) && a->data_start == EL0_APP_DATA_VA &&
-      a->data_offset == text_size + constant_size &&
-      a->data_size <= EL0_APP_DATA_TOP - a->data_start &&
+      a->data_offset == immutable_size &&
+      a->data_offset <= a->payload_size &&
+      a->data_size == a->payload_size - a->data_offset &&
+      a->data_size <= EL0_APP_DATA_BYTES &&
       a->data_template == __app_payload_start + a->data_offset &&
-      kernel_pointer_physical(__app_payload_start, payload_size, &pa) &&
       a->bss.start >= a->data_start + a->data_size &&
       a->bss.start <= a->bss.end && a->bss.end <= EL0_APP_DATA_TOP &&
       a->writable.start == EL0_APP_DATA_VA &&
@@ -59,7 +66,7 @@ static bool descriptor_valid(const application_image_t *a) {
 }
 
 bool application_image_valid(void) {
-  return descriptor_valid(&application_image);
+  return application_image_descriptor_valid(&application_image);
 }
 
 void *application_data_backing(unsigned int id) {
@@ -70,6 +77,11 @@ void *application_data_backing(unsigned int id) {
 paddr_t application_data_physical(unsigned int id) {
   paddr_t pa;
   const void *backing = application_data_backing(id);
-  return backing && kernel_pointer_physical(backing,
-      EL0_APP_DATA_TOP - EL0_APP_DATA_VA, &pa) ? pa : UINT64_MAX;
+  uintptr_t first = (uintptr_t)backing;
+  uintptr_t end = id == 0 ? (uintptr_t)__app_data0_end :
+      id == 1 ? (uintptr_t)__app_data1_end : 0;
+  return backing && end >= first && end - first == EL0_APP_DATA_BYTES &&
+      !(first & (EL0_APP_PAGE_SIZE - 1U)) &&
+      kernel_pointer_physical(backing, EL0_APP_DATA_BYTES, &pa) &&
+      !(pa & (EL0_APP_PAGE_SIZE - 1U)) ? pa : UINT64_MAX;
 }

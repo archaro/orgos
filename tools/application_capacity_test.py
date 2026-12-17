@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Focused temporary image/layout fixtures; no installed application changes."""
+
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+from user_image import Elf, contract, embedding_sources, inspect
+
+
+def run(command):
+  subprocess.run(command, check=True)
+
+
+def rejected(elf, layout):
+  try:
+    inspect(elf, layout, "_start")
+  except ValueError:
+    return
+  raise AssertionError("malformed fixture accepted")
+
+
+def main():
+  cross = os.environ.get("CROSS", "aarch64-linux-gnu-")
+  cc = shlex.split(os.environ.get("CC", "cc"))
+  with tempfile.TemporaryDirectory(prefix="orgos-capacity-") as directory:
+    work = Path(directory)
+    script = work / "application.ld"
+    run([cross + "gcc", "-E", "-P", "-x", "c", "-include",
+         "src/el0_layout.h", "-DAPPLICATION_ENTRY=_start",
+         "userspace/application.ld.S", "-o", str(script)])
+    layout = contract(script)
+    page = layout["page_size"]
+
+    def fixture(name, text, constants, data, bss, error=None):
+      source = work / (name + ".S")
+      source.write_text(
+          '.section .text.entry,"ax"\n.global _start\n_start: ret\n' +
+          ('.space ' + str(text - 4) + '\n' if text > 4 else '') +
+          '.section .rodata,"a"\n.fill ' +
+          str(constants) + ',1,0x35\n.section .data,"aw"\n.fill ' +
+          str(data) + ',1,0x6d\n.section .bss,"aw",%nobits\n' +
+          ('.space ' + str(bss) + '\n' if bss else '') +
+          '.section .note.GNU-stack,"",%progbits\n')
+      obj, elf = work / (name + ".o"), work / (name + ".elf")
+      run([cross + "gcc", "-c", str(source), "-o", str(obj)])
+      link = subprocess.run([cross + "ld", "-T", str(script),
+          "--orphan-handling=error", "--build-id=none", "-z",
+          "max-page-size=4096", str(obj), "-o", str(elf)],
+          capture_output=True, text=True)
+      if error:
+        assert link.returncode and error in link.stderr, link.stderr
+        return None
+      assert link.returncode == 0, link.stderr
+      image = Elf(elf, 2)
+      payload, metadata = inspect(image, layout, "_start")
+      binary = work / (name + ".bin")
+      run([cross + "objcopy", "-O", "binary", str(elf), str(binary)])
+      assert binary.read_bytes() == payload
+      return image, payload, metadata
+
+    text_cap = layout["text_end"] - layout["text_start"]
+    const_cap = layout["rodata_end"] - layout["rodata_start"]
+    data_cap = layout["data_end"] - layout["data_start"]
+    image, payload, metadata = fixture("multi", page + 4, page + 23,
+        2 * page + 37, page + 17)
+    fixture("full", text_cap, const_cap, data_cap, 0)
+    fixture("text-over", text_cap + 4, 1, 0, 1,
+            "Application text capacity")
+    fixture("constants-over", 4, const_cap + 1, 0, 1,
+            "Application constants capacity")
+    fixture("data-over", 4, 1, data_cap + 1, 0,
+            "Application data/BSS capacity")
+    fixture("bss-over", 4, 1, 0, data_cap + 1,
+            "Application data/BSS capacity")
+    original = image.segments[2]
+    image.segments[2] = original[:6] + (original[6] + page,) + original[7:]
+    rejected(image, layout)
+    image.segments[2] = original
+    original = image.symbols["__app_bss_end"]
+    image.symbols["__app_bss_end"] = (layout["data_end"] + 1,) + original[1:]
+    rejected(image, layout)
+    image.symbols["__app_bss_end"] = original
+    original = image.raw
+    padding = image.named[".rodata"][4] + page + 23
+    image.raw = original[:padding] + b"\x01" + original[padding + 1:]
+    rejected(image, layout)
+    image.raw = original
+    assert inspect(image, layout, "_start")[0] == payload
+
+    # Link production C mechanisms against the checked temporary payload.
+    # Host address/TTBR shims are confined to application_capacity_test.c.
+    (work / "application.image.inc").write_text(
+        embedding_sources(metadata, work)["application.image.inc"])
+    (work / "application.bin").write_bytes(payload)
+    backing = work / "backing.S"
+    backing.write_text(
+        '#include "el0_layout.h"\n.section .rodata\n.balign 4096\n'
+        '.global __app_payload_start, __app_payload_end\n'
+        '__app_payload_start:\n.incbin "' + str(work / "application.bin") +
+        '"\n__app_payload_end:\n.section .bss\n.balign 4096\n' +
+        ''.join('.global __app_data' + str(i) + '_start, __app_data' +
+                str(i) + '_end\n__app_data' + str(i) + '_start:\n'
+                '.skip EL0_APP_DATA_BYTES\n__app_data' + str(i) + '_end:\n'
+                for i in range(2)) +
+        '.global __el0_text_start, __el0_text_end\n'
+        '.set __el0_text_start, 0x90000\n.set __el0_text_end, 0x91000\n'
+        '.section .note.GNU-stack,"",@progbits\n')
+    executable = work / "capacity-check"
+    run(cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
+        "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
+        "-Wl,--gc-sections", "-Isrc", "-I" + str(work),
+        "src/application_image.c", "src/kernel_map.c", "src/mmu_tables.c",
+        "src/kernel_user_code.c", "src/el0_context.c", "src/user_memory.c",
+        "tools/application_capacity_test.c", str(backing), "-o",
+        str(executable)])
+    run([str(executable)])
+    print("Application capacity: linker/package bounds and padding PASS")
+
+
+if __name__ == "__main__":
+  main()

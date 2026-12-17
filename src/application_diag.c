@@ -76,10 +76,35 @@ static void mapped(unsigned int id, vaddr_t start, vaddr_t end,
 
 static bool filled(unsigned int id, unsigned char value) {
   const unsigned char *p = application_data_backing(id);
-  for (size_t i = 0; i < EL0_APP_DATA_TOP - EL0_APP_DATA_VA; i++)
+  for (size_t i = 0; i < EL0_APP_DATA_BYTES; i++)
     if (p[i] != value)
       return false;
   return true;
+}
+
+static void descriptor_test(void) {
+  check(!application_image_descriptor_valid(NULL), 0,
+        "NULL descriptor rejected");
+  for (unsigned int n = 0; n < 12U; n++) {
+    application_image_t invalid = application_image;
+    switch (n) {
+      case 0: invalid.text.end = EL0_APP_TEXT_TOP + 1U; break;
+      case 1: invalid.text.mapping_end = invalid.text.start; break;
+      case 2: invalid.constants.capacity_end++; break;
+      case 3: invalid.data_size = UINT64_MAX; break;
+      case 4: invalid.data_offset = UINT64_MAX; break;
+      case 5: invalid.bss.end = EL0_APP_DATA_TOP + 1U; break;
+      case 6: invalid.writable.end -= EL0_APP_PAGE_SIZE; break;
+      case 7: invalid.stack.end += EL0_APP_PAGE_SIZE; break;
+      case 8: invalid.entry = invalid.text.end; break;
+      case 9: invalid.text.backing++; break;
+      case 10: invalid.payload_size++; break;
+      case 11: invalid.data_template = NULL; break;
+    }
+    check(!application_image_descriptor_valid(&invalid), 0,
+          "malformed/oversized descriptor copy rejected");
+  }
+  check(application_image_valid(), 0, "immutable descriptor preserved");
 }
 
 static void reuse_test(void) {
@@ -97,8 +122,8 @@ static void reuse_test(void) {
       .sp = EL0_STACK_TOP, .sp_el0 = EL0_STACK_TOP};
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     unsigned int peer = 1U - id;
-    memset(application_data_backing(id), 0xa5, EL0_APP_PAGE_SIZE);
-    memset(application_data_backing(peer), 0x5a, EL0_APP_PAGE_SIZE);
+    memset(application_data_backing(id), 0xa5, EL0_APP_DATA_BYTES);
+    memset(application_data_backing(peer), 0x5a, EL0_APP_DATA_BYTES);
     initial.elr = application_image.entry;
     bool admitted = el0_context_start(id, &initial);
     check(!admitted && filled(id, 0xa5) &&
@@ -114,7 +139,7 @@ static void reuse_test(void) {
     owned[id] = started;
     if (!started)
       goto cleanup;
-    memset(application_data_backing(id), 0x3c, EL0_APP_PAGE_SIZE);
+    memset(application_data_backing(id), 0x3c, EL0_APP_DATA_BYTES);
     check(!el0_context_start(id, &initial) && filled(id, 0x3c), id,
           "owned start rejection retains backing evidence");
     unsigned char byte = 0x91;
@@ -151,8 +176,8 @@ static void reuse_test(void) {
     el0_context_info_t before_info, after_info;
     el0_context_get_frame(1, &before);
     el0_context_get_info(1, &before_info);
-    memset(application_data_backing(1), 0x69, EL0_APP_PAGE_SIZE);
-    memset(application_data_backing(0), 0xa5, EL0_APP_PAGE_SIZE);
+    memset(application_data_backing(1), 0x69, EL0_APP_DATA_BYTES);
+    memset(application_data_backing(0), 0xa5, EL0_APP_DATA_BYTES);
     el0_test_result_t result;
     check(el0_test_run(&result) && filled(0, 0) && filled(1, 0x69), 0,
           "serial el0 scrubs owner and preserves suspended peer");
@@ -173,7 +198,7 @@ cleanup:
         info.state == EL0_CONTEXT_EMPTY;
     check(empty, id, "cleanup leaves EMPTY");
     if (empty)
-      memset(application_data_backing(id), 0, EL0_APP_PAGE_SIZE);
+      memset(application_data_backing(id), 0, EL0_APP_DATA_BYTES);
   }
   console_printf("Application backing/admission test: %s\n",
                  failures ? "FAIL" : "PASS");
@@ -195,6 +220,7 @@ void application_mapping_test(void) {
     console_puts("Application mapping test: FAIL (descriptor)\n");
     return;
   }
+  descriptor_test();
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     unsigned int before = failures;
     bool selected = mmu_activate_address_space(mmu_context_address_space(id));
@@ -214,7 +240,7 @@ void application_mapping_test(void) {
       absent(id, EL0_APP_DATA_TOP, EL0_APP_DATA_TOP + MMU_PAGE_SIZE);
       for (unsigned int owner = 0; owner < EL0_CONTEXT_COUNT; owner++) {
         paddr_t pa = application_data_physical(owner);
-        absent(id, pa, pa + MMU_PAGE_SIZE);
+        absent(id, pa, pa + EL0_APP_DATA_BYTES);
         pa = el0_stack_physical(owner);
         absent(id, pa, pa + MMU_PAGE_SIZE);
       }

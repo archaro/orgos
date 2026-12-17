@@ -113,6 +113,10 @@ def contract(path):
           layout["text_end"] <= layout["rodata_start"] and
           layout["rodata_end"] <= layout["data_start"],
           "overlapping layout regions")
+  require(page == 4096 and layout["stack_start"] % (512 * page) == 0 and
+          layout["stack_end"] - layout["stack_start"] == page and
+          layout["data_end"] - layout["stack_start"] <= 512 * page,
+          "layout exceeds fixed user-window/stack geometry")
   return layout
 
 

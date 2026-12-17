@@ -39,8 +39,8 @@ sources. Compilation uses `-nostdinc`, owned/staged headers, general-register
 instructions, strict alignment and independent linking. Layout validation
 and embedding use only the checked ELF and generic image descriptor.
 
-The fixed image has 16 KiB executable capacity, 4 KiB constants capacity,
-one 4 KiB private data/BSS page and one 4 KiB stack per context. A guard page
-precedes each stack. There is no dynamic executable loader or allocator in
-userspace. Applications remain responsible for trapping regularly so USB,
+The fixed image has 128 KiB executable capacity, 32 KiB constants capacity,
+four private data/BSS pages (16 KiB) and one 4 KiB stack per context. A guard
+page precedes each stack. There is no dynamic executable loader or
+allocator in userspace. Applications remain responsible for trapping so USB,
 MIDI and console foreground work can progress.

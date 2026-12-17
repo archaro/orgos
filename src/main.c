@@ -62,12 +62,17 @@ static void kernel_memory_report(void) {
   memory_value("Application constants", application_image.constants.end -
       application_image.constants.start);
   memory_value("Application template", application_image.data_size);
+  memory_value("Application BSS", application_image.bss.end -
+      application_image.bss.start);
+  memory_value("Application text capacity", EL0_APP_TEXT_BYTES);
+  memory_value("Application constants capacity", EL0_APP_RODATA_BYTES);
+  memory_value("Application writable capacity", EL0_APP_DATA_BYTES);
   memory_value("Application immutable backing",
       application_image.text.mapping_end - application_image.text.start +
       application_image.constants.mapping_end -
       application_image.constants.start);
   memory_value("Application private data", EL0_CONTEXT_COUNT *
-      (EL0_APP_DATA_TOP - EL0_APP_DATA_VA));
+      (EL0_APP_DATA_BYTES));
   memory_value("Existing user stacks", EL0_CONTEXT_COUNT *
       (EL0_STACK_TOP - EL0_STACK_VA));
   memory_value("Application descriptor", sizeof(application_image));

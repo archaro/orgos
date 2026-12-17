@@ -18,6 +18,14 @@ SECTIONS {
   __layout_stack_end = EL0_STACK_TOP;
   __layout_guard_start = EL0_STACK_GUARD_VA;
 
+  ASSERT(EL0_APP_PAGE_SIZE == 4096 && EL0_STACK_BYTES == EL0_APP_PAGE_SIZE &&
+         EL0_STACK_GUARD_VA + EL0_APP_PAGE_SIZE == EL0_STACK_VA &&
+         EL0_STACK_TOP <= EL0_APP_TEXT_VA &&
+         EL0_APP_TEXT_TOP <= EL0_APP_RODATA_VA &&
+         EL0_APP_RODATA_TOP <= EL0_APP_DATA_VA &&
+         EL0_APP_DATA_TOP - EL0_STACK_VA <= 0x200000,
+         "Application user-window geometry")
+
   .text EL0_APP_TEXT_VA : AT(0) ALIGN(EL0_APP_PAGE_SIZE) {
     __app_text_start = .;
     KEEP(*(.text.entry))

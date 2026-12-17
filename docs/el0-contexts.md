@@ -69,8 +69,8 @@ invokes only EL1 endpoints, then completes through the same x0/x1 interface.
 
 Each context owns an independent user-only TTBR0 root. Both share the
 low RO diagnostic executable page and embedded application text/constants.
-Each also has one private RW/XN application data page. They use stack VA
-`0x800000000..0x800001000`,
+Each also has four contiguous private RW/XN application data pages. They
+use stack VA `0x800000000..0x800001000`,
 backed by different reserved physical pages. Kernel accesses use high
 backing pointers. User physical aliases of either stack are absent.
 TTBR1 owns the entire privileged kernel; the idle TTBR0 root is empty.

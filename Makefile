@@ -86,7 +86,7 @@ $(PROFILE_IMAGE): $(ELF)
 $(ELF): $(OBJS) $(OBJ_DIR)/application.embed.o $(KERNEL_SCRIPT) | user-checked
 	$(KERNEL_LINK_COMMAND) -o $@
 
-$(KERNEL_SCRIPT): link.ld src/kernel_image_layout.h | $(OBJ_DIR)
+$(KERNEL_SCRIPT): link.ld src/kernel_image_layout.h src/el0_layout.h | $(OBJ_DIR)
 	$(KERNEL_CPP_COMMAND) $< -o $@
 
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.c | $(OBJ_DIR)

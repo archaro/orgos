@@ -170,3 +170,66 @@ require EXITED with status zero before explicit reset. Check that ordinary
 USB/MIDI foreground operation continues while using the EL0 console.
 These target observations remain developer acceptance work; a host PASS or
 successful image validation cannot establish them.
+
+## Static application capacity checks
+
+Build the two normal selections and check their products after each build:
+
+```sh
+make -j4 APP=diagnostic profile
+make APP=diagnostic userspace-check
+make -j4 APP=console profile
+make APP=console userspace-check
+python3 -B tools/application_capacity_test.py
+```
+
+The focused capacity check builds temporary ELF/payload fixtures with
+multi-page code/constants, initialized data beyond two pages and BSS in
+later writable pages. It checks the production linker and packaging logic
+at full capacity and beyond each bound, including malformed LOAD/BSS
+extents and nonzero padding. Fixtures never replace either application or
+publish firmware. CROSS selects the target tool prefix; CC selects the
+native compiler for the host mechanism check.
+
+The host check compiles the actual descriptor, mapping construction/exact
+validation, admission and controlled-copy implementations against that
+payload. Only hardware/root observations and trusted address conversion
+are modeled. It verifies all writable leaves and permissions, missing or
+corrupt intermediate leaves, absent immutable capacity, guards/aliases,
+multi-page copies, template initialization, full-range scrubbing, peer
+preservation, descriptor rejection and transactional admission rejection.
+It does not execute AArch64 instructions or prove hardware translations.
+
+For physical acceptance, copy `obj/diagnostic/kernel8.img` to the Pi boot
+partition as `kernel8.img` and cold boot; repeat with
+`obj/console/kernel8.img`. Check boot memory reporting: 131072 text capacity,
+32768 constants capacity, 16384 writable capacity per context and 32768
+total private data bytes. Existing stacks total 8192 bytes. Occupied code,
+constants, template and BSS are distinct from those capacities. Image
+reservation includes all backing and must end below `0x01000000`.
+
+At the physical Pi 4B EL1 diagnostic prompt, with both slots EMPTY, run:
+
+```text
+el0ctx status
+kmap
+kmap test
+usermem test
+el0ctx status
+```
+
+Require valid high/idle mappings, high-C result 42, both application mapping
+reports PASS, backing/admission PASS, final application mapping PASS and
+user-memory PASS with no failed checks. The mapping diagnostic probes the
+first/last byte of every occupied immutable and all four writable pages,
+their permissions and absent physical aliases. It also checks guards and
+unused capacity. The copy diagnostic exercises every internal writable
+boundary, rejects region/padding/alias access and poisons/reuses complete
+backing extents. Both slots must finish EMPTY with idle mappings restored.
+Never reset an unrelated workload merely to start these checks.
+
+Then use the normal application path: four explicit diagnostic application
+entries through EXIT, or `terminal console`, help/context/uptime/USB status
+and exit on the console selection. Require status zero and normal terminal
+reclamation. Confirm existing USB/MIDI foreground operation continues.
+No new hardware acceptance is implied by the host/build checks.

@@ -23,7 +23,18 @@ _Static_assert(EL0_STACK_VA >= RAM_LIMIT &&
                "Diagnostic stack must be outside RAM and Device windows");
 _Static_assert(EL0_STACK_TOP == EL0_STACK_VA + MMU_PAGE_SIZE,
                "Diagnostic stack is exactly one page");
-_Static_assert(EL0_APP_DATA_TOP - EL0_APP_DATA_VA == MMU_PAGE_SIZE &&
+_Static_assert(EL0_APP_PAGE_SIZE == MMU_PAGE_SIZE &&
+               EL0_APP_DATA_PAGES > 0 &&
+               EL0_APP_DATA_BYTES == EL0_APP_DATA_PAGES * MMU_PAGE_SIZE &&
+               ((EL0_APP_TEXT_VA | EL0_APP_TEXT_TOP | EL0_APP_RODATA_VA |
+                 EL0_APP_RODATA_TOP | EL0_APP_DATA_VA | EL0_APP_DATA_TOP) &
+                (MMU_PAGE_SIZE - 1U)) == 0 &&
+               EL0_STACK_GUARD_VA + MMU_PAGE_SIZE == EL0_STACK_VA &&
+               EL0_STACK_TOP <= EL0_APP_TEXT_VA &&
+               EL0_APP_TEXT_VA < EL0_APP_TEXT_TOP &&
+               EL0_APP_TEXT_TOP <= EL0_APP_RODATA_VA &&
+               EL0_APP_RODATA_VA < EL0_APP_RODATA_TOP &&
+               EL0_APP_RODATA_TOP <= EL0_APP_DATA_VA &&
                EL0_APP_DATA_TOP - EL0_STACK_VA <= MMU_BLOCK_SIZE,
                "Application fits the existing stack-window L3");
 
@@ -71,8 +82,10 @@ static bool layout_valid(const kernel_layout_t *layout) {
           application_image.constants.mapping_end -
           application_image.constants.start &&
       layout->app_constants.end <= layout->app_payload.end &&
-      layout->app_data[0].end - layout->app_data[0].start == MMU_PAGE_SIZE &&
-      layout->app_data[1].end - layout->app_data[1].start == MMU_PAGE_SIZE &&
+      layout->app_data[0].end - layout->app_data[0].start ==
+          EL0_APP_DATA_BYTES &&
+      layout->app_data[1].end - layout->app_data[1].start ==
+          EL0_APP_DATA_BYTES &&
       layout->el0_text.end - layout->el0_text.start == MMU_PAGE_SIZE &&
       layout->el0_stack[0].end - layout->el0_stack[0].start == MMU_PAGE_SIZE &&
       layout->el0_stack[1].end - layout->el0_stack[1].start == MMU_PAGE_SIZE;
@@ -250,7 +263,7 @@ bool kernel_user_build(mmu_address_space_t *space,
       layout->app_constants.end - layout->app_constants.start,
       MMU_DESC_PAGE, constants) &&
       mmu_space_map(space, EL0_APP_DATA_VA, layout->app_data[id].start,
-      MMU_PAGE_SIZE, MMU_DESC_PAGE, stack) && mmu_space_seal(space);
+      EL0_APP_DATA_BYTES, MMU_DESC_PAGE, stack) && mmu_space_seal(space);
 }
 // Exact lower policy: no privileged identity map, extra leaves or aliases.
 bool kernel_user_valid(const mmu_address_space_t *s,
@@ -302,8 +315,9 @@ bool kernel_user_valid(const mmu_address_space_t *s,
           attrs.ap = 3;
           pa = layout->app_constants.start +
               va - application_image.constants.start;
-        } else if (va == EL0_APP_DATA_VA) {
-          attrs.ap = 1; pa = layout->app_data[id].start;
+        } else if (va >= EL0_APP_DATA_VA && va < EL0_APP_DATA_TOP) {
+          attrs.ap = 1;
+          pa = layout->app_data[id].start + va - EL0_APP_DATA_VA;
         }
         if (pa && !mmu_leaf_descriptor(pa, MMU_DESC_PAGE, attrs, &expected))
           return false;

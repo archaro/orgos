@@ -1,4 +1,5 @@
 #include "kernel_image_layout.h"
+#include "el0_layout.h"
 /*
  * Fixed-address image for the Raspberry Pi firmware, loaded at PA 0x80000.
  *
@@ -122,19 +123,19 @@ SECTIONS {
   .stack ALIGN(4096) (NOLOAD) : AT(ADDR(.stack) - KERNEL_BASE) ALIGN(4096) {
     __stack_bottom = .; . += 16384; __stack_top = .;
   } :data
-  /* Distinct physical backing pages, excluded from page allocation by the
-   * image reservation. Each context maps its own page at the same user VA.
-   * These symbols are high CPU aliases; C clears a page when starting it.
+  /* Distinct physical backing extents, excluded from page allocation by
+   * the image reservation. Contexts use the same VAs and private backing.
+   * These symbols are high CPU aliases; admission clears complete extents.
    */
   .user_stacks ALIGN(4096) (NOLOAD) :
       AT(ADDR(.user_stacks) - KERNEL_BASE) ALIGN(4096) {
-    __el0_stack_bottom = .; . += 4096; __el0_stack_top = .;
-    __el0_stack1_bottom = .; . += 4096; __el0_stack1_top = .;
+    __el0_stack_bottom = .; . += EL0_STACK_BYTES; __el0_stack_top = .;
+    __el0_stack1_bottom = .; . += EL0_STACK_BYTES; __el0_stack1_top = .;
   } :data
   .user_data ALIGN(4096) (NOLOAD) :
       AT(ADDR(.user_data) - KERNEL_BASE) ALIGN(4096) {
-    __app_data0_start = .; . += 4096; __app_data0_end = .;
-    __app_data1_start = .; . += 4096; __app_data1_end = .;
+    __app_data0_start = .; . += EL0_APP_DATA_BYTES; __app_data0_end = .;
+    __app_data1_start = .; . += EL0_APP_DATA_BYTES; __app_data1_end = .;
   } :data
   __kernel_end = .;
   /* Numeric PA contracts for boot, reservations and intentional fault
@@ -207,11 +208,19 @@ SECTIONS {
          __app_immutable_bytes + __app_template_bytes,
          "Application payload extent")
   ASSERT(SIZEOF(.stack) == 16384, "Kernel stack capacity")
-  ASSERT(SIZEOF(.user_stacks) == 8192 &&
+  ASSERT(EL0_CONTEXT_COUNT == 2 && EL0_STACK_BYTES == 4096 &&
+         SIZEOF(.user_stacks) == EL0_CONTEXT_COUNT * EL0_STACK_BYTES &&
          __el0_stack_top == __el0_stack1_bottom &&
-         __el0_stack1_top - __el0_stack_bottom == 8192,
+         __el0_stack1_top - __el0_stack_bottom ==
+             EL0_CONTEXT_COUNT * EL0_STACK_BYTES,
          "Private stack capacity/order")
-  ASSERT(SIZEOF(.user_data) == 8192, "Private application data capacity")
+  ASSERT(SIZEOF(.user_data) == EL0_CONTEXT_COUNT * EL0_APP_DATA_BYTES &&
+         __app_data0_end - __app_data0_start == EL0_APP_DATA_BYTES &&
+         __app_data1_end - __app_data1_start == EL0_APP_DATA_BYTES &&
+         __app_data0_end == __app_data1_start &&
+         (__app_data0_start & (EL0_APP_PAGE_SIZE - 1)) == 0 &&
+         (__app_data1_start & (EL0_APP_PAGE_SIZE - 1)) == 0,
+         "Private application data capacity/alignment/order")
   ASSERT((exception_vectors & 2047) == 0, "VBAR alignment")
   ASSERT(exception_vector_table_end - exception_vectors == 2048,
          "Vector slots")

@@ -99,6 +99,14 @@ is mapped there. Application virtual addresses and immutable/private
 mappings, empty idle TTBR0, controlled copies, syscalls, IPC and EXIT are
 defined by the application layout.
 
+The complete application capacity window ends at `0x80003c000`, inside the
+existing user-window L3 coverage ending at `0x800200000`. Each context's
+16 KiB writable extent is contiguous, page-aligned, private and RW/XN.
+Exact lower validation derives a distinct expected physical leaf for each
+page; missing, aliased, executable or additional leaves reject. Text and
+constants map occupied rounded extents rather than their 128/32 KiB
+capacities. Unused capacity does not consume immutable physical backing.
+
 Stack probes bind the exact owner/peer reserved pages, full extents,
 alignment and selected root, then verify the expected private translation
 and absent aliases. Being a numerically valid RAM address is insufficient.

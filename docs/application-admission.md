@@ -39,13 +39,13 @@ exclusive stack top, sixteen-byte stack alignment, EL0t, zero GPRs including
 LR, and zero NZCV. The first transition inherits DAIF from the trusted EL1
 continuation in the existing way. Zero LR does not supply termination.
 
-Application admission clears the complete private data and stack pages,
+Application admission clears all four private data pages and the stack page,
 then copies exactly the initialised-data template to its writable-region
 offset through trusted high aliases. Descriptor, source, destination,
 capacity and BSS relationships are validated first. BSS, alignment gaps and
 unused writable capacity remain zero. No user VA is dereferenced at EL1.
 
-Diagnostic admission continues to clear both pages without copying the
+Diagnostic admission clears the same complete extents without copying the
 template. Serial `el0` retains its context-0 ownership exclusion and scrub
 rules. Reset discards identity, image association, frame and fault state;
 it need not erase backing immediately. Every subsequent successful start
@@ -53,8 +53,9 @@ scrubs all private user-accessible backing before READY.
 
 Text and constants remain immutable firmware-loaded storage. Admission
 changes no tables and needs no new TLB or instruction-cache maintenance.
-The existing five-page roots, permissions, static reservations and 4 KiB
-stack capacity remain unchanged.
+Each context retains its five-page root and 4 KiB stack. Its contiguous
+private writable reservation is 16 KiB. Admission checks complete backing
+extents and stack/data non-overlap before writing any byte.
 
 ## Exceptions, copies and IRQ observations
 

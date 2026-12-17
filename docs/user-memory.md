@@ -26,9 +26,11 @@ Validation and both copy directions share one authoritative resolver.
 | APPLICATION | Read/write | Read/write | Read only | Reject |
 
 Stack access retains `[0x800000000, 0x800001000)`. Application private data
-admits the complete `[0x800015000, 0x800016000)` capacity, including BSS
+admits the complete `[0x800038000, 0x80003c000)` capacity, including BSS
 and unused bytes initialised by admission. Addresses come from the existing
-layout/image definitions, not a separate copy-module layout.
+layout/image definitions, not a separate copy-module layout. Copies may
+span internal boundaries between the four writable pages, but must fit
+entirely within one permitted region. The stack remains one 4 KiB page.
 
 Constant reads use `application_image.constants.start..end`, the actual
 content extent. Page-rounded mapping padding and unused immutable capacity
@@ -109,7 +111,7 @@ kernel-pointer validator. Callers must honour foreground-only execution;
 the API is neither reentrant nor an interrupt-time facility.
 
 Every applicable check precedes access to either buffer. A rejected call
-copies nothing and preserves the destination, both backing pages,
+copies nothing and preserves the destination, all private backing,
 lifecycle, saved frames and translation roots. A successful call copies
 exactly the requested bytes and preserves surrounding destination bytes.
 Validation is an observation, not a durable capability: copies revalidate.
@@ -125,6 +127,13 @@ contexts, and private data/BSS/constants in READY application instances.
 It compares caller and peer backing around transfers and never resumes an
 overwritten stack. It does not depend on private application symbols or
 execute application-specific lifecycle sequences.
+
+Application checks fill and compare all four writable pages, read/write
+across each internal page boundary and reject region crossings and aliases
+on every backing page. Poisoned storage is scrubbed across complete extents
+on diagnostic/application reuse; occupied admission rejection preserves
+both contexts, saved frames and backing. Constant buffers cover the full
+32 KiB capacity without large automatic stack allocations.
 
 The command releases only its own claims and resets its own contexts.
 It does not provide arbitrary memory access through the console. Use

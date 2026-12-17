@@ -33,7 +33,7 @@ under a user root. See [page permissions](address-spaces.md#permissions).
 
 Kernel BSS, the kernel stack and user stack backing share the writable
 data segment; bootstrap tables have their own low RW segment. The two
-private application data pages and two user stack backing pages are
+private application data extents and two user stack backing pages are
 distinct reservations, accessed by the kernel
 through high pointers and mapped at a common user VA in separate roots.
 The entire physical image, including NOLOAD storage, must end at or
@@ -193,7 +193,7 @@ diagnostic execution model.
 ## Resource bounds
 
 The kernel stack is 16 KiB. Each of the two contexts has a 4 KiB private
-stack and a distinct 4 KiB private application-data page. Each user root
+stack and a distinct 16 KiB private application-data extent. Each user root
 uses five translation-table pages. The physical image has a maximum
 exclusive end of 16 MiB; [protected image capacity](protected-image.md)
 describes the reserved table storage and active mapping extent.

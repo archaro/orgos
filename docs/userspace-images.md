@@ -32,9 +32,9 @@ script exports numeric layout assignments consumed by `tools/user_image.py`.
 
 | Region | Capacity | User permission |
 | --- | --- | --- |
-| Text | 16 KiB | Read-only, executable |
-| Constants | 4 KiB | Read-only, execute-never |
-| Private data/BSS | 4 KiB per context | Read/write, execute-never |
+| Text | 128 KiB | Read-only, executable |
+| Constants | 32 KiB | Read-only, execute-never |
+| Private data/BSS | 16 KiB per context | Read/write, execute-never |
 | Stack | 4 KiB per context | Read/write, execute-never |
 | Stack guard | 4 KiB | Unmapped |
 
@@ -43,6 +43,27 @@ Writable and stack pages have independent physical backing. Executable and
 constant mappings cover only occupied rounded pages. Padding is not valid
 instruction content or readable constant content for controlled copies.
 The idle TTBR0 root is empty; the kernel and privileged aliases use TTBR1.
+
+The complete static user window fits one existing 2 MiB L3 coverage range.
+No additional table pages or contexts are required:
+
+| Region | Virtual interval, exclusive end |
+| --- | --- |
+| Stack guard | `0x7fffff000..0x800000000` |
+| Stack | `0x800000000..0x800001000` |
+| Unmapped separation | `0x800001000..0x800010000` |
+| Text capacity | `0x800010000..0x800030000` |
+| Constants capacity | `0x800030000..0x800038000` |
+| Private writable | `0x800038000..0x80003c000` |
+
+Text/constants unused whole pages remain unmapped; their last occupied
+page may contain zero padding. Controlled copies still reject every text
+byte and constant padding. All four writable pages are mapped and admitted
+for controlled copies, including BSS and unused bytes scrubbed at admission.
+The page immediately after writable storage is unmapped. Kernel linker
+assertions reserve two distinct contiguous 16 KiB NOLOAD writable extents
+and two 4 KiB stacks inside the protected image reservation. They consume
+physical backing; unused immutable virtual capacity does not.
 
 ## Validation and payload
 

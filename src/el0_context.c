@@ -142,10 +142,13 @@ static bool start(unsigned int id, const exception_frame_t *initial,
   unsigned char *data = application_data_backing(id);
   if (!space || !kernel || space->state != MMU_SPACE_SEALED ||
       physical == UINT64_MAX || data_physical == UINT64_MAX ||
-      !stack || !data || physical == data_physical ||
+      !stack || !data ||
+      (physical >= data_physical ?
+       physical - data_physical < EL0_APP_DATA_BYTES :
+       data_physical - physical < EL0_STACK_BYTES) ||
       !kernel_pointer_physical(stack, EL0_STACK_TOP - EL0_STACK_VA,
                                &checked) || checked != physical ||
-      !kernel_pointer_physical(data, EL0_APP_DATA_TOP - EL0_APP_DATA_VA,
+      !kernel_pointer_physical(data, EL0_APP_DATA_BYTES,
                                &checked) || checked != data_physical ||
       mmu_current_root() != kernel->root_physical)
     return false;
@@ -177,7 +180,7 @@ static bool start(unsigned int id, const exception_frame_t *initial,
     prepared = *initial;
   }
   // Commit boundary: no fallible operation follows the first write.
-  memset(data, 0, EL0_APP_DATA_TOP - EL0_APP_DATA_VA);
+  memset(data, 0, EL0_APP_DATA_BYTES);
   memset(stack, 0, EL0_STACK_TOP - EL0_STACK_VA);
   if (image && image->data_size)
     memcpy(data + offset, image->data_template, image->data_size);

@@ -28,5 +28,9 @@ extern const unsigned char __app_payload_start[], __app_payload_end[];
 
 // Static placement validation; no ELF parsing or application admission.
 bool application_image_valid(void);
+// Kernel-private validation of a descriptor copy against the sole linked
+// payload/layout. Does not install, admit or modify an image. Diagnostics
+// may reject malformed copies without changing immutable production state.
+bool application_image_descriptor_valid(const application_image_t *image);
 void *application_data_backing(unsigned int id);
 paddr_t application_data_physical(unsigned int id);

@@ -82,7 +82,7 @@ remain ineligible after reuse; trusted fixed diagnostics use backing
 accessors only as test oracles.
 
 Direct start from EXITED assigns a fresh nonzero instance, clears old
-completion observations, scrubs both private pages, restores initialized
+completion observations, scrubs all private backing, restores initialized
 data and publishes the deterministic READY frame. Reset clears retained
 observations without an immediate-scrub promise. FAULTED still requires
 explicit reset before restart. Diagnostic SVC admission is unchanged.

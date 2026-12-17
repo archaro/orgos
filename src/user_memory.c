@@ -34,6 +34,8 @@ static bool resolve(unsigned int id, vaddr_t address, size_t length,
       address < application_image.writable.end) {
     start = application_image.writable.start;
     end = application_image.writable.end;
+    // Sealed mappings bind every page of this contiguous private extent.
+    // A copy may cross internal page boundaries, never the region end.
     readable = writable = application_data_backing(id);
   } else if (info.workload == EL0_WORKLOAD_APPLICATION &&
       address >= application_image.constants.start &&

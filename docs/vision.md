@@ -315,9 +315,10 @@ to be preferred over broad rewrites.
 The interactive EL0 console uses the context, controlled-copy,
 syscall and IPC interfaces. The environment provides code/constants placement,
 private data and stack layout, C startup and ABI wrappers, and an explicit
-application-lifecycle contract. The fixed executable capacity and
-separate 4 KiB writable data and stack pages per application constrain
-this work. The static application environment supplies reusable C
+application-lifecycle contract. Static capacities are 128 KiB executable,
+32 KiB constants and 16 KiB private writable storage per application, with
+a separate 4 KiB stack. Only occupied immutable pages are mapped. The
+static application environment supplies reusable C
 startup for int main(void), fundamental freestanding headers, four memory
 functions, typed syscall/IPC wrappers and normal completion through EXIT.
 The embedded diagnostic application uses ordinary C startup and the public

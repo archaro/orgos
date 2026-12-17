@@ -12,13 +12,18 @@
 
 extern char __el0_text_start[];
 
-#define PAGE_BYTES ((size_t)(EL0_STACK_TOP - EL0_STACK_VA))
+#define PAGE_BYTES ((size_t)EL0_STACK_BYTES)
+#define DATA_BYTES ((size_t)EL0_APP_DATA_BYTES)
+#define OBSERVED_BYTES ((size_t)EL0_APP_RODATA_BYTES)
+
+_Static_assert(OBSERVED_BYTES >= DATA_BYTES && OBSERVED_BYTES >= PAGE_BYTES,
+               "Diagnostic observation buffer covers each copied region");
 
 // Fixed test storage, never the small foreground stack. Snapshots are test
 // oracles only; the public memory mechanism owns no duplicate lifecycle.
 static unsigned char expected[EL0_CONTEXT_COUNT][PAGE_BYTES];
-static unsigned char expected_data[EL0_CONTEXT_COUNT][PAGE_BYTES];
-static unsigned char observed[PAGE_BYTES + 16U];
+static unsigned char expected_data[EL0_CONTEXT_COUNT][DATA_BYTES];
+static unsigned char observed[OBSERVED_BYTES + 16U];
 static el0_context_info_t saved_info[EL0_CONTEXT_COUNT];
 static exception_frame_t saved_frame[EL0_CONTEXT_COUNT];
 static mmu_info_t saved_mmu;
@@ -54,7 +59,7 @@ static void snapshot(void) {
     el0_context_get_info(id, &saved_info[id]);
     el0_context_get_frame(id, &saved_frame[id]);
     memcpy(expected[id], el0_stack_backing(id), PAGE_BYTES);
-    memcpy(expected_data[id], application_data_backing(id), PAGE_BYTES);
+    memcpy(expected_data[id], application_data_backing(id), DATA_BYTES);
   }
 }
 
@@ -73,7 +78,7 @@ static void unchanged(void) {
     check(memcmp(expected[id], el0_stack_backing(id), PAGE_BYTES) == 0,
         "both backing pages preserved", id);
     check(memcmp(expected_data[id], application_data_backing(id),
-        PAGE_BYTES) == 0, "both private data pages preserved", id);
+        DATA_BYTES) == 0, "both private data extents preserved", id);
   }
   roots_unchanged();
 }
@@ -281,25 +286,26 @@ static void application_positive(void) {
   snapshot();
   const application_image_t *a = &application_image;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    for (size_t i = 0; i < PAGE_BYTES; i++)
+    for (size_t i = 0; i < DATA_BYTES; i++)
       expected_data[id][i] = (unsigned char)(0x27U + id * 71U + i * 13U);
     check(user_memory_copy_to(id, a->writable.start, expected_data[id],
-        PAGE_BYTES), "write complete private data/BSS/unused capacity", id);
+        DATA_BYTES), "write complete private data/BSS/unused capacity", id);
     unchanged(); // Includes the peer before its different pattern is set.
-    check(user_memory_copy_from(id, observed, a->writable.start, PAGE_BYTES) &&
-        memcmp(observed, expected_data[id], PAGE_BYTES) == 0,
+    check(user_memory_copy_from(id, observed, a->writable.start, DATA_BYTES) &&
+        memcmp(observed, expected_data[id], DATA_BYTES) == 0,
         "same VA resolves to distinct private data bytes", id);
-    const size_t offsets[] = {0, PAGE_BYTES - 1, PAGE_BYTES - 13};
-    const size_t lengths[] = {1, 1, 13};
-    for (unsigned int n = 0; n < 3; n++) {
-      size_t offset = offsets[n], length = lengths[n];
+    // Cross every internal page boundary as well as both region ends.
+    for (unsigned int n = 0; n < 3U + EL0_APP_DATA_PAGES - 1U; n++) {
+      size_t offset = n == 0 ? 0 : n == 1 ? DATA_BYTES - 1 :
+          n == 2 ? DATA_BYTES - 13 : (n - 2U) * EL0_APP_PAGE_SIZE - 7U;
+      size_t length = n < 2U ? 1U : 13U;
       memset(observed, 0xa7, sizeof(observed));
       check(user_memory_copy_from(id, observed + 7,
           a->writable.start + offset, length) &&
           memcmp(observed + 7, expected_data[id] + offset, length) == 0 &&
           filled(observed, 7, 0xa7) &&
           filled(observed + 7 + length, sizeof(observed) - 7 - length, 0xa7),
-          "data first/last byte and exact-end multi-byte read", id);
+          "data ends and internal page-crossing read", id);
       memset(observed, 0xb3U + id, length);
       check(user_memory_copy_to(id, a->writable.start + offset, observed,
           length), "partial data write", id);
@@ -308,7 +314,7 @@ static void application_positive(void) {
     }
     size_t size = (size_t)(a->constants.end - a->constants.start);
     if (!size) {
-      reject(id, a->constants.start, PAGE_BYTES, "empty constant backing");
+      reject(id, a->constants.start, DATA_BYTES, "empty constant backing");
       reject(id, a->constants.start, 1, "empty constants first byte");
       reject(id, a->constants.mapping_end - 1, 1,
              "empty constants last byte");
@@ -342,6 +348,7 @@ static void application_negative(void) {
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     const struct { vaddr_t va; size_t size; const char *name; } cases[] = {
       {a->text.start, 1, "application text"},
+      {a->text.end, 1, "application text padding"},
       {EL0_APP_TEXT_TOP - 4, 4, "unused executable capacity"},
       {(uintptr_t)__el0_text_start, 1, "diagnostic text"},
       {a->constants.end - 1, 2, "constants into padding"},
@@ -352,6 +359,8 @@ static void application_negative(void) {
        "cross-region constants to private data"},
       {a->writable.end - 1, 2, "data end crossing"},
       {a->writable.end, 1, "data exclusive end"},
+      {a->writable.start - 1, 2, "below into private data"},
+      {a->writable.start, DATA_BYTES + 1U, "private capacity overflow"},
       {EL0_STACK_TOP - 1, 2, "stack end crossing"},
       {EL0_STACK_VA - 1, 2, "guard into stack"},
       {EL0_STACK_GUARD_VA, 1, "stack guard"},
@@ -385,6 +394,15 @@ static void application_negative(void) {
     check(!user_memory_validate(id, a->writable.start, 1,
         (user_memory_access_t)2), "invalid direction", id);
     unchanged();
+    for (unsigned int page = 0; page < EL0_APP_DATA_PAGES; page++) {
+      uint64_t offset = page * EL0_APP_PAGE_SIZE;
+      reject(id, application_data_physical(id) + offset, 1,
+             "own multi-page physical alias");
+      reject(id, application_data_physical(1U - id) + offset, 1,
+             "peer multi-page physical alias");
+      reject(id, (uintptr_t)application_data_backing(1U - id) + offset, 1,
+             "peer multi-page high alias");
+    }
   }
   reject(EL0_CONTEXT_COUNT, a->writable.start, 1, "invalid application ID");
 }
@@ -404,36 +422,44 @@ static void application_tests(void) {
       check(user_memory_copy_from(id, observed, a->bss.start, bss_size) &&
           filled(observed, bss_size, 0), "read zero-initialised BSS", id);
   }
+  snapshot();
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    check(!el0_context_start_application(id),
+        "occupied application admission rejected transactionally", id);
+    unchanged();
+  }
   application_positive(); application_negative();
   // Reuse a single slot with the peer READY; compare all peer evidence.
   phase = "application reuse";
   if (!prepare_application())
     return;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    memset(application_data_backing(id), 0x6b, DATA_BYTES);
     snapshot();
     check(el0_context_reset(id) &&
         el0_context_diag_start(id, EL0_CONTEXT_DIAG_NORMAL),
         "application-to-diagnostic reuse", id);
-    check(filled(application_data_backing(id), PAGE_BYTES, 0),
+    check(filled(application_data_backing(id), DATA_BYTES, 0),
         "diagnostic reuse scrubs application data", id);
     el0_context_get_info(id, &saved_info[id]);
     el0_context_get_frame(id, &saved_frame[id]);
     memcpy(expected[id], el0_stack_backing(id), PAGE_BYTES);
-    memset(expected_data[id], 0, PAGE_BYTES);
+    memset(expected_data[id], 0, DATA_BYTES);
     unchanged(); // Refresh owner only; compare untouched peer snapshot.
     reject(id, a->constants.start, 1, "diagnostic loses constants authority");
     reject(id, a->writable.start, 1, "diagnostic loses data authority");
+    memset(application_data_backing(id), 0x93, DATA_BYTES);
     check(el0_context_reset(id) && el0_context_start_application(id),
         "application reuse restores copy authority", id);
     el0_context_get_info(id, &saved_info[id]);
     el0_context_get_frame(id, &saved_frame[id]);
     memset(expected[id], 0, PAGE_BYTES);
-    memset(expected_data[id], 0, PAGE_BYTES);
+    memset(expected_data[id], 0, DATA_BYTES);
     if (a->data_size)
       memcpy(expected_data[id] + (a->data_start - a->writable.start),
              a->data_template, a->data_size);
-    check(user_memory_copy_from(id, observed, a->writable.start, PAGE_BYTES) &&
-        memcmp(observed, expected_data[id], PAGE_BYTES) == 0,
+    check(user_memory_copy_from(id, observed, a->writable.start, DATA_BYTES) &&
+        memcmp(observed, expected_data[id], DATA_BYTES) == 0,
         "application reuse restores template and zero unused capacity", id);
     unchanged();
   }

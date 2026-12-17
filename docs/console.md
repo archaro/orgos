@@ -214,6 +214,11 @@ terminal [status | console [0|1] [usb-policy]]
   kernel environment. No mapping is changed by inspection.
 - `kmap test` runs the nested high C/stack probe once, prints decimal
   result 42 and the three observed PCs/SPs with hardware translations.
+  It also inspects application mappings on every occupied immutable and
+  private writable page, unmapped capacities/guards, and high/physical
+  aliases. Descriptor-copy rejection and full writable-backing scrub/reuse
+  checks retain the production descriptor unchanged. Backing/admission
+  checks require both contexts EMPTY; they never reset unrelated workloads.
 - `kmap audit start` clears and enables public MMU validity-audit timing.
   `stop` disables timing and keeps the counters; bare `audit` or `status`
   reads them without running an audit. Start/stop/status do not alter mappings
