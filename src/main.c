@@ -7,6 +7,7 @@
 #include "fdt.h"
 #include "physmem.h"
 #include "gic.h"
+#include "execution_watchdog.h"
 #include "irq.h"
 #include "mmu.h"
 #include "kernel_status.h"
@@ -473,6 +474,8 @@ void main(void) {
   // High VBAR_EL1 was validated/installed during mmu_init.
   // The CPU's IRQ mask is still set.
   gic_init();
+  if (!execution_watchdog_init())
+    console_puts("Application execution timer unavailable; EL0 applications disabled.\n");
 
   // Enable UART0 at the interrupt controller.
   gic_enable_irq(GIC_IRQ_UART0);

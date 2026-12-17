@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Focused temporary image/layout fixtures; no installed application changes."""
+"""Focused image/lifetime/watchdog fixtures; no installed app changes."""
 
 import os
 from pathlib import Path
@@ -109,6 +109,7 @@ def main():
                 for i in range(2)) +
         '.global __el0_text_start, __el0_text_end\n'
         '.set __el0_text_start, 0x90000\n.set __el0_text_end, 0x91000\n'
+        '.global execution_watchdog_spin\n.set execution_watchdog_spin, 0x90000\n'
         '.section .note.GNU-stack,"",@progbits\n')
     executable = work / "capacity-check"
     run(cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
@@ -116,6 +117,7 @@ def main():
         "-Wl,--gc-sections", "-Isrc", "-I" + str(work),
         "src/application_image.c", "src/kernel_map.c", "src/mmu_tables.c",
         "src/kernel_user_code.c", "src/el0_context.c", "src/user_memory.c",
+        "src/execution_watchdog.c",
         "src/instance_resources.c", "src/instance_authority.c",
         "src/terminal.c", "src/usb_policy_authority.c",
         "tools/application_capacity_test.c", str(backing), "-o",
@@ -129,6 +131,7 @@ def main():
         "-Wl,--gc-sections", "-DINSTANCE_LIFETIME_TEST", "-Isrc",
         "-I" + str(work), "src/application_image.c", "src/kernel_map.c",
         "src/mmu_tables.c", "src/kernel_user_code.c", "src/el0_context.c",
+        "src/execution_watchdog.c",
         "src/user_memory.c", "src/instance_resources.c",
         "src/instance_authority.c", "src/terminal.c",
         "src/usb_policy_authority.c", "src/ipc_usb.c", "src/syscall.c",

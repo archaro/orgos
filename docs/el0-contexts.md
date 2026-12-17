@@ -3,9 +3,11 @@
 OrgOS provides exactly two contexts, IDs 0 and 1. A foreground console
 command explicitly resumes one bounded diagnostic slice. The normal
 calculation program yields five times and exits on resumption six with
-result 42. There is no scheduler, preemption, dynamic loading or allocation
-of contexts. The [explicit console launch](terminal.md#explicit-cooperative-console)
-coordinates one application entry per foreground iteration after USB/MIDI service.
+result 42. There is no scheduler, resumable preemption, dynamic loading or
+allocation of contexts. The
+[explicit console launch](terminal.md#explicit-cooperative-console)
+coordinates one application entry per foreground iteration after USB/MIDI
+service.
 
 ## Execution and workload ownership
 
@@ -21,6 +23,12 @@ restoring the application initialised-data template. The separate
 `el0_context_start_application()` interface restores that template and
 constructs a zero-register initial frame from the trusted image; see
 [application admission](application-admission.md).
+
+APPLICATION entries arm the [execution watchdog](execution-watchdog.md).
+Its IRQ saves a distinct original interrupted frame, restores the trusted
+continuation and leaves a transient INTERRUPTED state. Foreground policy
+terminates it as EXECUTION_TIMEOUT with normal cleanup/reuse barriers.
+Diagnostic workload entry/yield/fault contracts remain unchanged.
 
 `el0_context_diag.c` selects the fixed programs, seeds register patterns
 and fault targets, checks resumed snapshots/progress/stack guards and

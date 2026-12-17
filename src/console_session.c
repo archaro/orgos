@@ -54,6 +54,9 @@ static void observe_completion(void) {
     session.phase = SESSION_RECLAIM;
   } else if (info.kernel_failures) {
     stop_session("execution checks failed");
+  } else if (info.termination == EL0_TERMINATION_EXECUTION_TIMEOUT) {
+    session.outcome = "execution timeout (evidence retained)";
+    session.phase = SESSION_RECLAIM;
   } else if (info.lifetime == EL0_INSTANCE_TERMINATED) {
     session.outcome = "terminated (evidence retained)";
     session.phase = SESSION_RECLAIM;

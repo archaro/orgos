@@ -114,8 +114,8 @@ The same application image serves both forms of launch.
 returns control to EL1 and requires Enter to clear the recovery guard.
 Inspect retained state with `el0ctx status <id>` before explicitly resetting
 that context for another launch. Completion and revocation do not restore
-USB policy. A nontrapping application cannot be recovered through the
-current cooperative execution model alone.
+USB policy. The execution watchdog can regain control from a nontrapping
+APPLICATION entry; it does not bound EL1 work or restart the application.
 
 See the [console command reference](console.md),
 [terminal ownership](terminal.md) and [public runtime](application-runtime.md)
@@ -170,6 +170,74 @@ require EXITED with status zero before explicit reset. Check that ordinary
 USB/MIDI foreground operation continues while using the EL0 console.
 These target observations remain developer acceptance work; a host PASS or
 successful image validation cannot establish them.
+
+## Execution watchdog checks
+
+Build/check both selections and run the focused host command described
+below. It models deadline IRQs through the actual watchdog,
+context interruption and lifetime implementations: early tokens, wrong
+peer/entry receipts, EL1 delivery, same-instance re-entry, timeout evidence,
+continuation preservation and cleanup-gated reuse. These synthetic cases
+do not prove hardware interruption or architecture register behavior.
+
+On the physical Pi 4B, cold boot each selection. Require no timer-unavailable
+warning. With both slots EMPTY and terminal KERNEL, run:
+
+```text
+watchdog status
+watchdog test 0
+```
+
+Require EL1 physical-timer delivery PASS, then involuntary interruption PASS.
+The first part programs an actual one-millisecond CNTP interrupt at EL1;
+the second enters an infinite, nontrapping EL0 workload using the production
+APPLICATION execution path. Check budget ticks, observed IRQ interval,
+deadline lateness and IRQ-to-foreground-C ticks. Convert with the reported
+frequency; preserve the numerical output as acceptance evidence. A host
+PASS, readable counter or configured PPI is insufficient evidence.
+
+Allow normal terminal reclamation, then press Enter at the recovery guard:
+
+```text
+el0ctx status 0
+irq
+kmap
+watchdog status
+el0ctx reset 0
+watchdog test 1
+```
+
+Require EXITED/TERMINATED, EXECUTION TIMEOUT, COMPLETE after reclamation,
+correct instance/entry, IRQ vector 9 evidence, known interrupted PC/PSTATE/SP,
+no kernel mismatches, idle mapping validity and an untouched/reset test peer.
+The fixed procedure checks all 31 GPRs, pending reset/replacement refusal,
+authority denial and source quiescence before returning. An observed timer
+IRQ record must retain the original EL0 frame and identify an owned watchdog
+continuation. If UART/MSI was the first EL0 IRQ, its record instead requires
+ordinary preservation PASS; the timeout evidence still establishes expiry.
+Repeat in both slots, resetting only after inspecting retained evidence.
+
+Run `syscall test`, `ipc test`, `ipc integration`, `usermem test`, `kmap test`,
+the existing cooperative/serial EL0 diagnostics and contained-fault tests.
+Require their usual PASS outcomes. Use `irq arm` with ordinary UART input
+and existing MSI checks to retain EL1/EL0 ordinary-interrupt preservation.
+Do not generate unowned exceptions on a working session merely for coverage:
+existing panic/unexpected-source code remains fatal by source inspection.
+
+For the diagnostic application, perform its four normal entries through
+status-zero EXIT; require no timeout. For the console, launch with and
+without USB policy grants, exercise commands, editing and repeated I/O, then
+exit normally. Repeat under representative UART input and existing physical
+USB/MIDI activity. Require continued operation without spurious timeout,
+no inherited grants/deadlines and normal receive-epoch recovery.
+
+Record normal-entry maximum, programming/disarming samples, budget and
+expiry/continuation intervals from `watchdog status` and the fixed procedure.
+Ten milliseconds is provisional: confirm comfortable normal-entry margin
+and record UART overruns/MIDI loss and foreground behavior under the tested
+load. No numerical target durations have been established by host checks.
+See [timer, race and measurement contracts](execution-watchdog.md). A failed
+EL0 interrupt path can require a manual reboot; no system watchdog is added.
 
 ## Instance lifetime checks
 

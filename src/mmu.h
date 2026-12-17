@@ -42,7 +42,8 @@ bool mmu_init(const physmem_map_t *memory);
 const mmu_address_space_t *mmu_kernel_address_space(void);
 const mmu_address_space_t *mmu_context_address_space(unsigned int id);
 // Only an admitted SEALED space can be selected; invalid requests do not
-// change hardware or active identity. Foreground/owned sync-return only.
+// change hardware or active identity. Foreground or owned exception return
+// only, including the application watchdog's explicit IRQ continuation.
 bool mmu_activate_address_space(const mmu_address_space_t *space);
 bool mmu_restore_kernel_space(void);
 // Actual TTBR0_EL1, including any unexpected ASID/CnP bits for diagnosis.

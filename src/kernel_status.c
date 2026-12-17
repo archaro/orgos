@@ -5,6 +5,7 @@
 #include "el0_layout.h"
 #include "string.h"
 #include "kernel_user_code.h"
+#include "el0_context.h"
 
 extern char exception_vectors[], exception_sync_observed[];
 extern char exception_irq_el1_observed[], exception_irq_el0_observed[];
@@ -29,7 +30,17 @@ void exception_sync_entry(exception_frame_t *frame, vaddr_t pc) {
 }
 void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
   unsigned int path = frame->vector == 9;
-  if (!armed[path]) { irq_dispatch(frame); return; }
+  if (!armed[path]) {
+    uint32_t source = irq_dispatch_observed(frame);
+    if (source == GIC_IRQ_EXECUTION_TIMER) {
+      exception_frame_t expected;
+      if (el0_context_handle_interrupt(frame, &expected) &&
+          memcmp(frame, &expected, sizeof(*frame)))
+        exception_panic(frame->vector, frame->esr, frame->elr,
+            frame->far, frame->spsr);
+    }
+    return;
+  }
   if ((frame->vector != 5 && frame->vector != 9) ||
       (frame->spsr & 0x3f) != (path ? 0U : 5U) ||
       pc != (uintptr_t)(path ? exception_irq_el0_observed :
@@ -60,6 +71,32 @@ void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
     exception_panic(frame->vector, frame->esr, frame->elr,
         frame->far, frame->spsr);
   if (r->source != 1023U) {
+    // Dispatch/EOI above must preserve EVERYTHING, even for the watchdog.
+    // Only this separate owned operation may construct a continuation.
+    r->redirected = r->source == GIC_IRQ_EXECUTION_TIMER &&
+        el0_context_handle_interrupt(frame, &r->continuation);
+    if (!r->redirected)
+      r->continuation = r->frame;
+    if (memcmp(frame, &r->continuation, sizeof(*frame)))
+      exception_panic(frame->vector, frame->esr, frame->elr,
+          frame->far, frame->spsr);
+    mmu_get_info(&r->returned_mmu);
+    mmu_info_t expected = r->mmu;
+    if (r->redirected) {
+      const mmu_address_space_t *idle = mmu_kernel_address_space();
+      if (!idle || path != 1U || (frame->spsr & 0x1fU) != 5U ||
+          !high_code(frame->elr) || !stack(frame->sp))
+        exception_panic(frame->vector, frame->esr, frame->elr,
+            frame->far, frame->spsr);
+      expected.ttbr0 = idle->root_physical;
+    } else if (memcmp(frame, &r->frame, sizeof(*frame))) {
+      exception_panic(frame->vector, frame->esr, frame->elr,
+          frame->far, frame->spsr);
+    }
+    if (memcmp(&expected, &r->returned_mmu, sizeof(expected)) ||
+        r->vbar != kernel_read_vbar())
+      exception_panic(frame->vector, frame->esr, frame->elr,
+          frame->far, frame->spsr);
     r->complete = r->observed = true; armed[path] = false;
   }
 }
@@ -100,13 +137,20 @@ bool kernel_irq_read(kernel_irq_record_t records[2]) {
     r->verified = valid && r->complete && r->frame.vector == (p ? 9U : 5U) &&
         (r->frame.spsr & 0x3f) == (p ? 0U : 5U) &&
         r->count_after == r->count_before+1 &&
-        (r->source == GIC_IRQ_UART0 || r->source == GIC_IRQ_PCIE_MSI) &&
+        (r->source == GIC_IRQ_UART0 || r->source == GIC_IRQ_PCIE_MSI ||
+         r->source == GIC_IRQ_EXECUTION_TIMER) &&
         r->mmu.ttbr1 == live.ttbr1 && r->mmu.tcr == live.tcr &&
         r->vbar == (uintptr_t)exception_vectors &&
         r->mmu.mair == live.mair && r->mmu.sctlr == live.sctlr &&
         high_code(r->handler) && stack(r->sp) &&
         actual(r->handler,&r->handler_pa,false) &&
         actual(r->sp-16,&r->stack_pa,true);
+    if (r->redirected)
+      r->verified &= p == 1 && r->source == GIC_IRQ_EXECUTION_TIMER &&
+          high_code(r->continuation.elr) && stack(r->continuation.sp) &&
+          (r->continuation.spsr & 0x1fU) == 5U &&
+          r->returned_mmu.ttbr0 ==
+              mmu_kernel_address_space()->root_physical;
     if (p) {
       const mmu_address_space_t *s = NULL;
       for (unsigned int id = 0; id < 2; id++) {

@@ -15,8 +15,31 @@
 #include "usb.h"
 #include "usb_abi.h"
 #include "usb_policy_authority.h"
+#include "execution_watchdog.h"
 
-static enum { CALL, EXIT, FAULT, DIAGNOSTIC_EXIT } trap;
+static uint64_t counter, compare;
+static bool masked, timer_enabled;
+uint64_t execution_timer_frequency(void) { return 1000000; }
+uint64_t execution_timer_now(void) { return counter; }
+bool execution_timer_init(void) { timer_enabled = false; return true; }
+bool execution_timer_irqs_enabled(void) { return !masked; }
+void execution_timer_stop(void) { timer_enabled = false; }
+void execution_timer_start(uint64_t deadline) {
+  compare = deadline; timer_enabled = true;
+}
+uint64_t execution_timer_control(void) {
+  return timer_enabled ? 1U | (counter >= compare ? 4U : 0U) : 2U;
+}
+uint64_t kernel_irq_lock(void) {
+  bool previous = masked;
+  masked = true;
+  return previous;
+}
+void kernel_irq_unlock(uint64_t flags) { masked = flags != 0; }
+
+static enum { CALL, EXIT, FAULT, DIAGNOSTIC_EXIT, WATCHDOG, STALE_EVENT,
+  LATE_SYNC } trap;
+static unsigned int stale_case;
 static bool rx_empty, policy_enabled;
 static unsigned int discard_attempts;
 static uint64_t switch_failures;
@@ -54,8 +77,49 @@ el0_context_trap_t el0_context_classify_svc(el0_workload_t workload,
 extern exception_frame_t *el0_context_enter(exception_frame_t *kernel);
 uint64_t el0_context_switch(void) {
   exception_frame_t kernel = {.spsr = 5};
+  masked = true; // Production assembly saves DAIF then masks before publish.
   exception_frame_t *saved = el0_context_enter(&kernel);
   exception_frame_t frame = *saved;
+  if (trap == WATCHDOG || trap == STALE_EVENT) {
+    execution_watchdog_info_t armed;
+    execution_watchdog_read(&armed);
+    assert(armed.execution.armed && timer_enabled);
+    frame.vector = 9;
+    frame.esr = 0xbaad; // IRQ syndrome is intentionally not a sync fault.
+    frame.far = 0x12345678;
+    for (unsigned int n = 0; n < 31; n++)
+      frame.x[n] = 0x4100 + n;
+    frame.spsr |= 0x60000000;
+    trapped = frame;
+    exception_frame_t expected;
+    counter = compare - 1;
+    execution_watchdog_irq(&frame); // Old pending token in a fresh entry.
+    assert(timer_enabled && !el0_context_handle_interrupt(&frame, &expected));
+    assert(!memcmp(&trapped, &frame, sizeof(frame)));
+    if (trap == STALE_EVENT) {
+      execution_watchdog_leave(armed.execution.context_id,
+          armed.execution.instance, armed.execution.entry);
+      assert(execution_watchdog_arm(stale_case == 0 ?
+          1U - armed.execution.context_id : armed.execution.context_id,
+          armed.execution.instance + (stale_case == 1),
+          armed.execution.entry + (stale_case == 2)));
+    }
+    counter = compare;
+    execution_watchdog_irq(&frame);
+    assert(!timer_enabled);
+    bool redirected = el0_context_handle_interrupt(&frame, &expected);
+    if (trap == WATCHDOG) {
+      assert(redirected && !memcmp(&frame, &expected, sizeof(frame)));
+      assert(!memcmp(&frame, &kernel, sizeof(frame)));
+      assert(!el0_context_handle_interrupt(&frame, &expected));
+      masked = false;
+      return switch_failures;
+    }
+    assert(!redirected && !memcmp(&frame, &trapped, sizeof(frame)));
+    // A mismatched event cannot redirect/terminate the actual active owner.
+    // Let this modeled workload return normally through SVC instead.
+    frame = *saved;
+  }
   frame.vector = 8;
   frame.esr = trap == FAULT ? (0x24ULL << 26) | (1U << 25) | 4U :
       (0x15ULL << 26) | (1U << 25) | SYSCALL_SVC;
@@ -68,8 +132,12 @@ uint64_t el0_context_switch(void) {
   if (trap == EXIT)
     frame.x[0] = (uint64_t)(int64_t)-7;
   trapped = frame;
+  if (trap == LATE_SYNC)
+    counter = compare; // Synchronous selection/disarm wins a pending expiry.
   assert(el0_context_handle_exception(&frame));
+  assert(!timer_enabled);
   assert(!memcmp(&frame, &kernel, sizeof(frame)));
+  masked = false;
   return switch_failures;
 }
 
@@ -191,9 +259,23 @@ static void terminated_case(unsigned int mode) {
     assert(el0_context_get_fault(0, &fault));
     assert(fault.far_valid && !memcmp(&fault.frame, &trapped, sizeof(trapped)));
     assert(info(0).state == EL0_CONTEXT_FAULTED);
-  } else {
+  } else if (mode == 2) {
     assert(el0_context_terminate(0, old));
     assert(info(0).termination == EL0_TERMINATION_TRUSTED);
+  } else {
+    trap = WATCHDOG;
+    assert(el0_context_resume(0));
+    el0_context_timeout_t timeout;
+    assert(el0_context_get_timeout(0, &timeout));
+    assert(info(0).termination == EL0_TERMINATION_EXECUTION_TIMEOUT);
+    assert(timeout.execution.context_id == 0 &&
+        timeout.execution.instance == old &&
+        timeout.execution.entry == info(0).resumptions);
+    assert(!memcmp(&timeout.interrupted, &trapped, sizeof(trapped)));
+    assert(timeout.execution.irq_at >= timeout.execution.deadline);
+    assert(timeout.continued_at >= timeout.execution.irq_at);
+    el0_context_fault_t fault;
+    assert(!el0_context_get_fault(0, &fault));
   }
   el0_context_info_t peer = info(1);
   exception_frame_t peer_frame;
@@ -307,7 +389,8 @@ static void pending_grant_case(void) {
 }
 
 void instance_lifetime_test(void) {
-  for (unsigned int mode = 0; mode < 3; mode++)
+  assert(execution_watchdog_init());
+  for (unsigned int mode = 0; mode < 4; mode++)
     terminated_case(mode);
   pending_grant_case();
   // Diagnostic exit/fault and live reset retain their existing contracts.
@@ -333,5 +416,45 @@ void instance_lifetime_test(void) {
   assert(info(0).termination == EL0_TERMINATION_TRUSTED);
   assert(!usb_policy_authority_authorized(0));
   assert(el0_context_reset(0));
+  switch_failures = 0;
+  assert(el0_context_start_application(0));
+  // A pending expiry at EL1 cannot redirect a continuation or kill a slot.
+  exception_frame_t el1 = {.vector = 5, .spsr = 5, .elr = 0x1234};
+  exception_frame_t original = el1, expected;
+  uint64_t flags = kernel_irq_lock();
+  assert(execution_watchdog_arm(0, info(0).instance, 1));
+  counter = compare;
+  execution_watchdog_irq(&el1);
+  assert(!el0_context_handle_interrupt(&el1, &expected));
+  assert(!memcmp(&el1, &original, sizeof(el1)));
+  kernel_irq_unlock(flags);
+  assert(info(0).lifetime == EL0_INSTANCE_LIVE);
+  for (stale_case = 0; stale_case < 3; stale_case++) {
+    trap = STALE_EVENT;
+    assert(el0_context_resume(0));
+    assert(info(0).lifetime == EL0_INSTANCE_LIVE &&
+        info(0).state == EL0_CONTEXT_SYSCALL);
+    assert(syscall_service(0));
+  }
+  trap = LATE_SYNC;
+  assert(syscall_resume(0));
+  assert(info(0).lifetime == EL0_INSTANCE_LIVE);
+  // Same-instance re-entry after stale delivery receives a new deadline.
+  trap = CALL;
+  assert(syscall_resume(0));
+  assert(info(0).lifetime == EL0_INSTANCE_LIVE);
+  el0_context_info_t before_masked = info(0);
+  masked = true;
+  assert(!el0_context_resume(0));
+  el0_context_info_t after_masked = info(0);
+  assert(!memcmp(&before_masked, &after_masked, sizeof(before_masked)));
+  uint64_t saved_counter = counter;
+  counter = UINT64_MAX - 1;
+  assert(!execution_watchdog_arm(0, before_masked.instance, 1));
+  assert(!timer_enabled);
+  counter = saved_counter;
+  masked = false;
+  assert(el0_context_reset(0));
   puts("Instance lifetime: exit/fault/authority/pending barriers/reuse PASS");
+  puts("Execution watchdog: modeled IRQ races/timeout/continuation/lifetime PASS");
 }

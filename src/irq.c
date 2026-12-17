@@ -6,6 +6,7 @@
 #include "gic.h"
 #include "irq.h"
 #include "pcie.h"
+#include "execution_watchdog.h"
 
 static volatile uint64_t total_irqs;
 static volatile uint32_t pcie_msi_irqs;
@@ -34,7 +35,6 @@ uint32_t irq_pcie_msi_count(void) {
 }
 
 uint32_t irq_dispatch_observed(exception_frame_t *frame) {
-  (void)frame;
   // Read GICC_IAR to acknowledge the highest-priority
   // pending interrupt.
   // Bits [9:0] contain the interrupt identifier.
@@ -49,6 +49,9 @@ uint32_t irq_dispatch_observed(exception_frame_t *frame) {
   total_irqs++;
 
   switch (id) {
+    case GIC_IRQ_EXECUTION_TIMER:
+      execution_watchdog_irq(frame);
+      break;
     case GIC_IRQ_UART0:
       uart_handle_irq();
       break;

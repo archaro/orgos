@@ -121,8 +121,9 @@ Boot, diagnostics and exceptional output remain available. Routine
 USB/MIDI service paths remain quiet. Exceptional kernel output may
 interleave with application output. Existing blocking UART output can
 still wait indefinitely on failed hardware. Bounded ownership work does
-not guarantee absolute hardware execution time or preempt nontrapping EL0
-code. Recovery notices themselves use trusted blocking output.
+not guarantee absolute hardware execution time. The application watchdog
+can interrupt nontrapping EL0 execution; it does not bound EL1 execution.
+Recovery notices themselves use trusted blocking output.
 
 ## Console reporting
 
@@ -270,7 +271,8 @@ Continuous UART input can postpone grant/reclamation indefinitely; neither
 handover consumes ordinary input. No overall session timeout is imposed.
 Batching reduces IPC overhead, but the existing 1 ms delay and finite UART
 ring still limit paste throughput; lossless arbitrary-speed input is not
-guaranteed. A nontrapping application cannot be recovered by this cooperative
-model. Trusted exceptional output may still interleave. Selection is static
+guaranteed. The [execution watchdog](execution-watchdog.md) terminates an
+over-budget APPLICATION entry; it performs no automatic restart. Trusted
+exceptional output may still interleave. Selection is static
 at build time and launch is explicit. The raw terminal endpoint remains an EL1
 service, not a separately protected terminal-service process.

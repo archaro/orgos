@@ -13,6 +13,7 @@ static const char *state_name(el0_context_state_t state) {
     case EL0_CONTEXT_EXITED: return "EXITED";
     case EL0_CONTEXT_FAULTED: return "FAULTED";
     case EL0_CONTEXT_SYSCALL: return "SYSCALL";
+    case EL0_CONTEXT_INTERRUPTED: return "INTERRUPTED";
     default: return "INVALID";
   }
 }
@@ -67,6 +68,22 @@ static void show_context(unsigned int id) {
   console_printf("  Reclamation        : %s\n", reclamation);
   if (execution->termination == EL0_TERMINATION_TRUSTED)
     console_puts("  Termination        : trusted cancellation\n");
+  if (execution->termination == EL0_TERMINATION_EXECUTION_TIMEOUT) {
+    el0_context_timeout_t timeout;
+    console_puts("  Termination        : EXECUTION TIMEOUT\n");
+    if (el0_context_get_timeout(id, &timeout)) {
+      fault_register("Interrupted PC     ", timeout.interrupted.elr);
+      fault_register("Interrupted PSTATE ", timeout.interrupted.spsr);
+      fault_register("Interrupted SP     ", timeout.interrupted.sp_el0);
+      console_printf("  Timeout entry      : %llu\n",
+          (unsigned long long)timeout.execution.entry);
+      console_printf("  Start/deadline/IRQ/return ticks: %llu/%llu/%llu/%llu\n",
+          (unsigned long long)timeout.execution.started,
+          (unsigned long long)timeout.execution.deadline,
+          (unsigned long long)timeout.execution.irq_at,
+          (unsigned long long)timeout.continued_at);
+    }
+  }
   console_printf("  Workload           : %s\n",
       execution->workload == EL0_WORKLOAD_APPLICATION ? "APPLICATION" :
       execution->workload == EL0_WORKLOAD_DIAGNOSTIC ? "DIAGNOSTIC" :

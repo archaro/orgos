@@ -67,6 +67,14 @@ bool mmu_restore_kernel_space(void) {
 extern void instance_lifetime_test(void);
 #else
 bool uart_rx_discard_pending(void) { return true; }
+// Capacity-only checks never enter EL0, but admission shares start code.
+bool execution_timer_irqs_enabled(void) { return false; }
+uint64_t execution_timer_now(void) { return 0; }
+uint64_t execution_timer_control(void) { return 0; }
+void execution_timer_stop(void) {}
+void execution_timer_start(uint64_t deadline) { (void)deadline; }
+uint64_t kernel_irq_lock(void) { return 0; }
+void kernel_irq_unlock(uint64_t flags) { (void)flags; }
 #endif
 const mmu_address_space_t *mmu_kernel_address_space(void) { return &idle; }
 const mmu_address_space_t *mmu_context_address_space(unsigned int id) {

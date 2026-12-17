@@ -13,9 +13,9 @@ Copied `el0_context_info_t` observations include:
 
 | Field | Meaning |
 | --- | --- |
-| state | Existing EMPTY/READY/RUNNING/YIELDED/SYSCALL/EXITED/FAULTED state |
+| state | Execution/suspension state; INTERRUPTED awaits timeout policy |
 | lifetime | NONE for EMPTY, LIVE after admission, TERMINATED after death |
-| termination | NONE, EXIT, FAULT or TRUSTED cancellation |
+| termination | NONE, EXIT, FAULT, TRUSTED or EXECUTION_TIMEOUT |
 | reclamation | NONE while live; COMPLETE, PENDING or BLOCKED after death |
 
 Liveness permits eligibility checks; it is not itself any domain grant.
@@ -35,8 +35,9 @@ entry point. It requires the exact identity, foreground quiescence and idle
 root for a live instance. It records EXITED/TRUSTED and retains the saved
 frame; it does not claim normal completion or a fault. Repeating it for the
 same terminated instance succeeds without changing evidence. Stale or peer
-associations reject. A future watchdog can call this after restoring the
-trusted continuation; interruption and watchdog policy are not implemented.
+associations reject. The [execution watchdog](execution-watchdog.md) uses the
+same lifetime termination operation after its owned IRQ interruption has
+restored the trusted continuation. Its timeout reason remains distinct.
 
 Every termination immediately revokes matching USB policy authority and
 terminal operation permission. Reclamation remains separate. Exit status,

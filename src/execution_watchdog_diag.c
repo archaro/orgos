@@ -1,0 +1,178 @@
+#include "execution_watchdog_diag.h"
+#include "execution_watchdog.h"
+#include "execution_timer.h"
+#include "el0_context.h"
+#include "el0_diag_support.h"
+#include "application_image.h"
+#include "console.h"
+#include "console_args.h"
+#include "kernel_status.h"
+#include "string.h"
+#include "terminal.h"
+#include "timer.h"
+#include "usb_policy_authority.h"
+
+extern const char execution_watchdog_spin_loop[];
+static unsigned char peer_data[EL0_APP_DATA_BYTES], peer_stack[EL0_STACK_BYTES];
+
+static void report(void) {
+  execution_watchdog_info_t info;
+  execution_watchdog_read(&info);
+  console_printf("Application watchdog: %s, PPI 30, budget %u us\n",
+      info.ready ? "configured (delivery requires target test)" : "UNAVAILABLE",
+      APPLICATION_EXECUTION_BUDGET_US);
+  console_printf("Counter Hz/budget ticks: %llu/%llu\n",
+      (unsigned long long)info.frequency,
+      (unsigned long long)info.budget_ticks);
+  console_printf("Arms/normal returns/expiry IRQs/stale IRQs: %llu/%llu/%llu/%llu\n",
+      (unsigned long long)info.arms, (unsigned long long)info.returns,
+      (unsigned long long)info.timeouts, (unsigned long long)info.stale_irqs);
+  console_printf("Maximum normal entry/arm/disarm ticks: %llu/%llu/%llu\n",
+      (unsigned long long)info.max_return_ticks,
+      (unsigned long long)info.max_arm_ticks,
+      (unsigned long long)info.max_disarm_ticks);
+  console_printf("Last execution: %s, context %u instance %llu entry %llu\n",
+      info.execution.armed ? "ARMED" : "DISARMED",
+      info.execution.context_id, (unsigned long long)info.execution.instance,
+      (unsigned long long)info.execution.entry);
+}
+
+static bool delivery_probe(void) {
+  // Establish real PPI delivery in EL1 before attempting an infinite EL0
+  // workload. This fixed diagnostic has a 100 ms polling failure bound.
+  execution_watchdog_info_t before, after;
+  execution_watchdog_read(&before);
+  uint64_t flags = kernel_irq_lock();
+  execution_timer_stop();
+  uint64_t deadline = execution_timer_now() + (before.frequency + 999) / 1000;
+  execution_timer_start(deadline);
+  kernel_irq_unlock(flags);
+  uint64_t began = timer_now_us();
+  do {
+    execution_watchdog_read(&after);
+    if (after.stale_irqs != before.stale_irqs)
+      break;
+  } while (timer_now_us() - began < 100000);
+  flags = kernel_irq_lock();
+  execution_timer_stop();
+  kernel_irq_unlock(flags);
+  bool pass = after.stale_irqs == before.stale_irqs + 1 &&
+      after.last_irq_at >= deadline && (after.last_irq_control & 7U) == 5U;
+  console_printf("EL1 physical-timer delivery: %s (deadline/IRQ ticks %llu/%llu)\n",
+      pass ? "PASS" : "FAIL", (unsigned long long)deadline,
+      (unsigned long long)after.last_irq_at);
+  return pass;
+}
+
+void cmd_watchdog(const char *args) {
+  if (console_arg_end(args) || console_arg_command(&args, "status")) {
+    report();
+    return;
+  }
+  unsigned int id;
+  if (!console_arg_word(&args, "test") || !console_arg_uint(&args, &id) ||
+      id >= EL0_CONTEXT_COUNT || !console_arg_end(args)) {
+    console_puts("Usage: watchdog [status | test <0|1>]\n");
+    return;
+  }
+  if (!execution_watchdog_ready() || !execution_timer_irqs_enabled() ||
+      !el0_context_foreground_quiescent() || !el0_diag_idle_ready() ||
+      !el0_diag_contexts_empty() || terminal_get_info().state != TERMINAL_KERNEL) {
+    console_puts("Watchdog test refused: requires timer, idle, EMPTY slots and KERNEL terminal.\n");
+    return;
+  }
+  if (!delivery_probe())
+    return;
+  kernel_irq_arm(); // Keep ordinary integrity auditing active for this test.
+  unsigned int peer = 1U - id;
+  bool peer_owned = el0_context_start_application(peer);
+  bool owned = peer_owned && el0_context_start_watchdog_fixture(id);
+  if (!owned) {
+    if (peer_owned)
+      el0_context_reset(peer);
+    console_puts("Watchdog test: FAIL (fixture admission)\n");
+    return;
+  }
+  el0_context_info_t before, peer_before, peer_after, after;
+  exception_frame_t peer_frame, peer_returned;
+  el0_context_get_info(id, &before);
+  el0_context_get_info(peer, &peer_before);
+  el0_context_get_frame(peer, &peer_frame);
+  memcpy(peer_data, application_data_backing(peer), sizeof(peer_data));
+  memcpy(peer_stack, el0_stack_backing(peer), sizeof(peer_stack));
+  if (!usb_policy_authority_grant(id) || !terminal_request_grant(id)) {
+    el0_context_reset(id);
+    el0_context_reset(peer);
+    console_puts("Watchdog test: FAIL (grant setup)\n");
+    return;
+  }
+  // The accepted grant retains a real outstanding epoch association. Do not
+  // reconcile until after the production reset/replacement gates are tested.
+  bool pass = el0_context_resume(id);
+  el0_context_timeout_t timeout;
+  pass &= el0_context_get_timeout(id, &timeout);
+  el0_context_get_info(id, &after);
+  el0_context_get_info(peer, &peer_after);
+  el0_context_get_frame(peer, &peer_returned);
+  pass &= after.state == EL0_CONTEXT_EXITED &&
+      after.termination == EL0_TERMINATION_EXECUTION_TIMEOUT &&
+      after.lifetime == EL0_INSTANCE_TERMINATED &&
+      after.reclamation == INSTANCE_RECLAIM_PENDING &&
+      after.instance == before.instance && !after.kernel_failures &&
+      after.address_space_ok &&
+      timeout.execution.context_id == id &&
+      timeout.execution.instance == before.instance &&
+      timeout.execution.entry == after.resumptions &&
+      timeout.interrupted.vector == 9U &&
+      timeout.interrupted.elr == (uintptr_t)execution_watchdog_spin_loop &&
+      timeout.interrupted.sp_el0 == EL0_STACK_TOP &&
+      (timeout.interrupted.spsr & 0xf000009fU) == 0x60000000U &&
+      timeout.execution.irq_at >= timeout.execution.deadline &&
+      timeout.continued_at >= timeout.execution.irq_at;
+  for (unsigned int reg = 0; reg < 31; reg++)
+    pass &= timeout.interrupted.x[reg] == 0x4100U + reg;
+  execution_watchdog_info_t stopped, settled;
+  execution_watchdog_read(&stopped);
+  timer_delay_us(1000);
+  execution_watchdog_read(&settled);
+  pass &= !stopped.execution.armed &&
+      stopped.last_irq_at == timeout.execution.irq_at &&
+      (stopped.last_irq_control & 7U) == 5U &&
+      (execution_timer_control() & 3U) == 2U &&
+      settled.timeouts == stopped.timeouts &&
+      settled.stale_irqs == stopped.stale_irqs;
+  pass &= !usb_policy_authority_grant(id) &&
+      !el0_context_resume(id) && !el0_context_reset(id) &&
+      !el0_context_start_application(id) && el0_context_owns_stack(id) &&
+      terminal_get_info().state == TERMINAL_RECLAIM_PENDING &&
+      el0_diag_same_context(&peer_before, &peer_after) &&
+      !memcmp(&peer_frame, &peer_returned, sizeof(peer_frame)) &&
+      !memcmp(peer_data, application_data_backing(peer), sizeof(peer_data)) &&
+      !memcmp(peer_stack, el0_stack_backing(peer), sizeof(peer_stack)) &&
+      mmu_kernel_valid();
+  el0_context_timeout_t retained;
+  el0_context_info_t retained_info;
+  pass &= el0_context_get_timeout(id, &retained) &&
+      el0_context_get_info(id, &retained_info) &&
+      !memcmp(&timeout, &retained, sizeof(timeout)) &&
+      el0_diag_same_context(&after, &retained_info);
+  console_printf("Watchdog involuntary interruption: %s; context %u instance %llu\n",
+      pass ? "PASS" : "FAIL", id, (unsigned long long)before.instance);
+  if (timeout.execution.instance &&
+      timeout.execution.deadline <= timeout.execution.irq_at &&
+      timeout.execution.irq_at <= timeout.continued_at)
+    console_printf("Budget/IRQ interval/IRQ lateness/IRQ-to-C ticks: %llu/%llu/%llu/%llu\n",
+        (unsigned long long)(timeout.execution.deadline - timeout.execution.started),
+        (unsigned long long)(timeout.execution.irq_at - timeout.execution.started),
+        (unsigned long long)(timeout.execution.irq_at - timeout.execution.deadline),
+        (unsigned long long)(timeout.continued_at - timeout.execution.irq_at));
+  else
+    console_puts("Timeout timing unavailable.\n");
+  el0_context_reset(peer);
+  // If entry/setup failed, never leave a live spin fixture waiting for a
+  // terminal grant. Cancellation uses the same safe foreground lifetime.
+  el0_context_terminate(id, before.instance);
+  // Retain timeout evidence. The outer foreground loop completes the normal
+  // receive epoch and editor guard; the operator explicitly resets afterward.
+  report();
+}

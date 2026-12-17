@@ -7,6 +7,8 @@
 #include "application_image.h"
 #include "kernel_address.h"
 #include "kernel_user_code.h"
+#include "execution_timer.h"
+#include "execution_watchdog_diag.h"
 
 extern char __el0_text_start[], __el0_text_end[];
 extern uint64_t el0_context_switch(void);
@@ -17,6 +19,7 @@ typedef struct {
   const application_image_t *image; // NULL for diagnostic workloads.
   exception_frame_t saved;
   el0_context_info_t info;
+  el0_context_timeout_t timeout;
 } el0_slot_t;
 static el0_slot_t contexts[EL0_CONTEXT_COUNT];
 static uint64_t last_instance; // Never reused, including after reset.
@@ -107,6 +110,7 @@ bool el0_context_owns_stack(unsigned int id) {
   return state == EL0_CONTEXT_READY || state == EL0_CONTEXT_RUNNING ||
       state == EL0_CONTEXT_YIELDED || state == EL0_CONTEXT_FAULTED ||
       state == EL0_CONTEXT_SYSCALL ||
+      state == EL0_CONTEXT_INTERRUPTED ||
       (state == EL0_CONTEXT_EXITED && !reuse_allowed(&contexts[id], id));
 }
 
@@ -185,7 +189,7 @@ static bool initial_state_valid(const exception_frame_t *frame) {
 }
 
 static bool start(unsigned int id, const exception_frame_t *initial,
-    el0_workload_t workload) {
+    el0_workload_t workload, bool watchdog_fixture) {
   if (id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing ||
       last_instance == UINT64_MAX ||
       (contexts[id].info.state != EL0_CONTEXT_EMPTY &&
@@ -234,6 +238,14 @@ static bool start(unsigned int id, const exception_frame_t *initial,
     offset = (size_t)(image->data_start - image->writable.start);
     prepared = (exception_frame_t){.elr = image->entry,
         .sp = image->stack.end, .sp_el0 = image->stack.end};
+    if (watchdog_fixture) {
+      extern const char execution_watchdog_spin[];
+      if (!execution_watchdog_ready() ||
+          !kernel_user_instruction_valid(space,
+              (uintptr_t)execution_watchdog_spin, &checked))
+        return false;
+      prepared.elr = (uintptr_t)execution_watchdog_spin;
+    }
   } else {
     // Copy first: a trusted diagnostic caller may supply a frame through
     // its old backing alias. Scrubbing must not erase the input frame.
@@ -249,6 +261,7 @@ static bool start(unsigned int id, const exception_frame_t *initial,
   el0_slot_t *ctx = &contexts[id];
   ctx->space = space;
   ctx->image = image;
+  ctx->timeout = (el0_context_timeout_t){0};
   ctx->saved = prepared;
   ctx->info = (el0_context_info_t){
     .state = EL0_CONTEXT_READY, .workload = workload,
@@ -261,15 +274,21 @@ static bool start(unsigned int id, const exception_frame_t *initial,
 }
 
 bool el0_context_start(unsigned int id, const exception_frame_t *initial) {
-  return start(id, initial, EL0_WORKLOAD_DIAGNOSTIC);
+  return start(id, initial, EL0_WORKLOAD_DIAGNOSTIC, false);
 }
 
 bool el0_context_start_application(unsigned int id) {
-  return start(id, NULL, EL0_WORKLOAD_APPLICATION);
+  return start(id, NULL, EL0_WORKLOAD_APPLICATION, false);
+}
+
+// Named development fixture only; no arbitrary entry/image/frame API.
+bool el0_context_start_watchdog_fixture(unsigned int id) {
+  return start(id, NULL, EL0_WORKLOAD_APPLICATION, true);
 }
 
 bool el0_context_reset(unsigned int id) {
   if (id >= EL0_CONTEXT_COUNT || !el0_context_foreground_quiescent() ||
+      contexts[id].info.state == EL0_CONTEXT_INTERRUPTED ||
       !reuse_allowed(&contexts[id], id))
     return false;
   if (contexts[id].info.instance)
@@ -315,6 +334,17 @@ bool el0_context_get_fault(unsigned int id, el0_context_fault_t *fault) {
   return true;
 }
 
+bool el0_context_get_timeout(unsigned int id, el0_context_timeout_t *timeout) {
+  if (!timeout)
+    return false;
+  *timeout = (el0_context_timeout_t){0};
+  if (id >= EL0_CONTEXT_COUNT || contexts[id].info.termination !=
+      EL0_TERMINATION_EXECUTION_TIMEOUT)
+    return false;
+  *timeout = contexts[id].timeout;
+  return true;
+}
+
 // Snapshot only persistent state; never return a private mutable frame.
 bool el0_context_get_frame(unsigned int id, exception_frame_t *frame) {
   if (!frame)
@@ -341,6 +371,10 @@ exception_frame_t *el0_context_enter(exception_frame_t *kernel) {
   kernel_return = kernel;
   ctx->info.state = EL0_CONTEXT_RUNNING;
   ctx->info.resumptions++;
+  if (ctx->info.workload == EL0_WORKLOAD_APPLICATION &&
+      !execution_watchdog_arm((unsigned int)(ctx - contexts),
+          ctx->info.instance, ctx->info.resumptions))
+    exception_panic(4, 0, (uintptr_t)el0_context_enter, 0, 5);
   return &ctx->saved;
 }
 
@@ -356,6 +390,9 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
   // SError is a system failure even with an inconsistent sync vector.
   if (((frame->esr >> 26) & 0x3fU) == 0x2fU)
     return false;
+  if (ctx->info.workload == EL0_WORKLOAD_APPLICATION)
+    execution_watchdog_leave((unsigned int)(ctx - contexts),
+        ctx->info.instance, ctx->info.resumptions);
 
   // General ABI admission has no diagnostic PC/site policy. All ownership
   // checks precede it. Exact EC + IL + immediate; no operation runs here.
@@ -405,12 +442,60 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
   return true;
 }
 
+bool el0_context_handle_interrupt(exception_frame_t *frame,
+    exception_frame_t *expected_continuation) {
+  execution_watchdog_event_t event;
+  if (!execution_watchdog_take(&event))
+    return false;
+  el0_slot_t *ctx = active;
+  if (!frame || !expected_continuation || !ctx || !kernel_return ||
+      frame->vector != 9U ||
+      (frame->spsr & 0x1fU) || ctx->info.state != EL0_CONTEXT_RUNNING ||
+      ctx->info.workload != EL0_WORKLOAD_APPLICATION ||
+      event.context_id != (unsigned int)(ctx - contexts) ||
+      event.instance != ctx->info.instance ||
+      event.entry != ctx->info.resumptions)
+    return false; // Stale/unowned timer notification cannot redirect EL1.
+  if (!ownership_valid(event.context_id) ||
+      mmu_current_root() != ctx->space->root_physical ||
+      (kernel_return->spsr & 0x1fU) != 5U)
+    exception_panic(frame->vector, frame->esr, frame->elr,
+        frame->far, frame->spsr);
+  ctx->saved = *frame;
+  ctx->timeout.interrupted = *frame;
+  ctx->timeout.execution = event;
+  ctx->info.trapped_root = mmu_current_root();
+  ctx->info.state = EL0_CONTEXT_INTERRUPTED;
+  if (!mmu_restore_kernel_space())
+    exception_panic(frame->vector, frame->esr, frame->elr,
+        frame->far, frame->spsr);
+  ctx->info.restored_root = mmu_current_root();
+  const mmu_address_space_t *idle = mmu_kernel_address_space();
+  if (!idle || ctx->info.restored_root != idle->root_physical)
+    exception_panic(frame->vector, frame->esr, frame->elr,
+        frame->far, frame->spsr);
+  ctx->info.address_space_ok = ctx->info.entered_root ==
+      ctx->info.address_space_root && ctx->info.trapped_root ==
+      ctx->info.entered_root && ctx->info.restored_root != ctx->info.entered_root;
+  // Same full trusted continuation as synchronous return. Original IRQ
+  // state is retained separately; no synchronous syndrome is fabricated.
+  *expected_continuation = *kernel_return;
+  *frame = *kernel_return;
+  kernel_return = NULL;
+  active = NULL;
+  return true;
+}
+
 bool el0_context_resume(unsigned int id) {
   if (id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing)
     return false;
   el0_slot_t *ctx = &contexts[id];
   if ((ctx->info.state != EL0_CONTEXT_READY &&
        ctx->info.state != EL0_CONTEXT_YIELDED) || ctx->info.kernel_failures)
+    return false;
+  if (ctx->info.workload == EL0_WORKLOAD_APPLICATION &&
+      (!execution_watchdog_ready() || !execution_timer_irqs_enabled() ||
+       (ctx->saved.spsr & 0x80U) || ctx->info.resumptions == UINT64_MAX))
     return false;
   if (!ownership_valid(id) ||
       !mmu_activate_address_space(ctx->space))
@@ -423,11 +508,21 @@ bool el0_context_resume(unsigned int id) {
   }
   active = ctx;
   ctx->info.kernel_failures |= el0_context_switch();
+  if (ctx->info.state == EL0_CONTEXT_INTERRUPTED)
+    ctx->timeout.continued_at = execution_timer_now();
+  if (ctx->info.workload == EL0_WORKLOAD_APPLICATION)
+    execution_watchdog_leave(id, ctx->info.instance, ctx->info.resumptions);
   // Defensive restoration also covers an assembly return probe failure.
   if (!mmu_restore_kernel_space())
     exception_panic(4, 0, ctx->saved.elr, 0, 5);
   kernel_return = NULL;
   active = NULL;
+  if (ctx->info.state == EL0_CONTEXT_INTERRUPTED) {
+    // Current policy terminates. Interruption above only saved state and
+    // restored the continuation; it does not require a fatal application.
+    ctx->info.state = EL0_CONTEXT_EXITED;
+    terminate(ctx, EL0_TERMINATION_EXECUTION_TIMEOUT);
+  }
   if (ctx->info.kernel_failures && ctx->info.lifetime == EL0_INSTANCE_LIVE) {
     ctx->info.state = EL0_CONTEXT_EXITED;
     terminate(ctx, EL0_TERMINATION_TRUSTED);

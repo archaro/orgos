@@ -49,6 +49,8 @@ static void irq_report(void) {
     value("Interrupted PA", r[i].interrupted_pa);
     console_printf("  Handler/EOI completed: %s\n",
         r[i].complete ? "YES" : "NO");
+    console_printf("  Return policy: %s\n", r[i].redirected ?
+        "owned watchdog continuation" : "preserved interrupted execution");
   }
 }
 

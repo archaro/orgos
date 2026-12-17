@@ -21,6 +21,9 @@ el0_context_switch:
   orr x0, x0, x1
   str x0, [sp, #EXCEPTION_FRAME_SPSR]
   mov x0, sp
+  // Capture original DAIF above, then mask before publishing active entry
+  // and programming its deadline. ERET restores the admitted EL0 masks.
+  msr daifset, #0xf
   // x0 = K on entry to C; returned x0 points to the saved user frame.
   bl el0_context_enter
 

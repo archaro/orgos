@@ -3,6 +3,7 @@
 #include "console_args.h"
 #include "console_midi.h"
 #include "console_commands.h"
+#include "execution_watchdog_diag.h"
 #include "timer.h"
 #include "uart.h"
 #include "terminal.h"
@@ -60,6 +61,7 @@ static const console_command_t commands[] = {
   { "help",   cmd_help,   "List available commands" },
   { "memory", cmd_memory, "Inspect firmware mailbox and ARM memory" },
   { "irq", cmd_irq, "Inspect IRQ statistics/evidence; irq arm records delivery" },
+  { "watchdog", cmd_watchdog, "Inspect execution timer; test <0|1> runs fixed nontrapping workload" },
   { "svc", cmd_svc, "Test EL1 SVC context, high vectors and handler" },
   { "el0", cmd_el0, "Test unprivileged execution and an expected fault" },
   { "el0ctx", cmd_el0ctx, "Start, resume or inspect EL0 contexts 0 and 1" },

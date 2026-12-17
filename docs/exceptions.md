@@ -14,8 +14,9 @@ high PCs, LRs or frame pointers: these are full 64-bit saved values.
 
 Assembly restores the trusted frame, ELR_EL1, SPSR_EL1 and SP_EL0 before
 ERET. IRQ acknowledgement, dispatch and EOI use the normal IRQ path.
-IRQ handlers
-do not switch roots or pump foreground USB/MIDI services. TTBR1 keeps
+Ordinary IRQ handlers do not switch roots or pump foreground USB/MIDI
+services. The owned application deadline path restores idle TTBR0 after
+timer dispatch/EOI, separately from unchanged ordinary dispatch. TTBR1 keeps
 kernel code/data/stack available under either user root.
 
 ## Recovery and containment
@@ -40,6 +41,11 @@ retained, TTBR0 returns to the idle root, and the trusted high kernel frame
 is copied into the live exception frame. ERET resumes high EL1 code.
 No user value supplies a privileged continuation PC, mode or register.
 The temporary kernel-frame pointer is cleared before returning.
+
+An [owned watchdog IRQ](execution-watchdog.md) can also return through this
+trusted continuation. It retains its original IRQ frame separately and
+does not fabricate synchronous fault evidence. The full continuation is
+validated independently; timeout termination policy runs in foreground code.
 
 The cooperative workload's SVC classification is separate from execution
 ownership. The mechanism first requires the selected RUNNING context,
@@ -67,6 +73,9 @@ its executed ADR; it is not inferred from VBAR.
 `irq arm` records at most one acknowledged real EL1h IRQ
 and one real EL0 IRQ. Spurious sources leave the observer armed. The
 recorder checks that dispatch preserves the frame and MMU/VBAR state.
+This remains strict for timer dispatch/EOI. A subsequent explicitly owned
+watchdog continuation is checked separately and recorded with its original
+frame and the intended idle-root transition.
 Foreground inspection checks high handler PC/SP translations, known
 source, completed dispatch/EOI and the interrupted address. An EL0
 record requires an owned user root, valid code and an aligned SP within

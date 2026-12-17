@@ -5,6 +5,10 @@
 
 #define GIC_IRQ_UART0 153U
 #define GIC_IRQ_PCIE_MSI 180U
+#define GIC_IRQ_EXECUTION_TIMER 30U
+
+bool gic_execution_timer_prepare(void);
+void gic_execution_timer_stop(void);
 
 void gic_init(void);
 void gic_enable_irq(uint32_t id);

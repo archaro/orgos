@@ -6,6 +6,11 @@ existing `svc #0` ABI and foreground service claim.
 same `orgos_exit(int)` wrapper as explicit application completion. There is
 no scheduler or general loader.
 
+An over-budget execution entry can also terminate through the separate
+[execution watchdog](execution-watchdog.md), retaining IRQ timeout evidence
+and an EXECUTION_TIMEOUT reason rather than a signed EXIT status or a
+synchronous fault. Its reclamation and reuse barriers are the same.
+
 ## Argument and rejection contract
 
 The full-width x8 selects EXIT. x0 must be the canonical 64-bit sign

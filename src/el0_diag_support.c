@@ -4,6 +4,8 @@
 bool el0_diag_same_context(const el0_context_info_t *a,
     const el0_context_info_t *b) {
   return a->state == b->state && a->workload == b->workload &&
+      a->lifetime == b->lifetime && a->termination == b->termination &&
+      a->reclamation == b->reclamation &&
       a->completion_reason == b->completion_reason &&
       a->exit_status == b->exit_status &&
       a->physical_data == b->physical_data && a->instance == b->instance &&

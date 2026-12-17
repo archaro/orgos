@@ -347,8 +347,10 @@ bytes; a 256-byte line buffer accepts 255 ASCII characters and a 128-byte
 presentation buffer coalesces output. Explicit Backspace/DEL correction can
 recover from overflow; uncorrected overflow is discarded. Execution performs
 at most one entry and applicable syscall service per foreground iteration,
-after USB/MIDI service, retaining the existing idle delay. A nontrapping
-application cannot be preempted. Static build selection, finite buffering,
+after USB/MIDI service, retaining the existing idle delay. A timer watchdog
+interrupts and terminates a nontrapping APPLICATION entry, with retained
+evidence and normal cleanup barriers. There is no resumable preemption.
+Static build selection, finite buffering,
 absence of cursor navigation/history and the minimal literal command syntax
 remain limits; the terminal endpoint is still an EL1 service.
 
@@ -429,9 +431,11 @@ command registration table nor an interactive line editor. Essential
 privileged bootstrap, exception and panic reporting may remain separately.
 Timer-driven application interruption precedes fallback removal. The
 mechanism preserves execution evidence separately from watchdog termination
-policy, without introducing a scheduler. The present cooperative model
-cannot recover a nontrapping EL0 application. Console supervision consumes
-application-independent lifetime and cleanup mechanisms. Trusted boot
+policy, without introducing a scheduler. The
+[execution watchdog](execution-watchdog.md) regains control from nontrapping
+applications; it does not bound synchronous EL1 hardware work. Console
+supervision consumes application-independent lifetime and cleanup
+mechanisms. Trusted boot
 policy supplies independent live instance-bound administrative grants;
 terminal ownership and image identity confer no administration authority.
 Restart/backoff policy is selected with automatic-startup recovery work.

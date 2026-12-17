@@ -206,12 +206,22 @@ syscall test
 ipc test
 ipc integration
 terminal [status | console [0|1] [usb-policy]]
+watchdog [status | test <0|1>]
 ```
 
 Context status reports execution state separately from instance lifetime
 and reclamation. Termination revokes grants immediately; reset and direct
 replacement reject PENDING/BLOCKED cleanup without changing identity,
 evidence or backing. See [instance lifetime](instance-lifetime.md).
+
+`watchdog status` reports trusted timer configuration and counter samples.
+The fixed `watchdog test <id>` requires both slots EMPTY, idle/quiescent
+execution, IRQs enabled and KERNEL terminal ownership. It probes real timer
+delivery, enters a nontrapping APPLICATION fixture, verifies timeout and
+pending reclamation gates, then retains timeout evidence. Normal terminal
+reclamation and the recovery guard follow. This exposes no general test
+execution service. See
+[watchdog acceptance](testing.md#execution-watchdog-checks).
 
 - `kmap` inspects the high kernel, actual C/foreground PCs, permanent
   stack and vectors, their physical translations, TTBRs and idle-root

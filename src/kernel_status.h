@@ -10,6 +10,9 @@ typedef struct {
   paddr_t handler_pa, stack_pa, interrupted_pa;
   mmu_info_t mmu;
   exception_frame_t frame;
+  bool redirected;
+  exception_frame_t continuation;
+  mmu_info_t returned_mmu;
 } kernel_irq_record_t;
 __attribute__((always_inline)) static inline void
 kernel_observe(kernel_observation_t *o) {

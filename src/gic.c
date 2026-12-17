@@ -69,6 +69,29 @@ void gic_enable_irq(uint32_t id) {
   __asm__ volatile("dsb sy" ::: "memory");
 }
 
+void gic_execution_timer_stop(void) {
+  // PPI 30 enable/pending state is banked to this CPU. No SPI target write.
+  uint32_t bit = 1U << GIC_IRQ_EXECUTION_TIMER;
+  mmio_write(GICD_ICENABLER, bit);
+  __asm__ volatile("dsb sy" ::: "memory");
+  mmio_write(GICD_ICPENDR, bit);
+  __asm__ volatile("dsb sy\nisb" ::: "memory");
+}
+
+bool gic_execution_timer_prepare(void) {
+  gic_execution_timer_stop();
+  write_byte(GICD_IPRIORITYR + GIC_IRQ_EXECUTION_TIMER, 0x80U);
+  // The per-core physical timer input is level-sensitive. Verify the
+  // platform's PPI wiring/configuration rather than rewriting all PPIs.
+  uint32_t shift = (GIC_IRQ_EXECUTION_TIMER % 16U) * 2U;
+  uint32_t config = mmio_read(GICD_ICFGR + 4U);
+  __asm__ volatile("dsb sy\nisb" ::: "memory");
+  return !(config & (2U << shift)) &&
+      !(mmio_read(GICD_ISENABLER) & (1U << GIC_IRQ_EXECUTION_TIMER)) &&
+      *(volatile uint8_t *)kernel_device_pointer(
+          GICD_IPRIORITYR + GIC_IRQ_EXECUTION_TIMER, 1) == 0x80U;
+}
+
 uint32_t gic_interrupt_capacity(void) {
   uint32_t typer = mmio_read(GICD_TYPER);
 

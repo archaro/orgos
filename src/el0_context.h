@@ -5,6 +5,7 @@
 #include "exceptions.h"
 #include "el0_stack.h"
 #include "instance_resources.h"
+#include "execution_watchdog.h"
 
 typedef enum {
   EL0_INSTANCE_NONE,
@@ -16,7 +17,8 @@ typedef enum {
   EL0_TERMINATION_NONE,
   EL0_TERMINATION_EXIT,
   EL0_TERMINATION_FAULT,
-  EL0_TERMINATION_TRUSTED
+  EL0_TERMINATION_TRUSTED,
+  EL0_TERMINATION_EXECUTION_TIMEOUT
 } el0_termination_t;
 
 typedef enum {
@@ -26,7 +28,8 @@ typedef enum {
   EL0_CONTEXT_YIELDED,
   EL0_CONTEXT_EXITED,
   EL0_CONTEXT_FAULTED,
-  EL0_CONTEXT_SYSCALL // Quiescent, outstanding request; cannot resume.
+  EL0_CONTEXT_SYSCALL, // Quiescent, outstanding request; cannot resume.
+  EL0_CONTEXT_INTERRUPTED // Saved IRQ state; policy runs after trusted return.
 } el0_context_state_t;
 
 typedef enum {
@@ -71,6 +74,20 @@ typedef struct {
   bool far_valid;
   unsigned int context_id;
 } el0_context_fault_t;
+
+typedef struct {
+  exception_frame_t interrupted; // IRQ ESR/FAR are NOT fault syndromes.
+  execution_watchdog_event_t execution;
+  uint64_t continued_at; // Counter read after the assembly continuation.
+} el0_context_timeout_t;
+
+bool el0_context_get_timeout(unsigned int id, el0_context_timeout_t *timeout);
+// IRQ core calls only after timer dispatch/quiescence/EOI (with strict
+// unchanged-frame/MMU validation when the observer is armed). Consumes an
+// exact owned expiry once. Saves
+// original IRQ state and constructs the separately trusted EL1 continuation.
+bool el0_context_handle_interrupt(exception_frame_t *frame,
+    exception_frame_t *expected_continuation);
 
 // Two static slots, foreground only. The trusted caller supplies initial
 // GPRs, a linked user-code PC, aligned private-stack SP and EL0t/NZCV.
