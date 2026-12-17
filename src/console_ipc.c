@@ -829,6 +829,38 @@ static void policy_cases(void) {
       "matching revoke frees sole association", 1);
   usb_policy_authority_revoke(1, instances[1]);
   check(usb_policy_authority_grant(0), "no surviving peer test grant", 0);
+  uint64_t terminated_instance = instances[0];
+  check(el0_context_terminate(0, terminated_instance),
+      "trusted application termination through lifetime owner", 0);
+  el0_context_info_t terminated;
+  el0_context_get_info(0, &terminated);
+  check(terminated.state == EL0_CONTEXT_EXITED &&
+      terminated.lifetime == EL0_INSTANCE_TERMINATED &&
+      terminated.termination == EL0_TERMINATION_TRUSTED &&
+      terminated.reclamation == INSTANCE_RECLAIM_COMPLETE,
+      "termination retains identity with completed resource barrier", 0);
+  check(!usb_policy_authority_authorized(0) &&
+      !usb_policy_authority_grant(0),
+      "termination immediately revokes authority and denies new grants", 0);
+  exception_frame_t terminated_frame, retained_frame;
+  el0_context_get_frame(0, &terminated_frame);
+  check(el0_context_terminate(0, terminated_instance),
+      "repeated exact-instance termination is safe", 0);
+  el0_context_get_frame(0, &retained_frame);
+  check(memcmp(&terminated_frame, &retained_frame,
+      sizeof(retained_frame)) == 0, "termination retains saved frame", 0);
+  check(el0_context_start_application(0),
+      "direct replacement after completed reclamation", 0);
+  el0_context_get_info(0, &replacement);
+  instances[0] = replacement.instance;
+  check(instances[0] > terminated_instance,
+      "direct replacement publishes fresh identity", 0);
+  if (!application_claim(0))
+    goto cleanup;
+  check(!usb_policy_authority_authorized(0),
+      "direct replacement does not inherit authority", 0);
+  policy_transfer(0, 1, 1, 1, 0, false, SYSCALL_EACCES);
+  finish_application_claim(0);
 cleanup:
   usb_policy_authority_revoke(0, old_instance);
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)

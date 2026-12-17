@@ -22,6 +22,10 @@ typedef struct {
 // association requires revoke plus completed reclamation first.
 bool terminal_request_grant(unsigned int id);
 void terminal_revoke(void); // Also cancels a pending grant; idempotent.
+// Exact-instance lifetime hooks. Revocation does no RX work. Association
+// remains a resource until the existing bounded receive-epoch step finishes.
+void terminal_instance_revoke(unsigned int id, uint64_t instance);
+bool terminal_instance_reclaimed(unsigned int id, uint64_t instance);
 // Call after entry/service/reset/restart and before choosing a consumer.
 // At most one UART discard attempt; never retry within this call. Does
 // nothing during an execution transition or any foreground service claim.

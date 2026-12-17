@@ -171,6 +171,70 @@ USB/MIDI foreground operation continues while using the EL0 console.
 These target observations remain developer acceptance work; a host PASS or
 successful image validation cannot establish them.
 
+## Instance lifetime checks
+
+Build/check both application selections as below. The same focused host
+command also runs the production lifetime, resource, terminal, authority,
+EXIT dispatch and USB policy handler implementations against the temporary
+checked image:
+
+```sh
+python3 -B tools/application_capacity_test.py
+CC='cc -fsanitize=address,undefined -fno-omit-frame-pointer' \
+  ASAN_OPTIONS=detect_leaks=0 python3 -B tools/application_capacity_test.py
+```
+
+The lifetime fixture models AArch64 transition/root observations and UART
+discard completion. It drives the actual owned exception and syscall paths
+for EXIT and fault, plus trusted cancellation. Holding the modeled UART
+receive boundary incomplete creates genuinely pending terminal ownership:
+production reset, direct application replacement and diagnostic admission
+all reject. Complete info/frame and both contexts' full backing snapshots
+must remain unchanged across rejection and repeated cleanup attempts.
+Release permits cleanup and fresh admission. It also checks pending-grant
+cancellation, peer/stale/replacement denial, immediate revocation without
+UART work, persistent policy, claim exclusion and diagnostic reset/exit.
+There is no artificial resource in normal firmware operation. No current
+subsystem reports BLOCKED; the explicit owner contract supports that result
+for future retained unsafe ownership. Host checks do not execute EL0 or
+establish physical receive-epoch and exception correctness.
+
+On each physical Pi 4B image, begin with both contexts EMPTY and KERNEL
+terminal ownership. Run:
+
+```text
+ipc test
+syscall test
+usermem test
+kmap test
+el0ctx status
+terminal status
+```
+
+Require every diagnostic PASS, idle mapping restoration, no service claim,
+both contexts EMPTY and unchanged terminal ownership. `ipc test` includes
+trusted termination, immediate grant denial and direct replacement without
+inherited authority; policy changes made by its existing SET cases remain
+intentional. Test-owned contexts only may be reset by these procedures.
+
+For the diagnostic selection, admit the application and perform its four
+explicit resumes through status-zero EXIT. Require EXITED, TERMINATED and
+COMPLETE before direct `el0ctx application start 0`; require a larger fresh
+instance and no inherited grants. Inspect then reset. Run the existing
+`el0ctx start 0 fault`, resume and status procedure: require FAULTED,
+TERMINATED, COMPLETE and retained fault evidence, followed by explicit
+reset. These fixed diagnostics cannot acquire application USB authority.
+
+For the console selection, launch `terminal console 0 usb-policy`, change
+USB automatic-enumeration policy and exit. After the normal receive-epoch
+handover and Enter recovery guard, inspect the context: require retained
+exit status, TERMINATED and COMPLETE. Reset, launch without `usb-policy`
+and require SET denial while the previously selected policy persists.
+Repeat in context 1. Existing terminal type-ahead and continuous-input
+checks still apply: neither ordinary consumer runs during handover, the
+receive boundary is never skipped, and continuous input may postpone
+reclamation indefinitely. Confirm USB/MIDI service remains operational.
+
 ## Static application capacity checks
 
 Build the two normal selections and check their products after each build:

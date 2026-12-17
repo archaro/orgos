@@ -50,8 +50,8 @@ reset requires no diagnostic wrapper.
 
 Each context owns its full saved exception frame, lifecycle, counters,
 result and fault record. States are EMPTY, READY, RUNNING, YIELDED,
-EXITED, FAULTED and SYSCALL. Start accepts EMPTY or EXITED; raw resume
-accepts READY or YIELDED. SYSCALL owns a pending request and cannot resume
+EXITED, FAULTED and SYSCALL. Start accepts EMPTY or reclaimed EXITED;
+raw resume accepts READY or YIELDED. SYSCALL owns a request and cannot resume
 until foreground completion changes it to YIELDED, without incrementing
 yields or changing the calculation result. FAULTED requires reset. Reset
 clears only the selected slot, including any unclaimed pending call.
@@ -114,8 +114,14 @@ Normal application EXIT records a signed status and separate completion
 reason. Saved frames and completion evidence survive until reset or
 successful admission, even if released backing is subsequently reused.
 
-EXITED no longer owns its stack; the serial `el0` diagnostic can reuse
+Fully reclaimed EXITED releases its stack; the serial `el0` test can reuse
 context 0's backing while its EXITED execution record is retained.
+
+Execution state is separate from [instance lifetime and resource
+reclamation](instance-lifetime.md). Termination revokes authority
+immediately. Reset and direct replacement reject outstanding resources
+without changing identity, backing or evidence. Context status reports
+lifetime and reclamation independently of completion/fault state.
 
 ## Mapping and stack validation
 

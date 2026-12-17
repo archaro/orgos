@@ -1,6 +1,7 @@
 #include "terminal.h"
 #include "el0_context.h"
 #include "uart.h"
+#include "instance_authority.h"
 
 static terminal_info_t owner; // Zero initialisation is KERNEL ownership.
 
@@ -11,7 +12,8 @@ static void transition(terminal_state_t state) {
 
 static bool application_info(unsigned int id, el0_context_info_t *info) {
   return el0_context_get_info(id, info) && info->instance &&
-      info->workload == EL0_WORKLOAD_APPLICATION && !info->kernel_failures;
+      info->workload == EL0_WORKLOAD_APPLICATION &&
+      el0_context_instance_live(id, info->instance);
 }
 
 static bool grant_eligible(unsigned int id, el0_context_info_t *info) {
@@ -22,11 +24,8 @@ static bool grant_eligible(unsigned int id, el0_context_info_t *info) {
 }
 
 static bool association_live(void) {
-  el0_context_info_t info;
-  return application_info(owner.context_id, &info) &&
-      info.instance == owner.instance &&
-      (info.state == EL0_CONTEXT_READY || info.state == EL0_CONTEXT_YIELDED ||
-       info.state == EL0_CONTEXT_SYSCALL) &&
+  instance_authority_t association = {owner.context_id, owner.instance};
+  return instance_authority_live(&association, owner.context_id) &&
       el0_context_user_memory_ready(owner.context_id);
 }
 
@@ -44,6 +43,16 @@ void terminal_revoke(void) {
   if (owner.state == TERMINAL_APPLICATION ||
       owner.state == TERMINAL_GRANT_PENDING)
     transition(TERMINAL_RECLAIM_PENDING);
+}
+
+void terminal_instance_revoke(unsigned int id, uint64_t instance) {
+  if (instance && owner.context_id == id && owner.instance == instance)
+    terminal_revoke();
+}
+
+bool terminal_instance_reclaimed(unsigned int id, uint64_t instance) {
+  return !instance || owner.state == TERMINAL_KERNEL ||
+      owner.context_id != id || owner.instance != instance;
 }
 
 void terminal_step(void) {

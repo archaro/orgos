@@ -310,6 +310,10 @@ eligibility. A stale record cannot authorize a replacement before cleanup.
 The [trusted launch contract](terminal.md#explicit-cooperative-console)
 describes grant admission, cleanup and the explicit `usb-policy` option.
 There is no application grant/revoke operation or caller-supplied identity.
+The domain uses a shared trusted instance association, with explicit
+revocation inside termination and successful reset/replacement. Permission
+denial never depends on later console reconciliation. Reclamation and reuse
+follow the [instance lifetime barrier](instance-lifetime.md).
 
 After validation, SET calls `usb_auto_enum_set_enabled()` exactly once.
 Disabling preserves existing devices and pending port requests. Enabling,

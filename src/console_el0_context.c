@@ -58,6 +58,15 @@ static void show_context(unsigned int id) {
     return;
   console_printf("  Instance           : %llu\n",
       (unsigned long long)execution->instance);
+  console_printf("  Instance lifetime  : %s\n",
+      execution->lifetime == EL0_INSTANCE_LIVE ? "LIVE" : "TERMINATED");
+  const char *reclamation = execution->reclamation == INSTANCE_RECLAIM_NONE ?
+      "not requested" : execution->reclamation == INSTANCE_RECLAIM_COMPLETE ?
+      "COMPLETE" : execution->reclamation == INSTANCE_RECLAIM_PENDING ?
+      "PENDING" : "BLOCKED";
+  console_printf("  Reclamation        : %s\n", reclamation);
+  if (execution->termination == EL0_TERMINATION_TRUSTED)
+    console_puts("  Termination        : trusted cancellation\n");
   console_printf("  Workload           : %s\n",
       execution->workload == EL0_WORKLOAD_APPLICATION ? "APPLICATION" :
       execution->workload == EL0_WORKLOAD_DIAGNOSTIC ? "DIAGNOSTIC" :
@@ -202,7 +211,7 @@ void cmd_el0ctx(const char *args) {
       show_context(id);
     } else {
       if (!el0_context_reset(id)) {
-        console_puts("Cannot reset during an EL0 transition.\n");
+        console_puts("Cannot reset: transition, claim or unreclaimed resources.\n");
         return;
       }
       console_printf("EL0 context %u: EMPTY\n", id);

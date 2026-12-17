@@ -336,6 +336,12 @@ available. A separate context/instance-bound USB policy grant, requested
 explicitly at trusted launch, permits on/off without granting general
 administrative privilege. Policy persists beyond application lifetime;
 read-only calls need no grant. MIDI service IPC remains future work.
+Application-independent instance lifetime management revokes permission at
+EXIT, contained fault or trusted cancellation. Resource reclamation is
+separate: reset and replacement retain the old identity, evidence and
+backing until explicit subsystem cleanup completes. Terminal receive-epoch
+handover participates in that barrier. The console consumes the mechanism;
+it does not own it. See [instance lifetime](instance-lifetime.md).
 Input is read in batches of up to 32
 bytes; a 256-byte line buffer accepts 255 ASCII characters and a 128-byte
 presentation buffer coalesces output. Explicit Backspace/DEL correction can

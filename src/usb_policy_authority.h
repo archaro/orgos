@@ -12,6 +12,7 @@ void usb_policy_authority_revoke(unsigned int id, uint64_t instance);
 // Observational: live instance plus APPLICATION eligibility and owned claim.
 // Neither denial nor success reconciles authority or changes USB policy.
 bool usb_policy_authority_authorized(unsigned int id);
-// Bounded stale-record cleanup at quiescent foreground boundaries only.
+// Defensive stale cleanup; termination/reset revoke at their boundaries.
+// Runs only at quiescent foreground boundaries.
 // Never resets a context, touches terminal input or restores USB policy.
 void usb_policy_authority_step(void);

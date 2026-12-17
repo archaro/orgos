@@ -208,6 +208,11 @@ ipc integration
 terminal [status | console [0|1] [usb-policy]]
 ```
 
+Context status reports execution state separately from instance lifetime
+and reclamation. Termination revokes grants immediately; reset and direct
+replacement reject PENDING/BLOCKED cleanup without changing identity,
+evidence or backing. See [instance lifetime](instance-lifetime.md).
+
 - `kmap` inspects the high kernel, actual C/foreground PCs, permanent
   stack and vectors, their physical translations, TTBRs and idle-root
   ownership. A valid user root left selected is not reported as the idle

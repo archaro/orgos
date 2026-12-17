@@ -17,9 +17,8 @@
 #include "usb_hub.h"
 #include "uart.h"
 #include "console.h"
-#include "terminal.h"
+#include "el0_context.h"
 #include "console_session.h"
-#include "usb_policy_authority.h"
 #include "console_midi.h"
 #include "application_image.h"
 #include "application.identity.h"
@@ -504,9 +503,8 @@ void main(void) {
     kernel_observe(&kernel_foreground_observation);
     usb_service();
     console_midi_service();
-    terminal_step();
+    el0_context_reclaim_step();
     console_session_step();
-    usb_policy_authority_step();
     if (!console_poll()) timer_delay_ms(1U);
   }
 }

@@ -69,23 +69,29 @@ diagnostic results and owned faults retain their distinct reporting.
 
 ## Retention and reuse
 
-EXITED cannot resume or use controlled copies. It releases backing
-ownership under the existing rules. Instance, completion reason/status,
+EXITED cannot resume or use controlled copies. Termination immediately
+revokes administrative and terminal permission, but does not imply resource
+release. Instance, completion reason/status,
 saved frame and execution observations remain until reset or successful
 start. Rejected starts preserve them.
 
-Private bytes have a shorter lifetime: serial `el0` may reuse context 0's
-released stack and application-data page while its EXITED record remains.
+Only after COMPLETE reclamation may serial `el0` reuse context 0's
+released stack and application-data extent while its EXITED record remains.
 That reuse does not change its retained frame or status. A saved SP does
 not promise that the old stack contents still exist. Controlled copies
 remain ineligible after reuse; trusted fixed diagnostics use backing
 accessors only as test oracles.
 
-Direct start from EXITED assigns a fresh nonzero instance, clears old
+Direct start from fully reclaimed EXITED assigns a fresh instance, clears old
 completion observations, scrubs all private backing, restores initialized
 data and publishes the deterministic READY frame. Reset clears retained
 observations without an immediate-scrub promise. FAULTED still requires
 explicit reset before restart. Diagnostic SVC admission is unchanged.
+
+Reset and direct start both reject outstanding resource reclamation before
+changing identity, evidence or backing. The application-independent
+[lifetime mechanism](instance-lifetime.md) owns revocation and bounded
+foreground cleanup; console reconciliation is not an enforcement boundary.
 
 ## Console inspection
 

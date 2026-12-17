@@ -17,6 +17,7 @@ static unsigned char stacks[EL0_CONTEXT_COUNT][EL0_STACK_BYTES]
 static mmu_table_ref_t refs[EL0_CONTEXT_COUNT][KERNEL_USER_TABLES];
 static mmu_address_space_t users[EL0_CONTEXT_COUNT];
 static const mmu_address_space_t idle = {.root_physical = 0x210000};
+static paddr_t current_root = 0x210000;
 static kernel_layout_t layout;
 static unsigned char observed[EL0_APP_DATA_BYTES];
 static unsigned char saved[EL0_CONTEXT_COUNT][EL0_APP_DATA_BYTES];
@@ -53,7 +54,20 @@ paddr_t el0_stack_physical(unsigned int id) {
 
 bool mmu_enabled(void) { return true; }
 bool el0_test_active(void) { return false; }
-paddr_t mmu_current_root(void) { return idle.root_physical; }
+paddr_t mmu_current_root(void) { return current_root; }
+#ifdef INSTANCE_LIFETIME_TEST
+bool mmu_activate_address_space(const mmu_address_space_t *space) {
+  current_root = space->root_physical;
+  return true;
+}
+bool mmu_restore_kernel_space(void) {
+  current_root = idle.root_physical;
+  return true;
+}
+extern void instance_lifetime_test(void);
+#else
+bool uart_rx_discard_pending(void) { return true; }
+#endif
 const mmu_address_space_t *mmu_kernel_address_space(void) { return &idle; }
 const mmu_address_space_t *mmu_context_address_space(unsigned int id) {
   return id < EL0_CONTEXT_COUNT ? &users[id] : NULL;
@@ -284,5 +298,10 @@ int main(void) {
     unchanged();
   }
   puts("Application capacity: multi-page mapping/admission/copies PASS");
+#ifdef INSTANCE_LIFETIME_TEST
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
+    assert(el0_context_reset(id));
+  instance_lifetime_test();
+#endif
   return 0;
 }

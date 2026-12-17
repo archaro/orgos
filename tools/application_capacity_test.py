@@ -116,9 +116,25 @@ def main():
         "-Wl,--gc-sections", "-Isrc", "-I" + str(work),
         "src/application_image.c", "src/kernel_map.c", "src/mmu_tables.c",
         "src/kernel_user_code.c", "src/el0_context.c", "src/user_memory.c",
+        "src/instance_resources.c", "src/instance_authority.c",
+        "src/terminal.c", "src/usb_policy_authority.c",
         "tools/application_capacity_test.c", str(backing), "-o",
         str(executable)])
     run([str(executable)])
+    # Same checked payload and mapping setup, with modeled transitions/RX
+    # boundaries to exercise actual lifetime and resource-owner code.
+    lifetime = work / "lifetime-check"
+    run(cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
+        "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
+        "-Wl,--gc-sections", "-DINSTANCE_LIFETIME_TEST", "-Isrc",
+        "-I" + str(work), "src/application_image.c", "src/kernel_map.c",
+        "src/mmu_tables.c", "src/kernel_user_code.c", "src/el0_context.c",
+        "src/user_memory.c", "src/instance_resources.c",
+        "src/instance_authority.c", "src/terminal.c",
+        "src/usb_policy_authority.c", "src/ipc_usb.c", "src/syscall.c",
+        "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
+        str(backing), "-o", str(lifetime)])
+    run([str(lifetime)])
     print("Application capacity: linker/package bounds and padding PASS")
 
 

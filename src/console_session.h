@@ -21,5 +21,5 @@ console_session_launch_result_t console_session_launch(unsigned int id,
     bool usb_policy);
 
 // Call after USB/MIDI service and terminal reconciliation. At most one entry
-// plus its syscall service; report completion once after reclamation.
+// plus its syscall service; report once after instance/terminal reclamation.
 void console_session_step(void);

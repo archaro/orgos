@@ -27,8 +27,64 @@ static exception_frame_t *kernel_return;
 // Foreground-only service ownership, never a borrowed stack/frame pointer.
 static el0_slot_t *servicing;
 
+static bool reuse_allowed(const el0_slot_t *ctx, unsigned int id) {
+  return !ctx->info.instance ||
+      ((ctx->info.lifetime != EL0_INSTANCE_TERMINATED ||
+        ctx->info.reclamation == INSTANCE_RECLAIM_COMPLETE) &&
+       instance_resources_status(id, ctx->info.instance) ==
+           INSTANCE_RECLAIM_COMPLETE);
+}
+
+static void terminate(el0_slot_t *ctx, el0_termination_t reason) {
+  ctx->info.lifetime = EL0_INSTANCE_TERMINATED;
+  ctx->info.termination = reason;
+  unsigned int id = (unsigned int)(ctx - contexts);
+  // No fallible or hardware operation. Revoke now, reconcile in foreground.
+  instance_resources_revoke(id, ctx->info.instance);
+  ctx->info.reclamation = instance_resources_status(id, ctx->info.instance);
+}
+
 bool el0_context_foreground_quiescent(void) {
   return !active && !kernel_return && !servicing && !el0_test_active();
+}
+
+bool el0_context_instance_live(unsigned int id, uint64_t instance) {
+  if (id >= EL0_CONTEXT_COUNT || !instance)
+    return false;
+  const el0_context_info_t *info = &contexts[id].info;
+  return info->instance == instance && info->lifetime == EL0_INSTANCE_LIVE &&
+      !info->kernel_failures &&
+      (info->state == EL0_CONTEXT_READY || info->state == EL0_CONTEXT_RUNNING ||
+       info->state == EL0_CONTEXT_YIELDED || info->state == EL0_CONTEXT_SYSCALL);
+}
+
+void el0_context_reclaim_step(void) {
+  if (!el0_context_foreground_quiescent())
+    return;
+  instance_resources_step();
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    el0_slot_t *ctx = &contexts[id];
+    if (ctx->info.lifetime == EL0_INSTANCE_TERMINATED)
+      ctx->info.reclamation = instance_resources_status(id, ctx->info.instance);
+  }
+}
+
+bool el0_context_terminate(unsigned int id, uint64_t instance) {
+  if (id >= EL0_CONTEXT_COUNT || !instance ||
+      !el0_context_foreground_quiescent())
+    return false;
+  el0_slot_t *ctx = &contexts[id];
+  if (ctx->info.instance != instance ||
+      ctx->info.workload != EL0_WORKLOAD_APPLICATION)
+    return false;
+  if (ctx->info.lifetime == EL0_INSTANCE_TERMINATED)
+    return true;
+  const mmu_address_space_t *kernel = mmu_kernel_address_space();
+  if (!kernel || mmu_current_root() != kernel->root_physical)
+    return false;
+  ctx->info.state = EL0_CONTEXT_EXITED;
+  terminate(ctx, EL0_TERMINATION_TRUSTED);
+  return true;
 }
 
 static bool ownership_valid(unsigned int id) {
@@ -50,7 +106,8 @@ bool el0_context_owns_stack(unsigned int id) {
   el0_context_state_t state = contexts[id].info.state;
   return state == EL0_CONTEXT_READY || state == EL0_CONTEXT_RUNNING ||
       state == EL0_CONTEXT_YIELDED || state == EL0_CONTEXT_FAULTED ||
-      state == EL0_CONTEXT_SYSCALL;
+      state == EL0_CONTEXT_SYSCALL ||
+      (state == EL0_CONTEXT_EXITED && !reuse_allowed(&contexts[id], id));
 }
 
 bool el0_context_user_memory_ready(unsigned int id) {
@@ -65,7 +122,8 @@ bool el0_context_user_memory_ready(unsigned int id) {
   const el0_slot_t *ctx = &contexts[id];
   const mmu_address_space_t *space = mmu_context_address_space(id);
   const mmu_address_space_t *kernel = mmu_kernel_address_space();
-  return (ctx->info.state == EL0_CONTEXT_READY ||
+  return ctx->info.lifetime == EL0_INSTANCE_LIVE &&
+      (ctx->info.state == EL0_CONTEXT_READY ||
           ctx->info.state == EL0_CONTEXT_YIELDED ||
           ctx->info.state == EL0_CONTEXT_SYSCALL) &&
       space && kernel && ownership_valid(id) &&
@@ -112,6 +170,7 @@ bool el0_context_syscall_exit(unsigned int id, int32_t status) {
   ctx->info.completion_reason = EL0_COMPLETION_APPLICATION_EXIT;
   ctx->info.exit_status = status;
   ctx->info.state = EL0_CONTEXT_EXITED;
+  terminate(ctx, EL0_TERMINATION_EXIT);
   servicing = NULL;
   return true;
 }
@@ -131,6 +190,7 @@ static bool start(unsigned int id, const exception_frame_t *initial,
       last_instance == UINT64_MAX ||
       (contexts[id].info.state != EL0_CONTEXT_EMPTY &&
        contexts[id].info.state != EL0_CONTEXT_EXITED) ||
+      !reuse_allowed(&contexts[id], id) ||
       el0_test_active() || !mmu_enabled() || !mmu_user_mappings_ready() ||
       (workload == EL0_WORKLOAD_DIAGNOSTIC && !initial_state_valid(initial)))
     return false;
@@ -180,6 +240,8 @@ static bool start(unsigned int id, const exception_frame_t *initial,
     prepared = *initial;
   }
   // Commit boundary: no fallible operation follows the first write.
+  if (contexts[id].info.instance)
+    instance_resources_revoke(id, contexts[id].info.instance);
   memset(data, 0, EL0_APP_DATA_BYTES);
   memset(stack, 0, EL0_STACK_TOP - EL0_STACK_VA);
   if (image && image->data_size)
@@ -191,6 +253,7 @@ static bool start(unsigned int id, const exception_frame_t *initial,
   ctx->info = (el0_context_info_t){
     .state = EL0_CONTEXT_READY, .workload = workload,
     .instance = ++last_instance, .physical_data = data_physical,
+    .lifetime = EL0_INSTANCE_LIVE, .reclamation = INSTANCE_RECLAIM_NONE,
     .virtual_stack = EL0_STACK_VA,
     .physical_stack = physical, .address_space_root = space->root_physical
   };
@@ -206,8 +269,11 @@ bool el0_context_start_application(unsigned int id) {
 }
 
 bool el0_context_reset(unsigned int id) {
-  if (id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing)
+  if (id >= EL0_CONTEXT_COUNT || !el0_context_foreground_quiescent() ||
+      !reuse_allowed(&contexts[id], id))
     return false;
+  if (contexts[id].info.instance)
+    instance_resources_revoke(id, contexts[id].info.instance);
   contexts[id] = (el0_slot_t){0};
   return true;
 }
@@ -308,13 +374,16 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
     if (yield)
       ctx->info.yields++;
     ctx->info.result = frame->x[0];
-    if (exit)
+    if (exit) {
       ctx->info.completion_reason = EL0_COMPLETION_DIAGNOSTIC;
+      terminate(ctx, EL0_TERMINATION_EXIT);
+    }
   } else {
     // Ownership is established by RUNNING + live kernel continuation +
     // vector 8 + saved EL0t, not by the user PC, SP, or an expected site.
     // Keep the faulting PC unchanged for diagnosis; never return to it.
     ctx->info.state = EL0_CONTEXT_FAULTED;
+    terminate(ctx, EL0_TERMINATION_FAULT);
   }
   // Restore the established kernel environment before returning from the
   // owned synchronous exception. A restoration failure is a kernel fault.
@@ -359,5 +428,9 @@ bool el0_context_resume(unsigned int id) {
     exception_panic(4, 0, ctx->saved.elr, 0, 5);
   kernel_return = NULL;
   active = NULL;
+  if (ctx->info.kernel_failures && ctx->info.lifetime == EL0_INSTANCE_LIVE) {
+    ctx->info.state = EL0_CONTEXT_EXITED;
+    terminate(ctx, EL0_TERMINATION_TRUSTED);
+  }
   return true;
 }

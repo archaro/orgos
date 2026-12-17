@@ -114,11 +114,12 @@ path. No result is cached across claims, EL0 entries or root changes.
 A nonempty echo service performs two full readiness audits. Root-switch
 audits and explicit kmap audits are separate from these service checks.
 
-An unclaimed pending call may be explicitly reset; reset discards both
+An unclaimed pending call may be reset if resources permit reuse; it discards
 the saved frame and pending state. EMPTY, READY, EXITED and FAULTED cannot
 revive or complete that call. Requests and claims have no asynchronous
-lifetime, generations or dynamic allocations. A trusted service owner
-must finish its claim before leaving its synchronous service scope.
+service lifetime, generations or dynamic allocations. Instance lifetime
+and resource barriers are [context-owned](instance-lifetime.md). A service
+owner must finish its claim before leaving its synchronous service scope.
 
 The existing [user-memory API](user-memory.md) narrowly admits SYSCALL
 alongside READY/YIELDED. It works while the service claim is held, using

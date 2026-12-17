@@ -47,19 +47,21 @@ this predicate; static endpoint sender admission remains separate.
 
 ## Foreground reconciliation and receive boundaries
 
-`terminal_step()` is called after USB and bounded MIDI service, before
-the ordinary editor. It does nothing during an execution transition,
+`el0_context_reclaim_step()` calls `terminal_step()` after USB and bounded
+MIDI service, before the ordinary editor. It does nothing during a transition,
 serial diagnostic or foreground service claim. The association survives
 legitimate RUNNING execution and READY/YIELDED/SYSCALL suspension. At a
-quiescent foreground boundary, EXIT, FAULTED, reset, replacement, invalid
-workload/environment or lost execution ownership triggers reclamation.
+termination boundary, EXIT, FAULTED or trusted cancellation immediately
+revokes matching permission and initiates reclamation, without UART work.
+Foreground reconciliation also detects invalid environment or ownership.
 Returning syscall errors retain a live owner's association.
 
 Trusted execution coordinators must reconcile after entry and syscall
 service, after reset/restart and before selecting a terminal consumer.
 The main loop supplies that boundary and explicitly launched console
-execution (described below). No lifecycle callbacks or presentation policy
-are added to the context owner. Existing synchronous application
+execution (described below). Execution policy and presentation remain
+outside the context owner. It explicitly invokes trusted
+revocation and enforces the resource barrier. Existing synchronous
 diagnostics retain their own execution/cleanup contracts; they do not
 grant terminal access.
 
@@ -81,6 +83,13 @@ Successful reclamation clears the association and publishes KERNEL. It
 does not flush hardware TX or promise physical delivery: accepted output
 can finish after ownership changes. Driver ring discards are separately
 counted by `uart_rx_discards()`, not by the overrun counter.
+
+The retained terminal association gates context reset and replacement,
+including direct admission from EXITED. Neither may discard that identity
+or scrub backing before reclamation completes. Rejected reset of a live
+owner does not terminate it or revoke its authority. Trusted termination
+first revokes operations; the receive boundary then completes resource
+reclamation. See [instance lifetime](instance-lifetime.md).
 
 ## Editor recovery and output
 
@@ -162,15 +171,18 @@ observations. Existing live grants, including the same instance, reject
 replacement. Stale records are reconciled before admitting a new grant.
 Explicit revoke matches both ID and instance, so old cleanup cannot revoke
 a replacement instance. No application or new interactive grant API exists.
+The domain uses the shared trusted `instance_authority` association helper;
+it retains separate USB-specific grant and syscall-authorization policy.
 
 Every SET independently checks current APPLICATION syscall eligibility and
 the matching recorded instance. EXIT, fault, reset, replacement and integrity
 failure immediately make permission unusable, even before reconciliation.
-The main loop reconciles after console execution and before EL1 input;
-reconciliation runs only while quiescent. READY/YIELDED and valid suspended
+The lifetime owner explicitly revokes the matching grant at termination
+and successful reset/replacement. Bounded stale reconciliation remains
+defensive and runs only while quiescent. READY/YIELDED and valid suspended
 SYSCALL associations remain live. Cleanup neither resets contexts nor loses
-retained fault evidence. Session cancellation explicitly revokes its matching
-USB grant; normal completion/fault makes it obsolete for reconciliation.
+retained fault evidence. Session cancellation requests trusted instance
+termination through the same owner as normal completion and faults.
 Terminal revocation itself does not generally revoke an independent USB
 grant. Read-only services need no USB grant. No authority path restores the
 global USB policy on completion, reset or revocation.
@@ -245,12 +257,13 @@ the [console guide](console.md#el0-local-commands). Time and USB status use
 public services independently of terminal authority. Commands do not expose EL1
 handlers or forward unknown lines to EL1.
 
-Normal EXIT initiates terminal lifecycle reclamation without an earlier revoke.
-The coordinator retains EXITED/APPLICATION_EXIT and the signed status, or actual
-contained fault evidence, without reset/restart. Execution failure or identity
-loss stops entry and revokes only a matching terminal association. The outcome
-is printed once after KERNEL ownership returns, followed by the existing
-recovery notice and delimiter guard. Press Enter before EL1 commands resume.
+Normal EXIT immediately revokes permission and initiates terminal reclamation.
+The coordinator retains EXITED/APPLICATION_EXIT and signed status, or actual
+contained fault evidence, without reset/restart. Execution failure or loss
+of identity stops entry and cancels only the matching instance. The outcome is
+printed once after KERNEL ownership and complete instance reclamation,
+followed by the existing recovery notice and delimiter guard. Press Enter
+before EL1 commands resume.
 The operator can inspect the context, reset it and explicitly launch again.
 
 Continuous UART input can postpone grant/reclamation indefinitely; neither

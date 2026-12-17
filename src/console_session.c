@@ -29,7 +29,8 @@ static bool session_owner(terminal_info_t owner) {
 }
 
 static void stop_session(const char *outcome) {
-  usb_policy_authority_revoke(session.id, session.instance);
+  // Lifetime belongs to the context owner, independently of this consumer.
+  el0_context_terminate(session.id, session.instance);
   session.outcome = outcome;
   session.phase = SESSION_RECLAIM;
   // A numeric slot alone never authorizes revoking a replacement owner.
@@ -45,7 +46,7 @@ static void observe_completion(void) {
       info.completion_reason == EL0_COMPLETION_APPLICATION_EXIT) {
     session.status = info.exit_status;
     session.exited = true;
-    // EXIT already happened; let terminal_step detect the lifecycle end.
+    // EXIT already revoked permissions and initiated resource reclamation.
     session.outcome = "exited";
     session.phase = SESSION_RECLAIM;
   } else if (info.state == EL0_CONTEXT_FAULTED) {
@@ -53,6 +54,9 @@ static void observe_completion(void) {
     session.phase = SESSION_RECLAIM;
   } else if (info.kernel_failures) {
     stop_session("execution checks failed");
+  } else if (info.lifetime == EL0_INSTANCE_TERMINATED) {
+    session.outcome = "terminated (evidence retained)";
+    session.phase = SESSION_RECLAIM;
   }
 }
 
@@ -77,7 +81,7 @@ void console_session_step(void) {
       else
         observe_completion();
       // Service has released its claim and restored idle mappings.
-      terminal_step();
+      el0_context_reclaim_step();
     } else if (owner.state != TERMINAL_GRANT_PENDING) {
       stop_session("terminal grant failed");
     }
@@ -87,7 +91,11 @@ void console_session_step(void) {
     // mechanism uses normal reclamation, never direct EL1 input enablement.
     // The loop's initial step already handles a previously pending reclaim.
     owner = terminal_get_info();
-    if (owner.state == TERMINAL_KERNEL) {
+    el0_context_info_t info;
+    bool reclaimed = !session_context(&info) ||
+        (info.lifetime == EL0_INSTANCE_TERMINATED &&
+         info.reclamation == INSTANCE_RECLAIM_COMPLETE);
+    if (owner.state == TERMINAL_KERNEL && reclaimed) {
       console_printf("\nEL0 console %u instance %llu: %s",
           session.id, (unsigned long long)session.instance, session.outcome);
       if (session.exited)

@@ -4,6 +4,20 @@
 #include <stdint.h>
 #include "exceptions.h"
 #include "el0_stack.h"
+#include "instance_resources.h"
+
+typedef enum {
+  EL0_INSTANCE_NONE,
+  EL0_INSTANCE_LIVE,
+  EL0_INSTANCE_TERMINATED
+} el0_instance_state_t;
+
+typedef enum {
+  EL0_TERMINATION_NONE,
+  EL0_TERMINATION_EXIT,
+  EL0_TERMINATION_FAULT,
+  EL0_TERMINATION_TRUSTED
+} el0_termination_t;
 
 typedef enum {
   EL0_CONTEXT_EMPTY,
@@ -33,6 +47,9 @@ typedef struct {
   el0_completion_reason_t completion_reason;
   int32_t exit_status; // Meaningful only for APPLICATION_EXIT.
   uint64_t instance; // Nonzero start identity; zero for EMPTY.
+  el0_instance_state_t lifetime;
+  instance_reclaim_state_t reclamation;
+  el0_termination_t termination;
   uint64_t resumptions;
   uint64_t yields;
   uint64_t result;
@@ -58,7 +75,7 @@ typedef struct {
 // Two static slots, foreground only. The trusted caller supplies initial
 // GPRs, a linked user-code PC, aligned private-stack SP and EL0t/NZCV.
 // DAIF is inherited from the trusted EL1 continuation on first entry.
-// Start accepts EMPTY/EXITED, clears private stack/application backing;
+// Start accepts EMPTY/fully reclaimed EXITED, clears private backing;
 // it copies the frame but does not restore application template data.
 // No allocation or loading occurs.
 // Each successful start has a unique nonzero instance, never reused after
@@ -69,10 +86,23 @@ bool el0_context_start(unsigned int id, const exception_frame_t *initial);
 // All validation precedes mutation; no arbitrary image/frame arguments.
 bool el0_context_start_application(unsigned int id);
 bool el0_context_resume(unsigned int id);
-// Reset discards this slot, its raw fault and any unclaimed request.
+// Reset discards this slot, its raw fault and any unclaimed request only
+// when resources permit reuse. Rejection never terminates or revokes it.
 // Call completion retains stack ownership in YIELDED; reset releases it.
 // No mutation during a transition or a claimed foreground request.
 bool el0_context_reset(unsigned int id);
+// Exact current instance, live execution and no kernel execution failures.
+// This is liveness, not a domain grant or a service-claim check.
+bool el0_context_instance_live(unsigned int id, uint64_t instance);
+// Trusted APPLICATION termination after restoring idle execution, with no
+// active transition/claim. Future watchdog policy can use this boundary
+// after interruption; this API does not itself interrupt or schedule EL0.
+// Preserves saved frame, records TRUSTED termination, revokes permissions.
+// Repeat for the same terminated instance is harmless; stale/peer IDs deny.
+bool el0_context_terminate(unsigned int id, uint64_t instance);
+// Bounded foreground reconciliation, independent of console/session policy.
+// Retains all instance/evidence/backing while PENDING or BLOCKED.
+void el0_context_reclaim_step(void);
 bool el0_context_get_info(unsigned int id, el0_context_info_t *info);
 // Read-only copies; no private mutable context or transient frame escapes.
 bool el0_context_get_frame(unsigned int id, exception_frame_t *frame);
@@ -106,7 +136,6 @@ bool el0_context_syscall_complete(unsigned int id, int64_t status,
     uint64_t result);
 // APPLICATION only, same owned claim: SYSCALL -> EXITED, release once.
 // Retains the complete frame, diagnostic result and identity until reset/start.
-// EXITED releases backing ownership: serial el0 may overwrite slot 0's
-// pages without changing this record. Saved SP does not retain its bytes.
+// Only fully reclaimed EXITED releases backing for the serial diagnostic.
 bool el0_context_syscall_exit(unsigned int id, int32_t status);
 bool el0_context_handle_exception(exception_frame_t *frame);

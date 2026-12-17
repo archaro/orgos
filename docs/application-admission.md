@@ -17,7 +17,7 @@ NULL for DIAGNOSTIC. Both stack and data physical backing are bound to the
 context's static root and checked before resume and controlled-copy access.
 The entry callback validates the association again under the selected root.
 
-Admission requires EMPTY or EXITED, an available nonzero instance number,
+Admission requires EMPTY or fully reclaimed EXITED, a nonzero instance number,
 no active transition or foreground service claim, no conflicting serial
 EL0 execution, healthy sealed mappings and idle TTBR0. Complete backing
 extents and the application descriptor/entry mapping are validated before
@@ -31,6 +31,12 @@ locally from trusted metadata. Rejection changes neither slot, saved frame,
 fault evidence, private pages, peer nor instance counter. After the first
 scrub write, all remaining work is deterministic and non-failing. READY is
 published only after memory and frame preparation.
+
+The authoritative start path also checks the [resource reclamation
+barrier](instance-lifetime.md), before any revocation or backing write.
+Pending or blocked cleanup rejects direct replacement as well as explicit
+reset. Failed admission never terminates a live application or publishes
+new authority. Successful replacement cannot inherit the old grants.
 
 ## Initial state and memory
 
