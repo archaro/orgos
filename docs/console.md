@@ -34,7 +34,7 @@ transfer and lifecycle views in `console_usb_devices.c`. Direct transport
 tests remain in `console_usb_midi.c`. Private USB helper declarations do
 not change subsystem ownership or make recovery unconditional.
 
-`terminal console [0|1] [usb-policy]` launches the console cooperatively;
+`terminal console [0|1] [usb-policy] [memory-observe]` launches the console;
 see [terminal ownership and recovery](terminal.md#explicit-cooperative-console).
 The EL0 editor accepts 255 ASCII characters, converts Tab to a space, and
 supports Backspace/DEL, CR/LF and split CRLF. At overflow, further ordinary
@@ -57,6 +57,10 @@ not change EL1 editing.
 | `context` | Query the public syscall and display the trusted full-width context ID |
 | `uptime` | Display elapsed days/hours/minutes/seconds via the time service |
 | `usb auto [status|on|off]` | Observe or request USB enumeration policy |
+| `memory` | Cached startup and public aggregate memory information |
+| `fdt memory` | Firmware inventory; detailed records require a grant |
+| `physmem` | Processed inventory; detailed records require a grant |
+| `page` | Live allocator geometry and authoritative counts |
 | `exit` | Return zero from main through normal EXIT and EL1 recovery |
 
 Command names match exactly and case-sensitively: `HELP`, `hel` and `helpful`
@@ -205,7 +209,7 @@ usermem test
 syscall test
 ipc test
 ipc integration
-terminal [status | console [0|1] [usb-policy]]
+terminal [status | console [0|1] [usb-policy] [memory-observe]]
 watchdog [status | test <0|1>]
 ```
 
@@ -282,25 +286,24 @@ switches. Ordinary C, stack, SVC and IRQ evidence each has one command.
 ## Memory and address provenance
 
 ```text
-memory
-fdt [memory | dma]
-physmem
-page [test | runtest]
+fdt [dma]
+page test | runtest
 cache
 dma [owner | cache | edge | usb ...]
 ```
 
-`memory` performs firmware mailbox queries for board, UART clock and ARM
-low-memory allocation. Its separately labelled TTBR1 RAM total includes
-all mapped banks. The totals describe different sources/scopes; their
-difference is not classified as an unmapped partial RAM block.
+Ordinary `memory`, `fdt memory`, `physmem` and `page` observations run in the
+EL0 console through the [memory service](memory-information.md). Firmware
+values are cached startup observations. Public aggregates require no grant;
+physical addresses and detailed records require explicit `memory-observe`
+launch authority. Unavailable and restricted information is labelled rather
+than replaced by zero-sized memory. Installed estimates, ARM allocation,
+mapped RAM, inventories and live allocator counts retain distinct meanings.
 
-`fdt` reports validated header/copy metadata and labels firmware/copy PAs
-separately from the copy's high kernel VA. `fdt memory` shows raw firmware
-banks/reservations; `fdt dma` shows firmware PCIe DMA properties.
-`physmem` shows the processed physical inventory including kernel/FDT/low
-page reservations. These are different diagnostic views, not allocator
-free lists. `page` reports allocator state and accounting.
+EL1 no longer registers `memory` or `physmem`, accepts `fdt memory`, or
+provides bare `page` statistics. Retained `fdt` reports validated header/copy
+metadata and distinguishes firmware/copy PAs from the copy's high kernel VA.
+`fdt dma` still shows firmware PCIe DMA properties.
 
 `page test` checks individual-page uniqueness, memory patterns and invalid
 releases. `page runtest` checks contiguous runs, alignment and run release.

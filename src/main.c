@@ -8,6 +8,8 @@
 #include "physmem.h"
 #include "gic.h"
 #include "execution_watchdog.h"
+#include "startup_observations.h"
+#include "memory_information.h"
 #include "irq.h"
 #include "mmu.h"
 #include "kernel_status.h"
@@ -379,7 +381,7 @@ static bool boot_usb_start(void) {
 }
 
 void main(void) {
-  uint32_t clock_hz;
+  uint32_t clock_hz = 0;
   bool clock_ok;
 
   // Record the time that the OS actually starts
@@ -388,6 +390,7 @@ void main(void) {
   // Ask the firmware for the UART clock
   clock_ok = mailbox_get_clock_rate(
       MAILBOX_CLOCK_UART, &clock_hz);
+  uint32_t firmware_uart_hz = clock_ok ? clock_hz : 0;
 
   // A sensible fallback, just in case
   if (!clock_ok)
@@ -434,6 +437,8 @@ void main(void) {
   uint32_t arm_base = 0U;
   uint32_t arm_size = 0U;
   bool memory_ok = mailbox_get_arm_memory(&arm_base, &arm_size);
+  startup_observations_record(board_ok, board_revision,
+      memory_ok, arm_base, arm_size, clock_ok, firmware_uart_hz, clock_hz);
   uint32_t installed_mib = board_ok ? board_ram_mib(board_revision) : 0U;
   console_puts("Memory: ");
   if (installed_mib)
@@ -468,6 +473,7 @@ void main(void) {
   console_puts("Initialising page allocator... ");
   if (!page_init(physmem_get_map()))
     boot_halt("page allocator");
+  memory_information_init();
   console_puts("OK.\n");
 
   // Initialise interrupt delivery.

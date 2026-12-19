@@ -16,6 +16,7 @@
 #include "usb_abi.h"
 #include "usb_policy_authority.h"
 #include "execution_watchdog.h"
+#include "memory_observation_authority.h"
 
 static uint64_t counter, compare;
 static bool masked, timer_enabled;
@@ -214,6 +215,7 @@ static void terminated_case(unsigned int mode) {
   assert(!instance_authority_bind(&independent, 1));
   assert(usb_policy_authority_grant(0));
   assert(terminal_request_grant(0));
+  assert(memory_observation_authority_grant(0));
   rx_empty = false;
   unsigned int attempts = discard_attempts;
   el0_context_reclaim_step();
@@ -229,11 +231,13 @@ static void terminated_case(unsigned int mode) {
   assert(terminal_get_info().state == TERMINAL_APPLICATION);
   claim(1);
   assert(!usb_policy_authority_authorized(1));
+  assert(!memory_observation_authority_authorized(1));
   assert(!terminal_syscall_authorized(1));
   policy(1, true, SYSCALL_EACCES);
   assert(el0_context_syscall_complete(1, 0, 0));
   claim(0);
   assert(usb_policy_authority_authorized(0));
+  assert(memory_observation_authority_authorized(0));
   assert(terminal_syscall_authorized(0));
   policy(0, mode != 1, SYSCALL_OK);
   bool persistent = policy_enabled;
@@ -293,6 +297,8 @@ static void terminated_case(unsigned int mode) {
   assert(!terminal_kernel_input_allowed());
   assert(!usb_policy_authority_authorized(0));
   assert(!terminal_syscall_authorized(0));
+  assert(!memory_observation_authority_authorized(0));
+  assert(!memory_observation_authority_grant(0));
   assert(!instance_authority_live(&independent, 0));
   assert(!usb_policy_authority_grant(0));
   instance_authority_t denied = {0};
@@ -333,14 +339,18 @@ static void terminated_case(unsigned int mode) {
   assert(fresh > old);
   claim(0);
   assert(!usb_policy_authority_authorized(0));
+  assert(!memory_observation_authority_authorized(0));
   policy(0, !persistent, SYSCALL_EACCES);
   assert(policy_enabled == persistent);
   assert(el0_context_syscall_complete(0, 0, 0));
   assert(usb_policy_authority_grant(0));
   usb_policy_authority_revoke(0, old);
+  assert(memory_observation_authority_grant(0));
+  memory_observation_authority_revoke(0, old);
   terminal_instance_revoke(0, old);
   claim(0);
   assert(usb_policy_authority_authorized(0));
+  assert(memory_observation_authority_authorized(0));
   assert(el0_context_syscall_complete(0, 0, 0));
   // Successful live reset revokes permission; it does not roll back policy.
   assert(el0_context_reset(0));
@@ -390,6 +400,19 @@ static void pending_grant_case(void) {
 
 void instance_lifetime_test(void) {
   assert(execution_watchdog_init());
+  assert(el0_context_start_application(0));
+  assert(el0_context_start_application(1));
+  assert(memory_observation_authority_grant(0));
+  claim(0);
+  assert(memory_observation_authority_authorized(0));
+  assert(!usb_policy_authority_authorized(0));
+  assert(el0_context_syscall_complete(0, 0, 0));
+  assert(usb_policy_authority_grant(1));
+  claim(1);
+  assert(usb_policy_authority_authorized(1));
+  assert(!memory_observation_authority_authorized(1));
+  assert(el0_context_syscall_complete(1, 0, 0));
+  assert(el0_context_reset(0) && el0_context_reset(1));
   for (unsigned int mode = 0; mode < 4; mode++)
     terminated_case(mode);
   pending_grant_case();

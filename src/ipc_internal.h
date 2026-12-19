@@ -17,6 +17,9 @@ typedef struct {
 
 extern const ipc_endpoint_t ipc_endpoints[];
 extern const size_t ipc_endpoint_count;
+ipc_result_t ipc_memory(unsigned int sender, uint64_t operation,
+    const unsigned char *request, size_t length, unsigned char *reply,
+    size_t capacity);
 const ipc_endpoint_t *ipc_endpoint_lookup(const ipc_endpoint_t *table,
     size_t count, uint64_t identifier);
 bool ipc_endpoint_admits(const ipc_endpoint_t *endpoint, unsigned int sender);

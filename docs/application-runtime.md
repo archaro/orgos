@@ -233,6 +233,18 @@ implements defensive termination failure.
 [aapcs]: https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst
 [gcc-trap]: https://gcc.gnu.org/onlinedocs/gcc/Other-Builtins.html
 
+## Memory information API
+
+Include `orgos/memory.h` without console or private memory-management headers.
+`orgos_memory_get_summary()` retrieves public aggregates. The startup-address
+getter and four indexed FDT/processed bank/reservation getters require an
+independent observation grant. Each performs one endpoint-5 call, validates
+the exact shape and decodes little-endian fields without native casts.
+Results separate call status, malformed-reply detection and observation
+validity or PRESENT/END/UNAVAILABLE. They do not print, allocate, traverse or
+retry. See [memory information](memory-information.md) for the complete
+interface and wire/disclosure contract.
+
 ## Build, ownership and namespace
 
 The runtime sources are independently implemented MIT-licensed OrgOS code,
@@ -242,9 +254,10 @@ support archive is incorporated.
 Both application configurations explicitly list `common/memory.c`,
 `common/format.c`, `userspace/runtime/start.S`, `syscall.S`, `syscall.c`,
 `ipc.c`, `console.c`
-and `time.c`, `usb.c` in USER_RUNTIME_SOURCES. The build retains isolation,
-`-nostdinc`, explicit owned/staged include paths, general-register-only and
-strict-alignment compilation, and independent ELF linking. No kernel object,
+and `time.c`, `usb.c`, `memory.c` in USER_RUNTIME_SOURCES. The build retains
+isolation, `-nostdinc`, explicit owned/staged include paths,
+general-register-only and strict-alignment compilation, and independent ELF
+linking. No kernel object,
 privileged function address, library-search path or libgcc archive resolves
 application calls. The existing selected-image publication contract remains.
 

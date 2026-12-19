@@ -118,7 +118,7 @@ identities 0 and 1 explicitly. Operation 0, `IPC_ECHO`, returns the entire
 request unchanged and its length, including empty requests. Unknown
 64-bit operations return ENOSYS. Insufficient capacity returns ENOBUFS
 before reply storage is modified. Echo has no persistent service effects.
-The console, time and USB endpoints are described below. There
+The console, time, USB and memory endpoints are described below. There
 are no MIDI endpoints or general endpoint handles.
 
 ## Raw console endpoint
@@ -326,6 +326,17 @@ The global policy persists through EXIT, fault, reset and grant revocation.
 Neither authority cleanup nor session completion restores a previous value.
 Unexpected post-validation failures retain the fatal invariant policy;
 there is no transactional rollback or automatic mutation retry.
+
+## Memory information endpoint
+
+Endpoint 5 provides public aggregate memory observations and separately
+authorized address-bearing startup/inventory records. It uses an independent
+live instance-bound memory-observation grant, never terminal ownership or
+USB permission. Calls use cached startup observations, immutable validated
+inventories and authoritative live page/MMU accounting, without mailbox work.
+The [complete memory wire contract](memory-information.md) defines operation
+numbers, exact sizes, encoding, availability, bounds and error precedence.
+The public `orgos/memory.h` client validates and decodes without presentation.
 
 ## Publication and failures
 

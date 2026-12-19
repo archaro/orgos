@@ -109,6 +109,12 @@ Revocation removes permission without undoing persistent enumeration policy.
 Read-only USB observations need no grant. Terminal ownership cannot confer
 USB authority.
 
+The independent memory-observation grant uses the same trusted association
+and explicit termination/reset/replacement hooks. It permits endpoint 5's
+address-bearing records, with no allocation or physical-access authority.
+It has no deferred resource cleanup. Public aggregates require no grant;
+see [memory information](memory-information.md).
+
 The terminal retains its own context/instance and bounded receive epoch.
 Termination changes APPLICATION or GRANT_PENDING to RECLAIM_PENDING
 immediately, without UART work. The association remains an outstanding

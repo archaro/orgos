@@ -7,6 +7,14 @@
 #include <orgos/syscall.h>
 #include <orgos/time.h>
 #include <orgos/usb.h>
+#include <orgos/ipc.h>
+
+orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint, uint64_t operation,
+    const void *request, size_t length, void *reply, size_t capacity) {
+  (void)endpoint; (void)operation; (void)request; (void)length;
+  (void)reply; (void)capacity;
+  return (orgos_ipc_result_t){SYSCALL_ENOSYS, 0};
+}
 #include "../userspace/applications/console/args.h"
 #include "../userspace/applications/console/commands.h"
 

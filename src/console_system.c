@@ -2,8 +2,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "console.h"
-#include "board.h"
-#include "mailbox.h"
 #include "kernel_address.h"
 #include "console_args.h"
 #include "console_commands.h"
@@ -12,81 +10,6 @@
 #include "mmu.h"
 #include "page.h"
 #include "cache.h"
-
-void cmd_memory(const char *args) {
-  if (!console_arg_end(args)) {
-    console_puts("Usage: memory\n");
-    return;
-  }
-  uint32_t base;
-  uint32_t size;
-  uint32_t revision;
-  uint32_t clock_hz;
-
-  console_puts("Firmware mailbox:\n");
-  if (mailbox_get_board_revision(&revision)) {
-    console_puts("  Board revision : 0x");
-    console_puthex(revision, 8);
-    console_putc('\n');
-    if (revision & (1U << 23)) {
-      uint32_t model = (revision >> 4) & 0xffU;
-      uint32_t processor = (revision >> 12) & 0x0fU;
-      uint32_t ram_mib = board_ram_mib(revision);
-      console_puts("  Board model    : ");
-      if (model == 0x11U)
-        console_puts("Raspberry Pi 4 Model B\n");
-      else {
-        console_puts("Type 0x");
-        console_puthex(model, 2);
-        console_putc('\n');
-      }
-      console_puts("  Processor      : ");
-      if (processor == 3U)
-        console_puts("BCM2711\n");
-      else {
-        console_puts("Code ");
-        console_putu32(processor);
-        console_putc('\n');
-      }
-      console_puts("  Installed RAM  : ");
-      if (ram_mib) {
-        console_putu32(ram_mib);
-        console_puts(" MiB\n");
-      } else {
-        console_puts("Unknown\n");
-      }
-    } else {
-      console_puts("  Unrecognised revision encoding\n");
-    }
-  } else {
-    console_puts("  Board revision query failed.\n");
-  }
-  console_puts("  UART clock     : ");
-  if (mailbox_get_clock_rate(MAILBOX_CLOCK_UART, &clock_hz))
-    console_printf("%u Hz\n", (unsigned int)clock_hz);
-  else
-    console_puts("FAILED\n");
-  console_puts("\nARM low-memory allocation (firmware):\n");
-  if (!mailbox_get_arm_memory(&base, &size)) {
-    console_puts("  Firmware memory query failed.\n");
-    return;
-  }
-  uint64_t end = (uint64_t)base + size;
-  uint64_t mapped = mmu_ram_mapped_bytes();
-  console_puts("  Base address : 0x");
-  console_puthex(base, 8);
-  console_putc('\n');
-  console_puts("  Size         : ");
-  console_putu32(size / (1024U * 1024U));
-  console_puts(" MiB\n");
-  console_puts("  End address  : 0x");
-  console_puthex64(end);
-  console_puts(" (exclusive)\n");
-  console_puts("  TTBR1 RAM (all banks): ");
-  console_putu64(mapped / (1024ULL * 1024ULL));
-  console_puts(" MiB\n");
-
-}
 
 static void cmd_fdt_dma(void) {
   fdt_pcie_dma_t info;
@@ -126,81 +49,14 @@ static void cmd_fdt_dma(void) {
   }
 }
 
-static void cmd_fdt_memory(void) {
-  // Static storage avoids placing the entire
-  // discovery report on our 16 KiB kernel stack.
-  // The console is currently single-threaded.
-  static fdt_memory_map_t map;
-
-  if (!fdt_get_memory_map(&map)) {
-    console_puts("FDT memory-map parsing failed.\n");
-    return;
-  }
-
-  console_puts("Firmware Device Tree memory map:\n");
-  console_puts("  Root address cells : ");
-  console_putu32(map.address_cells);
-  console_putc('\n');
-  console_puts("  Root size cells    : ");
-  console_putu32(map.size_cells);
-  console_putc('\n');
-  console_puts("\nMemory banks:\n");
-
-  uint64_t total_ram = 0;
-  if (map.bank_count == 0)
-    console_puts("  None described.\n");
-
-  for (unsigned int i = 0; i < map.bank_count; i++) {
-    const fdt_memory_range_t *range = &map.banks[i];
-    console_puts("  Bank ");
-    console_putu32(i);
-    console_puts(":\n");
-    console_puts("    Base : 0x");
-    console_puthex64(range->address);
-    console_putc('\n');
-    console_puts("    Size : ");
-    console_putu64(range->size / (1024ULL * 1024ULL));
-    console_puts(" MiB\n");
-    total_ram += range->size;
-  }
-  console_puts("  Total described RAM: ");
-  console_putu64(total_ram / (1024ULL * 1024ULL));
-  console_puts(" MiB\n");
-  console_puts("\nReserved regions:\n");
-  if (map.reservation_count == 0)
-    console_puts("  None explicitly described.\n");
-  for (unsigned int i = 0;
-       i < map.reservation_count; i++) {
-    const fdt_reservation_t *entry =
-        &map.reservations[i];
-    console_puts("  Reservation ");
-    console_putu32(i);
-    console_puts(entry->kind == FDT_RESERVE_HEADER ?
-        " (header):\n" : " (/reserved-memory):\n");
-    console_puts("    Base : 0x");
-    console_puthex64(entry->range.address);
-    console_putc('\n');
-    console_puts("    Size : ");
-    console_putu64(entry->range.size);
-    console_puts(" bytes\n");
-  }
-  console_puts(
-      "\nNote: These are firmware-described ranges,\n"
-      "not an allocation-ready free-memory map.\n");
-}
-
 void cmd_fdt(const char *args) {
   if (console_arg_command(&args, "dma")) {
     cmd_fdt_dma();
     return;
   }
-  if (console_arg_command(&args, "memory")) {
-    cmd_fdt_memory();
-    return;
-  }
 
   if (!console_arg_end(args)) {
-    console_puts("Usage: fdt [dma | memory]\n");
+    console_puts("Usage: fdt [dma]\n");
     return;
   }
 
@@ -249,57 +105,6 @@ void cmd_fdt(const char *args) {
   console_puts("  Reservations     : 0x");
   console_puthex(info.reservations_offset, 8);
   console_puts(" (offset)\n");
-}
-
-void cmd_physmem(const char *args) {
-  if (!console_arg_end(args)) {
-    console_puts("Usage: physmem\n");
-    return;
-  }
-
-  const physmem_map_t *map = physmem_get_map();
-  if (!map) {
-    console_puts("Physical memory map unavailable.\n");
-    return;
-  }
-  console_puts("OrgOS physical memory inventory:\n");
-  console_puts("\nRAM banks:\n");
-
-  for (unsigned int i = 0; i < map->bank_count; i++) {
-    const fdt_memory_range_t *bank = &map->banks[i];
-    console_puts("  Bank ");
-    console_putu32(i);
-    console_puts(": 0x");
-    console_puthex64(bank->address);
-    console_puts(" - 0x");
-    console_puthex64(bank->address + bank->size);
-    console_puts(" (exclusive)\n");
-  }
-  console_puts("\nFirmware-described RAM: ");
-  console_putu64( map->described_ram_bytes / (1024ULL * 1024ULL));
-  console_puts(" MiB\n");
-  console_puts("\nReserved physical ranges:\n");
-
-  static const char *names[] = {
-    "FDT header",
-    "/reserved-memory",
-    "OrgOS kernel",
-    "Original FDT",
-    "Low memory page"
-  };
-
-  for (unsigned int i = 0;
-       i < map->reservation_count; i++) {
-    const physmem_reservation_t *entry = &map->reservations[i];
-    console_puts("  ");
-    console_puts(names[entry->kind]);
-    console_puts(": 0x");
-    console_puthex64(entry->address);
-    console_puts(" - 0x");
-    console_puthex64(entry->address + entry->size);
-    console_puts(" (exclusive)\n");
-  }
-  console_puts("\nStatus: Physical inventory; see page for allocator state.\n");
 }
 
 #define PAGE_TEST_COUNT 32U
@@ -525,30 +330,7 @@ void cmd_page(const char *args) {
     cmd_page_test();
     return;
   }
-  if (!console_arg_end(args)) {
-    console_puts(
-        "Usage: page [test | runtest]\n");
-    return;
-  }
-  page_stats_t stats;
-  if (!page_get_stats(&stats)) {
-    console_puts("Page allocator not initialised.\n");
-    return;
-  }
-  console_puts("Physical page allocator:\n");
-  console_puts("  Page size       : 4096 bytes\n");
-  console_puts("  Total pages     : ");
-  console_putu64(stats.total_pages);
-  console_putc('\n');
-  console_puts("  Reserved pages  : ");
-  console_putu64(stats.reserved_pages);
-  console_putc('\n');
-  console_puts("  Allocated pages : ");
-  console_putu64(stats.allocated_pages);
-  console_putc('\n');
-  console_puts("  Free pages      : ");
-  console_putu64(stats.free_pages);
-  console_putc('\n');
+  console_puts("Usage: page test | runtest (statistics: EL0 page)\n");
 }
 
 void cmd_cache(const char *args) {

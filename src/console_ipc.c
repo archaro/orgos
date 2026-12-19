@@ -19,6 +19,12 @@
 #include "usb_enumerate.h"
 #include "usb_abi.h"
 #include "usb_policy_authority.h"
+#include "memory_abi.h"
+#include "memory_information.h"
+#include "memory_observation_authority.h"
+#include "startup_observations.h"
+#include "page.h"
+#include "physmem.h"
 
 extern const char ipc_diag_trap[], ipc_diag_after[], __el0_text_start[];
 extern const char syscall_diag_bad_fault[];
@@ -869,6 +875,158 @@ cleanup:
   usb_policy_authority_step();
 }
 
+static unsigned char memory_reply[IPC_MEMORY_SUMMARY_SIZE];
+
+static void memory_transfer(unsigned int id, uint64_t operation,
+    const unsigned char *request, size_t length, size_t capacity,
+    int64_t expected, size_t reply_length) {
+  cases_run++;
+  if (length) {
+    memcpy(model[id] + 17, request, length);
+    check(user_memory_copy_to(id, EL0_STACK_VA + 17, request, length),
+        "memory request staging", id);
+  }
+  memset(model[id] + 1025, 0xa6, sizeof(memory_reply) + 1);
+  check(user_memory_copy_to(id, EL0_STACK_VA + 1025, model[id] + 1025,
+      sizeof(memory_reply) + 1), "memory reply guards", id);
+  uint64_t arguments[6] = {IPC_ENDPOINT_MEMORY, operation,
+      length ? EL0_STACK_VA + 17 : 0, length,
+      capacity ? EL0_STACK_VA + 1025 : 0, capacity};
+  ipc_outcome_t outcome;
+  bool transferred = ipc_transfer(id, arguments, ipc_endpoints,
+      ipc_endpoint_count, &outcome);
+  check(transferred && outcome.invariant == IPC_INVARIANT_NONE &&
+      outcome.result.status == expected && outcome.result.length == reply_length,
+      "memory staged transport status/length", id);
+  if (transferred && outcome.result.status == SYSCALL_OK &&
+      outcome.result.length <= sizeof(memory_reply)) {
+    check(user_memory_copy_from(id, memory_reply, EL0_STACK_VA + 1025,
+        outcome.result.length), "read memory wire reply", id);
+    memcpy(model[id] + 1025, memory_reply, outcome.result.length);
+  }
+  pages(); // Full caller/peer backing and trailing guard preservation.
+}
+
+static uint64_t memory_u64(const unsigned char *bytes) {
+  return usb_wire_u32(bytes) | ((uint64_t)usb_wire_u32(bytes + 4) << 32);
+}
+
+static void memory_cases(void) {
+  case_name = "memory information and instance authority";
+  if (!reset()) return;
+  uint64_t diagnostic[6] = {IPC_ENDPOINT_MEMORY, IPC_MEMORY_SUMMARY,
+      0, 0, EL0_STACK_VA + 1025, IPC_MEMORY_SUMMARY_SIZE};
+  run("memory denies DIAGNOSTIC workload", 0, diagnostic, SYSCALL_EACCES,
+      0, 1, REAL_TABLE, IPC_INVARIANT_NONE);
+  if (!reset()) return;
+  case_name = "memory information and instance authority";
+  if (!el0_context_start_application(0) || !el0_context_start_application(1))
+    goto cleanup;
+  el0_context_info_t owner;
+  el0_context_get_info(0, &owner);
+  check(memory_observation_authority_grant(0), "grant memory observation", 0);
+  if (!application_claim(0)) goto cleanup;
+  memory_transfer(0, IPC_MEMORY_SUMMARY, NULL, 0, sizeof(memory_reply),
+      SYSCALL_OK, IPC_MEMORY_SUMMARY_SIZE);
+  const startup_observations_t *startup = startup_observations_get();
+  page_stats_t before, during, after;
+  bool have_pages = page_get_stats(&before);
+  check(memory_reply[0] == startup->board_valid &&
+      memory_reply[2] == startup->arm_valid &&
+      usb_wire_u32(memory_reply + 8) == startup->board_revision &&
+      memory_u64(memory_reply + 24) == startup->installed_bytes &&
+      memory_u64(memory_reply + 32) == startup->arm_size &&
+      memory_u64(memory_reply + 40) == mmu_ram_mapped_bytes() &&
+      memory_reply[6] == have_pages &&
+      (!have_pages || (memory_u64(memory_reply + 56) == before.total_pages &&
+       memory_u64(memory_reply + 64) == before.reserved_pages &&
+       memory_u64(memory_reply + 72) == before.allocated_pages &&
+       memory_u64(memory_reply + 80) == before.free_pages)),
+      "summary matches startup/MMU/allocator owners", 0);
+  memory_transfer(0, IPC_MEMORY_STARTUP_ADDRESS, NULL, 0, 16, SYSCALL_OK, 16);
+  check(memory_reply[0] == startup->arm_valid &&
+      memory_u64(memory_reply + 8) == startup->arm_base,
+      "authorized startup base", 0);
+  const fdt_memory_map_t *fdt = memory_information_fdt();
+  const physmem_map_t *physical = physmem_get_map();
+  for (uint64_t op = IPC_MEMORY_FDT_BANK;
+       op <= IPC_MEMORY_PHYSICAL_RESERVATION; op++) {
+    bool firmware = op <= IPC_MEMORY_FDT_RESERVATION;
+    bool bank = op == IPC_MEMORY_FDT_BANK || op == IPC_MEMORY_PHYSICAL_BANK;
+    bool valid = firmware ? fdt != NULL : physical != NULL;
+    unsigned int count = !valid ? 0 : firmware ?
+        (bank ? fdt->bank_count : fdt->reservation_count) :
+        (bank ? physical->bank_count : physical->reservation_count);
+    for (unsigned int i = 0; i <= count; i++) {
+      unsigned char index[8] = {0};
+      index[0] = i; // All authoritative static capacities are below 256.
+      memory_transfer(0, op, index, 8, 32, SYSCALL_OK, 32);
+      check(usb_wire_u32(memory_reply) == (!valid ? IPC_MEMORY_RECORD_UNAVAILABLE :
+          i == count ? IPC_MEMORY_RECORD_END : IPC_MEMORY_RECORD_PRESENT) &&
+          usb_wire_u32(memory_reply + 4) == i && !usb_wire_u32(memory_reply + 12),
+          "inventory presence/end and canonical reserved fields", 0);
+      if (!valid || i == count) continue;
+      uint64_t base = firmware ? (bank ? fdt->banks[i].address :
+          fdt->reservations[i].range.address) : (bank ? physical->banks[i].address :
+          physical->reservations[i].address);
+      uint64_t size = firmware ? (bank ? fdt->banks[i].size :
+          fdt->reservations[i].range.size) : (bank ? physical->banks[i].size :
+          physical->reservations[i].size);
+      check(memory_u64(memory_reply + 16) == base &&
+          memory_u64(memory_reply + 24) == size,
+          "inventory preserves source addresses/extents", 0);
+      uint32_t kind = IPC_MEMORY_KIND_BANK;
+      if (!bank && firmware)
+        kind = fdt->reservations[i].kind == FDT_RESERVE_HEADER ?
+            IPC_MEMORY_KIND_FDT_HEADER : IPC_MEMORY_KIND_FDT_NODE;
+      if (!bank && !firmware) {
+        switch (physical->reservations[i].kind) {
+          case PHYSMEM_RESERVED_FDT_HEADER: kind = IPC_MEMORY_KIND_FDT_HEADER; break;
+          case PHYSMEM_RESERVED_FDT_NODE: kind = IPC_MEMORY_KIND_FDT_NODE; break;
+          case PHYSMEM_RESERVED_KERNEL: kind = IPC_MEMORY_KIND_KERNEL; break;
+          case PHYSMEM_RESERVED_FDT_ORIGINAL: kind = IPC_MEMORY_KIND_ORIGINAL_FDT; break;
+          case PHYSMEM_RESERVED_LOW_PAGE: kind = IPC_MEMORY_KIND_LOW_PAGE; break;
+        }
+      }
+      check(usb_wire_u32(memory_reply + 8) == kind,
+          "reservation provenance has explicit stable wire meaning", 0);
+    }
+  }
+  paddr_t allocated;
+  if (have_pages && page_alloc(&allocated)) {
+    page_get_stats(&during);
+    memory_transfer(0, IPC_MEMORY_SUMMARY, NULL, 0, sizeof(memory_reply),
+        SYSCALL_OK, IPC_MEMORY_SUMMARY_SIZE);
+    check(during.allocated_pages == before.allocated_pages + 1 &&
+        memory_u64(memory_reply + 72) == during.allocated_pages &&
+        memory_u64(memory_reply + 80) == during.free_pages,
+        "live summary reflects controlled allocator change outside handler", 0);
+    check(page_free(allocated) && page_get_stats(&after) &&
+        !memcmp(&before, &after, sizeof(before)), "allocator fixture restored", 0);
+  }
+  unsigned char malformed[8] = {0,0,0,0,1,0,0,0};
+  memory_transfer(0, IPC_MEMORY_FDT_BANK, malformed, 8, 32, SYSCALL_EINVAL, 0);
+  memory_transfer(0, IPC_MEMORY_FDT_BANK, malformed, 7, 32, SYSCALL_EINVAL, 0);
+  memory_transfer(0, IPC_MEMORY_SUMMARY, malformed, 1, 136, SYSCALL_EINVAL, 0);
+  memory_transfer(0, IPC_MEMORY_SUMMARY, NULL, 0, 135, SYSCALL_ENOBUFS, 0);
+  memory_transfer(0, 1ULL << 32, NULL, 0, 136, SYSCALL_ENOSYS, 0);
+  finish_application_claim(0);
+  if (!application_claim(1)) goto cleanup;
+  memory_transfer(1, IPC_MEMORY_SUMMARY, NULL, 0, 136, SYSCALL_OK, 136);
+  for (uint64_t op = 1; op <= 5; op++)
+    memory_transfer(1, op, NULL, 0, 0, SYSCALL_EACCES, 0);
+  finish_application_claim(1);
+  check(!memory_observation_authority_grant(1), "peer cannot replace live grant", 1);
+  check(el0_context_terminate(0, owner.instance) &&
+      !memory_observation_authority_grant(0), "terminated instance denied", 0);
+  check(el0_context_start_application(0), "fresh memory observer admission", 0);
+  if (!application_claim(0)) goto cleanup;
+  memory_transfer(0, IPC_MEMORY_STARTUP_ADDRESS, NULL, 0, 16, SYSCALL_EACCES, 0);
+  finish_application_claim(0);
+cleanup:
+  reset(); // Only test-owned contexts; lifecycle revokes their grants.
+}
+
 void cmd_ipc(const char *args) {
   if (console_arg_command(&args, "integration")) {
     ipc_client_integration();
@@ -905,6 +1063,7 @@ void cmd_ipc(const char *args) {
     service_cases(id, IPC_ENDPOINT_USB);
   }
   policy_cases();
+  memory_cases();
   ownership();
   case_name = "cleanup";
   if (policy_exercised) {
@@ -930,7 +1089,7 @@ void cmd_ipc(const char *args) {
   }
   console_puts("Real EL0 traps establish ownership; transport assertions "
       "run in EL1. Client reply observation is not tested.\n"
-      "Time/USB cases use synthetic arguments under genuine APPLICATION "
+      "Time/USB/memory cases use synthetic arguments under genuine APPLICATION "
       "claims; interactive commands check application-originated IPC.\n"
       "RUNNING/active transitions and post-validation copy failures: "
       "source-inspected only.\n");

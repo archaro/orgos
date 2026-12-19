@@ -133,6 +133,7 @@ cc -std=gnu17 -Wall -Wextra -Werror -O2 \
   -idirafter userspace/include \
   -idirafter obj/console/userspace/include \
   common/format.c userspace/applications/console/commands.c \
+  userspace/applications/console/memory_commands.c userspace/runtime/memory.c \
   tools/console_support_test.c -o /tmp/orgos-console-support-test
 /tmp/orgos-console-support-test
 ```
@@ -170,6 +171,81 @@ require EXITED with status zero before explicit reset. Check that ordinary
 USB/MIDI foreground operation continues while using the EL0 console.
 These target observations remain developer acceptance work; a host PASS or
 successful image validation cannot establish them.
+
+## Memory information checks
+
+Build and validate both selections:
+
+```sh
+make -j4 APP=diagnostic profile
+make APP=diagnostic userspace-check
+make -j4 APP=console profile
+make APP=console userspace-check
+python3 -B tools/memory_information_test.py
+python3 -B tools/application_capacity_test.py
+```
+
+The focused memory fixture links the actual startup cache, inventory cache,
+handler, observation grant, public client, formatter and EL0 command handlers.
+Only trusted caller/claim, FDT and MMU observations are modeled. It uses the
+real page allocator to verify overlap deduplication, out-of-RAM reservations
+and temporary allocation/free accounting. Cases include all static inventory
+capacities, high addresses, invalid/unavailable startup observations and old
+revision encoding, exact request/reply bounds, malformed encodings and client
+errors, denied reply preservation, record termination and output failure.
+Mailbox stubs abort if called; FDT parsing is checked to occur only at init.
+The existing context fixture separately tests the real lifetime/claim gates
+for memory grants across EXIT, faults, watchdog interruption, pending cleanup,
+peer isolation, reset and replacement. Neither fixture proves hardware IPC.
+
+For address/undefined-behavior sanitizers, prefix either Python command with
+`CC='cc -fsanitize=address,undefined -fno-omit-frame-pointer'` and
+`ASAN_OPTIONS=detect_leaks=0`. Keep native results separate from Pi acceptance.
+
+Cold boot each selection on the physical Pi 4B. Save boot board revision,
+installed estimate, ARM allocation, UART fallback notice and mapped/accounting
+evidence. At EL1, with both contexts EMPTY, run `ipc test`: require memory
+wire/source comparisons, authorized records, ungranted aggregates, denied
+peer/stale observations, controlled allocator accounting and reply/backing
+guards to PASS. Its source comparisons use genuine APPLICATION claims and
+the production staged transport, but synthetic request arguments. Then run
+the retained syscall, IPC integration, user-memory, mapping and watchdog
+procedures under their existing contracts.
+
+For the console selection, launch at EL1 with `terminal console 0` and run
+these application commands:
+
+```text
+help
+memory
+fdt memory
+physmem
+page
+exit
+```
+
+Require public sizes/counts and source labels, cached firmware values agreeing
+with boot evidence, and explicit restriction of physical addresses/records.
+After normal terminal recovery, inspect and reset only the exited context.
+Launch `terminal console 0 memory-observe` and repeat. Require authorized
+startup ARM base/end, complete firmware and processed inventories, correct
+provenance and END traversal. Installed estimate, ARM allocation and mapped
+bytes may differ legitimately. Reservation records can overlap or lie outside
+RAM; allocator reserved/free counts must match their authoritative owner.
+
+Exit, reset, and launch without the option again: detailed observations must
+be denied. Repeat using context 1 and with both independent grant options.
+Require USB policy control only when explicitly granted; memory authority
+alone must not authorize USB changes. Invalid/duplicate launch options and
+malformed application command arguments must perform no requested operation.
+
+At EL1 verify `memory`, `physmem` and `fdt memory` are no longer observation
+paths, and bare `page` prints usage. Retained `fdt`, `fdt dma`, `page test`,
+`page runtest`, `kmap test` and other architecture diagnostics must retain
+their documented results and execution contracts. Continue ordinary UART,
+USB and MIDI activity while traversing inventories; require foreground
+progress and no spurious execution watchdog timeout. Source inspection and
+native verification do not establish hardware acceptance of frontend removal.
 
 ## Execution watchdog checks
 

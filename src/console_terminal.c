@@ -19,17 +19,23 @@ void cmd_terminal(const char *args) {
   if (console_arg_word(&args, "console")) {
     unsigned int id = 0;
     bool valid = true;
-    bool usb_policy = console_arg_word(&args, "usb-policy");
-    if (!usb_policy && !console_arg_end(args)) {
-      valid = console_arg_uint(&args, &id);
-      if (valid)
-        usb_policy = console_arg_word(&args, "usb-policy");
+    bool usb_policy = false, memory_observation = false;
+    console_arg_uint(&args, &id); // Optional ID only before grant options.
+    while (!console_arg_end(args)) {
+      if (!usb_policy && console_arg_word(&args, "usb-policy"))
+        usb_policy = true;
+      else if (!memory_observation && console_arg_word(&args, "memory-observe"))
+        memory_observation = true;
+      else {
+        valid = false;
+        break;
+      }
     }
     if (!valid || id >= EL0_CONTEXT_COUNT || !console_arg_end(args)) {
-      console_puts("Usage: terminal console [0|1] [usb-policy]\n");
+      console_puts("Usage: terminal console [0|1] [usb-policy] [memory-observe]\n");
       return;
     }
-    switch (console_session_launch(id, usb_policy)) {
+    switch (console_session_launch(id, usb_policy, memory_observation)) {
       case CONSOLE_SESSION_STARTED:
         break;
       case CONSOLE_SESSION_UNAVAILABLE:
@@ -47,11 +53,14 @@ void cmd_terminal(const char *args) {
       case CONSOLE_SESSION_POLICY_GRANT_FAILED:
         console_puts("Cannot grant console USB policy authority.\n");
         break;
+      case CONSOLE_SESSION_OBSERVATION_GRANT_FAILED:
+        console_puts("Cannot grant console memory observation authority.\n");
+        break;
     }
     return;
   }
   if (!console_arg_end(args) && !console_arg_command(&args, "status")) {
-    console_puts("Usage: terminal [status | console [0|1] [usb-policy]]\n");
+    console_puts("Usage: terminal [status | console [0|1] [usb-policy] [memory-observe]]\n");
     return;
   }
   terminal_info_t info = terminal_get_info();

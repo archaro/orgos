@@ -137,7 +137,8 @@ callers. The diagnostic application does not request terminal access.
 ## Explicit cooperative console
 
 Build with `APP=console`, then use
-`terminal console [0|1] [usb-policy]` (default context 0, no USB grant).
+`terminal console [0|1] [usb-policy] [memory-observe]`
+(default context 0, no administrative grants).
 Diagnostic firmware reports this operation unavailable. A generated trusted
 build identity selects this policy; no executable inspection or application
 metadata authorizes launch. Each firmware embeds exactly one application.
@@ -156,6 +157,14 @@ The optional exact, case-sensitive `usb-policy` word requests only USB
 automatic-enumeration policy control for this live instance. It may appear
 alone or after the context ID. Duplicate/unknown options, invalid IDs and
 trailing arguments reject before admission; `usb-policy 1` is invalid.
+The separate `memory-observe` option requests only endpoint 5's detailed
+address-bearing observations. It confers no memory-access permission or USB
+authority. Either option can appear alone or both can follow the optional
+ID in either order. Duplicate and unknown options reject before admission.
+Memory grant failure resets only that fresh admission and revokes any grants
+already attached to it, without starting a receive epoch. Termination/reset
+and replacement revoke the matching observation grant independently of this
+console coordinator. See [memory authority](memory-information.md).
 After admission, the coordinator obtains the trusted instance, grants USB
 permission if requested, then requests terminal ownership. There is no EL0
 entry before successful grant requests. A failed USB grant resets only that
@@ -253,7 +262,8 @@ Unsupported controls and high-bit bytes are ignored. There is no cursor
 navigation, insertion, history, Unicode/multibyte editing or escape-sequence
 recognition. Ignoring ESC does not discard an entire sequence: printable
 suffix bytes such as `[A` are ordinary input. The local `help`, `echo`,
-`context`, `uptime`, `usb auto [status|on|off]` and `exit` are described in
+`context`, `uptime`, `usb auto [status|on|off]`, `memory`, `fdt memory`,
+`physmem`, `page` and `exit` are described in
 the [console guide](console.md#el0-local-commands). Time and USB status use
 public services independently of terminal authority. Commands do not expose EL1
 handlers or forward unknown lines to EL1.

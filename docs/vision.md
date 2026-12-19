@@ -336,6 +336,13 @@ available. A separate context/instance-bound USB policy grant, requested
 explicitly at trusted launch, permits on/off without granting general
 administrative privilege. Policy persists beyond application lifetime;
 read-only calls need no grant. MIDI service IPC remains future work.
+Memory endpoint 5 supplies cached startup observations, immutable firmware
+and processed inventories, and live MMU/page accounting through a reusable
+client. The EL0 `memory`, `fdt memory`, `physmem` and `page` commands replace
+their ordinary EL1 observation paths. Aggregates are public to applications;
+address-bearing records require an independent live observation grant.
+Mailbox refresh and physical memory access are not service operations.
+EL1 FDT header/DMA views and allocator development diagnostics remain.
 Application-independent instance lifetime management revokes permission at
 EXIT, contained fault or trusted cancellation. Resource reclamation is
 separate: reset and replacement retain the old identity, evidence and
