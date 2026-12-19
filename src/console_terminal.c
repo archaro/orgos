@@ -11,11 +11,13 @@ void cmd_terminal(const char *args) {
     bool valid = true;
     bool usb_policy = false, memory_observation = false;
     bool irq_control = false, audit_control = false;
-    bool midi_policy = false, msi_control = false;
+    bool midi_policy = false, msi_control = false, usb_hardware = false;
     console_arg_uint(&args, &id); // Optional ID only before grant options.
     while (!console_arg_end(args)) {
       if (!usb_policy && console_arg_word(&args, "usb-policy"))
         usb_policy = true;
+      else if (!usb_hardware && console_arg_word(&args, "usb-hardware"))
+        usb_hardware = true;
       else if (!midi_policy && console_arg_word(&args, "midi-policy"))
         midi_policy = true;
       else if (!msi_control && console_arg_word(&args, "msi-control"))
@@ -32,11 +34,11 @@ void cmd_terminal(const char *args) {
       }
     }
     if (!valid || id >= EL0_CONTEXT_COUNT || !console_arg_end(args)) {
-      console_puts("Usage: terminal console [0|1] [usb-policy] [memory-observe] [irq-control] [audit-control] [midi-policy] [msi-control]\n");
+      console_puts("Usage: terminal console [0|1] [usb-policy] [memory-observe] [irq-control] [audit-control] [midi-policy] [msi-control] [usb-hardware]\n");
       return;
     }
     switch (console_session_launch(id, usb_policy, memory_observation,
-        irq_control, audit_control, midi_policy, msi_control)) {
+        irq_control, audit_control, midi_policy, msi_control, usb_hardware)) {
       case CONSOLE_SESSION_STARTED:
         break;
       case CONSOLE_SESSION_UNAVAILABLE:
@@ -57,6 +59,9 @@ void cmd_terminal(const char *args) {
       case CONSOLE_SESSION_MIDI_POLICY_GRANT_FAILED:
         console_puts("Cannot grant console MIDI attachment policy authority.\n");
         break;
+      case CONSOLE_SESSION_USB_HARDWARE_GRANT_FAILED:
+        console_puts("Cannot grant USB hardware administration authority.\n");
+        break;
       case CONSOLE_SESSION_MSI_GRANT_FAILED:
         console_puts("Cannot grant console MSI configuration authority.\n");
         break;
@@ -76,6 +81,6 @@ void cmd_terminal(const char *args) {
     return;
   }
   console_puts("Usage: terminal recovery | console [0|1] [usb-policy] "
-      "[memory-observe] [irq-control] [audit-control] [midi-policy] [msi-control]\n"
+      "[memory-observe] [irq-control] [audit-control] [midi-policy] [msi-control] [usb-hardware]\n"
       "Ownership observations: EL0 terminal.\n");
 }

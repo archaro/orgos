@@ -340,3 +340,6 @@ bool usb_cached_hub_port_get(uint8_t port, usb_history_record_t *info);
 bool usb_cached_selection_get(usb_auto_enum_select_info_t *info,
     uint64_t *observed_us);
 void usb_auto_observation(uint16_t *pending, uint8_t *next_port);
+
+// Retained connection epoch, independent of a pending enumeration request.
+uint32_t usb_connection_epoch(uint8_t port);

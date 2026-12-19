@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "console.h"
+#include "application.identity.h"
 #include "console_args.h"
 #include "console_commands.h"
 #include "console_usb_internal.h"
@@ -78,6 +79,7 @@ void cmd_usb(const char *args) {
     cmd_usb_auto(args);
     return;
   }
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
   if (console_arg_word(&args, "recover")) {
     // Reject migrated observation syntax before the mutating parser.
     if (!console_arg_word(&args, "status"))
@@ -101,11 +103,17 @@ void cmd_usb(const char *args) {
     cmd_usb_hubports();
     return;
   }
+#endif
   if (console_arg_word(&args, "test")) {
     cmd_usb_test(args);
     return;
   }
+#if EMBEDDED_APPLICATION_IS_CONSOLE
+  console_puts("Use EL0 for USB observations and hardware requests.\n"
+      "EL1: usb test <fixed procedure>\n");
+#else
   console_puts("USB observations are in the EL0 console.\n"
       "EL1: usb [auto on|off|ports | hubports | enumerate | recover | "
       "lifecycle port | test]\n");
+#endif
 }

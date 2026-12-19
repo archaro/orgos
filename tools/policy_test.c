@@ -12,6 +12,7 @@
 #include "usb.h"
 #include "midi_auto.h"
 #include "usb_policy_authority.h"
+#include "usb_hardware_authority.h"
 #include "midi_policy_authority.h"
 #include "system_authority.h"
 #include "memory_observation_authority.h"
@@ -81,6 +82,7 @@ orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint,uint64_t op,
 static void reset_grants(void) {
   for(unsigned int id=0;id<2;id++) {
     usb_policy_authority_revoke(id,contexts[id].instance);
+    usb_hardware_authority_revoke(id,contexts[id].instance);
     midi_policy_authority_revoke(id,contexts[id].instance);
     system_authority_revoke(id,contexts[id].instance);
     memory_observation_authority_revoke(id,contexts[id].instance);
@@ -237,6 +239,7 @@ bool el0_context_start_application(unsigned int id) {
 bool el0_context_reset(unsigned int id) {
   if(id>=2 || claim>=0)return false;
   usb_policy_authority_revoke(id,contexts[id].instance);
+  usb_hardware_authority_revoke(id,contexts[id].instance);
   midi_policy_authority_revoke(id,contexts[id].instance);
   system_authority_revoke(id,contexts[id].instance);
   memory_observation_authority_revoke(id,contexts[id].instance);
@@ -246,19 +249,26 @@ static void launch_checks(void) {
   reset_grants();assert(el0_context_reset(0) && el0_context_reset(1));
   terminal_owner=(terminal_info_t){.state=TERMINAL_KERNEL};
   unsigned int a=usb_sets,b=midi_sets,c=msi_sets;
+  assert(el0_context_start_application(1) && usb_hardware_authority_grant(1));
+  assert(console_session_launch(0,true,true,true,true,true,true,true)==
+      CONSOLE_SESSION_USB_HARDWARE_GRANT_FAILED);
+  assert(contexts[0].state==EL0_CONTEXT_EMPTY);
+  claim=1;contexts[1].state=EL0_CONTEXT_SYSCALL;
+  assert(usb_hardware_authority_authorized(1));
+  claim=-1;assert(el0_context_reset(1));
   assert(el0_context_start_application(1) && system_msi_authority_grant(1));
-  assert(console_session_launch(0,true,true,true,true,true,true)==
+  assert(console_session_launch(0,true,true,true,true,true,true,false)==
       CONSOLE_SESSION_MSI_GRANT_FAILED);
   assert(contexts[0].state==EL0_CONTEXT_EMPTY);
   claim=1;contexts[1].state=EL0_CONTEXT_SYSCALL;
   assert(system_msi_authority_authorized(1) && !midi_policy_authority_authorized(1));
   claim=-1;assert(el0_context_reset(1));
   terminal_denied=true;
-  assert(console_session_launch(0,true,true,true,true,true,true)==
+  assert(console_session_launch(0,true,true,true,true,true,true,true)==
       CONSOLE_SESSION_GRANT_FAILED);
   assert(contexts[0].state==EL0_CONTEXT_EMPTY);
   terminal_denied=false;
-  assert(console_session_launch(0,false,false,false,false,false,false)==CONSOLE_SESSION_STARTED);
+  assert(console_session_launch(0,false,false,false,false,false,false,false)==CONSOLE_SESSION_STARTED);
   terminal_owner.state=TERMINAL_APPLICATION;
   used=0;output[0]=0;
   assert(console_midi_observe("auto on",emit)==COMMAND_CONTINUE);
@@ -270,11 +280,12 @@ static void launch_checks(void) {
   assert(el0_context_reset(0));
   terminal_owner=(terminal_info_t){.state=TERMINAL_KERNEL};
   session.phase=SESSION_FINISHED;
-  assert(console_session_launch(0,true,true,true,true,true,true)==CONSOLE_SESSION_STARTED);
+  assert(console_session_launch(0,true,true,true,true,true,true,true)==CONSOLE_SESSION_STARTED);
   claim=0;contexts[0].state=EL0_CONTEXT_SYSCALL;
   assert(usb_policy_authority_authorized(0) && midi_policy_authority_authorized(0) &&
       system_msi_authority_authorized(0) && memory_observation_authority_authorized(0) &&
-      system_irq_authority_authorized(0) && system_audit_authority_authorized(0));
+      system_irq_authority_authorized(0) && system_audit_authority_authorized(0) &&
+      usb_hardware_authority_authorized(0));
   claim=-1;
   assert(a==usb_sets && b==midi_sets && c==msi_sets);
 }

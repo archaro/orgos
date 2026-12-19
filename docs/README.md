@@ -96,3 +96,7 @@ lifecycle interfaces.
 The command guides describe implemented behaviour, ownership and side
 effects. A successful build establishes compilation and linkage, not
 physical device operation.
+
+[Deferred USB hardware requests](usb-hardware-requests.md) defines the
+independent `usb-hardware` grant, per-port retained request facility,
+endpoint-4 wire protocol and foreground ownership/latency limits.

@@ -21,7 +21,8 @@ fixtures = {
         "src/memory_observation_authority.c", "src/instance_authority.c",
         "userspace/runtime/observation.c", "userspace/runtime/usb_observation.c",
         "userspace/runtime/midi_observation.c",
-        "userspace/applications/console/usb_midi_commands.c", "common/format.c"]}
+        "userspace/applications/console/usb_midi_commands.c",
+        "userspace/applications/console/usb_request_commands.c", "common/format.c"]}
 with tempfile.TemporaryDirectory(prefix="orgos-usb-midi-") as directory:
   for name, sources in fixtures.items():
     executable = str(Path(directory) / name)

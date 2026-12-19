@@ -1,4 +1,5 @@
 #include "usb_midi_commands.h"
+#include "usb_request_commands.h"
 #include "presentation.h"
 #include "args.h"
 #include <orgos/usb.h>
@@ -963,6 +964,9 @@ static console_command_result_t enumeration(const char *args, console_command_ou
   return COMMAND_CONTINUE;
 }
 console_command_result_t console_usb_observe(const char *args, console_command_output_t out) {
+  bool handled;
+  console_command_result_t hardware = console_usb_hardware(args, out, &handled);
+  if (handled) return hardware;
   const char *original = args;
   if (console_arg_word(&args,"auto")) {
     if (console_arg_command(&args,"ports")) {
@@ -1037,8 +1041,8 @@ console_command_result_t console_usb_observe(const char *args, console_command_o
   }
   if (console_arg_word(&args,"enumstate"))return enumeration(args, out);
   if (console_arg_command(&args,"hubirq")) {SHOW(usb, hub_notification);return COMMAND_CONTINUE;}
-  if (console_arg_command(&args,"hubports")) {
-    if (!text(out,"Cached change-notification evidence only; live EL1 hubports remains separate.\r\n"))return COMMAND_OUTPUT_ERROR;
+  if (console_arg_word(&args,"hubports") && console_arg_command(&args,"cached")) {
+    if (!text(out,"Cached notification evidence; use bare hubports to request fresh reads.\r\n"))return COMMAND_OUTPUT_ERROR;
     for (uint32_t i = 0;i<4;i++) {
       orgos_usb_hub_cached_result_t r = orgos_usb_get_hub_cached(i);
       if (!r.call.status && r.result == OBS_ABSENT) {

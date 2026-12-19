@@ -231,3 +231,9 @@ real context exit/fault/watchdog/reset/replacement and resource revocation,
 with modeled architecture and policy hardware edges. These results do not
 establish physical interrupt delivery, MIDI continuity or AArch64 clients.
 See [target acceptance](testing.md#authorized-subsystem-policy-acceptance).
+
+USB hardware administration is a further independent `usb-hardware` grant.
+It permits [deferred USB requests](usb-hardware-requests.md), without
+conferring automatic-enumeration, MIDI attachment, MSI, IRQ or audit control.
+Those policy grants do not authorize hardware requests. Request revocation
+cancels unstarted work; established subsystem policies still persist.

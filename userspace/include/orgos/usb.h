@@ -513,3 +513,87 @@ typedef struct {
   orgos_usb_hub_topology_t info;
 } orgos_usb_hub_topology_result_t;
 orgos_usb_hub_topology_result_t orgos_usb_get_hub_topology(void);
+
+// Cached target identity. Index 4/zero incarnation/generation means no record.
+typedef struct {
+  uint32_t port, epoch, index, generation;
+  uint64_t incarnation;
+  bool available;
+} orgos_usb_request_target_t;
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  orgos_usb_request_target_t info;
+} orgos_usb_request_target_result_t;
+orgos_usb_request_target_result_t orgos_usb_get_request_target(uint32_t port);
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result, admission, port, reason;
+  uint64_t id;
+} orgos_usb_request_submit_result_t;
+orgos_usb_request_submit_result_t orgos_usb_request_enumeration(
+    const orgos_usb_request_target_t *target);
+orgos_usb_request_submit_result_t orgos_usb_request_recovery(
+    const orgos_usb_request_target_t *target);
+orgos_usb_request_submit_result_t orgos_usb_request_hub_refresh(
+    const orgos_usb_request_target_t *target);
+orgos_usb_request_submit_result_t orgos_usb_request_lifecycle_refresh(
+    const orgos_usb_request_target_t *target);
+
+typedef struct {
+  uint64_t id;
+  uint64_t port;
+  uint64_t operation;
+  uint64_t state;
+  uint64_t outcome;
+  uint64_t requester_context;
+  uint64_t requester_instance;
+  uint64_t expected_epoch;
+  uint64_t expected_index;
+  uint64_t expected_incarnation;
+  uint64_t expected_generation;
+  uint64_t queued_us;
+  uint64_t started_us;
+  uint64_t finished_us;
+  uint64_t replacements;
+  uint64_t unacknowledged_displacements;
+  uint64_t acknowledged;
+  uint64_t owner_entered;
+  uint64_t subsystem_result;
+  uint64_t detail;
+  uint64_t progress;
+  uint64_t observed_index;
+  uint64_t observed_incarnation;
+  uint64_t observed_generation;
+  uint64_t observation_us;
+  uint64_t status;
+  uint64_t change;
+  uint64_t notification_sequence;
+  uint64_t notification_status;
+  uint64_t notification_change;
+  uint64_t connection_owner;
+} orgos_usb_request_info_t;
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  orgos_usb_request_info_t info;
+} orgos_usb_request_info_result_t;
+orgos_usb_request_info_result_t orgos_usb_inspect_request(uint32_t port, uint64_t id);
+orgos_usb_request_info_result_t orgos_usb_discover_request(uint32_t port);
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result, outcome, port;
+  uint64_t id;
+} orgos_usb_request_ack_result_t;
+orgos_usb_request_ack_result_t orgos_usb_acknowledge_request(uint32_t port, uint64_t id);
+typedef struct {
+  uint64_t id, submission_us, admission_delay_us, owner_us;
+  uint64_t completion_to_inspection_us, inspected, maximum_midi_gap_us;
+  uint64_t midi_passes, maximum_midi_gap_valid;
+} orgos_usb_request_timing_t;
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  orgos_usb_request_timing_t info;
+} orgos_usb_request_timing_result_t;
+orgos_usb_request_timing_result_t orgos_usb_get_request_timing(uint32_t port, uint64_t id);

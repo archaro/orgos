@@ -824,6 +824,8 @@ ipc_result_t ipc_usb_observation(unsigned int sender, uint64_t operation,
 
 ipc_result_t ipc_usb_service(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply, size_t capacity) {
+  if (operation >= IPC_USB_REQUEST_TARGET && operation <= IPC_USB_REQUEST_TIMING)
+    return ipc_usb_requests(sender, operation, request, length, reply, capacity);
   if (operation <= IPC_USB_SET_AUTO_ENABLED)
     return ipc_usb(sender, operation, request, length, reply, capacity);
   return ipc_usb_observation(sender, operation, request, length, reply, capacity);

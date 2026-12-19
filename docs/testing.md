@@ -759,3 +759,115 @@ UART baud, traffic load, service continuity, IRQ/watchdog status and any
 receiver losses separately. No target measurements or hard real-time bounds
 are established by the host passes. Actual EL0 execution and physical
 MSI/polling/MIDI continuity remain developer target-acceptance requirements.
+
+## Deferred USB hardware acceptance
+
+Run `python3 tools/usb_requests_test.py` for the production request owner,
+IPC handler, public clients and console commands against modeled hardware
+and contexts. It checks four-port boundedness/rotation, idle-root and claim
+exclusion, malformed/denied/short-capacity nonmutation, exact target staleness,
+recorded attempts, partial recovery, failed/stale freshness, independent
+grants, acknowledgement, displacement, lost replies, exhaustion and checked
+presentation. `python3 tools/application_capacity_test.py` additionally
+exercises queued cancellation through actual context EXIT, fault, watchdog
+and trusted-termination mechanisms, retained evidence, replacement authority
+and terminal reuse barriers. Mid-owner death is injected in the native
+fixture; it is not a physically possible normal application interleaving
+inside the current synchronous foreground owner. These tests do not prove
+AArch64 EL0 execution, controller/DMA behavior or target latency.
+
+Build/check both application selections as above. For physical acceptance,
+copy the **console** image, cold boot the Pi 4B with the supported internal
+hub path, disable local terminal echo, and retain the full serial transcript.
+Do not run an exclusive transport diagnostic concurrently with an ordinary
+MIDI owner. Existing diagnostic execution contracts still apply.
+
+1. At EL1, launch `terminal console 0`. Run `usb hubports cached`,
+   `usb enumerate port 1`, `usb hubports` and `usb recover 1`. Hardware
+   commands must report rights denied and adopt nothing. Exit, press Enter
+   at recovery, inspect completion as needed, then `el0ctx reset 0` before
+   relaunch. Repeat a launch with `usb-policy midi-policy msi-control
+   memory-observe`; these independent grants must still deny hardware work.
+   Use `usb requests` as an observer to confirm no new records.
+2. Launch `terminal console 0 usb-hardware`. Run `usb hubports`, then
+   `usb requests`. Expect four distinct nonzero accepted IDs or explicit
+   per-port rejection/unavailability. Never treat acceptance as hardware
+   success. Requests progress without an application wait loop. For each
+   printed port/ID run `usb request status PORT ID` twice, then
+   `usb request timing PORT ID`. Expect stable retained identity/outcome,
+   fresh status/time only on successful refresh, and no repeated operation
+   from inspection. Compare physical port connection/power with observations.
+3. Run `usb request ack PORT ID` twice on a terminal record. Expect NEW then
+   AGAIN, preserving the same result. An active request returns BUSY.
+   Run `usb hubports` again. New accepted IDs replace only terminal records;
+   status on an old ID reports displaced evidence, never the new payload.
+   `usb requests` reconciles current records if an earlier ID was not saved.
+   Replacements increase; unacknowledged displacement increases only for
+   evidence replaced before ACK. Busy timing is deterministic in the native
+   fixture; manual typing may only observe terminal records.
+4. To test explicit enumeration safely, first return to EL1/reset the
+   completed context, then launch with `usb-hardware usb-policy
+   memory-observe`. Disable auto enumeration with `usb auto off`. Connect
+   the supported test device on a known managed port N and submit
+   `usb enumerate port N`. Inspect its returned ID and `usb devices` /
+   `usb enumstate record INDEX`. Expect normal existing admission, identity,
+   stage and retained result. A repeated explicit request for the same
+   recorded target must report recorded attempt without a second attempt.
+   Enable `usb auto on`; inspect automatic attempts and verify ordinary
+   automatic enumeration still works across a safe disconnect/reconnect.
+   A queued old connection must become STALE, never enumerate a replacement;
+   the narrow timing window is covered deterministically by the fixture.
+5. For a live generation G, run `usb lifecycle port G`; inspect the request
+   for newly acquired status and separately retained notification evidence.
+   Then disconnect/reconnect and retry the old G: reject an absent/stale
+   target. A controlled failed GET_STATUS must produce FAILED or STALE,
+   zero fresh fields and no fresh-valid bit; do not intentionally corrupt
+   DMA or release uncertain resources to manufacture the failure.
+6. Recovery requires a safely obtained, eligible failed-enumeration
+   generation. Inspect `usb recover status G`, then `usb recover G` and its
+   request. Ineligible/unknown/uncertain ownership must remain denied.
+   Successful arming reports recovery still continuing, not completed.
+   Inspect `usb lifecycle status G` until its existing executor is terminal;
+   gate-closed/unarmed or blocked/faulted state requires diagnosis, not a
+   blind retry. Never reuse a slot, buffer or waiter until existing owners
+   prove it safe. Native fixtures cover gate failure and partial arming
+   where physical failure injection is unsafe or unavailable.
+7. Exit with retained results, press Enter, and launch context 1 with
+   `memory-observe`. It may inspect old context-0 records; it cannot ACK or
+   submit. A fresh hardware-only replacement cannot impersonate the old
+   requester. Reset/relaunch still obey EMPTY and terminal cleanup rules.
+   Check retained watchdog/fault evidence and the existing `ipc test`,
+   `ipc integration`, `syscall test`, `usermem test` and `kmap test` at EL1
+   under their documented quiescent/EMPTY preconditions. These existing
+   diagnostics are regressions; the native request fixture covers new
+   protocol/execution-boundary combinations.
+8. Repeat ordinary operations in polling and MSI modes using the independent
+   `msi-control` grant and `pci msi mode off|on`. Verify automatic USB/MIDI
+   policy, endpoint observations, UART and watchdog regression. Confirm the
+   redundant EL1 hardware syntax is absent in console firmware. Diagnostic
+   firmware retains exclusive-setup paths and the fixed transport, EP0,
+   cancellation, exact-address DMA and physical MSI procedures.
+
+Operational latency is a required separate acceptance record. Capture
+request timing before and after representative successful, failed and safe
+existing timeout paths. Record submission, admission delay, owner duration,
+first terminal inspection delay and boot maximum MIDI-service gap. Use a
+cold boot for each comparable case because that maximum includes all
+foreground/EL0/UART activity and does not reset on ACK. Controller/service
+failure can prevent further ordinary boundary measurements; record that
+limitation instead of a zero stall estimate.
+
+Repeat with representative permitted active MIDI traffic and a known
+external peer, using existing MIDI operational diagnostics with their
+ordinary ownership. Log `midi input status G`, `midi output status G` and
+`midi output losses` before/after, including overflow, backlog, confirmed,
+not-submitted and submitted-unconfirmed loss. Do not bypass exclusive
+ownership to force a concurrent measurement. Sample `uptime` and
+`usb lifecycle status G` from arming through terminal teardown for a sampled
+continuing-lifecycle interval; label sampling and UART overhead. Measure
+serial command/prompt response externally, separately from handler/owner
+microseconds. Report incompatible ownership scenarios and unexercised
+failures explicitly. Hardware completion does not prove external MIDI
+receipt. No measured maximum or EL0 watchdog establishes an EL1 execution
+or hard real-time bound. Remaining synchronous waits are documented in the
+[request contract](usb-hardware-requests.md).

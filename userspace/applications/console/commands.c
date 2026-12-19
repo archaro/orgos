@@ -30,7 +30,7 @@ static const struct {
   {"echo", echo, "Print literal argument text"},
   {"context", context, "Show execution context ID"},
   {"uptime", uptime, "Show time since OrgOS started"},
-  {"usb", console_usb_observe, "USB observations; auto [status|ports|on|off]"},
+  {"usb", console_usb_observe, "USB observations/requests; request status|timing|ack"},
   {"midi", console_midi_observe, "MIDI observations; auto [status|detail|on|off]"},
   {"memory", console_memory, "Cached startup and aggregate memory information"},
   {"fdt", console_system_fdt, "Cached FDT metadata, memory or dma"},

@@ -617,3 +617,156 @@ orgos_usb_hub_topology_result_t orgos_usb_get_hub_topology(void) {
   r.info = (orgos_usb_hub_topology_t){v[0],v[1],v[2],v[3],v[4],v[5]};
   return r;
 }
+
+orgos_usb_request_target_result_t orgos_usb_get_request_target(uint32_t port) {
+  orgos_usb_request_target_result_t r = {0};
+  unsigned char request[8] = {0};
+  observation_put32(request, port);
+  uint64_t v[6] = {0};
+  static const uint64_t limits[] = {4, UINT32_MAX, 4, UINT64_MAX, UINT32_MAX, 1};
+  r.call = observation_call(IPC_ENDPOINT_USB, IPC_USB_REQUEST_TARGET,
+      request, sizeof(request), v, limits, 6, 3, &r.result);
+  if (r.call.status || r.result != OBS_PRESENT) return r;
+  if (v[0] != port || !port || (v[2] == 4 && (v[3] || v[4])) ||
+      (v[2] < 4 && !v[3]))
+    return (orgos_usb_request_target_result_t){.call=observation_bad()};
+  r.info = (orgos_usb_request_target_t){.port=port, .epoch=(uint32_t)v[1],
+    .index=(uint32_t)v[2], .incarnation=v[3], .generation=(uint32_t)v[4],
+    .available=v[5] != 0};
+  return r;
+}
+static orgos_usb_request_submit_result_t submit_request(uint64_t operation,
+    const orgos_usb_request_target_t *target) {
+  if (!target) return (orgos_usb_request_submit_result_t){
+    .call={SYSCALL_EINVAL, false}};
+  orgos_usb_request_submit_result_t r = {0};
+  unsigned char request[32] = {0};
+  observation_put32(request, target->port);
+  observation_put32(request + 4, target->epoch);
+  observation_put32(request + 8, target->generation);
+  observation_put32(request + 12, target->index);
+  observation_put64(request + 16, target->incarnation);
+  uint64_t v[4] = {0};
+  static const uint64_t limits[] = {4, UINT64_MAX, 4, 7};
+  r.call = observation_call(IPC_ENDPOINT_USB, operation, request, sizeof(request),
+      v, limits, 4, 3, &r.result);
+  if (r.call.status || r.result != OBS_PRESENT) return r;
+  if (v[2] != target->port || !v[2] ||
+      (v[0] == IPC_USB_REQUEST_ACCEPTED ? !v[1] || v[3] : v[1] != 0))
+    return (orgos_usb_request_submit_result_t){.call=observation_bad()};
+  r.admission=(uint32_t)v[0];r.id=v[1];r.port=(uint32_t)v[2];r.reason=(uint32_t)v[3];
+  return r;
+}
+
+orgos_usb_request_submit_result_t orgos_usb_request_enumeration(
+    const orgos_usb_request_target_t *target) {
+  return submit_request(IPC_USB_REQUEST_ENUMERATE, target);
+}
+
+orgos_usb_request_submit_result_t orgos_usb_request_recovery(
+    const orgos_usb_request_target_t *target) {
+  return submit_request(IPC_USB_REQUEST_RECOVER, target);
+}
+
+orgos_usb_request_submit_result_t orgos_usb_request_hub_refresh(
+    const orgos_usb_request_target_t *target) {
+  return submit_request(IPC_USB_REQUEST_HUB_REFRESH, target);
+}
+
+orgos_usb_request_submit_result_t orgos_usb_request_lifecycle_refresh(
+    const orgos_usb_request_target_t *target) {
+  return submit_request(IPC_USB_REQUEST_LIFECYCLE_REFRESH, target);
+}
+
+static orgos_usb_request_info_result_t inspect_request(uint32_t port, uint64_t id,
+    bool discover) {
+  orgos_usb_request_info_result_t r = {0};
+  unsigned char request[16] = {0};
+  observation_put32(request, port);observation_put64(request + 8, id);
+  uint64_t v[31] = {0};
+  static const uint64_t limits[] = {
+    UINT64_MAX, 4, 4, 6, 12, 1, UINT64_MAX, UINT32_MAX, 4, UINT64_MAX, UINT32_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, 1, 1, UINT32_MAX, UINT32_MAX, UINT32_MAX, 4, UINT64_MAX, UINT32_MAX, UINT64_MAX, 65535, 65535, UINT32_MAX, 65535, 65535, 3};
+  r.call = observation_call(IPC_ENDPOINT_USB, discover ? IPC_USB_REQUEST_DISCOVER :
+      IPC_USB_REQUEST_INSPECT, request, discover ? 8 : 16, v, limits, 31, discover ? 19 : 99, &r.result);
+  if (r.call.status || r.result != OBS_PRESENT) return r;
+  r.info.id = v[0];
+  r.info.port = v[1];
+  r.info.operation = v[2];
+  r.info.state = v[3];
+  r.info.outcome = v[4];
+  r.info.requester_context = v[5];
+  r.info.requester_instance = v[6];
+  r.info.expected_epoch = v[7];
+  r.info.expected_index = v[8];
+  r.info.expected_incarnation = v[9];
+  r.info.expected_generation = v[10];
+  r.info.queued_us = v[11];
+  r.info.started_us = v[12];
+  r.info.finished_us = v[13];
+  r.info.replacements = v[14];
+  r.info.unacknowledged_displacements = v[15];
+  r.info.acknowledged = v[16];
+  r.info.owner_entered = v[17];
+  r.info.subsystem_result = v[18];
+  r.info.detail = v[19];
+  r.info.progress = v[20];
+  r.info.observed_index = v[21];
+  r.info.observed_incarnation = v[22];
+  r.info.observed_generation = v[23];
+  r.info.observation_us = v[24];
+  r.info.status = v[25];
+  r.info.change = v[26];
+  r.info.notification_sequence = v[27];
+  r.info.notification_status = v[28];
+  r.info.notification_change = v[29];
+  r.info.connection_owner = v[30];
+  const orgos_usb_request_info_t *i = &r.info;
+  if (!i->id || (!discover && i->id != id) || i->port != port || !port ||
+      !i->operation || !i->state || !i->requester_instance ||
+      (i->expected_index == 4 && (i->expected_incarnation || i->expected_generation)) ||
+      (i->expected_index < 4 && !i->expected_incarnation) ||
+      (i->observed_index == 4 && (i->observed_incarnation || i->observed_generation)) ||
+      (i->observed_index < 4 && !i->observed_incarnation) ||
+      (i->progress & ~(uint64_t)IPC_USB_REQUEST_PROGRESS_MASK) ||
+      (i->progress >> IPC_USB_REQUEST_STAGE_SHIFT) > 10 ||
+      (i->state <= IPC_USB_REQUEST_RUNNING && (i->outcome || i->acknowledged || i->finished_us)) ||
+      (!(i->progress & IPC_USB_REQUEST_OBSERVATION_VALID) &&
+       (i->observation_us || i->status || i->change || i->notification_sequence ||
+        i->notification_status || i->notification_change || i->connection_owner)))
+    return (orgos_usb_request_info_result_t){.call=observation_bad()};
+  return r;
+}
+orgos_usb_request_info_result_t orgos_usb_inspect_request(uint32_t port, uint64_t id) {
+  return inspect_request(port, id, false);
+}
+orgos_usb_request_info_result_t orgos_usb_discover_request(uint32_t port) {
+  return inspect_request(port, 0, true);
+}
+orgos_usb_request_ack_result_t orgos_usb_acknowledge_request(uint32_t port, uint64_t id) {
+  orgos_usb_request_ack_result_t r = {0};
+  unsigned char request[16] = {0};
+  observation_put32(request, port);observation_put64(request + 8, id);
+  uint64_t v[3] = {0};
+  static const uint64_t limits[] = {2, UINT64_MAX, 4};
+  r.call = observation_call(IPC_ENDPOINT_USB, IPC_USB_REQUEST_ACKNOWLEDGE,
+      request, sizeof(request), v, limits, 3, 99, &r.result);
+  if (r.call.status || r.result != OBS_PRESENT) return r;
+  if (!id || v[1] != id || v[2] != port || !port)
+    return (orgos_usb_request_ack_result_t){.call=observation_bad()};
+  r.outcome=(uint32_t)v[0];r.id=v[1];r.port=(uint32_t)v[2];return r;
+}
+orgos_usb_request_timing_result_t orgos_usb_get_request_timing(uint32_t port, uint64_t id) {
+  orgos_usb_request_timing_result_t r = {0};
+  unsigned char request[16] = {0};
+  observation_put32(request, port);observation_put64(request + 8, id);
+  uint64_t v[9] = {0};
+  static const uint64_t limits[] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX,
+    UINT64_MAX, 1, UINT64_MAX, UINT64_MAX, 1};
+  r.call = observation_call(IPC_ENDPOINT_USB, IPC_USB_REQUEST_TIMING,
+      request, sizeof(request), v, limits, 9, 99, &r.result);
+  if (r.call.status || r.result != OBS_PRESENT) return r;
+  if (!id || v[0] != id || (!v[5] && v[4]) || (!v[8] && v[6]))
+    return (orgos_usb_request_timing_result_t){.call=observation_bad()};
+  r.info = (orgos_usb_request_timing_t){v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8]};
+  return r;
+}

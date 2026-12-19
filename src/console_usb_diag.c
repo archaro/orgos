@@ -51,6 +51,7 @@ const char *console_usb_speed_name(uint8_t speed) {
   }
 }
 
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
 void cmd_usb_hubports(void) {
   usb_hub_init_info_t hub = {0};
   if (!usb_hub_get_init_info(&hub) ||
@@ -164,6 +165,8 @@ void cmd_usb_auto_ports(void) {
   console_puts("  Dispatch      : Independent per-port\n");
 }
 
+#endif
+
 void cmd_usb_auto(const char *args) {
 #if !EMBEDDED_APPLICATION_IS_CONSOLE
   if (console_arg_command(&args, "on")) {
@@ -176,11 +179,15 @@ void cmd_usb_auto(const char *args) {
     console_puts("USB auto enumeration: OFF\n");
     return;
   }
-#endif
   if (console_arg_command(&args, "ports")) {
     cmd_usb_auto_ports();
     return;
   }
+#endif
+#if EMBEDDED_APPLICATION_IS_CONSOLE
+  console_puts("Use EL0 usb auto for policy and cached admission observations.\n");
+#else
   console_puts("EL1: usb auto ports (live); policy controls are in EL0 or diagnostic firmware\n");
+#endif
 }
 

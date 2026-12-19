@@ -1,4 +1,7 @@
 #include "console.h"
+#include "application.identity.h"
+
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
 #include "console_args.h"
 #include "console_usb_internal.h"
 #include "xhci.h"
@@ -136,3 +139,5 @@ void cmd_usb_lifecycle_port(const char *args) {
   console_printf("  xHCI owner  : %s\n", owner_name);
 }
 
+
+#endif

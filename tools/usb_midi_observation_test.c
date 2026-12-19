@@ -312,3 +312,9 @@ bool midi_auto_get_info(midi_auto_info_t *info) {(void)info;return false;}
 void midi_auto_set_enabled(bool enabled) {(void)enabled;assert(false);}
 
 uint64_t timer_now_us(void) {static uint64_t tick;return ++tick;}
+
+ipc_result_t ipc_usb_requests(unsigned int id, uint64_t op,
+    const unsigned char *q, size_t n, unsigned char *p, size_t cap) {
+  (void)id;(void)op;(void)q;(void)n;(void)p;(void)cap;assert(false);
+  return (ipc_result_t){SYSCALL_ENOSYS,0};
+}

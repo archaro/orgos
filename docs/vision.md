@@ -352,6 +352,15 @@ start/stop. Corresponding command presentation runs in EL0; allocator,
 mapping, context execution and physical MSI diagnostics remain in EL1.
 System observation performs no intentional hardware wait or live mailbox
 transaction; services still execute synchronously at EL1.
+USB endpoint 4 also adopts bounded per-port hardware requests under a
+separate live USB hardware grant. Enumeration, recovery and live port
+refresh execute through the existing USB foreground owner after IPC claim
+release. Retained IDs, partial outcomes and explicit acknowledgement keep
+application presentation separate from subsystem responsibility. Queued
+work cancels on requester death; started work stays USB-owned. Synchronous
+EL1 control/command waits remain application-latency debt; deferral is not a
+nonblocking hardware implementation. See
+[USB requests](usb-hardware-requests.md).
 Application-independent instance lifetime management revokes permission at
 EXIT, contained fault or trusted cancellation. Resource reclamation is
 separate: reset and replacement retain the old identity, evidence and

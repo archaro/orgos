@@ -35,7 +35,8 @@ tests remain in `console_usb_midi.c`. Private USB helper declarations do
 not change subsystem ownership or make recovery unconditional.
 
 `terminal console [0|1] [usb-policy] [memory-observe] [irq-control]
-[audit-control] [midi-policy] [msi-control]` launches the console;
+[audit-control] [midi-policy] [msi-control] [usb-hardware]` launches the
+console;
 see [terminal ownership and recovery](terminal.md#explicit-cooperative-console).
 The EL0 editor accepts 255 ASCII characters, converts Tab to a space, and
 supports Backspace/DEL, CR/LF and split CRLF. At overflow, further ordinary
@@ -60,7 +61,10 @@ not change EL1 editing.
 | `usb auto [status|ports|on|off]` | Scheduler status, cached decisions, existing policy |
 | `usb [state|events|topology [detail]|devices]` | Controller and logical discovery |
 | `usb enumstate record N` | Incarnation-qualified attempt evidence |
-| `usb hubirq` / `usb hubports` | Retained receiver / cached notification evidence |
+| `usb hubirq` / `usb hubports cached` | Retained receiver / cached notification evidence |
+| `usb enumerate port N` / `usb recover G` | Adopt hardware request with independent `usb-hardware` grant |
+| `usb hubports` / `usb lifecycle port G` | Adopt per-port live hardware refresh requests |
+| `usb requests` / `usb request status\|timing\|ack PORT ID` | Retained discovery, outcomes, timing and acknowledgement |
 | `usb changes [status|dump]` | Bounded non-consuming retained history |
 | `usb resources` / `usb transfers G` | Capacity and restricted ownership |
 | `usb recover status G` / `usb lifecycle status G` | Passive eligibility/progress |
@@ -407,7 +411,9 @@ usb state
 usb events
 usb topology [detail]
 usb devices
-usb hubports
+usb hubports [cached]
+usb requests
+usb request status|timing|ack <port> <ID>
 usb hubirq
 usb changes [status | dump]
 usb resources
@@ -424,9 +430,9 @@ The bare command inspects controller capabilities; `state` inspects live
 register/DMA state. `topology` describes root protocol/port layout;
 `devices` reports managed incarnations, generations and state. Qualified
 `enumstate` retains failed-attempt evidence, including generation zero.
-`hubports`
-in EL0 shows cached notification status; its EL1 counterpart reads live
-downstream status. `events`, `hubirq` and `changes` expose
+`hubports cached` in EL0 shows cached notification status. Bare `hubports`
+adopts four independent deferred hardware refresh requests. Inspect their
+retained outcomes with `usb requests`; the reads are not an atomic snapshot. `events`, `hubirq` and `changes` expose
 controller dispatch, hub notifications and retained change history.
 `resources`/`transfers` expose allocation and transfer ownership.
 
@@ -436,8 +442,15 @@ targeted
 failure diagnosis. `recover` requests the existing gated recovery path,
 not unconditional retry. Lifecycle `status` inspects retained executor
 state, while `port` obtains physical connection/status/ownership evidence.
-The latter can involve USB control I/O, so it is not folded into passive
-status output. Generation, slot and physical connection are not aliases.
+The latter performs deferred USB control I/O, separately from passive
+status. Submission reports acceptance and an ID, not hardware success.
+`usb request status|timing|ack PORT ID` inspects or acknowledges evidence.
+Recovery completion can mean lifecycle armed and still continuing; gate
+closure is not DMA quiescence. Generation, slot and physical connection
+are not aliases. See the [request contract](usb-hardware-requests.md).
+Console firmware excludes these duplicate EL1 hardware frontends.
+Diagnostic firmware retains them for exclusive transport-test setup pending
+diagnostic isolation; direct transport/fault/MSI tests remain privileged.
 
 ## USB transport and synthetic tests
 

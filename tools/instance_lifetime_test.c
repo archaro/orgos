@@ -15,6 +15,11 @@
 #include "usb.h"
 #include "usb_abi.h"
 #include "usb_policy_authority.h"
+#include "usb_hardware_authority.h"
+#include "usb_requests.h"
+#include "usb_hub.h"
+#include "usb_enumerate.h"
+#include "observation_abi.h"
 #include "execution_watchdog.h"
 #include "memory_observation_authority.h"
 #include "system_authority.h"
@@ -219,6 +224,22 @@ static void policy(unsigned int id, bool enabled, int64_t expected) {
   assert(result.status == expected && !result.length);
 }
 
+// Cached target shims; no hardware owner is entered by this lifetime fixture.
+bool usb_get_init_info(usb_init_info_t *i) {
+  *i = (usb_init_info_t){.result=USB_INIT_OK, .root_port=1,
+    .slot_id=1, .address=1}; return true;
+}
+bool usb_hub_get_init_info(usb_hub_init_info_t *i) {
+  *i = (usb_hub_init_info_t){.result=USB_HUB_INIT_OK, .ports=4}; return true;
+}
+uint32_t usb_connection_epoch(uint8_t port) { assert(port <= 4); return 7; }
+bool usb_get_device_at(unsigned int index, usb_device_t *device) {
+  (void)index; (void)device; return false;
+}
+bool usb_managed_record_identity(unsigned int index, uint64_t *incarnation) {
+  (void)index; (void)incarnation; return false;
+}
+
 static void terminated_case(unsigned int mode) {
   assert(el0_context_start_application(0));
   assert(el0_context_start_application(1));
@@ -229,6 +250,7 @@ static void terminated_case(unsigned int mode) {
   assert(!instance_authority_live(&independent, 1));
   assert(!instance_authority_bind(&independent, 1));
   assert(usb_policy_authority_grant(0));
+  assert(usb_hardware_authority_grant(0));
   assert(terminal_request_grant(0));
   assert(memory_observation_authority_grant(0));
   assert(midi_policy_authority_grant(0));
@@ -250,6 +272,7 @@ static void terminated_case(unsigned int mode) {
   assert(terminal_get_info().state == TERMINAL_APPLICATION);
   claim(1);
   assert(!usb_policy_authority_authorized(1));
+  assert(!usb_hardware_authority_authorized(1));
   assert(!memory_observation_authority_authorized(1));
   assert(!midi_policy_authority_authorized(1));
   assert(!system_msi_authority_authorized(1));
@@ -260,12 +283,19 @@ static void terminated_case(unsigned int mode) {
   assert(el0_context_syscall_complete(1, 0, 0));
   claim(0);
   assert(usb_policy_authority_authorized(0));
+  assert(usb_hardware_authority_authorized(0));
   assert(memory_observation_authority_authorized(0));
   assert(midi_policy_authority_authorized(0));
   assert(system_msi_authority_authorized(0));
   assert(system_irq_authority_authorized(0));
   assert(system_audit_authority_authorized(0));
   assert(terminal_syscall_authorized(0));
+  usb_request_target_t target;
+  assert(usb_requests_target(1, &target));
+  usb_request_adoption_t request = usb_requests_submit(0,
+      IPC_USB_REQUEST_HUB, &target);
+  assert(request.admission == IPC_USB_REQUEST_ACCEPTED && request.id);
+  assert(usb_requests_pending());
   policy(0, mode != 1, SYSCALL_OK);
   unsigned char configuration[8] = {mode != 1}, reply[88];
   ipc_result_t midi = ipc_midi_policy(0, IPC_MIDI_SET_AUTO_ENABLED,
@@ -326,11 +356,13 @@ static void terminated_case(unsigned int mode) {
     assert(!memcmp(stack[id], el0_stack_backing(id), sizeof(stack[id])));
   }
   assert(info(0).lifetime == EL0_INSTANCE_TERMINATED);
+  assert(!usb_requests_pending()); // Real EXIT/fault/watchdog/trusted revocation.
   assert(info(0).reclamation == INSTANCE_RECLAIM_PENDING);
   assert(discard_attempts == attempts); // Termination performs no UART work.
   assert(terminal_get_info().state == TERMINAL_RECLAIM_PENDING);
   assert(!terminal_kernel_input_allowed());
   assert(!usb_policy_authority_authorized(0));
+  assert(!usb_hardware_authority_authorized(0));
   assert(!terminal_syscall_authorized(0));
   assert(!memory_observation_authority_authorized(0));
   assert(!midi_policy_authority_authorized(0));
@@ -381,6 +413,7 @@ static void terminated_case(unsigned int mode) {
   assert(fresh > old);
   claim(0);
   assert(!usb_policy_authority_authorized(0));
+  assert(!usb_hardware_authority_authorized(0));
   assert(!memory_observation_authority_authorized(0));
   assert(!midi_policy_authority_authorized(0));
   assert(!system_msi_authority_authorized(0));
@@ -391,7 +424,9 @@ static void terminated_case(unsigned int mode) {
   assert(midi_enabled == persistent && msi_enabled == persistent);
   assert(el0_context_syscall_complete(0, 0, 0));
   assert(usb_policy_authority_grant(0));
+  assert(usb_hardware_authority_grant(0));
   usb_policy_authority_revoke(0, old);
+  usb_hardware_authority_revoke(0, old);
   assert(memory_observation_authority_grant(0));
   assert(midi_policy_authority_grant(0));
   assert(system_msi_authority_grant(0));
@@ -403,11 +438,21 @@ static void terminated_case(unsigned int mode) {
   terminal_instance_revoke(0, old);
   claim(0);
   assert(usb_policy_authority_authorized(0));
+  assert(usb_hardware_authority_authorized(0));
   assert(memory_observation_authority_authorized(0));
   assert(midi_policy_authority_authorized(0));
   assert(system_msi_authority_authorized(0));
   assert(system_irq_authority_authorized(0));
   assert(system_audit_authority_authorized(0));
+  assert(el0_context_syscall_complete(0, 0, 0));
+  // Replacement may inspect as an administrator, never impersonate old owner.
+  claim(0);
+  usb_request_info_t cancelled;
+  assert(usb_requests_inspect(0, 1, request.id, false, &cancelled) == OBS_PRESENT);
+  assert(cancelled.state == IPC_USB_REQUEST_CANCELLED &&
+      cancelled.requester_instance == old && !cancelled.owner_entered);
+  uint32_t acknowledgement;
+  assert(usb_requests_acknowledge(0, 1, request.id, &acknowledgement) == OBS_STALE);
   assert(el0_context_syscall_complete(0, 0, 0));
   // Successful live reset revokes permission; it does not roll back policy.
   assert(el0_context_reset(0));
@@ -417,6 +462,7 @@ static void terminated_case(unsigned int mode) {
   assert(el0_context_start_application(0));
   claim(0);
   assert(!usb_policy_authority_authorized(0));
+  assert(!usb_hardware_authority_authorized(0));
   assert(el0_context_syscall_complete(0, 0, 0));
   assert(el0_context_reset(0));
 }

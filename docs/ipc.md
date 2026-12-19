@@ -426,3 +426,14 @@ policy changes and restricted last-generation detail. System endpoint 6
 operation 38 configures MSI service under its own live-instance grant.
 See [subsystem policy](subsystem-policy.md) for complete wire layouts,
 transition outcomes, owner execution, persistence and disclosure contracts.
+
+## USB hardware-request operations
+
+Endpoint 4 selectors 25..33 provide target identity, enumeration/recovery/
+refresh adoption, retained inspection/discovery, acknowledgement and timing.
+Operations 0..24 retain their existing assignments and contracts. Adoption
+performs no hardware I/O; the trusted USB foreground owner executes after
+claim release. Independent `usb-hardware` authority is required to adopt;
+`memory-observe` permits administrative inspection but no mutation.
+See the [request contract](usb-hardware-requests.md) for wire fields,
+identity and lifetime details.

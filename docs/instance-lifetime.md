@@ -145,3 +145,14 @@ subsystem configuration. Established policy persists independently of
 exit, fault, watchdog termination, reset and replacement. See
 [subsystem policy](subsystem-policy.md) for manual grants and control
 contracts. Terminal handover remains a separate reclamation barrier.
+
+## USB request responsibility
+
+The independent USB hardware grant participates in immediate resource-owner
+revocation. Matching QUEUED requests become CANCELLED with retained evidence;
+RUNNING work remains USB-owned through completion, retirement or quarantine.
+Records copy identities and arguments by value and pin no application
+memory, so history and started work do not retain the application context.
+Existing terminal and other resource barriers continue to apply. Reuse
+never transfers old request-owner permission. See
+[request retention and lifetime](usb-hardware-requests.md).

@@ -4,6 +4,7 @@
 #include "el0_context.h"
 #include "syscall.h"
 #include "usb_policy_authority.h"
+#include "usb_hardware_authority.h"
 #include "memory_observation_authority.h"
 #include "system_authority.h"
 #include "midi_policy_authority.h"
@@ -114,7 +115,7 @@ void console_session_step(void) {
 
 console_session_launch_result_t console_session_launch(unsigned int id,
     bool usb_policy, bool memory_observation, bool irq_control,
-    bool audit_control, bool midi_policy, bool msi_control) {
+    bool audit_control, bool midi_policy, bool msi_control, bool usb_hardware) {
 #if !EMBEDDED_APPLICATION_IS_CONSOLE
   (void)id;
   (void)usb_policy;
@@ -123,6 +124,7 @@ console_session_launch_result_t console_session_launch(unsigned int id,
   (void)audit_control;
   (void)midi_policy;
   (void)msi_control;
+  (void)usb_hardware;
   return CONSOLE_SESSION_UNAVAILABLE;
 #else
   el0_context_info_t info;
@@ -141,6 +143,11 @@ console_session_launch_result_t console_session_launch(unsigned int id,
     if (el0_context_get_info(id, &info) && info.instance == instance)
       el0_context_reset(id);
     return CONSOLE_SESSION_POLICY_GRANT_FAILED;
+  }
+  if (usb_hardware && !usb_hardware_authority_grant(id)) {
+    if (el0_context_get_info(id, &info) && info.instance == instance)
+      el0_context_reset(id);
+    return CONSOLE_SESSION_USB_HARDWARE_GRANT_FAILED;
   }
   if (midi_policy && !midi_policy_authority_grant(id)) {
     if (el0_context_get_info(id, &info) && info.instance == instance)
@@ -166,6 +173,7 @@ console_session_launch_result_t console_session_launch(unsigned int id,
   if (!terminal_request_grant(id)) {
     system_authority_revoke(id, instance);
     usb_policy_authority_revoke(id, instance);
+    usb_hardware_authority_revoke(id, instance);
     midi_policy_authority_revoke(id, instance);
     memory_observation_authority_revoke(id, instance);
     // No accepted grant: clean up only this admission, without touching RX.

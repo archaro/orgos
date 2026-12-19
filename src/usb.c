@@ -10,6 +10,7 @@
 #include "xhci_transfer.h"
 #include "xhci_dma_diag.h"
 #include "usb.h"
+#include "usb_requests.h"
 #include "usb_hub.h"
 #include "usb_enumerate.h"
 #include "usb_midi_rx.h"
@@ -541,6 +542,10 @@ static void usb_auto_enum_port_observe(uint8_t port, bool connected) {
 
   if (connected)
     auto_enum_scheduler.pending_ports |= bit;
+}
+
+uint32_t usb_connection_epoch(uint8_t port) {
+  return port && port <= 4U ? auto_enum_scheduler.port_epoch[port] : 0;
 }
 
 uint32_t usb_auto_enum_port_request_epoch(uint8_t port) {
@@ -1820,6 +1825,7 @@ static bool usb_service_housekeeping(void) {
 
   // Reconcile completed MIDI transmissions and
   // submit the next eligible output batch.
+  usb_requests_midi_boundary();
   midi_output_service();
 
   // Service the diagnostic MIDI receiver, if active.
@@ -1847,7 +1853,11 @@ static bool usb_service_housekeeping(void) {
 
   // Enumerate only when a connection or a completed
   // teardown has requested a fresh admission check.
-  usb_auto_enum_service();
+  // Alternate explicit request opportunities with automatic enumeration.
+  // Ordinary MIDI servicing and one lifecycle step have already run.
+  bool explicit_used = usb_requests_dispatch_turn();
+  if (!explicit_used)
+    usb_auto_enum_service();
 
   // Start automatic MIDI reception only after
   // enumeration has established device ownership.
@@ -1862,6 +1872,7 @@ static bool usb_service_housekeeping(void) {
 }
 
 void usb_service(void) {
+  usb_requests_maintenance(usb_service_available());
   if (!usb_initialised || usb_service_failed)
     return;
 

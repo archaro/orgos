@@ -222,7 +222,8 @@ $(USER_CONFIG) $(USER_IDENTITY) &: user-config-force | $(USER_DIR)
 
 $(OBJ_DIR)/main.o $(OBJ_DIR)/console_session.o: $(USER_IDENTITY)
 
-$(OBJ_DIR)/console_midi.o $(OBJ_DIR)/console_usb_diag.o $(OBJ_DIR)/console_pci.o: \
+$(OBJ_DIR)/console_midi.o $(OBJ_DIR)/console_usb_diag.o $(OBJ_DIR)/console_pci.o \
+  $(OBJ_DIR)/console_usb.o $(OBJ_DIR)/console_usb_devices.o: \
     $(OBJ_DIR)/%.o: src/%.c $(USER_IDENTITY) | $(OBJ_DIR)
 	$(KERNEL_IMAGE_C_COMMAND) -c $< -o $@
 
@@ -284,7 +285,8 @@ $(COMMAND_DIR)/objcopy: command-force tools/build_stamp.py
 
 KERNEL_IMAGE_C_OBJS := $(OBJ_DIR)/main.o $(OBJ_DIR)/application_image.o \
   $(OBJ_DIR)/console_session.o $(OBJ_DIR)/console_midi.o \
-  $(OBJ_DIR)/console_usb_diag.o $(OBJ_DIR)/console_pci.o
+  $(OBJ_DIR)/console_usb_diag.o $(OBJ_DIR)/console_pci.o \
+  $(OBJ_DIR)/console_usb.o $(OBJ_DIR)/console_usb_devices.o
 KERNEL_MEMORY_OBJ := $(OBJ_DIR)/common/memory.o
 $(filter-out $(KERNEL_IMAGE_C_OBJS) $(KERNEL_MEMORY_OBJ),$(C_OBJS)): \
     $(COMMAND_DIR)/kernel-c

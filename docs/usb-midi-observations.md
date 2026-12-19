@@ -344,10 +344,11 @@ observed_epoch/time and cached decision. A changed epoch identifies older
 connection evidence; equal epochs do not promise that hardware is still
 unchanged. Cached selection can outlive the decision it describes and never
 reserves resources. Missing cached decisions are explicitly invalid and all
-associated fields are zero. No periodic polling was added. The existing EL1
-hubports, lifecycle port and auto ports operations retain their live
-synchronous GET_STATUS behaviour. They remain separate pending deferred
-hardware requests. EL0 cached views are not equivalent refreshes. Owner-
+associated fields are zero. No periodic polling was added. Bare EL0 hubports and lifecycle port use
+[deferred hardware requests](usb-hardware-requests.md); hubports cached
+retains passive notification evidence. Console firmware excludes duplicate
+EL1 live frontends. Diagnostic firmware retains synchronous setup paths
+until diagnostic isolation. EL0 cached views are not equivalent refreshes. Owner-
 side capture adds bounded scalar copies and timer reads only. Managed
 discovery and enumeration use usb_get_device_at,
 usb_managed_record_identity and usb_get_enumeration_at. Failed attempts
@@ -365,8 +366,8 @@ progress. Transfer-state inspection may invalidate/synchronize the
 controller-owned output-context cache before reading endpoint state. This
 bounded DMA observation is an incidental cache-maintenance effect, not
 completion reconciliation, transfer reaping or permission to reuse memory.
-No service calls hub status, control submission, event dispatch, lifecycle
-execution or a live enumeration selection preview. MIDI uses
+No passive observation service calls hub status, control submission, event
+dispatch, lifecycle execution or a live enumeration selection preview. MIDI uses
 usb_midi_rx_get_info, midi_input_get_info, midi_output_get_info and
 midi_output_loss_get_info. Device aggregate and cable-local queue counts,
 overflow, dropped packets and pending terminal ABORT are separated.
@@ -475,7 +476,7 @@ MIDI_OUTPUT_STOPPED=2, MIDI_OUTPUT_DISCONNECTED=3, MIDI_OUTPUT_FAILED=4.
 
 The EL0 command inventory is usb; usb state; usb events; usb topology
 [detail]; usb devices; usb enumstate record N; usb hubirq; usb hubports
-(cached); usb changes [status|dump]; usb resources; usb transfers G; usb
+cached; usb changes [status|dump]; usb resources; usb transfers G; usb
 test midiin status G; usb auto [status|ports]; usb recover status G; usb
 lifecycle status G; midi rx status G; midi input status G; midi output
 status G; midi output losses. Existing usb auto on/off remains the original

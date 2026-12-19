@@ -216,6 +216,13 @@ Verification: denied, duplicate/stale requests, retained attempts and safe
 cleanup. Measure command response, foreground service gaps and MIDI impact
 of remaining synchronous hardware execution; document limits as debt.
 Retire live-query/manual recovery frontends and isolate transport tests.
+The [USB request contract](usb-hardware-requests.md) specifies selectors
+25..33, four retained records, exact target identities, independent hardware
+authority, owner/admin disclosure, acknowledgement and displacement.
+Console firmware excludes duplicate hardware frontends; diagnostic firmware
+retains setup paths until diagnostic isolation (.14) and final removal
+(.16). Native execution/lifetime fixtures verify boundary cases; actual EL0
+hardware execution and latency remain explicit developer acceptance checks.
 Stop with bounded request admission and observable execution outcomes.
 
 ### H2.10.11 — Public MIDI discovery and resource ownership
