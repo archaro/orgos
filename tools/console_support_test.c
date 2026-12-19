@@ -18,7 +18,7 @@ orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint, uint64_t operation,
 #include "../userspace/applications/console/args.h"
 #include "../userspace/applications/console/commands.h"
 
-static char bytes[1024];
+static char bytes[4096];
 static size_t used, limit;
 static bool failed;
 static unsigned int queries, mutations;
@@ -210,8 +210,9 @@ static void commands(void) {
   microseconds = 172800000000ULL;
   expect_command("uptime", "OrgOS uptime: 2 days, 0h 0m 0s\r\n");
   expect_command(" echo  %llu ", "%llu \r\n");
-  const char *bad[] = {"usb", "usb automatic", "usb auto on extra",
+  const char *bad[] = {"usb auto on extra",
       "usb auto off status", "usb auto onward", "usb auto status extra"};
+  expect_command("usb", "  service/transport failure\r\n");
   unsigned int before_queries = queries, before_mutations = mutations;
   for (size_t n = 0; n < sizeof(bad) / sizeof(bad[0]); n++)
     expect_command(bad[n], "Usage: usb auto [status|on|off]\r\n");

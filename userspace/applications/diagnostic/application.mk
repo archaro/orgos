@@ -8,4 +8,6 @@ override USER_RUNTIME_SOURCES := common/memory.c common/format.c \
   userspace/runtime/syscall.S userspace/runtime/syscall.c \
   userspace/runtime/ipc.c userspace/runtime/console.c \
   userspace/runtime/time.c userspace/runtime/usb.c userspace/runtime/memory.c \
-  userspace/runtime/system.c
+  userspace/runtime/system.c \
+  userspace/runtime/observation.c userspace/runtime/usb_observation.c \
+  userspace/runtime/midi_observation.c

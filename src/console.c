@@ -72,8 +72,8 @@ static const console_command_t commands[] = {
   { "pci", cmd_pci, "DMA/MSI tests and mode on|off; observations in EL0" },
   { "page", cmd_page, "Allocator development diagnostics: test | runtest" },
   { "dma", cmd_dma, "DMA tests and direct USB transfers" },
-  { "usb", cmd_usb, "Inspect and test USB controller and MIDI transport" },
-  { "midi", console_midi_command, "Decode, receive and monitor MIDI" },
+  { "usb", cmd_usb, "USB controls, live queries and fixed transport tests" },
+  { "midi", console_midi_command, "MIDI controls, resources and fixed diagnostics" },
   { NULL, NULL, NULL }
 };
 

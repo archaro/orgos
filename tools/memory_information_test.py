@@ -19,6 +19,9 @@ with tempfile.TemporaryDirectory(prefix="orgos-memory-") as directory:
       "userspace/applications/console/commands.c",
       "userspace/applications/console/memory_commands.c",
       "userspace/applications/console/system_commands.c", "userspace/runtime/system.c", "common/format.c",
+      "userspace/applications/console/usb_midi_commands.c",
+      "userspace/runtime/observation.c", "userspace/runtime/usb_observation.c",
+      "userspace/runtime/midi_observation.c",
       "tools/memory_information_test.c", "-o", executable]
   subprocess.run(command, check=True)
   for case in [[], ["unavailable"], ["old"]]:

@@ -146,16 +146,21 @@ def check_inputs(objects, dependencies, output):
                                  "orgos/format.h", "orgos/runtime.h",
                                  "orgos/syscall.h", "orgos/ipc.h",
                                  "orgos/console.h", "orgos/time.h",
-                                 "orgos/usb.h", "orgos/memory.h", "orgos/system.h")}
+                                 "orgos/usb.h", "orgos/memory.h", "orgos/system.h",
+                                 "orgos/observation.h", "orgos/midi.h")}
   public_headers |= {(output / "include" / name).resolve()
                      for name in ("syscall_abi.h", "ipc_abi.h",
                                   "console_abi.h", "time_abi.h", "usb_abi.h",
-                                  "memory_abi.h", "system_abi.h")}
+                                  "memory_abi.h", "system_abi.h",
+                                  "observation_abi.h", "midi_abi.h")}
   public_headers.add(Path("common/format.h").resolve())
   runtime_sources = {Path("userspace/runtime", name).resolve()
                      for name in ("start.S", "syscall.S", "syscall.c", "ipc.c",
-                                  "console.c", "time.c", "usb.c", "memory.c", "system.c")}
+                                  "console.c", "time.c", "usb.c", "memory.c",
+                                  "system.c", "observation.c",
+                                  "usb_observation.c", "midi_observation.c")}
   runtime_header = Path("userspace/runtime/internal.h").resolve()
+  observation_header = Path("userspace/runtime/observation_internal.h").resolve()
   shared_sources = runtime_sources | {Path(name).resolve() for name in
                     ("common/memory.c", "common/format.c",
                      "userspace/image_layout.S")}
@@ -173,6 +178,9 @@ def check_inputs(objects, dependencies, output):
               "unapproved kernel header dependency " + str(path))
       require(path == files[0] or path in public_headers or
               path == runtime_header and files[0] in runtime_sources or
+              path == observation_header and files[0] in {
+                Path("userspace/runtime", n).resolve() for n in
+                ("observation.c", "usb_observation.c", "midi_observation.c")} or
               path.is_relative_to(application_sources) and
               path.suffix == ".h",
               "unapproved application dependency " + str(path))

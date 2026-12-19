@@ -277,3 +277,14 @@ runtime inputs. Kernel-private and unrelated external dependencies still
 reject. Dependency files track
 public and internal headers; unchanged builds do not relink. Generic image
 metadata remains independent of wrapper names or workload behavior.
+
+## USB and lower MIDI observations
+
+`<orgos/usb.h>` and `<orgos/midi.h>` expose named typed observation calls
+independent of console presentation. A call status (including malformed
+reply indication), observation result and information record are separate.
+See [the complete contracts](usb-midi-observations.md) for exact operation
+shapes, record/generation identity, restricted authority, cached freshness,
+history bounds and queue/payload disclosure. The shared codec is private
+runtime infrastructure, not a public generic operation or execution API.
+There are no public MIDI event reads, output operations or native handles.

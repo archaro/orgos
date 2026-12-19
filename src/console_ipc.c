@@ -14,6 +14,9 @@
 #include "application_image.h"
 #include "time_abi.h"
 #include "timer.h"
+#include "midi_abi.h"
+#include "midi_output.h"
+#include "xhci.h"
 #include "terminal.h"
 #include "usb.h"
 #include "usb_enumerate.h"
@@ -798,7 +801,7 @@ static void policy_cases(void) {
   policy_transfer(0, 1, 2, 0, 0, false, SYSCALL_EINVAL);
   policy_transfer(0, 1, 1, 2, 0, false, SYSCALL_EINVAL);
   policy_transfer(0, 1, 1, 255, 0, false, SYSCALL_EINVAL);
-  policy_transfer(0, 2, 2, 0, 0, false, SYSCALL_ENOSYS);
+  policy_transfer(0, UINT64_MAX - 1, 2, 0, 0, false, SYSCALL_ENOSYS);
   policy_transfer(0, UINT64_MAX, 0, 0, 0, false, SYSCALL_ENOSYS);
   policy_transfer(0, 1ULL << 32, 0, 0, 0, false, SYSCALL_ENOSYS);
   policy_transfer(0, 1, 1, 1, 32, true, SYSCALL_EFAULT);
@@ -1142,6 +1145,60 @@ cleanup:
   system_control_step();
 }
 
+static void usb_midi_observation_cases(void) {
+  case_name = "USB/MIDI observations";
+  if (!reset() || !el0_context_start_application(0) ||
+      !el0_context_start_application(1)) goto cleanup;
+  if (!application_claim(0)) goto cleanup;
+  information_transfer(0, 4, IPC_USB_RESOURCES, NULL, 0, 256,
+      SYSCALL_OK, IPC_USB_RESOURCES_SIZE);
+  xhci_resource_info_t resources = {0};
+  bool valid = xhci_resource_get_info(&resources);
+  check(memory_u64(memory_reply) == (valid ? OBS_PRESENT : OBS_UNAVAILABLE) &&
+      (!valid || memory_u64(memory_reply + 8) == resources.downstream_capacity),
+      "USB capacity matches authoritative source", 0);
+  information_transfer(0, 7, IPC_MIDI_OUTPUT_LOSSES, NULL, 0, 256,
+      SYSCALL_EACCES, 0);
+  information_transfer(0, 4, (1ULL << 32) | IPC_USB_RESOURCES, NULL, 0, 256,
+      SYSCALL_ENOSYS, 0);
+  finish_application_claim(0);
+  // Synthetic results are not valid application continuations. The console
+  // exits after the substituted startup error; obtain a fresh instance for
+  // the granted phase rather than resuming that altered application.
+  if (!reset() || !el0_context_start_application(0) ||
+      !el0_context_start_application(1)) goto cleanup;
+  check(memory_observation_authority_grant(0), "grant USB/MIDI observer", 0);
+  if (!application_claim(0)) goto cleanup;
+  information_transfer(0, 7, IPC_MIDI_OUTPUT_LOSSES, NULL, 0, 256,
+      SYSCALL_OK, IPC_MIDI_OUTPUT_LOSSES_SIZE);
+  midi_output_loss_info_t losses = {0};
+  valid = midi_output_loss_get_info(&losses);
+  check(memory_u64(memory_reply) == (valid ? OBS_PRESENT : OBS_UNAVAILABLE) &&
+      (!valid || (memory_u64(memory_reply + 8) == losses.not_submitted &&
+       memory_u64(memory_reply + 16) == losses.submitted_unconfirmed)),
+      "boot losses preserve submitted/unsubmitted distinction", 0);
+  uint64_t begin = timer_now_us();
+  ipc_result_t measured = ipc_usb_observation(0, IPC_USB_RESOURCES, NULL, 0,
+      memory_reply, sizeof(memory_reply));
+  uint64_t usb_us = timer_now_us() - begin;
+  begin = timer_now_us();
+  ipc_result_t midi = ipc_midi_observation(0, IPC_MIDI_OUTPUT_LOSSES, NULL, 0,
+      memory_reply, sizeof(memory_reply));
+  uint64_t midi_us = timer_now_us() - begin;
+  check(measured.status == SYSCALL_OK && midi.status == SYSCALL_OK,
+      "timed handlers succeed under APPLICATION claim", 0);
+  finish_application_claim(0);
+  if (!application_claim(1)) goto cleanup;
+  information_transfer(1, 7, IPC_MIDI_OUTPUT_LOSSES, NULL, 0, 256,
+      SYSCALL_EACCES, 0);
+  finish_application_claim(1);
+  console_printf("Observation handlers: USB resources %llu us, MIDI losses "
+      "%llu us (single samples; excludes UART/EL0 formatting).\n",
+      (unsigned long long)usb_us, (unsigned long long)midi_us);
+cleanup:
+  reset();
+}
+
 void cmd_ipc(const char *args) {
   if (console_arg_command(&args, "integration")) {
     ipc_client_integration();
@@ -1180,6 +1237,7 @@ void cmd_ipc(const char *args) {
   policy_cases();
   memory_cases();
   system_cases();
+  usb_midi_observation_cases();
   ownership();
   case_name = "cleanup";
   if (policy_exercised) {

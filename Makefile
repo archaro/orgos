@@ -145,7 +145,7 @@ userspace-check:
 	$(USER_CHECK) check $(USER_CHECK_ARGS)
 
 USER_HEADERS := $(addprefix $(USER_DIR)/include/,syscall_abi.h ipc_abi.h \
-  console_abi.h time_abi.h usb_abi.h memory_abi.h system_abi.h)
+  console_abi.h time_abi.h usb_abi.h memory_abi.h system_abi.h observation_abi.h midi_abi.h)
 
 $(USER_DIR)/%.o: userspace/%.c $(USER_HEADERS) | $(USER_DIR)
 	rm -f $(USER_INVALID)

@@ -308,3 +308,35 @@ bool usb_auto_enum_select_inspect(usb_auto_enum_select_info_t *info);
 
 bool usb_lifecycle_fault_selftest(void);
 bool usb_lifecycle_disable_fault_selftest(void);
+
+// Non-consuming history shares the existing 16 retained slots. The legacy
+// destructive reader keeps its independent unread cursor/counter semantics.
+#define USB_CHANGE_HISTORY_CAPACITY 16U
+typedef struct {
+  uint64_t oldest, latest, displaced;
+  unsigned int retained;
+  bool exhausted;
+} usb_history_info_t;
+typedef struct {
+  uint64_t sequence, observed_us;
+  uint32_t epoch;
+  uint8_t port;
+  uint16_t status, change;
+} usb_history_record_t;
+typedef enum { USB_HISTORY_PRESENT, USB_HISTORY_FUTURE, USB_HISTORY_LOST }
+    usb_history_result_t;
+void usb_history_get_info(usb_history_info_t *info);
+usb_history_result_t usb_history_inspect(uint64_t sequence,
+    usb_history_record_t *record);
+// Retained normal-owner observations; these perform no live hub transfer.
+typedef struct {
+  bool valid, pending;
+  uint32_t epoch, observed_epoch;
+  uint64_t observed_us;
+  usb_enum_port_info_t admission;
+} usb_cached_port_info_t;
+bool usb_cached_port_get(uint8_t port, usb_cached_port_info_t *info);
+bool usb_cached_hub_port_get(uint8_t port, usb_history_record_t *info);
+bool usb_cached_selection_get(usb_auto_enum_select_info_t *info,
+    uint64_t *observed_us);
+void usb_auto_observation(uint16_t *pending, uint8_t *next_port);

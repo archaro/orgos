@@ -182,7 +182,9 @@ sequence inspection. No live hub transfer in status handlers.
 Verification: disconnect/reuse traversal, loss and resource observations,
 malformed queries and sensitive-field access. Retire passive EL1 frontends
 and isolate their diagnostic companions progressively. Stop at usable USB
-discovery/status.
+discovery/status. The [observation contracts](usb-midi-observations.md)
+define the operation inventory, cached/live boundary and retained EL1
+exceptions.
 
 ### H2.10.9 — Authorized subsystem policy
 

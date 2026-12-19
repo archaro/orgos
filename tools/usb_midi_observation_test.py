@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Fixed USB/MIDI observation fixtures; no target-hardware claims."""
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+
+cc = shlex.split(os.environ.get("CC", "cc"))
+flags = ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
+         "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-idirafter", "src"]
+flags += shlex.split(os.environ.get("OBSERVATION_TEST_FLAGS", ""))
+fixtures = {
+    "history": ["tools/usb_history_test.c"],
+    "records": ["tools/usb_record_test.c"],
+    "queues": ["tools/midi_observation_queue_test.c", "src/midi_usb_bridge.c",
+               "src/midi_stream.c"],
+    "protocol": ["tools/usb_midi_observation_test.c",
+        "src/ipc_usb_observation.c", "src/ipc_midi_observation.c",
+        "src/memory_observation_authority.c", "src/instance_authority.c",
+        "userspace/runtime/observation.c", "userspace/runtime/usb_observation.c",
+        "userspace/runtime/midi_observation.c",
+        "userspace/applications/console/usb_midi_commands.c", "common/format.c"]}
+with tempfile.TemporaryDirectory(prefix="orgos-usb-midi-") as directory:
+  for name, sources in fixtures.items():
+    executable = str(Path(directory) / name)
+    extra = (["-Wno-unused-parameter", "-Wno-misleading-indentation",
+        "-idirafter", "userspace/include", "-idirafter",
+        "obj/console/userspace/include"] if name == "protocol" else [])
+    subprocess.run(cc + flags + extra + sources + ["-o", executable], check=True)
+    subprocess.run([executable], check=True)

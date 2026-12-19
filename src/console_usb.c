@@ -74,113 +74,38 @@ static void cmd_usb_test(const char *args) {
 }
 
 void cmd_usb(const char *args) {
-  // The VL805 is configured at boot. Subcommands inspect
-  // controller state and exercise explicit diagnostics.
-  if (console_arg_word(&args, "topology")) {
-    if (console_arg_end(args)) {
-      cmd_usb_topology(false);
-      return;
-    }
-    if (console_arg_command(&args, "detail")) {
-      cmd_usb_topology(true);
-      return;
-    }
-    console_puts("Usage: usb topology [detail]\n");
-    return;
-  }
-  if (console_arg_word(&args, "hubirq")) {
-    if (console_arg_end(args)) {
-      cmd_usb_hubirq();
-      return;
-    }
-    console_puts("Usage: usb hubirq\n");
-    return;
-  }
   if (console_arg_word(&args, "auto")) {
     cmd_usb_auto(args);
     return;
   }
   if (console_arg_word(&args, "recover")) {
-    if (console_arg_word(&args, "status")) {
-      cmd_usb_recover_status(args);
-      return;
-    }
-    cmd_usb_recover(args);
+    // Reject migrated observation syntax before the mutating parser.
+    if (!console_arg_word(&args, "status"))
+      cmd_usb_recover(args);
+    else
+      console_puts("Use the EL0 console for recovery status.\n");
     return;
   }
   if (console_arg_word(&args, "lifecycle")) {
-    if (console_arg_word(&args, "status")) {
-      cmd_usb_lifecycle_status(args);
-      return;
-    }
-    if (console_arg_word(&args, "port")) {
+    if (console_arg_word(&args, "port"))
       cmd_usb_lifecycle_port(args);
-      return;
-    }
-    console_puts("Usage: usb lifecycle "
-        "[status <generation> | port <generation>]\n");
-    return;
-  }
-  if (console_arg_command(&args, "resources")) {
-    cmd_usb_resources();
-    return;
-  }
-  if (console_arg_word(&args, "transfers")) {
-    cmd_usb_transfers(args);
-    return;
-  }
-  if (console_arg_word(&args, "changes")) {
-    if (console_arg_end(args)) {
-      cmd_usb_changes();
-      return;
-    }
-    if (console_arg_command(&args, "status")) {
-      cmd_usb_changes();
-      return;
-    }
-    if (console_arg_command(&args, "dump")) {
-      cmd_usb_changes_dump();
-      return;
-    }
-    console_puts("Usage: usb changes [status | dump]\n");
-    return;
-  }
-  if (console_arg_command(&args, "devices")) {
-    cmd_usb_devices();
+    else
+      console_puts("EL1 usage: usb lifecycle port <generation>\n");
     return;
   }
   if (console_arg_word(&args, "enumerate")) {
     cmd_usb_enumerate(args);
     return;
   }
-  if (console_arg_word(&args, "enumstate")) {
-    cmd_usb_enumstate(args);
-    return;
-  }
   if (console_arg_command(&args, "hubports")) {
     cmd_usb_hubports();
-    return;
-  }
-  if (console_arg_command(&args, "events")) {
-    cmd_usb_events();
     return;
   }
   if (console_arg_word(&args, "test")) {
     cmd_usb_test(args);
     return;
   }
-  if (console_arg_command(&args, "state")) {
-    cmd_usb_state();
-    return;
-  }
-  if (!console_arg_end(args)) {
-    console_puts(
-        "Usage: usb [state | events | changes | devices | topology | "
-        "test | recover | transfers | resources | auto | hubirq | "
-        "lifecycle | hubports | enumerate | enumstate]\n");
-    return;
-  }
-
-  cmd_usb_capabilities();
+  console_puts("USB observations are in the EL0 console.\n"
+      "EL1: usb [auto on|off|ports | hubports | enumerate | recover | "
+      "lifecycle port | test]\n");
 }
-

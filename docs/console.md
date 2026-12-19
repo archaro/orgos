@@ -57,7 +57,16 @@ not change EL1 editing.
 | `echo [text]` | Print the literal argument remainder followed by CRLF |
 | `context` | Query the public syscall and display the trusted full-width context ID |
 | `uptime` | Display elapsed days/hours/minutes/seconds via the time service |
-| `usb auto [status|on|off]` | Observe or request USB enumeration policy |
+| `usb auto [status|ports|on|off]` | Scheduler status, cached decisions, existing policy |
+| `usb [state|events|topology [detail]|devices]` | Controller and logical discovery |
+| `usb enumstate record N` | Incarnation-qualified attempt evidence |
+| `usb hubirq` / `usb hubports` | Retained receiver / cached notification evidence |
+| `usb changes [status|dump]` | Bounded non-consuming retained history |
+| `usb resources` / `usb transfers G` | Capacity and restricted ownership |
+| `usb recover status G` / `usb lifecycle status G` | Passive eligibility/progress |
+| `usb test midiin status G` | Passive transport receiver statistics |
+| `midi rx status G` / `midi input status G` | Restricted receiver/cable counts |
+| `midi output status G` / `midi output losses` | Acceptance, confirmation and loss |
 | `memory` | Cached startup and public aggregate memory information |
 | `fdt memory` | Firmware inventory; detailed records require a grant |
 | `physmem` | Processed inventory; detailed records require a grant |
@@ -119,12 +128,11 @@ client, displaying enabled/pending flags, uint32 counters and the last
 counted result, or `Last result: none` when invalid. Pending is scheduler
 bookkeeping rather than a hardware-busy indication. All formatting is local
 with CRLF. Leading/trailing whitespace is accepted; words match exactly
-and case-sensitively. Bare `usb`, `automatic`, `statusx`, extra arguments,
-and `usb auto ports` return `Usage: usb auto [status|on|off]` before
-making a service call. Permission denial, unavailable service and other
-query errors have distinct messages and leave the session running when
-presentation succeeds. EL1 retains its complete USB command family,
-including on/off/ports; its status uses the same authoritative validity.
+and case-sensitively. Malformed policy syntax makes no mutation call.
+Permission denial, unavailable service and query errors have distinct
+messages and leave the session running when presentation succeeds.
+[USB and MIDI observations](usb-midi-observations.md) describe the expanded
+EL0 command inventory, disclosure boundaries and cached versus live views.
 
 `usb auto on` and `usb auto off` use the public setter. They require the
 entire exact subcommand: `on extra`, `off status`, `onward` and `ON` produce
@@ -381,6 +389,13 @@ failure as successful cleanup or automatically re-enable uncertain state.
 
 ## USB inspection and lifecycle
 
+The observational commands below run in EL0. EL1 retains `auto on/off`,
+live `auto ports`, live `hubports`, `enumerate`, mutating `recover` and
+live `lifecycle port`, plus the fixed transport diagnostics. EL0 hubports
+and auto ports show cached evidence with timestamps/epochs; they do not
+issue GET_STATUS or replace a live refresh.
+
+
 ```text
 usb
 usb state
@@ -402,13 +417,17 @@ usb lifecycle port <generation>
 
 The bare command inspects controller capabilities; `state` inspects live
 register/DMA state. `topology` describes root protocol/port layout;
-`devices` reports managed generations and enumeration results. `hubports`
-reads downstream port status. `events`, `hubirq` and `changes` expose
+`devices` reports managed incarnations, generations and state. Qualified
+`enumstate` retains failed-attempt evidence, including generation zero.
+`hubports`
+in EL0 shows cached notification status; its EL1 counterpart reads live
+downstream status. `events`, `hubirq` and `changes` expose
 controller dispatch, hub notifications and retained change history.
 `resources`/`transfers` expose allocation and transfer ownership.
 
-Automatic enumeration is the normal path. `auto` controls/inspects its
-admission policy; manual `enumerate` and `enumstate` retain targeted
+Automatic enumeration is the normal path. `auto` observes scheduler policy
+and cached admission evidence; manual `enumerate` and `enumstate` retain
+targeted
 failure diagnosis. `recover` requests the existing gated recovery path,
 not unconditional retry. Lifecycle `status` inspects retained executor
 state, while `port` obtains physical connection/status/ownership evidence.
@@ -450,6 +469,13 @@ underlying interface permits passive inspection.
 
 ## MIDI service and application boundary
 
+`rx status`, `input status` and `output status/losses` below run in EL0
+with memory-observe authority and expose counts, not queued MIDI payload.
+The remaining controls, input selftest and logical-port operations run in
+EL1. `usb test midiin status G` also runs in EL0; stream/read/stress remain
+exclusive EL1 development operations.
+
+
 ```text
 midi auto [on | off | status]
 midi rx status <generation>
@@ -469,7 +495,8 @@ midi port generate [status | stop | reset]
 `output` batching/completion/loss accounting, and `port` the logical
 capability visible to an application. They answer different ownership
 and loss questions. `write` accepts one short message locally; it is not
-external delivery confirmation. The API and console use `write` for short messages and SysEx payloads.
+external delivery confirmation. The API and console use `write` for short
+messages and SysEx payloads.
 
 Bare `midi auto`, `usb auto` and `el0ctx` are status defaults. Explicit
 status spellings also support interactive inspection.

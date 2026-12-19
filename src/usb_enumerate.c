@@ -26,6 +26,7 @@ typedef struct {
   usb_enum_info_t enumeration;
   bool valid;
   bool attempted;
+  uint64_t incarnation;
 } usb_managed_device_t;
 
 // Managed device records for the four downstream ports
@@ -36,6 +37,7 @@ static usb_managed_device_t managed_devices[USB_MANAGED_DEVICE_CAPACITY];
 // Generations must be unique across all device
 // incarnations, regardless of physical port.
 static uint32_t device_generation;
+static uint64_t record_incarnation;
 
 // Distinguish an empty connection from ambiguous ownership. Lookup callers
 // reject either; allocation may select a free record only for the empty case.
@@ -173,6 +175,8 @@ static usb_managed_device_t *usb_managed_select_for_enumeration(
 bool usb_managed_record_available(uint8_t root_port,
     uint8_t parent_slot, uint8_t parent_port) {
 
+  if (record_incarnation == UINT64_MAX)
+    return false;
   // Use the existing multi-record selection rules.
   // This function only inspects; it changes no state.
   return usb_managed_select_for_enumeration(
@@ -542,6 +546,10 @@ static usb_enum_result_t usb_enumerate_record(usb_managed_device_t *record,
 
   // Some enumeration operations are not safe to retry
   // following an uncertain command completion.
+  // Refuse identity exhaustion before touching the old record or hardware.
+  if (record_incarnation == UINT64_MAX)
+    return USB_ENUM_NOT_READY;
+  record->incarnation = ++record_incarnation;
   uint32_t request_epoch = usb_auto_enum_port_request_epoch(admitted_port);
   record->attempted = true;
   usb_enum_info_t state = {0};
@@ -1102,3 +1110,12 @@ bool usb_enumeration_rearm_rejected(uint8_t port) {
   return true;
 }
 
+
+bool usb_managed_record_identity(unsigned int index, uint64_t *incarnation) {
+  if (!incarnation) return false;
+  *incarnation = 0;
+  if (index >= USB_MANAGED_DEVICE_CAPACITY || !managed_devices[index].valid)
+    return false;
+  *incarnation = managed_devices[index].incarnation;
+  return *incarnation != 0;
+}

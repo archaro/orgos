@@ -3,6 +3,7 @@
 #include "presentation.h"
 #include "memory_commands.h"
 #include "system_commands.h"
+#include "usb_midi_commands.h"
 #include <orgos/format.h>
 #include <orgos/syscall.h>
 #include <orgos/time.h>
@@ -15,7 +16,7 @@ static console_command_result_t help(const char *, console_command_output_t);
 static console_command_result_t echo(const char *, console_command_output_t);
 static console_command_result_t context(const char *, console_command_output_t);
 static console_command_result_t uptime(const char *, console_command_output_t);
-static console_command_result_t usb(const char *, console_command_output_t);
+console_command_result_t console_usb_auto(const char *, console_command_output_t);
 static console_command_result_t exit_command(const char *,
     console_command_output_t);
 
@@ -29,7 +30,8 @@ static const struct {
   {"echo", echo, "Print literal argument text"},
   {"context", context, "Show execution context ID"},
   {"uptime", uptime, "Show time since OrgOS started"},
-  {"usb", usb, "USB automatic enumeration: auto [status|on|off]"},
+  {"usb", console_usb_observe, "USB observations; auto [status|ports|on|off]"},
+  {"midi", console_midi_observe, "Restricted receiver, input and output observations"},
   {"memory", console_memory, "Cached startup and aggregate memory information"},
   {"fdt", console_system_fdt, "Cached FDT metadata, memory or dma"},
   {"physmem", console_physmem, "Processed physical inventory"},
@@ -114,7 +116,7 @@ static console_command_result_t uptime(const char *args,
   return COMMAND_CONTINUE;
 }
 
-static console_command_result_t usb(const char *args,
+console_command_result_t console_usb_auto(const char *args,
     console_command_output_t output) {
   if (!console_arg_word(&args, "auto"))
     return message(output, "Usage: usb auto [status|on|off]\r\n");

@@ -401,24 +401,22 @@ void cmd_usb_test_midiin(const char *args) {
   }
   // Identify the requested operation before
   // resolving its mandatory device generation.
-  enum { MIDI_IN_STREAM, MIDI_IN_READ, MIDI_IN_STATUS } action;
+  enum { MIDI_IN_STREAM, MIDI_IN_READ } action;
   sub_args = args;
   if (console_arg_word(&sub_args, "stream")) {
     action = MIDI_IN_STREAM;
   } else if (console_arg_word(&sub_args, "read")) {
     action = MIDI_IN_READ;
-  } else if (console_arg_word(&sub_args, "status")) {
-    action = MIDI_IN_STATUS;
   } else {
     console_puts("Usage: usb test midiin "
-        "[stream | read | status] <generation>\n");
+        "[stream | read] <generation>\n");
     return;
   }
   usb_device_t device = {0};
   if (!usb_test_midi_select(sub_args, &device)) {
     console_puts("No active USB-MIDI device or invalid generation.\n");
     console_puts("Usage: usb test midiin "
-        "[stream | read | status] <generation>\n");
+        "[stream | read] <generation>\n");
     return;
   }
   console_printf("USB-MIDI IN target: generation %u, slot %u\n",
@@ -433,8 +431,7 @@ void cmd_usb_test_midiin(const char *args) {
   // Persistent receivers own their xHCI queues.
   // Diagnostic commands may inspect stream
   // statistics, but must not start or drain them.
-  if (action != MIDI_IN_STATUS &&
-      usb_midi_rx_owns_generation(device.generation)) {
+  if (usb_midi_rx_owns_generation(device.generation)) {
     console_puts("USB-MIDI IN stream owned by persistent receiver.\n");
     return;
   }
@@ -484,27 +481,7 @@ void cmd_usb_test_midiin(const char *args) {
     }
     return;
   }
-  // MIDI_IN_STATUS: the selected active generation
-  // owns the stream whose statistics we inspect.
-  xhci_bulk_in_stream_stats_t stats = {0};
-  if (!xhci_bulk_in_stream_get_stats(device.slot_id, &stats) ||
-      !stats.started) {
-    console_puts("USB-MIDI IN stream: NOT STARTED\n");
-    return;
-  }
-  console_printf("USB-MIDI IN stream: %s\n",
-      stats.failed ? "FAILED" : stats.paused ? "PAUSED" : "RUNNING");
-  console_printf("  Queue depth : %u / %u\n",
-      (unsigned int)stats.queue_depth, XHCI_BULK_IN_QUEUE_CAPACITY);
-  console_printf("  Queue peak  : %u\n", (unsigned int)stats.queue_peak);
-  console_printf("  Transfers   : %llu\n",
-      (unsigned long long)stats.transfers);
-  console_printf("  Bytes       : %llu\n", (unsigned long long)stats.bytes);
-  console_printf("  Ring wraps  : %u\n", (unsigned int)stats.ring_wraps);
-  console_printf("  Full pauses : %u\n", (unsigned int)stats.pauses);
-  console_printf("  Last code   : %u\n",
-      (unsigned int)stats.last_completion_code);
-  console_printf("  Last arm    : %u\n", (unsigned int)stats.last_arm_result);
+
 }
 
 void cmd_usb_test_midiwrap(const char *args) {

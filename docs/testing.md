@@ -133,6 +133,9 @@ cc -std=gnu17 -Wall -Wextra -Werror -O2 \
   common/format.c userspace/applications/console/commands.c \
   userspace/applications/console/memory_commands.c userspace/runtime/memory.c \
   userspace/applications/console/system_commands.c userspace/runtime/system.c \
+  userspace/applications/console/usb_midi_commands.c \
+  userspace/runtime/observation.c userspace/runtime/usb_observation.c \
+  userspace/runtime/midi_observation.c \
   tools/console_support_test.c -o /tmp/orgos-console-support-test
 /tmp/orgos-console-support-test
 ```
@@ -263,8 +266,13 @@ python3 -B tools/application_capacity_test.py
 
 The system fixture links the real handler, boot caches, instance grants,
 deferred control, public decoder, formatter and EL0 command handlers. It
-also runs the actual system section of `ipc test` with production controlled
-copies and staged transport, modeling context entry/claim edges. Whole-peer
+also runs the actual system, USB policy and USB/MIDI observation sections
+of `ipc test` with production controlled copies and staged transport,
+modeling context entry/claim edges. The policy handler and grants are real;
+the sequencing fixture supplies fixed USB/MIDI observation replies. The
+separate observation fixture exercises their production handlers. The
+entry model exits an application resumed after a substituted startup
+error, requiring a fresh instance for the next diagnostic phase. Whole-peer
 snapshots finish before termination; a separate check requires controlled
 copies from the terminated requester to remain denied. It
 models hardware and context/claim observations. It covers every operation's
@@ -572,3 +580,83 @@ entries through EXIT, or `terminal console`, help/context/uptime/USB status
 and exit on the console selection. Require status zero and normal terminal
 reclamation. Confirm existing USB/MIDI foreground operation continues.
 No new hardware acceptance is implied by the host/build checks.
+
+## USB and lower MIDI observation acceptance
+
+Build both profiles and validate their staged public headers/images:
+
+```sh
+make APP=console profile userspace-check
+make APP=diagnostic profile userspace-check
+python3 -B tools/usb_midi_observation_test.py
+python3 -B tools/memory_information_test.py
+python3 -B tools/system_information_test.py
+```
+
+The focused USB/MIDI procedure executes production history and enumeration
+code, actual cable 15 queue overflow, trusted handlers, live-instance grant
+checks and public codecs. Hardware/context observations are modeled in the
+protocol fixture. Queue inspection is checked against complete private
+state; payload is not included in the wire schema. The fixtures do not
+establish physical transfers, timing, boot or AArch64 EL0 execution.
+Optional native sanitizers use `OBSERVATION_TEST_FLAGS`, for example
+`-fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie`.
+Under a ptrace-based runner, use `ASAN_OPTIONS=detect_leaks=0`; leak
+detection cannot run there. These fixed procedures allocate no heap.
+
+On the physical Raspberry Pi 4B, first run `ipc test` with both contexts
+EMPTY and normal USB/MIDI foreground servicing. Require zero failures and
+successful policy restoration. New cases compare capacity/loss values
+against authoritative getters and exercise restricted versus public
+requests under genuine APPLICATION claims. The printed single-sample USB
+resource/MIDI loss handler times exclude UART, formatting and EL0 runtime.
+They are observations, not worst-case or hard real-time bounds. Retain
+`ipc integration`, memory/system command and watchdog acceptance checks.
+
+Boot the console profile. Use `terminal console 0` for public controller,
+topology, devices, history metadata and basic capacity; restricted portions
+must print the grant requirement without raw addresses or MIDI data.
+After normal exit, reclaim/reset the slot using the existing lifecycle
+procedure before replacement. Launch `terminal console 0 memory-observe`
+for all observation commands listed in
+[USB/MIDI observations](usb-midi-observations.md#console-and-acceptance).
+The existing `usb-policy` grant remains separate and is not implied by
+memory-observe. No new service may change USB/MIDI policy.
+
+Compare decoded capabilities/root ports/resources against known boot and
+fixed xHCI diagnostic evidence. Topology must explicitly disclaim physical
+socket pairing and SuperSpeed discovery. Run without a device and with
+normal USB-MIDI traffic; unused records must not end managed traversal,
+and missing attachments must be explicit. Compare receiver, aggregate and
+all cable-local counts with actual traffic/backpressure tests. Repeated
+inspection must leave queued events, pending ABORT and receiver ownership
+unchanged. Output accepted, USB confirmed, queued/in-flight, and boot loss
+counts must remain separate; no output claims external organ delivery.
+
+Capture index/incarnation and generation, disconnect/reconnect the device,
+then query the old identities using a narrowly scoped diagnostic client
+or debugger-controlled request between calls. Require STALE rather than
+replacement data; rediscovery must show a new incarnation and the existing
+new-generation behaviour. Include a pre-generation failed-discovery record
+and safe rejected-record rearm. Do not provoke unsafe slot reuse merely
+to produce evidence. An uncertain teardown must remain owned/quarantined
+after repeated status inspection and terminate normally only after the
+existing controller-confirmed cleanup steps.
+
+Produce more than 16 real hub change notifications. Repeated dumps and
+two eligible observers must not consume history. Old sequences must be
+LOST and displacement/unread overflow separately visible. During ongoing
+changes, a dump must finish within its captured maximum of 16 records or
+report displacement, rather than chasing latest. Cached hub/admission
+views must show absent/invalid evidence before capture and show recorded
+time/epoch thereafter; use the retained EL1 live refresh separately.
+
+Run normal MSI service and the existing polling-mode acceptance procedure,
+then rerun observations and retained xHCI/MIDI/DMA/fault diagnostics under
+their documented ownership restrictions. Check UART responsiveness,
+watchdog behaviour, automatic enumeration/attachment and memory/system
+regression. For large topology/history/cable traversals, record elapsed
+wall time externally from command submission to final prompt, UART baud,
+traffic load, watchdog status and the handler samples above separately.
+Total console time includes UART/formatting and service interleaving.
+No target timing or physical acceptance is implied by native passes.

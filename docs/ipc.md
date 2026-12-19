@@ -118,8 +118,9 @@ identities 0 and 1 explicitly. Operation 0, `IPC_ECHO`, returns the entire
 request unchanged and its length, including empty requests. Unknown
 64-bit operations return ENOSYS. Insufficient capacity returns ENOBUFS
 before reply storage is modified. Echo has no persistent service effects.
-The console, time, USB and memory endpoints are described below. There
-are no MIDI endpoints or general endpoint handles.
+The console, time, USB, memory and system endpoints are described below.
+[USB and lower MIDI observations](usb-midi-observations.md) specify the
+USB extensions and MIDI endpoint 7. There are no general endpoint handles.
 
 ## Raw console endpoint
 
@@ -368,7 +369,9 @@ claims. It briefly changes the global USB automatic-enumeration policy and
 restores the initial enabled setting through the normal setter. Enabling
 requests reconsideration; pending flags and deadlines are not restored.
 The command's synthetic service arguments are separate from application
-requests issued through the public runtime.
+requests issued through the public runtime. An application whose real
+syscall received a substituted result is reset before another test phase;
+the diagnostic does not resume that altered application continuation.
 
 `ipc integration` uses resumed EL0 clients and the production echo endpoint.
 See its [command description](ipc-integration.md). Neither command changes
@@ -376,7 +379,8 @@ endpoint registration or exposes its private fixtures through IPC.
 
 ## Foreground service constraints
 
-The production table contains echo, console, time and USB endpoints.
+The production table contains echo, console, time, USB, memory, system
+and lower MIDI observation endpoints.
 Descriptors are trusted static kernel definitions, not dynamically
 registered user capabilities. An additional endpoint needs explicit
 operation, caller admission, message and side-effect contracts. A numeric
@@ -386,7 +390,7 @@ Handlers run synchronously at EL1 in the serial foreground path. They must
 finish bounded work: waiting indefinitely for interactive input would stop
 USB/MIDI and console servicing. There is no asynchronous IPC, blocking
 service process or automatic client resumption. This transport supplies no
-EL0 binding for the production MIDI API. Console calls use the bounded raw
+EL0 event or output binding for the production MIDI API. Console calls use the bounded raw
 protocol above; they never block for input or output space.
 
 ## Application-facing wrapper
@@ -406,3 +410,10 @@ independent grants. IRQ arming/clearing runs only after claim release and
 fresh idle-regime validation. No handler waits for hardware or initiates USB
 transfers. Complete byte layouts, operation numbers, sources, lifetime and
 error precedence are in [system information](system-information.md).
+
+## USB and lower MIDI observation contracts
+
+Endpoint 4 operations 2..24 and endpoint 7 operations 0..4 are specified
+in [USB and lower MIDI observations](usb-midi-observations.md), including
+complete field order, authority, identity, cache and history contracts.
+Endpoint 4 operations 0 and 1 above retain their existing ABI and grants.

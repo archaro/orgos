@@ -275,7 +275,9 @@ OrgOS provides the following working infrastructure:
   trusted caller identification, IPC_CALL and normal APPLICATION EXIT,
   dispatched in foreground EL1 with retained signed completion status.
 - Bounded copied IPC to static kernel-owned EL1 endpoints, with diagnostic
-  echo, raw console I/O, numeric uptime and structured USB scheduler status.
+  echo, raw console I/O, numeric uptime, memory/system information and
+  structured USB/lower MIDI observations. Restricted observations use the
+  independent live instance-bound low-level observation grant.
   USB policy modification requires an independent live instance-bound grant;
   terminal ownership authorizes only console I/O.
 - Firmware Device Tree processing and private relocation.

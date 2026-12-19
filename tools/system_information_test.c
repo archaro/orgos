@@ -2,6 +2,7 @@
 // presentation. Hardware and context/claim observations are modeled here.
 #include <assert.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <string.h>
 #include <stdlib.h>
 #include <orgos/system.h>
@@ -27,6 +28,7 @@
 #include "timer.h"
 #include "syscall.h"
 #include "usb.h"
+#include "usb_policy_authority.h"
 #include "xhci.h"
 #include "../userspace/applications/console/commands.h"
 
@@ -229,7 +231,12 @@ static unsigned int mode_writes;
 void console_puts(const char *s) {(void)s;assert(trusted_print);}
 void console_putc(char c) {(void)c;assert(trusted_print);}
 void console_putu32(uint32_t n) {(void)n;assert(trusted_print);}
-void console_printf(const char *fmt,...) {(void)fmt;assert(trusted_print);}
+void console_printf(const char *fmt,...) {
+  assert(trusted_print);
+  if(strncmp(fmt,"ipc FAIL:",9)==0) {
+    va_list args;va_start(args,fmt);vprintf(fmt,args);va_end(args);
+  }
+}
 bool usb_msi_mode_set(bool enabled) {(void)enabled;mode_writes++;return true;}
 bool pcie_phys_to_dma(uint64_t p,uint64_t n,uint64_t *b) {
   (void)p;(void)n;(void)b;abort();
@@ -245,7 +252,7 @@ bool pcie_xhci_msi_program(void) {abort();}
 bool pcie_xhci_msi_set_enabled(bool enabled) {(void)enabled;abort();}
 bool xhci_msi_test_set_enabled(bool enabled) {(void)enabled;abort();}
 xhci_noop_result_t xhci_noop(xhci_noop_info_t *i) {(void)i;abort();}
-uint64_t timer_now_us(void) {abort();}
+uint64_t timer_now_us(void) {static uint64_t ticks;return ++ticks;}
 void timer_delay_ms(uint32_t n) {(void)n;abort();}
 static void retained_arguments(void) {
   trusted_print=true;
@@ -270,13 +277,16 @@ bool el0_context_reset(unsigned int id) {
   if(id>=2 || claim>=0)return false;
   system_authority_revoke(id,contexts[id].instance);
   memory_observation_authority_revoke(id,contexts[id].instance);
+  usb_policy_authority_revoke(id,contexts[id].instance);
   contexts[id]=(el0_context_info_t){0};
   diagnostic_frames[id]=(exception_frame_t){0};
   return true;
 }
 static bool diagnostic_start(unsigned int id,el0_workload_t workload,
     const exception_frame_t *frame) {
-  if(id>=2 || claim>=0 || contexts[id].state!=EL0_CONTEXT_EMPTY)return false;
+  if(id>=2 || claim>=0 || (contexts[id].state!=EL0_CONTEXT_EMPTY &&
+      !(contexts[id].lifetime==EL0_INSTANCE_TERMINATED &&
+        contexts[id].reclamation==INSTANCE_RECLAIM_COMPLETE)))return false;
   contexts[id]=(el0_context_info_t){.state=EL0_CONTEXT_READY,.workload=workload,
     .instance=++diagnostic_instance,.lifetime=EL0_INSTANCE_LIVE,
     .address_space_ok=true,.stack_mapping={.checked=true,.valid=true}};
@@ -293,7 +303,13 @@ bool el0_context_start_application(unsigned int id) {
   return diagnostic_start(id,EL0_WORKLOAD_APPLICATION,&frame);
 }
 bool el0_context_resume(unsigned int id) {
-  if(id>=2 || claim>=0 || contexts[id].state!=EL0_CONTEXT_READY)return false;
+  if(id>=2 || claim>=0 || (contexts[id].state!=EL0_CONTEXT_READY &&
+      contexts[id].state!=EL0_CONTEXT_YIELDED))return false;
+  // The console exits after its startup syscall receives a substituted error.
+  // Model that edge instead of pretending every resume returns another NOP.
+  if(contexts[id].state==EL0_CONTEXT_YIELDED &&
+      contexts[id].workload==EL0_WORKLOAD_APPLICATION)
+    diagnostic_frames[id].x[8]=SYSCALL_EXIT;
   contexts[id].resumptions++;
   contexts[id].state=EL0_CONTEXT_SYSCALL;
   return true;
@@ -315,12 +331,16 @@ bool el0_context_syscall_complete(unsigned int id,int64_t status,uint64_t result
   contexts[id].state=EL0_CONTEXT_YIELDED;claim=-1;return true;
 }
 bool el0_context_terminate(unsigned int id,uint64_t instance) {
-  if(claim>=0 || !el0_context_instance_live(id,instance))return false;
+  if(claim>=0 || id>=2 || contexts[id].instance!=instance)return false;
+  if(contexts[id].lifetime==EL0_INSTANCE_TERMINATED)return true;
+  if(!el0_context_instance_live(id,instance))return false;
   contexts[id].lifetime=EL0_INSTANCE_TERMINATED;
+  contexts[id].termination=EL0_TERMINATION_TRUSTED;
   contexts[id].state=EL0_CONTEXT_EXITED;
   contexts[id].reclamation=INSTANCE_RECLAIM_COMPLETE;
   system_authority_revoke(id,instance);
   memory_observation_authority_revoke(id,instance);
+  usb_policy_authority_revoke(id,instance);
   return true;
 }
 uint64_t mmu_current_root(void) {return idle.root_physical;}
@@ -337,7 +357,6 @@ __attribute__((noreturn)) void exception_panic(uint64_t v,uint64_t e,
   }
 UNUSED_ENDPOINT(ipc_console)
 UNUSED_ENDPOINT(ipc_time)
-UNUSED_ENDPOINT(ipc_usb)
 UNUSED_ENDPOINT(ipc_memory)
 void system_ipc_diagnostic_test(void);
 static void begin(unsigned int id) {
