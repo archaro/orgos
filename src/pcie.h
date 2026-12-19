@@ -124,3 +124,10 @@ bool pcie_xhci_get_firmware_version(uint32_t *version);
 bool pcie_xhci_disable_bus_master(void);
 bool pcie_xhci_enable_bus_master(void);
 bool pcie_xhci_bar_valid(void);
+
+// Read-only software record of the successfully programmed inbound window.
+typedef struct {
+  bool configured;
+  uint64_t bus_base, cpu_base, aperture_bytes, software_limit_bytes;
+} pcie_dma_window_t;
+void pcie_dma_window_read(pcie_dma_window_t *info);

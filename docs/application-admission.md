@@ -94,7 +94,9 @@ observation. A diagnostic-region IRQ PC grants no diagnostic SVC authority.
 ## Console inspection
 
 `el0ctx application start <0|1>` admits the embedded image without entering
-it. `el0ctx resume <0|1>` performs one entry and services its captured syscall.
-`el0ctx status [0|1]` reports identity, state, roots and completion/fault
-information. Reset is explicit. These commands expose the existing trusted
-interfaces for development; they are not a scheduler or executable loader.
+it. `el0ctx resume <0|1>` performs one entry and services its captured
+syscall. EL0 `el0ctx status [0|1]` reports identity, state and
+completion/fault information; raw roots/evidence require the low-level
+observation grant. Reset is explicit. These commands expose the existing
+trusted interfaces for development; they are not a scheduler or executable
+loader.

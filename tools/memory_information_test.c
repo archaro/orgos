@@ -34,12 +34,13 @@ static el0_context_info_t contexts[2];
 static char output[65536];
 static size_t used, output_limit;
 static bool output_failed;
-static bool parsing, launched_usb, launched_memory;
+static bool parsing, launched_usb, launched_memory, launched_irq, launched_audit;
 static unsigned int launches, launched_id;
 
 // Trusted launch parser only: malformed options must never reach admission.
 console_session_launch_result_t console_session_launch(unsigned int id,
-    bool usb, bool memory) {
+    bool usb, bool memory, bool irq_control, bool audit_control) {
+  launched_irq = irq_control; launched_audit = audit_control;
   assert(parsing);
   launches++; launched_id = id; launched_usb = usb; launched_memory = memory;
   return CONSOLE_SESSION_INELIGIBLE;
@@ -52,23 +53,29 @@ void console_printf(const char *fmt, ...) { (void)fmt; assert(parsing); }
 
 static void launch_arguments(void) {
   parsing = true;
-  const struct { const char *args; unsigned int id; bool usb, memory; } valid[] = {
-    {"console", 0, false, false}, {"console 1", 1, false, false},
-    {"console usb-policy", 0, true, false},
-    {"console memory-observe", 0, false, true},
-    {"console 1 usb-policy memory-observe", 1, true, true},
-    {"console 0 memory-observe usb-policy", 0, true, true}
+  const struct { const char *args; unsigned int id; bool usb, memory, irq, audit; } valid[] = {
+    {"console", 0, false, false, false, false}, {"console 1", 1, false, false, false, false},
+    {"console usb-policy", 0, true, false, false, false},
+    {"console memory-observe", 0, false, true, false, false},
+    {"console 1 usb-policy memory-observe", 1, true, true, false, false},
+    {"console 0 memory-observe usb-policy", 0, true, true, false, false},
+    {"console 1 irq-control audit-control", 1, false, false, true, true},
+    {"console audit-control memory-observe irq-control usb-policy",
+      0, true, true, true, true}
   };
   for (unsigned int i = 0; i < sizeof(valid)/sizeof(valid[0]); i++) {
     unsigned int before = launches;
     cmd_terminal(valid[i].args);
     assert(launches == before + 1 && launched_id == valid[i].id &&
-        launched_usb == valid[i].usb && launched_memory == valid[i].memory);
+        launched_usb == valid[i].usb && launched_memory == valid[i].memory &&
+        launched_irq == valid[i].irq && launched_audit == valid[i].audit);
   }
   const char *invalid[] = {"console 2", "console -1", "console 4294967296",
     "console 0x1", "console usb-policy 1", "console 1 usb-policy usb-policy",
     "console memory-observe memory-observe", "console memory-observe x",
-    "console 1 memory-observe 0", "console USB-POLICY"};
+    "console 1 memory-observe 0", "console USB-POLICY",
+    "console irq-control irq-control", "console audit-control audit-control",
+    "console irq-control 1", "console audit-control x"};
   for (unsigned int i = 0; i < sizeof(invalid)/sizeof(invalid[0]); i++) {
     unsigned int before = launches;
     cmd_terminal(invalid[i]);
@@ -277,7 +284,7 @@ static void presentation(void) {
       assert(output_failed && used == n);
     }
   }
-  const char *invalid[] = {"memory x", "fdt", "fdt memory x", "physmem x", "page test"};
+  const char *invalid[] = {"memory x", "fdt bogus", "fdt memory x", "physmem x", "page test"};
   for (unsigned int i = 0; i < 5; i++) {
     unsigned int before = calls;
     assert(command(invalid[i], sizeof(output)-1) == COMMAND_CONTINUE);

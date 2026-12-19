@@ -20,6 +20,11 @@
 #include "usb_abi.h"
 #include "usb_policy_authority.h"
 #include "memory_abi.h"
+#include "system_abi.h"
+#include "system_information.h"
+#include "system_authority.h"
+#include "system_control.h"
+#include "cache.h"
 #include "memory_information.h"
 #include "memory_observation_authority.h"
 #include "startup_observations.h"
@@ -655,10 +660,14 @@ static bool application_claim(unsigned int id) {
       "policy genuine returning claim", id);
   if (!claimed || call.operation == SYSCALL_EXIT)
     return false;
-  for (unsigned int n = 0; n < EL0_CONTEXT_COUNT; n++)
-    check(user_memory_copy_from(n, model[n], EL0_STACK_VA, sizeof(model[n])),
-        "policy snapshot caller/peer bytes", id);
-  return true;
+  bool copied = true;
+  for (unsigned int n = 0; n < EL0_CONTEXT_COUNT; n++) {
+    bool snapshot = user_memory_copy_from(n, model[n], EL0_STACK_VA,
+        sizeof(model[n]));
+    check(snapshot, "application snapshot caller/peer bytes", n);
+    copied &= snapshot;
+  }
+  return copied;
 }
 
 static void finish_application_claim(unsigned int id) {
@@ -875,9 +884,10 @@ cleanup:
   usb_policy_authority_step();
 }
 
-static unsigned char memory_reply[IPC_MEMORY_SUMMARY_SIZE];
+static unsigned char memory_reply[IPC_MAX_REPLY];
 
-static void memory_transfer(unsigned int id, uint64_t operation,
+static void information_transfer(unsigned int id, uint64_t endpoint,
+    uint64_t operation,
     const unsigned char *request, size_t length, size_t capacity,
     int64_t expected, size_t reply_length) {
   cases_run++;
@@ -889,7 +899,7 @@ static void memory_transfer(unsigned int id, uint64_t operation,
   memset(model[id] + 1025, 0xa6, sizeof(memory_reply) + 1);
   check(user_memory_copy_to(id, EL0_STACK_VA + 1025, model[id] + 1025,
       sizeof(memory_reply) + 1), "memory reply guards", id);
-  uint64_t arguments[6] = {IPC_ENDPOINT_MEMORY, operation,
+  uint64_t arguments[6] = {endpoint, operation,
       length ? EL0_STACK_VA + 17 : 0, length,
       capacity ? EL0_STACK_VA + 1025 : 0, capacity};
   ipc_outcome_t outcome;
@@ -905,6 +915,13 @@ static void memory_transfer(unsigned int id, uint64_t operation,
     memcpy(model[id] + 1025, memory_reply, outcome.result.length);
   }
   pages(); // Full caller/peer backing and trailing guard preservation.
+}
+
+static void memory_transfer(unsigned int id, uint64_t operation,
+    const unsigned char *request, size_t length, size_t capacity,
+    int64_t expected, size_t reply_length) {
+  information_transfer(id, IPC_ENDPOINT_MEMORY, operation, request, length,
+      capacity, expected, reply_length);
 }
 
 static uint64_t memory_u64(const unsigned char *bytes) {
@@ -1027,6 +1044,104 @@ cleanup:
   reset(); // Only test-owned contexts; lifecycle revokes their grants.
 }
 
+static void system_cases(void) {
+  case_name = "system observations and independent controls";
+  if (!reset()) return;
+  uint64_t diagnostic[6] = {IPC_ENDPOINT_SYSTEM, IPC_SYSTEM_CACHE,
+    0, 0, EL0_STACK_VA + 1025, IPC_SYSTEM_CACHE_SIZE};
+  run("system denies DIAGNOSTIC workload", 0, diagnostic, SYSCALL_EACCES,
+      0, 1, REAL_TABLE, IPC_INVARIANT_NONE);
+  case_name = "system observations and independent controls";
+  if (!reset() || !el0_context_start_application(0) ||
+      !el0_context_start_application(1)) goto cleanup;
+  if (!application_claim(0)) goto cleanup;
+  information_transfer(0, 6, IPC_SYSTEM_CACHE, NULL, 0, 256,
+      SYSCALL_OK, IPC_SYSTEM_CACHE_SIZE);
+  cache_info_t cache = {0};
+  bool valid = cache_get_info(&cache);
+  check(memory_u64(memory_reply) == (valid ? 0U : 1U) &&
+      (!valid || (memory_u64(memory_reply + 8) == cache.data_line_size &&
+       memory_u64(memory_reply + 16) == cache.instruction_line_size)),
+      "system cache matches authoritative geometry", 0);
+  information_transfer(0, 6, IPC_SYSTEM_FDT_INFO, NULL, 0, 256,
+      SYSCALL_OK, IPC_SYSTEM_FDT_INFO_SIZE);
+  const fdt_info_t *fdt = system_information_fdt();
+  check(memory_u64(memory_reply) == (fdt ? 0U : 1U) &&
+      (!fdt || memory_u64(memory_reply + 8) == fdt->total_size),
+      "system cached FDT metadata matches source", 0);
+  for (unsigned int op = IPC_SYSTEM_IRQ_REQUEST; op <= IPC_SYSTEM_IRQ_REQUEST_STATUS; op++)
+    information_transfer(0, 6, op, NULL, 0, 0, SYSCALL_EACCES, 0);
+  information_transfer(0, 6, IPC_SYSTEM_CACHE_REGISTERS, NULL, 0, 256,
+      SYSCALL_EACCES, 0);
+  information_transfer(0, 6, IPC_SYSTEM_AUDIT_CONTROL, NULL, 0, 0,
+      SYSCALL_EACCES, 0);
+  finish_application_claim(0);
+  if (!reset() || !el0_context_start_application(0) ||
+      !el0_context_start_application(1)) goto cleanup;
+  el0_context_info_t owner, peer;
+  el0_context_get_info(0, &owner); el0_context_get_info(1, &peer);
+  check(memory_observation_authority_grant(0) &&
+      system_irq_authority_grant(0) && system_audit_authority_grant(0),
+      "explicit independent system grants", 0);
+  if (!application_claim(0)) goto cleanup;
+  information_transfer(0, 6, IPC_SYSTEM_CACHE_REGISTERS, NULL, 0, 256,
+      SYSCALL_OK, IPC_SYSTEM_CACHE_REGISTERS_SIZE);
+  check(memory_u64(memory_reply + 8) == cache.ctr_el0,
+      "authorized raw CTR source", 0);
+  unsigned char request[16] = {1};
+  for (unsigned int i = 0; i < 8; i++) request[8+i] = peer.instance >> (8U*i);
+  information_transfer(0, 6, IPC_SYSTEM_CONTEXT, request, 16, 256,
+      SYSCALL_OK, IPC_SYSTEM_CONTEXT_SIZE);
+  check(!memory_u64(memory_reply) && memory_u64(memory_reply + 8) == 1 &&
+      memory_u64(memory_reply + 16) == peer.instance,
+      "peer observation retains trusted instance identity", 0);
+  uint64_t stale = peer.instance == UINT64_MAX ? peer.instance - 1 : peer.instance + 1;
+  for (unsigned int i = 0; i < 8; i++) request[8+i] = stale >> (8U*i);
+  information_transfer(0, 6, IPC_SYSTEM_CONTEXT_MAPPING, request, 16, 256,
+      SYSCALL_OK, IPC_SYSTEM_CONTEXT_MAPPING_SIZE);
+  check(memory_u64(memory_reply) == IPC_SYSTEM_STALE,
+      "stale context detail observation is explicit", 0);
+  memset(request, 0, sizeof(request)); request[0] = 1;
+  information_transfer(0, 6, IPC_SYSTEM_IRQ_REQUEST, request, 8,
+      IPC_SYSTEM_IRQ_REQUEST_SIZE - 1, SYSCALL_ENOBUFS, 0);
+  information_transfer(0, 6, IPC_SYSTEM_AUDIT_CONTROL, request, 8,
+      IPC_SYSTEM_AUDIT_CONTROL_SIZE - 1, SYSCALL_ENOBUFS, 0);
+  information_transfer(0, 6, (1ULL << 32) | IPC_SYSTEM_IRQ_REQUEST,
+      request, 8, 256, SYSCALL_ENOSYS, 0);
+  request[4] = 1;
+  information_transfer(0, 6, IPC_SYSTEM_AUDIT_CONTROL, request, 8, 256,
+      SYSCALL_EINVAL, 0);
+  request[4] = 0;
+  information_transfer(0, 6, IPC_SYSTEM_IRQ_REQUEST, request, 8, 256,
+      SYSCALL_OK, IPC_SYSTEM_IRQ_REQUEST_SIZE);
+  check(memory_u64(memory_reply + 8) == IPC_SYSTEM_CONTROL_PENDING,
+      "IRQ request acceptance differs from arming", 0);
+  system_control_step();
+  check(system_irq_request_status(0).outcome == IPC_SYSTEM_CONTROL_PENDING,
+      "IRQ request cannot execute during owned claim", 0);
+  finish_application_claim(0);
+  // The claim/copy helpers inspect both live contexts. Complete the peer's
+  // denial checks before terminating context 0; a terminated APP
+  // must remain inaccessible to controlled copies.
+  if (!application_claim(1)) goto cleanup;
+  information_transfer(1, 6, IPC_SYSTEM_IRQ_REQUEST_STATUS, NULL, 0, 256,
+      SYSCALL_EACCES, 0);
+  information_transfer(1, 6, IPC_SYSTEM_CACHE_REGISTERS, NULL, 0, 256,
+      SYSCALL_EACCES, 0);
+  finish_application_claim(1);
+  check(system_irq_request_status(0).outcome == IPC_SYSTEM_CONTROL_PENDING,
+      "IRQ request remains pending before foreground control step", 0);
+  check(el0_context_terminate(0, owner.instance), "terminate pending IRQ requester", 0);
+  check(!user_memory_copy_from(0, memory_reply, EL0_STACK_VA, 1),
+      "terminated requester backing remains inaccessible", 0);
+  system_control_step();
+  check(system_irq_request_status(0).outcome == IPC_SYSTEM_CONTROL_CANCELED,
+      "pending IRQ request canceled after authority revocation", 0);
+cleanup:
+  reset();
+  system_control_step();
+}
+
 void cmd_ipc(const char *args) {
   if (console_arg_command(&args, "integration")) {
     ipc_client_integration();
@@ -1064,6 +1179,7 @@ void cmd_ipc(const char *args) {
   }
   policy_cases();
   memory_cases();
+  system_cases();
   ownership();
   case_name = "cleanup";
   if (policy_exercised) {
@@ -1089,7 +1205,7 @@ void cmd_ipc(const char *args) {
   }
   console_puts("Real EL0 traps establish ownership; transport assertions "
       "run in EL1. Client reply observation is not tested.\n"
-      "Time/USB/memory cases use synthetic arguments under genuine APPLICATION "
+      "Time/USB/memory/system cases use synthetic arguments under genuine APPLICATION "
       "claims; interactive commands check application-originated IPC.\n"
       "RUNNING/active transitions and post-validation copy failures: "
       "source-inspected only.\n");

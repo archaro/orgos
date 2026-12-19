@@ -146,15 +146,15 @@ def check_inputs(objects, dependencies, output):
                                  "orgos/format.h", "orgos/runtime.h",
                                  "orgos/syscall.h", "orgos/ipc.h",
                                  "orgos/console.h", "orgos/time.h",
-                                 "orgos/usb.h", "orgos/memory.h")}
+                                 "orgos/usb.h", "orgos/memory.h", "orgos/system.h")}
   public_headers |= {(output / "include" / name).resolve()
                      for name in ("syscall_abi.h", "ipc_abi.h",
                                   "console_abi.h", "time_abi.h", "usb_abi.h",
-                                  "memory_abi.h")}
+                                  "memory_abi.h", "system_abi.h")}
   public_headers.add(Path("common/format.h").resolve())
   runtime_sources = {Path("userspace/runtime", name).resolve()
                      for name in ("start.S", "syscall.S", "syscall.c", "ipc.c",
-                                  "console.c", "time.c", "usb.c", "memory.c")}
+                                  "console.c", "time.c", "usb.c", "memory.c", "system.c")}
   runtime_header = Path("userspace/runtime/internal.h").resolve()
   shared_sources = runtime_sources | {Path(name).resolve() for name in
                     ("common/memory.c", "common/format.c",

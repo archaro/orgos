@@ -120,7 +120,7 @@ def main():
         "src/execution_watchdog.c",
         "src/instance_resources.c", "src/instance_authority.c",
         "src/terminal.c", "src/usb_policy_authority.c",
-        "src/memory_observation_authority.c",
+        "src/memory_observation_authority.c", "src/system_authority.c",
         "tools/application_capacity_test.c", str(backing), "-o",
         str(executable)])
     run([str(executable)])
@@ -136,7 +136,7 @@ def main():
         "src/user_memory.c", "src/instance_resources.c",
         "src/instance_authority.c", "src/terminal.c",
         "src/usb_policy_authority.c", "src/ipc_usb.c", "src/syscall.c",
-        "src/memory_observation_authority.c",
+        "src/memory_observation_authority.c", "src/system_authority.c",
         "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
         str(backing), "-o", str(lifetime)])
     run([str(lifetime)])

@@ -13,10 +13,13 @@ static volatile uint32_t pcie_msi_irqs;
 static volatile uint32_t pcie_msi_hardware_irqs;
 static volatile uint32_t pcie_msi_last_vector_status;
 static volatile uint64_t pcie_msi_last_time_us;
+static volatile bool pcie_msi_has_last;
 
 uint32_t irq_pcie_msi_hardware_count(void) {
   return pcie_msi_hardware_irqs;
 }
+
+bool irq_pcie_msi_last_valid(void) { return pcie_msi_has_last; }
 
 uint32_t irq_pcie_msi_last_status(void) {
   return pcie_msi_last_vector_status;
@@ -68,6 +71,7 @@ uint32_t irq_dispatch_observed(exception_frame_t *frame) {
         // the new sequence number to the foreground.
         pcie_msi_last_time_us = timer_now_us();
         pcie_msi_last_vector_status = pending;
+        pcie_msi_has_last = true;
         pcie_msi_hardware_irqs++;
       }
       // Keep the route disabled until the foreground USB service or an

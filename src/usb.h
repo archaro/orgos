@@ -69,6 +69,8 @@ typedef struct {
   uint32_t rearm_state_failures;
   uint32_t last_rearm_iman;
   uint64_t last_rearm_erdp;
+  bool last_rearm_valid;
+  bool fault_host_valid;
   uint32_t post_rearm_checks;
   uint32_t post_rearm_idle;
   uint32_t post_rearm_progress;

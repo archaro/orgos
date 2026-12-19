@@ -34,7 +34,8 @@ transfer and lifecycle views in `console_usb_devices.c`. Direct transport
 tests remain in `console_usb_midi.c`. Private USB helper declarations do
 not change subsystem ownership or make recovery unconditional.
 
-`terminal console [0|1] [usb-policy] [memory-observe]` launches the console;
+`terminal console [0|1] [usb-policy] [memory-observe] [irq-control]
+[audit-control]` launches the console;
 see [terminal ownership and recovery](terminal.md#explicit-cooperative-console).
 The EL0 editor accepts 255 ASCII characters, converts Tab to a space, and
 supports Backspace/DEL, CR/LF and split CRLF. At overflow, further ordinary
@@ -61,6 +62,13 @@ not change EL1 editing.
 | `fdt memory` | Firmware inventory; detailed records require a grant |
 | `physmem` | Processed inventory; detailed records require a grant |
 | `page` | Live allocator geometry and authoritative counts |
+| `fdt [dma]` | Cached metadata and firmware DMA description |
+| `cache` | Cache geometry and authorized register values |
+| `irq [arm|clear|status]` | IRQ/watchdog counters, evidence and narrow control |
+| `el0ctx status [0|1]` | Execution, lifetime and reclamation observations |
+| `terminal [status]` | Handover/RX evidence and authorized owner identity |
+| `kmap [audit [status|start|stop]]` | Mapping geometry and global audits |
+| `pci [dma|interrupts|msi [irq|mode]]` | PCIe/MSI observations |
 | `exit` | Return zero from main through normal EXIT and EL1 recovery |
 
 Command names match exactly and case-sensitively: `HELP`, `hel` and `helpful`
@@ -81,10 +89,12 @@ zero is valid. A syscall error displays `Context identification failed.` without
 printing an unverified identity. No launch argument or memory address supplies
 this identity.
 
-A valid `exit` flushes output, prints no further EL0 prompt and stops processing
-later bytes in the same input batch. Ctrl-D remains an independent completion
-control, including during overflow. Reclamation and the Enter recovery guard
-are unchanged; inspect retained completion evidence from EL1 before reset.
+A valid `exit` flushes output, prints no further EL0 prompt and stops
+processing later bytes in the same input batch. Ctrl-D remains an
+independent completion control, including during overflow. Reclamation and
+the Enter recovery guard are unchanged; retain the completion notice before
+reset. Detailed context inspection is available from another explicitly
+launched EL0 observer instance.
 
 `uptime` uses `orgos_get_uptime()` and formats whole seconds locally, for
 example `OrgOS uptime: 2h 14m 36s` or `OrgOS uptime: 1 day, 2h 14m 36s`.
@@ -191,27 +201,30 @@ interrupt delivery or AArch64 memory-ordering correctness.
 
 ## Kernel execution and interrupts
 
+Trusted EL1 diagnostics and controls:
+
 ```text
-kmap
 kmap test
-kmap audit [start | stop | status]
 svc
-irq
-irq arm
 uptime
 el0
 el0ctx start <0|1> [fault|cross|alias]
 el0ctx application start <0|1>
 el0ctx resume <0|1>
-el0ctx status [0|1]
 el0ctx reset <0|1>
 usermem test
 syscall test
 ipc test
 ipc integration
-terminal [status | console [0|1] [usb-policy] [memory-observe]]
+terminal recovery
+terminal console [0|1] [options...]
 watchdog [status | test <0|1>]
 ```
+
+EL0 `kmap`, `kmap audit`, `irq`, `el0ctx status` and `terminal status` use
+[system information](system-information.md). Observation permission and
+IRQ/audit control permissions are independent. IRQ arming reports acceptance
+then completion; no operation silently runs during a service claim.
 
 Context status reports execution state separately from instance lifetime
 and reclamation. Termination revokes grants immediately; reset and direct
@@ -227,10 +240,6 @@ reclamation and the recovery guard follow. This exposes no general test
 execution service. See
 [watchdog acceptance](testing.md#execution-watchdog-checks).
 
-- `kmap` inspects the high kernel, actual C/foreground PCs, permanent
-  stack and vectors, their physical translations, TTBRs and idle-root
-  ownership. A valid user root left selected is not reported as the idle
-  kernel environment. No mapping is changed by inspection.
 - `kmap test` runs the nested high C/stack probe once, prints decimal
   result 42 and the three observed PCs/SPs with hardware translations.
   It also inspects application mappings on every occupied immutable and
@@ -238,22 +247,9 @@ execution service. See
   aliases. Descriptor-copy rejection and full writable-backing scrub/reuse
   checks retain the production descriptor unchanged. Backing/admission
   checks require both contexts EMPTY; they never reset unrelated workloads.
-- `kmap audit start` clears and enables public MMU validity-audit timing.
-  `stop` disables timing and keeps the counters; bare `audit` or `status`
-  reads them without running an audit. Start/stop/status do not alter mappings
-  or skip validation. Timing is off by default. Counts, failures and total,
-  integer mean and maximum masked microseconds cover `mmu_kernel_valid()`;
-  root-switch checks and lock/unlock overhead are excluded. Counter reads
-  add measurement overhead. Malformed commands leave profiling unchanged.
 - `svc` performs the exact EL1 trap/context test once and reports both
   register preservation and verified high vector/C-handler/stack evidence.
   A zero register mismatch mask alone does not establish the latter.
-- `irq` combines total IRQ/UART-overrun/discard counters with the one-shot
-  EL1h/EL0 records, interrupt source, high entry/handler/stack addresses,
-  interrupted PC and translated physical backing. `NOT OBSERVED` is not
-  PASS. `irq arm` clears old records and arms capture only in a valid
-  kernel regime. Type a fresh command after arming to generate UART IRQs.
-  This capture does not reconfigure the GIC, PCIe receiver or device.
 - `uptime` reads elapsed system time.
 - `el0` is the serial calculation, privilege and memory-isolation test;
   `el0ctx` controls two independently owned cooperative contexts. See
@@ -281,14 +277,13 @@ execution service. See
 
 The [build guide](testing.md) describes boot and application inspection.
 The command set does not provide temporary low/high execution or stack
-switches. Ordinary C, stack, SVC and IRQ evidence each has one command.
+switches. SVC/mapping tests retain fixed trusted output; system observations
+and their ordinary presentation run in EL0.
 
 ## Memory and address provenance
 
 ```text
-fdt [dma]
 page test | runtest
-cache
 dma [owner | cache | edge | usb ...]
 ```
 
@@ -300,14 +295,11 @@ launch authority. Unavailable and restricted information is labelled rather
 than replaced by zero-sized memory. Installed estimates, ARM allocation,
 mapped RAM, inventories and live allocator counts retain distinct meanings.
 
-EL1 no longer registers `memory` or `physmem`, accepts `fdt memory`, or
-provides bare `page` statistics. Retained `fdt` reports validated header/copy
-metadata and distinguishes firmware/copy PAs from the copy's high kernel VA.
-`fdt dma` still shows firmware PCIe DMA properties.
-
-`page test` checks individual-page uniqueness, memory patterns and invalid
-releases. `page runtest` checks contiguous runs, alignment and run release.
-Both restore their allocations. `cache` inspects CPU cache geometry.
+EL1 no longer registers `memory`, `physmem`, `fdt` or `cache`, or
+provides bare `page` statistics. EL0 `fdt`/`fdt dma` report metadata and raw/
+decoded firmware DMA observations through endpoint 6, with raw addresses
+restricted. `page test` and `page runtest` remain trusted allocator tests;
+both restore their allocations. Cache geometry is public through EL0.
 
 The `dma` commands inspect ownership/cache behaviour and support bounded
 exact-address USB transfers with status and generation retirement.
@@ -344,23 +336,22 @@ supersede the old lifecycle record.
 ## PCIe and MSI
 
 ```text
-pci
-pci dma [test]
-pci interrupts
-pci msi
-pci msi irq
-pci msi mode [on | off]
+pci dma test
+pci msi mode on | off
 pci msi test
 pci msi repeat-test
 ```
 
-`pci` shows bridge/link/endpoint/BAR state. `pci dma` reads the programmed
-inbound aperture; `pci dma test` checks physical-to-bus translation and
-bounds against the configured software state, without a DMA transfer.
-`pci interrupts` inspects endpoint capabilities, `pci msi` the receiver,
-`pci msi irq` its counters/notifications, and `pci msi mode` the live USB
-MSI service and latency/rearm statistics. These views retain different
-provenance: endpoint, receiver, delivered IRQ and foreground consumption.
+The EL0 `pci` command shows bridge/link/endpoint/BAR state. `pci dma` reads
+the programmed inbound aperture; `pci dma test` checks physical-to-bus
+translation and bounds against the configured software state, without a DMA
+transfer. EL0 `pci interrupts` inspects endpoint capabilities, `pci msi`
+the receiver, `pci msi irq` its counters/notifications, and `pci msi mode`
+the live USB MSI service and latency/rearm statistics. These views retain
+different provenance: endpoint, receiver, delivered IRQ and foreground
+consumption. Raw configuration/address observations require `memory-
+observe`. MSI mode configuration and the listed fixed tests remain EL1
+operations.
 
 Normal service uses continuous MSI. Its mode can be explicitly disabled
 for a controlled test; disabling keeps polling available. Both MSI tests

@@ -395,3 +395,14 @@ protocol above; they never block for input or output space.
 [C interface](application-runtime.md). It canonicalises ignored empty
 pointers to VA zero, otherwise preserves full-width values and leaves all
 validation and staging here. It does not allocate, stage, copy or add errno.
+
+## System information and narrow control endpoint
+
+Endpoint 6 uses named structured observations and IRQ observation/audit
+controls. Public decoded summaries exclude raw registers, physical/virtual
+addresses and architectural frames. Restricted records reuse the instance-
+bound low-level observation grant; IRQ and profiling controls require
+independent grants. IRQ arming/clearing runs only after claim release and
+fresh idle-regime validation. No handler waits for hardware or initiates USB
+transfers. Complete byte layouts, operation numbers, sources, lifetime and
+error precedence are in [system information](system-information.md).

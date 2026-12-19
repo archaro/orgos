@@ -310,6 +310,7 @@ bool usb_msi_mode_set(bool enabled) {
   // disabled state before enabling delivery.
   msi_mode.fault_stage = 0U;
   msi_mode.fault_host_pending = 0U;
+  msi_mode.fault_host_valid = false;
 
   if (pcie_msi_host_prepare() != PCIE_MSI_PREPARE_OK) {
     msi_mode.fault_stage = 10U;
@@ -378,6 +379,7 @@ bool usb_msi_mode_set(bool enabled) {
       if (host.interrupt_status != 1U) {
         msi_mode.fault_stage = 17U;
         msi_mode.fault_host_pending = host.interrupt_status;
+        msi_mode.fault_host_valid = true;
         goto failed;
       }
 
@@ -404,8 +406,10 @@ bool usb_msi_mode_set(bool enabled) {
 
   if (!armed) {
     pcie_msi_host_info_t host = {0};
-    if (pcie_msi_host_probe(&host))
+    if (pcie_msi_host_probe(&host)) {
       msi_mode.fault_host_pending = host.interrupt_status;
+      msi_mode.fault_host_valid = true;
+    }
 
     msi_mode.fault_stage = 19U;
     goto failed;
@@ -1509,6 +1513,7 @@ static void usb_msi_mode_service(xhci_service_result_t result) {
     if (host.interrupt_status != 1U) {
       msi_mode.unexpected_pending++;
       msi_mode.fault_host_pending = host.interrupt_status;
+      msi_mode.fault_host_valid = true;
       msi_mode.fault_stage = 3U;
       goto failed;
     }
@@ -1540,6 +1545,7 @@ static void usb_msi_mode_service(xhci_service_result_t result) {
   if (xhci_msi_get_state(&state)) {
     msi_mode.last_rearm_iman = state.iman;
     msi_mode.last_rearm_erdp = state.erdp;
+    msi_mode.last_rearm_valid = true;
 
     bool pending = (state.iman & 1U) != 0U;
     bool busy = (state.erdp & (1ULL << 3)) != 0U;
@@ -1569,6 +1575,7 @@ static void usb_msi_mode_service(xhci_service_result_t result) {
     // Only vector zero belongs to this controller.
     if (host.interrupt_status != 1U) {
       msi_mode.fault_host_pending = host.interrupt_status;
+      msi_mode.fault_host_valid = true;
 
       if (host.interrupt_status != 0U) {
         msi_mode.unexpected_pending++;

@@ -127,9 +127,11 @@ Recovery notices themselves use trusted blocking output.
 
 ## Console reporting
 
-`terminal status` reports KERNEL, GRANT_PENDING, APPLICATION or
-RECLAIM_PENDING, the associated context/instance when present, and recovery
-guard state/byte count. It does not grant authority or alter input.
+EL0 `terminal [status]` reports handover state, public receive-epoch counts
+and, with observation permission, exact owner identity and reclamation.
+EL1 `terminal recovery` reports only the temporary editor delimiter guard
+and guard-consumed byte count. Neither observation grants authority or
+alters input; editor policy is absent from the permanent service ABI.
 
 The kernel-private ownership API remains available to trusted foreground
 callers. The diagnostic application does not request terminal access.
@@ -137,7 +139,8 @@ callers. The diagnostic application does not request terminal access.
 ## Explicit cooperative console
 
 Build with `APP=console`, then use
-`terminal console [0|1] [usb-policy] [memory-observe]`
+`terminal console [0|1] [usb-policy] [memory-observe] [irq-control]
+[audit-control]`
 (default context 0, no administrative grants).
 Diagnostic firmware reports this operation unavailable. A generated trusted
 build identity selects this policy; no executable inspection or application
@@ -156,17 +159,19 @@ An accepted request always uses normal reclamation on subsequent failure.
 The optional exact, case-sensitive `usb-policy` word requests only USB
 automatic-enumeration policy control for this live instance. It may appear
 alone or after the context ID. Duplicate/unknown options, invalid IDs and
-trailing arguments reject before admission; `usb-policy 1` is invalid.
-The separate `memory-observe` option requests only endpoint 5's detailed
-address-bearing observations. It confers no memory-access permission or USB
-authority. Either option can appear alone or both can follow the optional
-ID in either order. Duplicate and unknown options reject before admission.
-Memory grant failure resets only that fresh admission and revokes any grants
-already attached to it, without starting a receive epoch. Termination/reset
-and replacement revoke the matching observation grant independently of this
-console coordinator. See [memory authority](memory-information.md).
-After admission, the coordinator obtains the trusted instance, grants USB
-permission if requested, then requests terminal ownership. There is no EL0
+trailing arguments reject before admission; `usb-policy 1` is invalid. The
+separate `memory-observe` option requests detailed address/register
+observations on endpoints 5 and 6. It confers no memory-access permission
+or USB authority. Independent `irq-control` and `audit-control` options
+grant only their named endpoint-6 control domains. Distinct options follow
+the optional ID in any order; observation permission grants neither control
+domain. Duplicate and unknown options reject before admission. Memory grant
+failure resets only that fresh admission and revokes any grants already
+attached to it, without starting a receive epoch. Termination/reset and
+replacement revoke the matching observation grant independently of this
+console coordinator. See [memory authority](memory-information.md). After
+admission, the coordinator obtains the trusted instance, grants each
+requested independent permission, then requests terminal ownership. No EL0
 entry before successful grant requests. A failed USB grant resets only that
 new admission; terminal-request failure revokes its matching USB grant and
 uses instance-checked admission cleanup without touching RX. These failures
@@ -263,7 +268,7 @@ navigation, insertion, history, Unicode/multibyte editing or escape-sequence
 recognition. Ignoring ESC does not discard an entire sequence: printable
 suffix bytes such as `[A` are ordinary input. The local `help`, `echo`,
 `context`, `uptime`, `usb auto [status|on|off]`, `memory`, `fdt memory`,
-`physmem`, `page` and `exit` are described in
+`physmem`, `page`, system/hardware observations and `exit` are described in
 the [console guide](console.md#el0-local-commands). Time and USB status use
 public services independently of terminal authority. Commands do not expose EL1
 handlers or forward unknown lines to EL1.

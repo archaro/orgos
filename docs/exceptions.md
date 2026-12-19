@@ -70,18 +70,18 @@ reports the actual high vector instruction and C handler PC, with AT
 physical outputs and high stack validation. The vector PC comes from
 its executed ADR; it is not inferred from VBAR.
 
-`irq arm` records at most one acknowledged real EL1h IRQ
-and one real EL0 IRQ. Spurious sources leave the observer armed. The
-recorder checks that dispatch preserves the frame and MMU/VBAR state.
-This remains strict for timer dispatch/EOI. A subsequent explicitly owned
+EL0 `irq arm`, with independent IRQ control permission, records at most one
+acknowledged real EL1h IRQ and one real EL0 IRQ after deferred claim-
+release/idle validation. Spurious sources leave the observer armed. The
+recorder checks that dispatch preserves the frame and MMU/VBAR state. This
+remains strict for timer dispatch/EOI. A subsequent explicitly owned
 watchdog continuation is checked separately and recorded with its original
-frame and the intended idle-root transition.
-Foreground inspection checks high handler PC/SP translations, known
-source, completed dispatch/EOI and the interrupted address. An EL0
-record requires an owned user root, valid code and an aligned SP within
-the user stack. `NOT OBSERVED` is not PASS. EL0 IRQ delivery during the
-very short diagnostic is timing-dependent; no synthetic IRQ is reported
-as physical evidence.
+frame and the intended idle-root transition. Foreground inspection checks
+high handler PC/SP translations, known source, completed dispatch/EOI and
+the interrupted address. An EL0 record requires an owned user root, valid
+code and an aligned SP within the user stack. `NOT OBSERVED` is not PASS.
+EL0 IRQ delivery during the very short diagnostic is timing-dependent; no
+synthetic IRQ is reported as physical evidence.
 
 The [console diagnostics](testing.md)
 describes the IRQ/ERET checks and their expected outcomes.

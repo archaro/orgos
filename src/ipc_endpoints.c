@@ -4,6 +4,7 @@
 #include "time_abi.h"
 #include "usb_abi.h"
 #include "memory_abi.h"
+#include "system_abi.h"
 #include "el0_layout.h"
 
 const ipc_endpoint_t ipc_endpoints[] = {
@@ -11,7 +12,8 @@ const ipc_endpoint_t ipc_endpoints[] = {
   {IPC_ENDPOINT_CONSOLE, (1U << 0) | (1U << 1), ipc_console},
   {IPC_ENDPOINT_TIME, (1U << 0) | (1U << 1), ipc_time},
   {IPC_ENDPOINT_USB, (1U << 0) | (1U << 1), ipc_usb},
-  {IPC_ENDPOINT_MEMORY, (1U << 0) | (1U << 1), ipc_memory}
+  {IPC_ENDPOINT_MEMORY, (1U << 0) | (1U << 1), ipc_memory},
+  {IPC_ENDPOINT_SYSTEM, (1U << 0) | (1U << 1), ipc_system}
 };
 const size_t ipc_endpoint_count =
     sizeof(ipc_endpoints) / sizeof(ipc_endpoints[0]);

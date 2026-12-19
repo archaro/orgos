@@ -56,3 +56,7 @@ typedef struct {
 // Invariant outcomes publish no reply; the production wrapper panics.
 bool ipc_transfer(unsigned int caller, const uint64_t arguments[6],
     const ipc_endpoint_t *table, size_t count, ipc_outcome_t *outcome);
+
+ipc_result_t ipc_system(unsigned int sender, uint64_t operation,
+    const unsigned char *request, size_t length, unsigned char *reply,
+    size_t capacity);

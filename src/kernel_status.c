@@ -105,6 +105,12 @@ void kernel_irq_arm(void) {
   memset(samples,0,sizeof(samples)); armed[0] = armed[1] = true;
   kernel_irq_unlock(f);
 }
+void kernel_irq_clear(void) {
+  uint64_t f = kernel_irq_lock();
+  armed[0] = armed[1] = false;
+  memset(samples, 0, sizeof(samples));
+  kernel_irq_unlock(f);
+}
 static bool high_code(uint64_t pc) {
   return !(pc & 3) && pc >= (uintptr_t)__text_start &&
       pc < (uintptr_t)__text_end;

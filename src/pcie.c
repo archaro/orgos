@@ -611,3 +611,13 @@ bool pcie_xhci_msi_set_enabled(bool enabled) {
   pcie_xhci_interrupt_info_t verify;
   return pcie_xhci_get_interrupt_info(&verify) && verify.msi_enabled == enabled;
 }
+
+void pcie_dma_window_read(pcie_dma_window_t *info) {
+  if (!info) return;
+  *info = (pcie_dma_window_t){0};
+  if (!ram_window_configured) return;
+  *info = (pcie_dma_window_t){.configured = true,
+    .bus_base = RAM_PCI_ADDRESS, .cpu_base = 0,
+    .aperture_bytes = 1ULL << (RAM_SIZE_CODE + 15U),
+    .software_limit_bytes = RAM_ADDRESS_CEILING};
+}

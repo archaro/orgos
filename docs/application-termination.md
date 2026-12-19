@@ -100,7 +100,7 @@ foreground cleanup; console reconciliation is not an enforcement boundary.
 
 ## Console inspection
 
-Use `el0ctx status <0|1>` to inspect retained completion reason and signed
+Use EL0 `el0ctx status <0|1>` to inspect retained completion reason and signed
 status before explicit reset or restart. `el0ctx resume <0|1>` rejects an
 EXITED or FAULTED context. The embedded diagnostic application completes
 through normal EXIT; its step sequence is in the [build guide](testing.md).

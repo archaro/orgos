@@ -342,7 +342,13 @@ client. The EL0 `memory`, `fdt memory`, `physmem` and `page` commands replace
 their ordinary EL1 observation paths. Aggregates are public to applications;
 address-bearing records require an independent live observation grant.
 Mailbox refresh and physical memory access are not service operations.
-EL1 FDT header/DMA views and allocator development diagnostics remain.
+System endpoint 6 supplies cached FDT/DMA metadata, public cache/IRQ/context/
+terminal/mapping/PCIe summaries and authorized raw observations. Independent
+instance-bound grants control deferred IRQ observation and global MMU audit
+start/stop. Corresponding command presentation runs in EL0; allocator,
+mapping, context execution and physical MSI diagnostics remain in EL1.
+System observation performs no intentional hardware wait or live mailbox
+transaction; services still execute synchronously at EL1.
 Application-independent instance lifetime management revokes permission at
 EXIT, contained fault or trusted cancellation. Resource reclamation is
 separate: reset and replacement retain the old identity, evidence and

@@ -173,20 +173,6 @@ void cmd_el0ctx(const char *args) {
     show_context(id);
     return;
   }
-  if (console_arg_end(args) || console_arg_word(&args, "status")) {
-    if (console_arg_end(args)) {
-      for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
-        show_context(id);
-    } else {
-      unsigned int id;
-      if (!parse_id(&args, &id))
-        return;
-      if (!console_arg_end(args))
-        goto usage;
-      show_context(id);
-    }
-    return;
-  }
   if (console_arg_word(&args, "start")) {
     unsigned int id;
     if (!parse_id(&args, &id))
@@ -237,6 +223,6 @@ void cmd_el0ctx(const char *args) {
   }
 usage:
   console_puts("Usage: el0ctx [start <0|1> [fault|cross|alias] | "
-      "resume <0|1> | status [0|1] | reset <0|1> | "
+      "resume <0|1> | reset <0|1> | "
       "application start <0|1>]\n");
 }

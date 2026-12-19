@@ -63,10 +63,7 @@ The [console reference](console.md) describes diagnostic commands and their
 ownership requirements. Useful initial observations are:
 
 ```text
-kmap
-irq
-terminal status
-el0ctx status
+terminal recovery
 usb devices
 usb resources
 ```
@@ -86,7 +83,6 @@ el0ctx resume 0
 el0ctx resume 0
 el0ctx resume 0
 el0ctx resume 0
-el0ctx status 0
 ```
 
 The four entries perform NOP, GET_CONTEXT_ID, echo IPC and EXIT. Expect
@@ -102,7 +98,7 @@ The boot banner identifies the embedded application. The console does not
 start automatically. Disable local echo in the host serial terminal and use:
 
 ```text
-terminal console [0|1] [usb-policy]
+terminal console [0|1] [options...]
 ```
 
 The context defaults to zero and must be EMPTY. The optional `usb-policy`
@@ -111,11 +107,13 @@ policy; ordinary launch provides read-only time and USB status access.
 The same application image serves both forms of launch.
 
 `exit` or Ctrl-D completes the application normally. Terminal reclamation
-returns control to EL1 and requires Enter to clear the recovery guard.
-Inspect retained state with `el0ctx status <id>` before explicitly resetting
-that context for another launch. Completion and revocation do not restore
-USB policy. The execution watchdog can regain control from a nontrapping
-APPLICATION entry; it does not bound EL1 work or restart the application.
+returns control to EL1 and requires Enter to clear the recovery guard. Keep
+the session completion notice before explicitly resetting that context.
+Detailed retained state can be inspected from an EL0 console in the other
+EMPTY slot, with `memory-observe` for raw evidence. Completion and
+revocation do not restore USB policy. The execution watchdog can regain
+control from a nontrapping APPLICATION entry; it does not bound EL1 work or
+restart the application.
 
 See the [console command reference](console.md),
 [terminal ownership](terminal.md) and [public runtime](application-runtime.md)
@@ -134,6 +132,7 @@ cc -std=gnu17 -Wall -Wextra -Werror -O2 \
   -idirafter obj/console/userspace/include \
   common/format.c userspace/applications/console/commands.c \
   userspace/applications/console/memory_commands.c userspace/runtime/memory.c \
+  userspace/applications/console/system_commands.c userspace/runtime/system.c \
   tools/console_support_test.c -o /tmp/orgos-console-support-test
 /tmp/orgos-console-support-test
 ```
@@ -166,7 +165,7 @@ Require complete CRLF output with unchanged command meanings, the selected
 context ID, plausible uptime and structured USB status. Help spans several
 128-byte presentation batches. Malformed `on extra` prints usage; ordinary
 launch's complete `on` reports permission denied. Neither changes policy.
-After exit, press Enter at the recovery guard and inspect `el0ctx status 0`:
+After exit, press Enter at the recovery guard and keep the completion notice:
 require EXITED with status zero before explicit reset. Check that ordinary
 USB/MIDI foreground operation continues while using the EL0 console.
 These target observations remain developer acceptance work; a host PASS or
@@ -240,12 +239,150 @@ alone must not authorize USB changes. Invalid/duplicate launch options and
 malformed application command arguments must perform no requested operation.
 
 At EL1 verify `memory`, `physmem` and `fdt memory` are no longer observation
-paths, and bare `page` prints usage. Retained `fdt`, `fdt dma`, `page test`,
-`page runtest`, `kmap test` and other architecture diagnostics must retain
+paths, and bare `page` prints usage. FDT metadata/DMA observations are also
+EL0 operations. Retained `page test`, `page runtest`, `kmap test` and other
+architecture diagnostics must retain
 their documented results and execution contracts. Continue ordinary UART,
 USB and MIDI activity while traversing inventories; require foreground
 progress and no spurious execution watchdog timeout. Source inspection and
 native verification do not establish hardware acceptance of frontend removal.
+
+## System information checks
+
+Build both selections and validate the public dependency boundary:
+
+```sh
+make -j4 APP=diagnostic profile
+make APP=diagnostic userspace-check
+make -j4 APP=console profile
+make APP=console userspace-check
+python3 -B tools/system_information_test.py
+python3 -B tools/memory_information_test.py
+python3 -B tools/application_capacity_test.py
+```
+
+The system fixture links the real handler, boot caches, instance grants,
+deferred control, public decoder, formatter and EL0 command handlers. It
+also runs the actual system section of `ipc test` with production controlled
+copies and staged transport, modeling context entry/claim edges. Whole-peer
+snapshots finish before termination; a separate check requires controlled
+copies from the terminated requester to remain denied. It
+models hardware and context/claim observations. It covers every operation's
+shape/capacity/reserved-field rejection, grant separation, absent/unavailable/
+unsupported observations, stale identities, denied reply preservation,
+client malformed data, request cancellation before execution, idle rejection,
+audit reset/retention/lifetime and output failure without later IPC calls.
+It also links the retained PCI dispatcher with fail-on-use hardware test
+stubs, plus the real IRQ dispatcher with modeled acknowledgement/device edges
+to check the sticky last-MSI validity flag and unchanged frame/EOI behavior.
+The existing lifetime fixture exercises both new grants through actual context
+EXIT/fault/watchdog/reset/reuse paths with modeled architecture transitions.
+Native command rendering is explicitly labeled and is not target execution.
+
+Run each Python fixture with
+`CC='cc -fsanitize=address,undefined -fno-omit-frame-pointer'` and
+`ASAN_OPTIONS=detect_leaks=0` for sanitizer coverage. This cannot prove MMIO,
+IRQ timing, EL0 execution, peripheral progress or real exception integrity.
+
+Cold boot each selection on the physical Pi 4B. With both slots EMPTY and
+terminal KERNEL, run `ipc test`, `ipc integration`, `syscall test`,
+`usermem test` and `kmap test`: require PASS and idle mapping/claim
+restoration. The system cases in `ipc test` use genuine APPLICATION claims
+and production staging, compare FDT/cache/context sources, test
+restrictions and capacity rejection, and cancel an accepted IRQ request
+after trusted termination. They do not enter a permanent artificial
+application or silently arm IRQ capture. Existing USB policy SET cases
+retain their documented side effects.
+
+Publish `make APP=console`, cold boot, and launch `terminal console 0`.
+At the actual EL0 prompt run:
+
+```text
+help
+fdt
+fdt dma
+cache
+irq
+el0ctx status
+el0ctx status 0
+terminal
+terminal status
+kmap
+kmap audit
+pci
+pci dma
+pci interrupts
+pci msi
+pci msi irq
+pci msi mode
+memory
+page
+```
+
+Require useful public geometry/counters/identity/state, explicit restrictions
+for raw data and controls, no privileged address disclosure, and continued
+console/USB/MIDI operation. Confirm cache/FDT values against authoritative
+boot/fixed-test evidence, public context identity against `context`, and
+terminal state against actual handover. A missing/unobserved record must not
+be printed as a successful zero-valued observation. Retain the UART transcript.
+
+Exit normally, press Enter for EL1 recovery, reset only the completed slot,
+and launch with all required explicit grants:
+
+```text
+el0ctx reset 0
+terminal console 0 memory-observe irq-control audit-control
+```
+
+Repeat the observations. Require firmware DMA cells/decoded addresses distinct
+from programmed OrgOS inbound aperture, exact PCIe identity/capability/MSI
+readbacks, and separate IRQ delivery/foreground notification statistics.
+Check raw registers and addresses against the authoritative retained/fixed
+procedure output and known platform configuration. No observation may change
+MSI mode, DMA configuration, terminal ownership or allocator policy.
+
+Run `irq arm`, require PENDING acceptance followed by COMPLETED arming, and
+`irq status` if still pending. Generate ordinary UART input and active MSI
+traffic, then inspect `irq`: require real source, completed dispatch/EOI and
+verified interrupted state. Unobserved EL0 delivery is not a PASS. `irq clear`
+requires its own control grant and must remove both regimes' retained records.
+Record syscall/command elapsed time and foreground progress under normal and
+busy input; distinguish UART serialization time from handler execution. No
+absolute EL1 latency bound follows from native tests or the EL0 watchdog.
+
+Run `kmap audit start`, repeated start, status, stop and repeated stop. Require
+reset on each start, accumulation only while active, retained counters on stop
+and unchanged mapping policy. IPC observations and output contribute activity;
+do not expect old privileged-command counter values. Start, exit and relaunch
+without audit authority: public observations must show the measurement still
+active, while start/stop deny. A newly explicitly granted instance can stop it.
+
+Repeat launches with each grant alone. Observation must not authorize IRQ,
+audit or USB changes; each control grant must authorize only its own domain.
+Test malformed/trailing/duplicate options and commands; require no mutation.
+Repeat in context 1 and inspect a retained completed/faulted/timed-out context
+from the other console slot using instance-qualified getters. An EMPTY slot
+has no instance; replacement must never reuse an old grant or detail identity.
+The host fixture separately forces replacement between public and detail calls.
+
+At EL1, run `watchdog test 0` and `watchdog test 1` under their existing EMPTY
+slot, quiescence and IRQ-enabled contracts; inspect their retained evidence
+before reset. Use a subsequent authorized EL0 observer for `irq` and context
+timeout detail. Timer capture must preserve original interrupted state and
+identify a separately authorized continuation. UART/MSI capture must retain
+ordinary return policy. Unexpected corruption remains fatal by source review;
+do not deliberately generate unowned exceptions in a working session.
+
+Verify migrated EL1 paths now reject or print usage: fdt/cache/irq, context
+status, terminal ownership status, bare kmap/audit and PCIe observations.
+Retained `svc`, `el0`, context start/resume/reset, `page test`, `page runtest`,
+`kmap test`, mapping/backing diagnostics, `pci dma test`, `pci msi test`,
+`pci msi repeat-test`, `pci msi mode on/off`, USB/MIDI diagnostics and
+`terminal recovery` must retain their documented contracts. In particular,
+`pci dma msi mode on` and other malformed paths must not enable MSI.
+Continue physical UART, USB and MIDI use throughout; require foreground
+progress and no spurious execution timeout. Frontend retirement remains
+subject to these developer hardware acceptance results.
 
 ## Execution watchdog checks
 
@@ -275,9 +412,6 @@ PASS, readable counter or configured PPI is insufficient evidence.
 Allow normal terminal reclamation, then press Enter at the recovery guard:
 
 ```text
-el0ctx status 0
-irq
-kmap
 watchdog status
 el0ctx reset 0
 watchdog test 1
@@ -295,7 +429,7 @@ Repeat in both slots, resetting only after inspecting retained evidence.
 
 Run `syscall test`, `ipc test`, `ipc integration`, `usermem test`, `kmap test`,
 the existing cooperative/serial EL0 diagnostics and contained-fault tests.
-Require their usual PASS outcomes. Use `irq arm` with ordinary UART input
+Require their usual PASS outcomes. Use authorized EL0 `irq arm` with UART input
 and existing MSI checks to retain EL1/EL0 ordinary-interrupt preservation.
 Do not generate unowned exceptions on a working session merely for coverage:
 existing panic/unexpected-source code remains fatal by source inspection.
@@ -351,8 +485,7 @@ ipc test
 syscall test
 usermem test
 kmap test
-el0ctx status
-terminal status
+terminal recovery
 ```
 
 Require every diagnostic PASS, idle mapping restoration, no service claim,
@@ -365,7 +498,8 @@ For the diagnostic selection, admit the application and perform its four
 explicit resumes through status-zero EXIT. Require EXITED, TERMINATED and
 COMPLETE before direct `el0ctx application start 0`; require a larger fresh
 instance and no inherited grants. Inspect then reset. Run the existing
-`el0ctx start 0 fault`, resume and status procedure: require FAULTED,
+`el0ctx start 0 fault` and resume procedure, which prints its fixed evidence:
+require FAULTED,
 TERMINATED, COMPLETE and retained fault evidence, followed by explicit
 reset. These fixed diagnostics cannot acquire application USB authority.
 
@@ -419,11 +553,8 @@ reservation includes all backing and must end below `0x01000000`.
 At the physical Pi 4B EL1 diagnostic prompt, with both slots EMPTY, run:
 
 ```text
-el0ctx status
-kmap
 kmap test
 usermem test
-el0ctx status
 ```
 
 Require valid high/idle mappings, high-C result 42, both application mapping

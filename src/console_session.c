@@ -5,6 +5,7 @@
 #include "syscall.h"
 #include "usb_policy_authority.h"
 #include "memory_observation_authority.h"
+#include "system_authority.h"
 #include "application.identity.h"
 #include <stddef.h>
 
@@ -111,11 +112,14 @@ void console_session_step(void) {
 }
 
 console_session_launch_result_t console_session_launch(unsigned int id,
-    bool usb_policy, bool memory_observation) {
+    bool usb_policy, bool memory_observation, bool irq_control,
+    bool audit_control) {
 #if !EMBEDDED_APPLICATION_IS_CONSOLE
   (void)id;
   (void)usb_policy;
   (void)memory_observation;
+  (void)irq_control;
+  (void)audit_control;
   return CONSOLE_SESSION_UNAVAILABLE;
 #else
   el0_context_info_t info;
@@ -140,7 +144,14 @@ console_session_launch_result_t console_session_launch(unsigned int id,
       el0_context_reset(id); // Revokes this admission's independent grants.
     return CONSOLE_SESSION_OBSERVATION_GRANT_FAILED;
   }
+  if ((irq_control && !system_irq_authority_grant(id)) ||
+      (audit_control && !system_audit_authority_grant(id))) {
+    if (el0_context_get_info(id, &info) && info.instance == instance)
+      el0_context_reset(id);
+    return CONSOLE_SESSION_CONTROL_GRANT_FAILED;
+  }
   if (!terminal_request_grant(id)) {
+    system_authority_revoke(id, instance);
     usb_policy_authority_revoke(id, instance);
     memory_observation_authority_revoke(id, instance);
     // No accepted grant: clean up only this admission, without touching RX.

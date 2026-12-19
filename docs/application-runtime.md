@@ -245,6 +245,16 @@ validity or PRESENT/END/UNAVAILABLE. They do not print, allocate, traverse or
 retry. See [memory information](memory-information.md) for the complete
 interface and wire/disclosure contract.
 
+## System information API
+
+Include `orgos/system.h` for typed endpoint-6 getters and narrow IRQ/audit
+request helpers. Each performs one explicitly encoded call and validates
+transport, exact reply shape, canonical scalars, result tags and relevant
+identity/extent rules. Results separate call status, malformed replies and
+AVAILABLE/UNAVAILABLE/END/STALE/ABSENT. The client has no console dependency,
+printing, traversal or retry. Control acceptance is not deferred completion.
+See [system information](system-information.md) for the complete contract.
+
 ## Build, ownership and namespace
 
 The runtime sources are independently implemented MIT-licensed OrgOS code,
@@ -253,13 +263,13 @@ support archive is incorporated.
 
 Both application configurations explicitly list `common/memory.c`,
 `common/format.c`, `userspace/runtime/start.S`, `syscall.S`, `syscall.c`,
-`ipc.c`, `console.c`
-and `time.c`, `usb.c`, `memory.c` in USER_RUNTIME_SOURCES. The build retains
-isolation, `-nostdinc`, explicit owned/staged include paths,
-general-register-only and strict-alignment compilation, and independent ELF
-linking. No kernel object,
-privileged function address, library-search path or libgcc archive resolves
-application calls. The existing selected-image publication contract remains.
+`ipc.c`, `console.c` and `time.c`, `usb.c`, `memory.c`, `system.c` in
+USER_RUNTIME_SOURCES. The build retains isolation, `-nostdinc`, explicit
+owned/staged include paths, general-register-only and strict-alignment
+compilation, and independent ELF linking. No kernel object, privileged
+function address, library-search path or libgcc archive resolves
+application calls. The existing selected-image publication contract
+remains.
 
 The input validator admits the public OrgOS headers and exact runtime
 sources, including optional start.S. It admits `internal.h` only for those

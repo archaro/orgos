@@ -127,3 +127,10 @@ automatic console recovery policy bypasses this boundary.
 Console reporting waits for both terminal return and completed instance
 reclamation. It leaves completion/fault evidence for explicit inspection.
 See [terminal ownership](terminal.md) and [verification](testing.md).
+
+System IRQ-observation and mapping-audit control grants participate in the
+same exact-instance revocation mechanism. Unstarted IRQ requests revalidate
+live authority after claim release and cancel on revocation/replacement.
+Already armed observations and global audit measurements keep their existing
+lifetime; revocation neither clears retained evidence nor stops profiling.
+See [system authority and control](system-information.md).

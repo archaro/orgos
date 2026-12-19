@@ -2,6 +2,7 @@
 #include "args.h"
 #include "presentation.h"
 #include "memory_commands.h"
+#include "system_commands.h"
 #include <orgos/format.h>
 #include <orgos/syscall.h>
 #include <orgos/time.h>
@@ -30,9 +31,15 @@ static const struct {
   {"uptime", uptime, "Show time since OrgOS started"},
   {"usb", usb, "USB automatic enumeration: auto [status|on|off]"},
   {"memory", console_memory, "Cached startup and aggregate memory information"},
-  {"fdt", console_fdt_memory, "Firmware-described memory: memory"},
+  {"fdt", console_system_fdt, "Cached FDT metadata, memory or dma"},
   {"physmem", console_physmem, "Processed physical inventory"},
   {"page", console_page, "Live allocator geometry and statistics"},
+  {"cache", console_system_cache, "Public cache geometry and restricted registers"},
+  {"irq", console_system_irq, "IRQ counters/evidence; arm|clear|status"},
+  {"el0ctx", console_system_el0ctx, "Context observation: status [0|1]"},
+  {"terminal", console_system_terminal, "Terminal ownership and handover status"},
+  {"kmap", console_system_kmap, "Mapping layout; audit [status|start|stop]"},
+  {"pci", console_system_pci, "PCIe, DMA and MSI observations"},
   {"exit", exit_command, "Return to the EL1 diagnostic console"}
 };
 

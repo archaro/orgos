@@ -50,10 +50,10 @@ same exception-frame layout and assembly return path.
 
 Every successful start assigns a unique, nonzero instance ID. Reset leaves
 an EMPTY slot with instance zero; another start never reuses an old ID.
-Counter exhaustion rejects start. Instance IDs are kernel observations,
-not user capabilities. Calculation verdicts belong to one instance;
-`el0ctx status` reports them only when applicable. Diagnostic resume refuses
-a generic workload, even if it uses the same code address. Generic context
+Counter exhaustion rejects start. Instance IDs are kernel observations, not
+user capabilities. Calculation verdicts belong to one instance; EL0 `el0ctx
+status` reports them only when applicable. Diagnostic resume refuses a
+generic workload, even if it uses the same code address. Generic context
 reset requires no diagnostic wrapper.
 
 Each context owns its full saved exception frame, lifecycle, counters,
@@ -105,14 +105,15 @@ than skipping an arbitrary instruction. The peer remains usable.
 el0ctx start <0|1> [fault|cross|alias]
 el0ctx application start <0|1>
 el0ctx resume <0|1>
-el0ctx status [0|1]
 el0ctx reset <0|1>
 ```
 
-Mutations require an explicit ID. Bare `el0ctx` or `el0ctx status` reports
-both slots. `start` prepares the fixed diagnostic program without entering
-it; an optional variant selects an owned fault. `application start` admits
-the embedded image through its own trusted admission operation.
+Trusted EL1 mutations require an explicit ID. EL0 `el0ctx status` reports
+both slots, or one explicit ID, through the system service. Trusted start/
+resume procedures retain their own fixed diagnostic result output. `start`
+prepares the fixed diagnostic program without entering it; an optional
+variant selects an owned fault. `application start` admits the embedded
+image through its own trusted admission operation.
 
 `resume` performs one bounded entry. Diagnostic workloads use their
 instruction/register oracle; application workloads use foreground syscall

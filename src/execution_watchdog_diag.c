@@ -12,6 +12,7 @@
 #include "timer.h"
 #include "usb_policy_authority.h"
 #include "memory_observation_authority.h"
+#include "system_authority.h"
 
 extern const char execution_watchdog_spin_loop[];
 static unsigned char peer_data[EL0_APP_DATA_BYTES], peer_stack[EL0_STACK_BYTES];
@@ -102,7 +103,9 @@ void cmd_watchdog(const char *args) {
   memcpy(peer_data, application_data_backing(peer), sizeof(peer_data));
   memcpy(peer_stack, el0_stack_backing(peer), sizeof(peer_stack));
   if (!usb_policy_authority_grant(id) ||
-      !memory_observation_authority_grant(id) || !terminal_request_grant(id)) {
+      !memory_observation_authority_grant(id) ||
+      !system_irq_authority_grant(id) || !system_audit_authority_grant(id) ||
+      !terminal_request_grant(id)) {
     el0_context_reset(id);
     el0_context_reset(peer);
     console_puts("Watchdog test: FAIL (grant setup)\n");
@@ -145,6 +148,7 @@ void cmd_watchdog(const char *args) {
       settled.stale_irqs == stopped.stale_irqs;
   pass &= !usb_policy_authority_grant(id) &&
       !memory_observation_authority_grant(id) &&
+      !system_irq_authority_grant(id) && !system_audit_authority_grant(id) &&
       !el0_context_resume(id) && !el0_context_reset(id) &&
       !el0_context_start_application(id) && el0_context_owns_stack(id) &&
       terminal_get_info().state == TERMINAL_RECLAIM_PENDING &&

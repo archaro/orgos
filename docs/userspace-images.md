@@ -10,16 +10,15 @@ explicit trusted operations rather than boot-time application startup.
 
 ## Build boundary
 
-Application compilation admits OrgOS-owned fundamental/runtime headers,
-the owned stdarg interface, shared formatter contract and
-staged `syscall_abi.h`, `ipc_abi.h`, `console_abi.h`, `time_abi.h` and
-`usb_abi.h` and `memory_abi.h`.
-Kernel implementation headers are not application dependencies. `-nostdinc`
-prevents accidental host/compiler-header coupling. Application sources,
-common memory/formatter support and syscall/IPC/console/time/USB/memory
-wrappers
-compile independently with the small code model, strict alignment and
-general-register-only instructions.
+Application compilation admits OrgOS-owned fundamental/runtime headers, the
+owned stdarg interface, shared formatter contract and staged
+`syscall_abi.h`, `ipc_abi.h`, `console_abi.h`, `time_abi.h` and
+`usb_abi.h`, `memory_abi.h` and `system_abi.h`. Kernel implementation
+headers are not application dependencies. `-nostdinc` prevents accidental
+host/compiler-header coupling. Application sources, common memory/formatter
+support and syscall/IPC/console/time/USB/memory/system wrappers compile
+independently with the small code model, strict alignment and general-
+register-only instructions.
 
 No kernel object, kernel symbol export, archive search, dynamic linker,
 libgcc or libc supplies application calls. Kernel and userspace memory

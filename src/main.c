@@ -10,6 +10,8 @@
 #include "execution_watchdog.h"
 #include "startup_observations.h"
 #include "memory_information.h"
+#include "system_information.h"
+#include "system_control.h"
 #include "irq.h"
 #include "mmu.h"
 #include "kernel_status.h"
@@ -474,6 +476,7 @@ void main(void) {
   if (!page_init(physmem_get_map()))
     boot_halt("page allocator");
   memory_information_init();
+  system_information_init();
   console_puts("OK.\n");
 
   // Initialise interrupt delivery.
@@ -513,6 +516,7 @@ void main(void) {
     usb_service();
     console_midi_service();
     el0_context_reclaim_step();
+    system_control_step();
     console_session_step();
     if (!console_poll()) timer_delay_ms(1U);
   }

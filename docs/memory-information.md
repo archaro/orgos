@@ -186,8 +186,9 @@ flush supplies ordinary syscall suspensions, retaining foreground servicing
 and execution-watchdog behavior.
 
 The redundant EL1 `memory`, `physmem`, `fdt memory` and bare `page` observation
-paths are removed. EL1 `fdt`, `fdt dma`, `page test`, `page runtest`, mapping,
-protection and other recovery diagnostics remain. Trusted startup output
+paths are removed. FDT metadata/DMA views run through the system service in EL0. EL1
+`page test`, `page runtest`, mapping/protection and other recovery diagnostics
+remain. Trusted startup output
 remains independent. The diagnostic application selection has service
 diagnostics but no interactive EL0 command interpreter. Acceptance must
 verify the console replacement and retained diagnostics on physical hardware;
