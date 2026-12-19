@@ -13,6 +13,7 @@
 #include "usb_hub.h"
 #include "usb.h"
 #include "midi_input.h"
+#include "midi_auto.h"
 #include "midi_output.h"
 #include "usb_midi_rx.h"
 #include "xhci.h"
@@ -306,3 +307,8 @@ int main(void) {
   assert(!orgos_usb_get_resources().call.status);
   puts("USB/MIDI observations: PASS (wire, clients, live grants, replacement, non-consuming stats)");
 }
+
+bool midi_auto_get_info(midi_auto_info_t *info) {(void)info;return false;}
+void midi_auto_set_enabled(bool enabled) {(void)enabled;assert(false);}
+
+uint64_t timer_now_us(void) {static uint64_t tick;return ++tick;}

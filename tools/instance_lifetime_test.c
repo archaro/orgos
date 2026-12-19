@@ -18,6 +18,10 @@
 #include "execution_watchdog.h"
 #include "memory_observation_authority.h"
 #include "system_authority.h"
+#include "midi_policy_authority.h"
+#include "midi_auto.h"
+#include "midi_abi.h"
+#include "system_abi.h"
 
 static uint64_t counter, compare;
 static bool masked, timer_enabled;
@@ -42,7 +46,7 @@ void kernel_irq_unlock(uint64_t flags) { masked = flags != 0; }
 static enum { CALL, EXIT, FAULT, DIAGNOSTIC_EXIT, WATCHDOG, STALE_EVENT,
   LATE_SYNC } trap;
 static unsigned int stale_case;
-static bool rx_empty, policy_enabled;
+static bool rx_empty, policy_enabled, midi_enabled, msi_enabled;
 static unsigned int discard_attempts;
 static uint64_t switch_failures;
 static exception_frame_t trapped;
@@ -62,6 +66,16 @@ bool usb_auto_enum_get_info(usb_auto_enum_info_t *info) {
   *info = (usb_auto_enum_info_t){.enabled = policy_enabled};
   return true;
 }
+
+void midi_auto_set_enabled(bool enabled) {midi_enabled=enabled;}
+bool midi_auto_get_info(midi_auto_info_t *i) {
+  *i=(midi_auto_info_t){.enabled=midi_enabled};return true;
+}
+bool usb_service_available(void) {return true;}
+bool usb_msi_mode_get_info(usb_msi_mode_info_t *i) {
+  *i=(usb_msi_mode_info_t){.enabled=msi_enabled};return true;
+}
+bool usb_msi_mode_set(bool enabled) {msi_enabled=enabled;return true;}
 
 bool el0_stack_probe(paddr_t backing, paddr_t peer, el0_stack_probe_t *probe) {
   assert(backing != peer);
@@ -217,6 +231,8 @@ static void terminated_case(unsigned int mode) {
   assert(usb_policy_authority_grant(0));
   assert(terminal_request_grant(0));
   assert(memory_observation_authority_grant(0));
+  assert(midi_policy_authority_grant(0));
+  assert(system_msi_authority_grant(0));
   assert(system_irq_authority_grant(0));
   assert(system_audit_authority_grant(0));
   rx_empty = false;
@@ -235,6 +251,8 @@ static void terminated_case(unsigned int mode) {
   claim(1);
   assert(!usb_policy_authority_authorized(1));
   assert(!memory_observation_authority_authorized(1));
+  assert(!midi_policy_authority_authorized(1));
+  assert(!system_msi_authority_authorized(1));
   assert(!system_irq_authority_authorized(1));
   assert(!system_audit_authority_authorized(1));
   assert(!terminal_syscall_authorized(1));
@@ -243,11 +261,21 @@ static void terminated_case(unsigned int mode) {
   claim(0);
   assert(usb_policy_authority_authorized(0));
   assert(memory_observation_authority_authorized(0));
+  assert(midi_policy_authority_authorized(0));
+  assert(system_msi_authority_authorized(0));
   assert(system_irq_authority_authorized(0));
   assert(system_audit_authority_authorized(0));
   assert(terminal_syscall_authorized(0));
   policy(0, mode != 1, SYSCALL_OK);
+  unsigned char configuration[8] = {mode != 1}, reply[88];
+  ipc_result_t midi = ipc_midi_policy(0, IPC_MIDI_SET_AUTO_ENABLED,
+      configuration, sizeof(configuration), reply, sizeof(reply));
+  assert(midi.status == SYSCALL_OK && midi.length == IPC_MIDI_SET_AUTO_ENABLED_SIZE);
+  ipc_result_t msi = ipc_system_msi_policy(0, configuration,
+      sizeof(configuration), reply, sizeof(reply));
+  assert(msi.status == SYSCALL_OK && msi.length == IPC_SYSTEM_SET_MSI_MODE_SIZE);
   bool persistent = policy_enabled;
+  assert(midi_enabled == persistent && msi_enabled == persistent);
   attempts = discard_attempts;
   el0_context_reclaim_step();
   assert(discard_attempts == attempts); // No cleanup while claimed.
@@ -305,9 +333,13 @@ static void terminated_case(unsigned int mode) {
   assert(!usb_policy_authority_authorized(0));
   assert(!terminal_syscall_authorized(0));
   assert(!memory_observation_authority_authorized(0));
+  assert(!midi_policy_authority_authorized(0));
+  assert(!system_msi_authority_authorized(0));
   assert(!system_irq_authority_authorized(0));
   assert(!system_audit_authority_authorized(0));
   assert(!memory_observation_authority_grant(0));
+  assert(!midi_policy_authority_grant(0));
+  assert(!system_msi_authority_grant(0));
   assert(!instance_authority_live(&independent, 0));
   assert(!usb_policy_authority_grant(0));
   instance_authority_t denied = {0};
@@ -327,6 +359,7 @@ static void terminated_case(unsigned int mode) {
     assert(discard_attempts == attempts + n + 1);
     unchanged();
     assert(policy_enabled == persistent);
+    assert(midi_enabled == persistent && msi_enabled == persistent);
     assert(terminal_get_info().instance == old);
   }
   rx_empty = true;
@@ -349,22 +382,30 @@ static void terminated_case(unsigned int mode) {
   claim(0);
   assert(!usb_policy_authority_authorized(0));
   assert(!memory_observation_authority_authorized(0));
+  assert(!midi_policy_authority_authorized(0));
+  assert(!system_msi_authority_authorized(0));
   assert(!system_irq_authority_authorized(0));
   assert(!system_audit_authority_authorized(0));
   policy(0, !persistent, SYSCALL_EACCES);
   assert(policy_enabled == persistent);
+  assert(midi_enabled == persistent && msi_enabled == persistent);
   assert(el0_context_syscall_complete(0, 0, 0));
   assert(usb_policy_authority_grant(0));
   usb_policy_authority_revoke(0, old);
   assert(memory_observation_authority_grant(0));
+  assert(midi_policy_authority_grant(0));
+  assert(system_msi_authority_grant(0));
   assert(system_irq_authority_grant(0));
   assert(system_audit_authority_grant(0));
   memory_observation_authority_revoke(0, old);
+  midi_policy_authority_revoke(0, old);
   system_authority_revoke(0, old);
   terminal_instance_revoke(0, old);
   claim(0);
   assert(usb_policy_authority_authorized(0));
   assert(memory_observation_authority_authorized(0));
+  assert(midi_policy_authority_authorized(0));
+  assert(system_msi_authority_authorized(0));
   assert(system_irq_authority_authorized(0));
   assert(system_audit_authority_authorized(0));
   assert(el0_context_syscall_complete(0, 0, 0));
@@ -372,6 +413,7 @@ static void terminated_case(unsigned int mode) {
   assert(el0_context_reset(0));
   assert(el0_context_reset(1));
   assert(policy_enabled == persistent);
+  assert(midi_enabled == persistent && msi_enabled == persistent);
   assert(el0_context_start_application(0));
   claim(0);
   assert(!usb_policy_authority_authorized(0));
@@ -419,10 +461,14 @@ void instance_lifetime_test(void) {
   assert(el0_context_start_application(0));
   assert(el0_context_start_application(1));
   assert(memory_observation_authority_grant(0));
+  assert(midi_policy_authority_grant(0));
+  assert(system_msi_authority_grant(0));
   assert(system_irq_authority_grant(0));
   assert(system_audit_authority_grant(0));
   claim(0);
   assert(memory_observation_authority_authorized(0));
+  assert(midi_policy_authority_authorized(0));
+  assert(system_msi_authority_authorized(0));
   assert(system_irq_authority_authorized(0));
   assert(system_audit_authority_authorized(0));
   assert(!usb_policy_authority_authorized(0));
@@ -431,6 +477,8 @@ void instance_lifetime_test(void) {
   claim(1);
   assert(usb_policy_authority_authorized(1));
   assert(!memory_observation_authority_authorized(1));
+  assert(!midi_policy_authority_authorized(1));
+  assert(!system_msi_authority_authorized(1));
   assert(!system_irq_authority_authorized(1));
   assert(!system_audit_authority_authorized(1));
   assert(el0_context_syscall_complete(1, 0, 0));
@@ -503,3 +551,5 @@ void instance_lifetime_test(void) {
   puts("Instance lifetime: exit/fault/authority/pending barriers/reuse PASS");
   puts("Execution watchdog: modeled IRQ races/timeout/continuation/lifetime PASS");
 }
+
+uint64_t timer_now_us(void) {return counter;}

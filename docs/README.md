@@ -53,6 +53,7 @@ execution](higher-half-kernel.md)
 - [Freestanding headers, memory and formatting](freestanding-support.md)
 - [Trusted image-aware context admission](application-admission.md)
 - [Normal application termination](application-termination.md)
+- [Authorized subsystem policy](subsystem-policy.md)
 - [USB and lower MIDI observation services](usb-midi-observations.md)
 - [Application MIDI API and examples](midi-api.md)
 - [USB-MIDI architecture, lifecycle and ownership](midi-architecture.md)
@@ -80,7 +81,8 @@ image; the normal kernel build embeds it and seals its mappings without
 automatically starting it. Explicit commands admit and step the diagnostic
 application. `APP=console` instead embeds the interactive console,
 launched with `terminal console [0|1] [usb-policy] [memory-observe]`
-(and the independent narrow system-control options). Only `usb-policy`
+(and independent `midi-policy`, `msi-control`, IRQ and audit options).
+Only `usb-policy`
 grants USB enumeration-policy control; `memory-observe` grants restricted
 low-level observations. See the
 [console operation](testing.md#interactive-console).

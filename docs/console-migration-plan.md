@@ -196,7 +196,11 @@ Contract: keep USB endpoint 4 operation 1 unchanged. New policies require
 their own live grants; disabling attachment does not release existing
 owners. Verification: granted/denied calls, revocation/replacement,
 persistent policy and safe MSI disarm/polling. Retire corresponding EL1
-controls after acceptance. Stop with useful authorized policy operations.
+controls after acceptance. Diagnostic firmware retains controls needed
+to establish exclusive-test preconditions until diagnostic isolation.
+The [policy contracts](subsystem-policy.md) define the independent grants,
+wire results, transition evidence and execution boundary. Stop with useful
+authorized policy operations.
 
 ### H2.10.10 — Deferred USB hardware operations
 

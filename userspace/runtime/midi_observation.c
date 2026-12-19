@@ -156,3 +156,58 @@ orgos_midi_output_losses_result_t orgos_midi_get_output_losses(void) {
   return r;
 }
 
+
+orgos_midi_auto_result_t orgos_midi_get_auto_status(void) {
+  orgos_midi_auto_result_t r = {0};
+  uint64_t values[14] = {0};
+  static const uint64_t limits[] = {1, UINT32_MAX, UINT32_MAX, UINT32_MAX,
+    UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX,
+    UINT32_MAX, UINT32_MAX, 4, 4};
+  r.call = observation_call(IPC_ENDPOINT_MIDI, IPC_MIDI_AUTO_STATUS, NULL, 0,
+      values, limits, 14, 3, &r.result);
+  if (r.call.status || r.result != OBS_PRESENT)
+    return r;
+  r.info.enabled = values[0];
+  r.info.attempts = values[1];
+  r.info.input_started = values[2];
+  r.info.input_skipped = values[3];
+  r.info.input_failed = values[4];
+  r.info.output_started = values[5];
+  r.info.output_skipped = values[6];
+  r.info.output_failed = values[7];
+  r.info.input_retries = values[8];
+  r.info.output_retries = values[9];
+  r.info.input_terminal = values[10];
+  r.info.output_terminal = values[11];
+  r.info.input_pending = values[12];
+  r.info.output_pending = values[13];
+  return r;
+}
+
+orgos_midi_auto_set_result_t orgos_midi_set_auto_enabled(bool enabled) {
+  orgos_midi_auto_set_result_t r = {0};
+  unsigned char request[8] = {0};
+  observation_put32(request, enabled ? 1 : 0);
+  uint64_t value[2] = {0};
+  static const uint64_t limits[] = {1, UINT64_MAX};
+  r.call = observation_call(IPC_ENDPOINT_MIDI, IPC_MIDI_SET_AUTO_ENABLED,
+      request, sizeof(request), value, limits, 2, 3, &r.result);
+  if (r.call.status || r.result != OBS_PRESENT)
+    return r;
+  if (value[0] != (enabled ? 1U : 0U))
+    return (orgos_midi_auto_set_result_t){.call=observation_bad()};
+  r.enabled = value[0] != 0;
+  r.owner_us = value[1];
+  return r;
+}
+
+orgos_midi_auto_detail_result_t orgos_midi_get_auto_detail(void) {
+  orgos_midi_auto_detail_result_t r = {0};
+  uint64_t value[1] = {0};
+  static const uint64_t limits[] = {UINT32_MAX};
+  r.call = observation_call(IPC_ENDPOINT_MIDI, IPC_MIDI_AUTO_DETAIL, NULL, 0,
+      value, limits, 1, 3, &r.result);
+  if (!r.call.status && r.result == OBS_PRESENT)
+    r.last_generation = (uint32_t)value[0];
+  return r;
+}

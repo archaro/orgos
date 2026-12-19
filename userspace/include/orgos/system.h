@@ -686,3 +686,23 @@ typedef struct {
 } orgos_system_msi_rearm_result_t;
 orgos_system_msi_rearm_result_t orgos_system_get_msi_rearm(void);
 
+
+// Synchronous owner transition outcome, independent of IPC success.
+typedef struct {
+  uint64_t outcome;
+  uint64_t requested;
+  uint64_t mechanism_succeeded;
+  uint64_t enabled;
+  uint64_t faulted;
+  uint64_t disarm_failed;
+  uint64_t usb_available;
+  uint64_t was_enabled;
+  uint64_t fault_stage;
+  uint64_t owner_us;
+} orgos_system_msi_set_t;
+typedef struct {
+  orgos_system_call_t call;
+  uint32_t result;
+  orgos_system_msi_set_t info;
+} orgos_system_msi_set_result_t;
+orgos_system_msi_set_result_t orgos_system_set_msi_mode(bool enabled);

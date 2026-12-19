@@ -119,7 +119,7 @@ def main():
         "src/kernel_user_code.c", "src/el0_context.c", "src/user_memory.c",
         "src/execution_watchdog.c",
         "src/instance_resources.c", "src/instance_authority.c",
-        "src/terminal.c", "src/usb_policy_authority.c",
+        "src/terminal.c", "src/usb_policy_authority.c", "src/midi_policy_authority.c",
         "src/memory_observation_authority.c", "src/system_authority.c",
         "tools/application_capacity_test.c", str(backing), "-o",
         str(executable)])
@@ -135,7 +135,8 @@ def main():
         "src/execution_watchdog.c",
         "src/user_memory.c", "src/instance_resources.c",
         "src/instance_authority.c", "src/terminal.c",
-        "src/usb_policy_authority.c", "src/ipc_usb.c", "src/syscall.c",
+        "src/usb_policy_authority.c", "src/midi_policy_authority.c", "src/ipc_usb.c", "src/syscall.c",
+        "src/ipc_midi_policy.c", "src/ipc_system_msi_policy.c",
         "src/memory_observation_authority.c", "src/system_authority.c",
         "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
         str(backing), "-o", str(lifetime)])

@@ -2,7 +2,9 @@
 
 USB endpoint 4 extends automatic enumeration status (operation 0) and the
 independently authorized policy change (operation 1). MIDI endpoint 7
-contains observations only. The public clients are declared in
+operations 0..4 contain device-wide observations;
+[subsystem policy](subsystem-policy.md) specifies its policy extensions.
+The public clients are declared in
 `<orgos/usb.h>` and `<orgos/midi.h>`. Named `orgos_usb_get_*` and
 `orgos_midi_get_*` calls return a call status, a separate observation
 result and a typed information record. They do not format or print. The

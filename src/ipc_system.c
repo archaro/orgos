@@ -797,6 +797,8 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
 ipc_result_t ipc_system(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
+  if (operation == IPC_SYSTEM_SET_MSI_MODE)
+    return ipc_system_msi_policy(sender, request, length, reply, capacity);
   if (!ipc_application_eligible(sender))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   size_t expected, size; unsigned int access;

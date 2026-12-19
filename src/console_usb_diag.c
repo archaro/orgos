@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "console.h"
+#include "application.identity.h"
 #include "console_args.h"
 #include "console_usb_internal.h"
 #include "pcie.h"
@@ -164,6 +165,7 @@ void cmd_usb_auto_ports(void) {
 }
 
 void cmd_usb_auto(const char *args) {
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
   if (console_arg_command(&args, "on")) {
     usb_auto_enum_set_enabled(true);
     console_puts("USB auto enumeration: ON\n");
@@ -174,10 +176,11 @@ void cmd_usb_auto(const char *args) {
     console_puts("USB auto enumeration: OFF\n");
     return;
   }
+#endif
   if (console_arg_command(&args, "ports")) {
     cmd_usb_auto_ports();
     return;
   }
-  console_puts("Usage: usb auto [on|off|ports] (live ports; EL0 observations)\n");
+  console_puts("EL1: usb auto ports (live); policy controls are in EL0 or diagnostic firmware\n");
 }
 

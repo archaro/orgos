@@ -278,7 +278,8 @@ OrgOS provides the following working infrastructure:
   echo, raw console I/O, numeric uptime, memory/system information and
   structured USB/lower MIDI observations. Restricted observations use the
   independent live instance-bound low-level observation grant.
-  USB policy modification requires an independent live instance-bound grant;
+  USB enumeration, MIDI attachment and MSI servicing policy each require
+  an independent live instance-bound grant;
   terminal ownership authorizes only console I/O.
 - Firmware Device Tree processing and private relocation.
 - Memory discovery, persistent TTBR1 kernel mappings and page allocation.

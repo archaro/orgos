@@ -140,7 +140,7 @@ callers. The diagnostic application does not request terminal access.
 
 Build with `APP=console`, then use
 `terminal console [0|1] [usb-policy] [memory-observe] [irq-control]
-[audit-control]`
+[audit-control] [midi-policy] [msi-control]`
 (default context 0, no administrative grants).
 Diagnostic firmware reports this operation unavailable. A generated trusted
 build identity selects this policy; no executable inspection or application
@@ -161,22 +161,26 @@ automatic-enumeration policy control for this live instance. It may appear
 alone or after the context ID. Duplicate/unknown options, invalid IDs and
 trailing arguments reject before admission; `usb-policy 1` is invalid. The
 separate `memory-observe` option requests detailed address/register
-observations on endpoints 5 and 6. It confers no memory-access permission
-or USB authority. Independent `irq-control` and `audit-control` options
-grant only their named endpoint-6 control domains. Distinct options follow
-the optional ID in any order; observation permission grants neither control
-domain. Duplicate and unknown options reject before admission. Memory grant
-failure resets only that fresh admission and revokes any grants already
-attached to it, without starting a receive epoch. Termination/reset and
-replacement revoke the matching observation grant independently of this
-console coordinator. See [memory authority](memory-information.md). After
-admission, the coordinator obtains the trusted instance, grants each
-requested independent permission, then requests terminal ownership. No EL0
-entry before successful grant requests. A failed USB grant resets only that
-new admission; terminal-request failure revokes its matching USB grant and
-uses instance-checked admission cleanup without touching RX. These failures
-have distinct launch results. Once terminal handover was accepted, failures
-use normal reclamation.
+observations on endpoints 4, 5, 6 and 7. It confers no memory-access
+permission or USB authority. Independent `irq-control` and `audit-control`
+options grant only their named endpoint-6 control domains. Independent
+`midi-policy` and `msi-control` options grant only MIDI automatic
+attachment and MSI servicing configuration respectively. Established
+subsystem policy persists after the requester exits; these options are not
+observation grants. Distinct options follow the optional ID in any order;
+observation permission grants neither control domain. Duplicate and unknown
+options reject before admission. Memory grant failure resets only that
+fresh admission and revokes any grants already attached to it, without
+starting a receive epoch. Termination/reset and replacement revoke the
+matching observation grant independently of this console coordinator. See
+[memory authority](memory-information.md). After admission, the coordinator
+obtains the trusted instance, grants each requested independent permission,
+then requests terminal ownership. No EL0 entry before successful grant
+requests. A failed USB grant resets only that new admission; terminal-
+request failure revokes its matching USB grant and uses instance-checked
+admission cleanup without touching RX. These failures have distinct launch
+results. Once terminal handover was accepted, failures use normal
+reclamation.
 
 `usb_policy_authority.c` owns exactly one context/nonzero-instance grant,
 without a second permission flag in the session coordinator. Grant admission

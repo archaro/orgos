@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #include "console.h"
+#include "application.identity.h"
 #include "console_args.h"
 #include "console_midi.h"
 #include "console_midi_internal.h"
@@ -11,6 +12,7 @@
 #include "midi_input.h"
 #include "midi_output.h"
 
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
 static void cmd_midi_auto(const char *args) {
   if (console_arg_command(&args, "on")) {
     midi_auto_set_enabled(true);
@@ -56,6 +58,8 @@ static void cmd_midi_auto(const char *args) {
   console_puts("Usage: midi auto [on | off | status]\n");
 }
 
+#endif
+
 void console_midi_command(const char *args) {
   if (console_arg_word(&args, "input")) {
     if (console_arg_command(&args, "selftest"))
@@ -66,7 +70,11 @@ void console_midi_command(const char *args) {
     return;
   }
   if (console_arg_word(&args, "auto")) {
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
     cmd_midi_auto(args);
+#else
+    console_puts("MIDI attachment policy: use EL0 midi auto.\n");
+#endif
     return;
   }
   if (console_arg_word(&args, "port")) {

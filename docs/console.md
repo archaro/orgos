@@ -35,7 +35,7 @@ tests remain in `console_usb_midi.c`. Private USB helper declarations do
 not change subsystem ownership or make recovery unconditional.
 
 `terminal console [0|1] [usb-policy] [memory-observe] [irq-control]
-[audit-control]` launches the console;
+[audit-control] [midi-policy] [msi-control]` launches the console;
 see [terminal ownership and recovery](terminal.md#explicit-cooperative-console).
 The EL0 editor accepts 255 ASCII characters, converts Tab to a space, and
 supports Backspace/DEL, CR/LF and split CRLF. At overflow, further ordinary
@@ -65,6 +65,7 @@ not change EL1 editing.
 | `usb resources` / `usb transfers G` | Capacity and restricted ownership |
 | `usb recover status G` / `usb lifecycle status G` | Passive eligibility/progress |
 | `usb test midiin status G` | Passive transport receiver statistics |
+| `midi auto [status|detail|on|off]` | Aggregate attachment policy; independent mutation grant |
 | `midi rx status G` / `midi input status G` | Restricted receiver/cable counts |
 | `midi output status G` / `midi output losses` | Acceptance, confirmation and loss |
 | `memory` | Cached startup and public aggregate memory information |
@@ -77,7 +78,7 @@ not change EL1 editing.
 | `el0ctx status [0|1]` | Execution, lifetime and reclamation observations |
 | `terminal [status]` | Handover/RX evidence and authorized owner identity |
 | `kmap [audit [status|start|stop]]` | Mapping geometry and global audits |
-| `pci [dma|interrupts|msi [irq|mode]]` | PCIe/MSI observations |
+| `pci [dma|interrupts|msi [irq|mode [on|off]]]` | PCIe/MSI observations and authorized MSI mode |
 | `exit` | Return zero from main through normal EXIT and EL1 recovery |
 
 Command names match exactly and case-sensitively: `HELP`, `hel` and `helpful`
@@ -358,11 +359,12 @@ the receiver, `pci msi irq` its counters/notifications, and `pci msi mode`
 the live USB MSI service and latency/rearm statistics. These views retain
 different provenance: endpoint, receiver, delivered IRQ and foreground
 consumption. Raw configuration/address observations require `memory-
-observe`. MSI mode configuration and the listed fixed tests remain EL1
+observe`. MSI mode configuration runs in EL0 with `msi-control`; the fixed tests remain EL1
 operations.
 
 Normal service uses continuous MSI. Its mode can be explicitly disabled
-for a controlled test; disabling keeps polling available. Both MSI tests
+for a controlled test; verified disarming permits polling. Unverified
+disarming retains fault evidence and stops USB service. Both MSI tests
 refuse to alter configuration while continuous mode is enabled or its
 state is unavailable. Unsupported commands also cannot prepare hardware.
 
@@ -373,15 +375,18 @@ receiver/route/message setup and two No Op-driven hardware delivery/rearm
 cycles, then verifies disarming. It subsumes a single hardware delivery
 probe and does not require manual preparation commands.
 
-For a controlled diagnostic run:
+For console firmware, launch an EL0 session with `msi-control`, disable
+MSI with `pci msi mode off`, require verified disarming, exit and reset its
+slot. Run the retained diagnostics at EL1:
 
 ```text
-pci msi mode off
 pci msi test
 pci msi repeat-test
-pci msi mode on
-pci msi irq
 ```
+
+Relaunch an authorized EL0 console to enable MSI and inspect `pci msi irq`.
+Diagnostic firmware retains EL1 `pci msi mode off/on` because it has no
+interactive EL0 console for establishing these test preconditions.
 
 Require the reported PASS and disarmed state before returning to normal
 MSI service. Failed disarming requires investigation; do not treat a
@@ -504,3 +509,31 @@ Manual and automatic receive verification remain distinct: a bounded
 manual drain versus continuous foreground consumption. See the
 [MIDI diagnostic guide](midi-testing.md) for verifier syntax and outcomes,
 and the [MIDI API](midi-api.md) for claims, backpressure and loss recovery.
+
+## Authorized policy commands
+
+Launch explicit instance-bound control grants independently:
+
+```text
+terminal console 0 usb-policy midi-policy msi-control
+```
+
+Add `memory-observe` only when restricted observation detail is needed.
+Neither it nor `irq-control` grants MSI configuration permission. Public
+`midi auto` and `midi auto status` report aggregate admission progress;
+`midi auto detail` restricts last-generation information. `midi auto on/off`
+changes future automatic attachment without releasing existing owners or
+preventing explicit logical opens. Existing USB on/off behaviour is
+unchanged. Policy acceptance does not establish attachment/enumeration.
+
+`pci msi mode on/off` reports the authoritative transition outcome and
+owner-operation microseconds, separately from configured/effective flags.
+Repeated enable rejects; already-disabled success performs no new hardware
+verification. Failed disarming remains uncertain and cannot be reported
+as safe polling. Output failure does not roll back accepted policy.
+
+Console firmware retires these EL1 mutation branches. Diagnostic firmware
+retains them temporarily because it has no EL0 console for establishing
+exclusive-test preconditions. Live USB queries and existing physical MSI,
+transport/DMA/fault and logical MIDI diagnostics remain available. See
+[policy contracts](subsystem-policy.md) for exact results and persistence.

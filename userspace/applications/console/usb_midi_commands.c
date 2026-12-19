@@ -1092,7 +1092,68 @@ console_command_result_t console_usb_observe(const char *args, console_command_o
   if (!console_arg_end(args))return message(out,"Usage: usb [state|events|topology|devices|enumstate|hubirq|hubports|changes|resources|transfers|auto|recover|lifecycle]\r\n");
   SHOW(usb, controller);return COMMAND_CONTINUE;
 }
+static console_command_result_t midi_auto(const char *args,
+    console_command_output_t out) {
+  bool on = console_arg_command(&args, "on");
+  if (on || console_arg_command(&args, "off")) {
+    orgos_midi_auto_set_result_t r = orgos_midi_set_auto_enabled(on);
+    if (r.call.status == SYSCALL_EACCES)
+      return message(out, "MIDI attachment policy permission denied.\r\n");
+    if (r.call.status || r.result != OBS_PRESENT)
+      return finish(unavailable(out, r.call, r.result));
+    if (!text(out, on ? "Automatic MIDI attachment: ON; foreground admission enabled.\r\n" :
+        "Automatic MIDI attachment: OFF; existing owners and explicit opens remain.\r\n"))
+      return COMMAND_OUTPUT_ERROR;
+    return formatted(out, "  Owner operation: %llu us (UART excluded).\r\n",
+        (unsigned long long)r.owner_us) ? COMMAND_CONTINUE : COMMAND_OUTPUT_ERROR;
+  }
+  if (console_arg_command(&args, "detail")) {
+    orgos_midi_auto_detail_result_t r = orgos_midi_get_auto_detail();
+    if (r.call.status || r.result != OBS_PRESENT)
+      return finish(unavailable(out, r.call, r.result));
+    return formatted(out, "Last automatic attachment generation: %u\r\n",
+        r.last_generation) ? COMMAND_CONTINUE : COMMAND_OUTPUT_ERROR;
+  }
+  if (!console_arg_end(args) && !console_arg_command(&args, "status"))
+    return message(out, "Usage: midi auto [status|detail|on|off]\r\n");
+  orgos_midi_auto_result_t r = orgos_midi_get_auto_status();
+  if (r.call.status || r.result != OBS_PRESENT)
+    return finish(unavailable(out, r.call, r.result));
+  if (!text(out, "Automatic MIDI attachment (policy and aggregate progress):\r\n"))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  enabled: %s\r\n", r.info.enabled ? "Yes" : "No"))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  attempts: %llu\r\n", (unsigned long long)r.info.attempts))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  input started: %llu\r\n", (unsigned long long)r.info.input_started))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  input skipped: %llu\r\n", (unsigned long long)r.info.input_skipped))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  input failed: %llu\r\n", (unsigned long long)r.info.input_failed))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  output started: %llu\r\n", (unsigned long long)r.info.output_started))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  output skipped: %llu\r\n", (unsigned long long)r.info.output_skipped))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  output failed: %llu\r\n", (unsigned long long)r.info.output_failed))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  input retries: %llu\r\n", (unsigned long long)r.info.input_retries))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  output retries: %llu\r\n", (unsigned long long)r.info.output_retries))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  input terminal: %llu\r\n", (unsigned long long)r.info.input_terminal))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  output terminal: %llu\r\n", (unsigned long long)r.info.output_terminal))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  input pending: %llu\r\n", (unsigned long long)r.info.input_pending))
+    return COMMAND_OUTPUT_ERROR;
+  if (!formatted(out, "  output pending: %llu\r\n", (unsigned long long)r.info.output_pending))
+    return COMMAND_OUTPUT_ERROR;
+  return COMMAND_CONTINUE;
+}
+
 console_command_result_t console_midi_observe(const char *args, console_command_output_t out) {
+  if (console_arg_word(&args, "auto")) return midi_auto(args, out);
   if (console_arg_word(&args,"rx")) {
     uint32_t g;if (!console_arg_word(&args,"status") || !generation(args, &g))
       return message(out,"Usage: midi rx status <generation>\r\n");

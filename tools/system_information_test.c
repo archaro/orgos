@@ -33,6 +33,7 @@
 #include "../userspace/applications/console/commands.h"
 
 static bool available = true, idle_valid = true, msi_records_valid = true;
+static bool msi_enabled=true;
 static unsigned int parses, arms, clears, calls, starts, stops;
 static unsigned int sender;
 static int claim = -1, corrupt = -1, forced_length;
@@ -192,7 +193,7 @@ bool usb_msi_notification_get_info(usb_msi_notification_info_t *p) {
   *p=(usb_msi_notification_info_t){40,39,38,37};return available;
 }
 bool usb_msi_mode_get_info(usb_msi_mode_info_t *p) {
-  *p=(usb_msi_mode_info_t){.enabled=true,.rearms=123,.fault_stage=7,
+  *p=(usb_msi_mode_info_t){.enabled=msi_enabled,.rearms=123,.fault_stage=7,
     .response_samples=10,.response_total_us=200,.response_max_us=40,
     .fault_host_pending=0xface,.last_rearm_iman=3,.last_rearm_erdp=0x123456780,
     .last_rearm_valid=msi_records_valid,.fault_host_valid=msi_records_valid};
@@ -237,7 +238,11 @@ void console_printf(const char *fmt,...) {
     va_list args;va_start(args,fmt);vprintf(fmt,args);va_end(args);
   }
 }
-bool usb_msi_mode_set(bool enabled) {(void)enabled;mode_writes++;return true;}
+bool usb_msi_mode_set(bool enabled) {
+  mode_writes++;
+  if(enabled && msi_enabled)return false;
+  msi_enabled=enabled;return true;
+}
 bool pcie_phys_to_dma(uint64_t p,uint64_t n,uint64_t *b) {
   (void)p;(void)n;(void)b;abort();
 }
@@ -262,8 +267,8 @@ static void retained_arguments(void) {
   for(size_t i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++) {
     cmd_pci(invalid[i]);assert(!mode_writes);
   }
-  cmd_pci("msi mode on");assert(mode_writes==1);
-  cmd_pci("msi mode off");assert(mode_writes==2);
+  cmd_pci("msi mode on");assert(!mode_writes);
+  cmd_pci("msi mode off");assert(!mode_writes);
   trusted_print=false;
 }
 // Narrow architecture model for the actual system IPC diagnostic sequence.
@@ -559,7 +564,7 @@ static void wire_shapes(void) {
     assert(arms==a && starts==b && stops==c);
     assert(orgos_system_get_irq_request_status().info.outcome==0);
   }
-  transfer(38,NULL,0,256,SYSCALL_ENOSYS);
+  transfer(UINT64_MAX-1,NULL,0,256,SYSCALL_ENOSYS);
   transfer(1ULL<<32,NULL,0,256,SYSCALL_ENOSYS);
   transfer((1ULL<<32)|23,NULL,0,256,SYSCALL_ENOSYS);
   memset(req,0,sizeof(req));put32(req,3);
@@ -780,7 +785,7 @@ static void presentation(void) {
   }
   const char *invalid[]={"irq arm x","irq clear x","kmap audit start x",
     "kmap audit stop x","el0ctx status 2","el0ctx status 4294967296",
-    "el0ctx reset 0","terminal console 0","pci msi mode on","pci dma test",
+    "el0ctx reset 0","terminal console 0","pci msi mode on extra","pci dma test",
     "fdt dma x","pci interrupts x"};
   for(size_t i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++) {
     unsigned int before=calls;command(invalid[i],sizeof(rendered)-1);
@@ -813,6 +818,35 @@ static void independent(void) {
   assert(orgos_system_request_irq(1).call.status==SYSCALL_EACCES);end();
   system_authority_revoke(0,5);
 }
+static void msi_policy_route(void) {
+  assert(claim<0);
+  contexts[0].state=EL0_CONTEXT_READY;
+  unsigned int count=mode_writes;
+  begin(0);
+  assert(orgos_system_set_msi_mode(false).call.status==SYSCALL_EACCES);
+  end();
+  assert(mode_writes==count && system_msi_authority_grant(0));
+  begin(0);
+  unsigned char q[8]={0},reply[IPC_SYSTEM_SET_MSI_MODE_SIZE];
+  memset(reply,0xa5,sizeof(reply));
+  ipc_result_t r=ipc_system(0,IPC_SYSTEM_SET_MSI_MODE|(1ULL<<32),q,8,reply,sizeof(reply));
+  assert(r.status==SYSCALL_ENOSYS && !r.length && mode_writes==count);
+  q[4]=1;r=ipc_system(0,IPC_SYSTEM_SET_MSI_MODE,q,8,reply,sizeof(reply));
+  assert(r.status==SYSCALL_EINVAL && !r.length && mode_writes==count);q[4]=0;
+  r=ipc_system(0,IPC_SYSTEM_SET_MSI_MODE,q,8,reply,sizeof(reply)-1);
+  assert(r.status==SYSCALL_ENOBUFS && !r.length && mode_writes==count);
+  end();
+  if(available) {
+    orgos_system_msi_set_result_t result;
+    begin(0);result=orgos_system_set_msi_mode(false);end();
+    assert(!result.call.status && result.result==IPC_SYSTEM_AVAILABLE &&
+        result.info.outcome==IPC_SYSTEM_MSI_DISABLED_VERIFIED);
+    begin(0);result=orgos_system_set_msi_mode(true);end();
+    assert(!result.call.status && result.info.outcome==IPC_SYSTEM_MSI_ENABLED);
+  }
+  system_authority_revoke(0,contexts[0].instance);
+}
+
 int main(int argc,char **argv) {
   if(argc>1 && !strcmp(argv[1],"unavailable"))available=false;
   if(argc>1 && !strcmp(argv[1],"unsupported"))dma.dma_cell_count=6;
@@ -850,7 +884,7 @@ int main(int argc,char **argv) {
     assert(orgos_system_get_fdt_info().result==IPC_SYSTEM_AVAILABLE);
     assert(orgos_system_get_fdt_dma_cell(40).result==IPC_SYSTEM_UNAVAILABLE);end();
   } else focused();
-  client_shapes();controls();presentation();assert(parses==1);
+  client_shapes();controls();presentation();msi_policy_route();assert(parses==1);
   printf("System information: protocol/client/grants/deferred/profiling/commands PASS\n");
   return 0;
 }

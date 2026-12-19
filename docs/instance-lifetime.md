@@ -134,3 +134,14 @@ live authority after claim release and cancel on revocation/replacement.
 Already armed observations and global audit measurements keep their existing
 lifetime; revocation neither clears retained evidence nor stops profiling.
 See [system authority and control](system-information.md).
+
+## Administrative policy grants
+
+USB automatic enumeration, MIDI automatic attachment and MSI servicing use
+independent live-instance grants. The application resource owner revokes
+them alongside observation/IRQ/audit and terminal permissions. Revocation
+has no asynchronous policy resource to reclaim and does not restore
+subsystem configuration. Established policy persists independently of
+exit, fault, watchdog termination, reset and replacement. See
+[subsystem policy](subsystem-policy.md) for manual grants and control
+contracts. Terminal handover remains a separate reclamation barrier.

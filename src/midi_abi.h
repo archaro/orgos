@@ -12,3 +12,12 @@
 #define IPC_MIDI_OUTPUT_SIZE 176
 #define IPC_MIDI_OUTPUT_LOSSES 4
 #define IPC_MIDI_OUTPUT_LOSSES_SIZE 88
+
+// Public aggregate policy information; device identity remains restricted.
+#define IPC_MIDI_AUTO_STATUS 5
+#define IPC_MIDI_AUTO_STATUS_SIZE 120
+#define IPC_MIDI_SET_AUTO_ENABLED 6
+#define IPC_MIDI_SET_AUTO_ENABLED_SIZE 24
+#define IPC_MIDI_AUTO_DETAIL 7
+#define IPC_MIDI_AUTO_DETAIL_SIZE 16
+// SET request: u32 canonical enabled, u32 reserved zero (8 bytes).

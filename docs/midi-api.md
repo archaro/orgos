@@ -9,7 +9,8 @@ See [architecture](midi-architecture.md) for the implementation and
 ## Calling context and storage
 
 This is an in-kernel C interface used by high-linked EL1 foreground code.
-The EL0 diagnostic contexts have no MIDI syscall or IPC binding. Handles
+EL0 clients provide [observations and policy](subsystem-policy.md), while
+this native event/handle API has no EL0 binding. Handles
 implement software ownership checks within that privileged environment;
 they are not an isolated service or a hardware protection boundary.
 

@@ -288,3 +288,15 @@ shapes, record/generation identity, restricted authority, cached freshness,
 history bounds and queue/payload disclosure. The shared codec is private
 runtime infrastructure, not a public generic operation or execution API.
 There are no public MIDI event reads, output operations or native handles.
+
+## Subsystem policy clients
+
+Existing USB automatic-enumeration clients retain their ABI. Public
+`orgos_midi_get_auto_status` observes aggregate policy/progress;
+`orgos_midi_set_auto_enabled` requires a MIDI-policy grant, and
+`orgos_midi_get_auto_detail` requires observation authority. The system
+client `orgos_system_set_msi_mode` requires independent MSI authority and
+returns availability separately from rejection, failure, verified disable,
+already-disabled state or uncertain disarming. No client prints or retries
+mutations. See [policy contracts](subsystem-policy.md) for wire fields,
+owner timing and boot-lifetime persistence after caller termination.

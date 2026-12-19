@@ -1199,6 +1199,27 @@ console_command_result_t console_system_kmap(const char *args,
     return finish(unavailable(output, end.call, end.result));
   return COMMAND_CONTINUE;
 }
+static console_command_result_t set_msi_mode(bool enabled,
+    console_command_output_t output) {
+  orgos_system_msi_set_result_t r = orgos_system_set_msi_mode(enabled);
+  if (r.call.status == SYSCALL_EACCES)
+    return message(output, "MSI configuration permission denied.\r\n");
+  if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
+    return finish(unavailable(output, r.call, r.result));
+  static const char *const names[] = {
+    "enabled", "disabled: disarming verified", "already disabled: no new verification",
+    "rejected", "configuration failed", "uncertain: disarming not verified"
+  };
+  if (!formatted(output, "MSI request %s: %s.\r\n"
+      "  Mode enabled: %s; faulted: %s; disarm failed: %s; USB available: %s\r\n"
+      "  Retained fault stage: %llu; owner operation: %llu us (UART excluded)\r\n", enabled ? "ON" : "OFF",
+      names[r.info.outcome], r.info.enabled ? "Yes" : "No",
+      r.info.faulted ? "Yes" : "No", r.info.disarm_failed ? "Yes" : "No",
+      r.info.usb_available ? "Yes" : "No", (unsigned long long)r.info.fault_stage, (unsigned long long)r.info.owner_us))
+    return COMMAND_OUTPUT_ERROR;
+  return COMMAND_CONTINUE;
+}
+
 console_command_result_t console_system_pci(const char *args,
     console_command_output_t output) {
   if (console_arg_command(&args, "dma")) {
@@ -1215,14 +1236,18 @@ console_command_result_t console_system_pci(const char *args,
       NEXT(show_msi_irq(output));
       return finish(show_msi_irq_registers(output));
     }
-    if (console_arg_command(&args, "mode")) {
+    if (console_arg_word(&args, "mode")) {
+      if (console_arg_command(&args, "on")) return set_msi_mode(true, output);
+      if (console_arg_command(&args, "off")) return set_msi_mode(false, output);
+      if (!console_arg_end(args))
+        return message(output, "Usage: pci msi mode [on|off]\r\n");
       NEXT(show_msi_mode(output)); NEXT(show_msi_timing(output));
       NEXT(show_event_dispatch(output)); NEXT(show_event_latency(output));
       NEXT(show_msi_rearm(output));
       return finish(show_msi_mode_registers(output));
     }
     if (console_arg_end(args)) return finish(show_msi_host(output));
-    return message(output, "Usage: pci msi [irq|mode] (controls remain in EL1)\r\n");
+    return message(output, "Usage: pci msi [irq|mode [on|off]]\r\n");
   }
   if (!console_arg_end(args)) return message(output, "Usage: pci [dma|interrupts|msi [irq|mode]]\r\n");
   NEXT(show_pci(output));

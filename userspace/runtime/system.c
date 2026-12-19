@@ -1353,3 +1353,50 @@ orgos_system_msi_rearm_result_t orgos_system_get_msi_rearm(void) {
   return r;
 }
 
+
+orgos_system_msi_set_result_t orgos_system_set_msi_mode(bool enabled) {
+  unsigned char request[8] = {0}, reply[IPC_SYSTEM_SET_MSI_MODE_SIZE];
+  put32(request, enabled ? 1 : 0);
+  orgos_system_call_t call = checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,
+      IPC_SYSTEM_SET_MSI_MODE, request, sizeof(request), reply, sizeof(reply)),
+      sizeof(reply));
+  orgos_system_msi_set_result_t r = {.call=call};
+  if (call.status)
+    return r;
+  uint64_t header = get64(reply);
+  if (header > IPC_SYSTEM_UNAVAILABLE ||
+      (header && !zero(reply + 8, sizeof(reply) - 8)))
+    return (orgos_system_msi_set_result_t){.call=bad()};
+  r.result = (uint32_t)header;
+  if (header)
+    return r;
+  uint64_t values[10];
+  for (unsigned int i = 0; i < 10; i++) {
+    values[i] = get64(reply + 8 + i * 8);
+    if (values[i] > (i == 0 ? 5U : i == 8 ? UINT32_MAX : i == 9 ? UINT64_MAX : 1U))
+      return (orgos_system_msi_set_result_t){.call=bad()};
+  }
+  r.info.outcome = values[0];
+  r.info.requested = values[1];
+  r.info.mechanism_succeeded = values[2];
+  r.info.enabled = values[3];
+  r.info.faulted = values[4];
+  r.info.disarm_failed = values[5];
+  r.info.usb_available = values[6];
+  r.info.was_enabled = values[7];
+  r.info.fault_stage = values[8];
+  r.info.owner_us = values[9];
+  const orgos_system_msi_set_t *i = &r.info;
+  if (i->requested != (enabled ? 1U : 0U) ||
+      (i->outcome == IPC_SYSTEM_MSI_ENABLED && (!enabled || !i->enabled ||
+       !i->mechanism_succeeded || i->faulted || i->disarm_failed)) ||
+      (i->outcome == IPC_SYSTEM_MSI_DISABLED_VERIFIED && (enabled || i->enabled ||
+       !i->mechanism_succeeded || !i->was_enabled || i->disarm_failed)) ||
+      (i->outcome == IPC_SYSTEM_MSI_ALREADY_DISABLED && (enabled || i->enabled ||
+       !i->mechanism_succeeded || i->was_enabled || i->disarm_failed)) ||
+      (i->outcome == IPC_SYSTEM_MSI_REJECTED && (!enabled || i->mechanism_succeeded)) ||
+      (i->outcome == IPC_SYSTEM_MSI_UNCERTAIN && !i->disarm_failed) ||
+      (i->disarm_failed && i->outcome != IPC_SYSTEM_MSI_UNCERTAIN))
+    return (orgos_system_msi_set_result_t){.call=bad()};
+  return r;
+}

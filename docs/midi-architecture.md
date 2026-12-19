@@ -261,3 +261,9 @@ application's explicit port open. Applications own capabilities and copied data;
 services own queues/parsers; xHCI owns hardware/DMA transitions; USB lifecycle owns
 admission and safe retirement. Keep those ownership boundaries intact when adding
 application logic.
+
+Automatic attachment policy is also available through the authorized EL0
+[policy service](subsystem-policy.md). Changing the flag does not execute
+this foreground service, close owners or alter explicit logical opens.
+MSI policy enable retains the owner's bounded event-drain handshake inside
+a claimed configuration call; it does not recursively run MIDI services.

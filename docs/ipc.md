@@ -417,3 +417,12 @@ Endpoint 4 operations 2..24 and endpoint 7 operations 0..4 are specified
 in [USB and lower MIDI observations](usb-midi-observations.md), including
 complete field order, authority, identity, cache and history contracts.
 Endpoint 4 operations 0 and 1 above retain their existing ABI and grants.
+
+## Authorized subsystem policy
+
+USB operations 0/1 retain the contracts above. MIDI endpoint 7 operations
+5..7 add public aggregate attachment status, independently authorized
+policy changes and restricted last-generation detail. System endpoint 6
+operation 38 configures MSI service under its own live-instance grant.
+See [subsystem policy](subsystem-policy.md) for complete wire layouts,
+transition outcomes, owner execution, persistence and disclosure contracts.

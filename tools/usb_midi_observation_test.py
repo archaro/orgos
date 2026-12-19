@@ -17,6 +17,7 @@ fixtures = {
                "src/midi_stream.c"],
     "protocol": ["tools/usb_midi_observation_test.c",
         "src/ipc_usb_observation.c", "src/ipc_midi_observation.c",
+        "src/ipc_midi_policy.c", "src/midi_policy_authority.c",
         "src/memory_observation_authority.c", "src/instance_authority.c",
         "userspace/runtime/observation.c", "userspace/runtime/usb_observation.c",
         "userspace/runtime/midi_observation.c",

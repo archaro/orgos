@@ -36,10 +36,13 @@ static size_t used, output_limit;
 static bool output_failed;
 static bool parsing, launched_usb, launched_memory, launched_irq, launched_audit;
 static unsigned int launches, launched_id;
+static bool launched_midi, launched_msi;
 
 // Trusted launch parser only: malformed options must never reach admission.
 console_session_launch_result_t console_session_launch(unsigned int id,
-    bool usb, bool memory, bool irq_control, bool audit_control) {
+    bool usb, bool memory, bool irq_control, bool audit_control,
+    bool midi_policy, bool msi_control) {
+  launched_midi=midi_policy; launched_msi=msi_control;
   launched_irq = irq_control; launched_audit = audit_control;
   assert(parsing);
   launches++; launched_id = id; launched_usb = usb; launched_memory = memory;
@@ -70,12 +73,20 @@ static void launch_arguments(void) {
         launched_usb == valid[i].usb && launched_memory == valid[i].memory &&
         launched_irq == valid[i].irq && launched_audit == valid[i].audit);
   }
+  unsigned int before_new = launches;
+  cmd_terminal("console 0 midi-policy msi-control");
+  assert(launches == before_new + 1 && launched_midi && launched_msi &&
+      !launched_usb && !launched_memory && !launched_irq && !launched_audit);
+  cmd_terminal("console msi-control");
+  assert(launched_msi && !launched_midi);
   const char *invalid[] = {"console 2", "console -1", "console 4294967296",
     "console 0x1", "console usb-policy 1", "console 1 usb-policy usb-policy",
     "console memory-observe memory-observe", "console memory-observe x",
     "console 1 memory-observe 0", "console USB-POLICY",
     "console irq-control irq-control", "console audit-control audit-control",
-    "console irq-control 1", "console audit-control x"};
+    "console irq-control 1", "console audit-control x",
+    "console midi-policy midi-policy", "console msi-control msi-control",
+    "console midi-policy 1", "console 0 msi-control extra"};
   for (unsigned int i = 0; i < sizeof(invalid)/sizeof(invalid[0]); i++) {
     unsigned int before = launches;
     cmd_terminal(invalid[i]);

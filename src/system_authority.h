@@ -10,3 +10,7 @@ bool system_audit_authority_authorized(unsigned int id);
 bool system_irq_authority_live(unsigned int id, uint64_t instance);
 void system_authority_revoke(unsigned int id, uint64_t instance);
 void system_authority_step(void);
+
+// Independent permission for MSI servicing configuration only.
+bool system_msi_authority_grant(unsigned int id);
+bool system_msi_authority_authorized(unsigned int id);

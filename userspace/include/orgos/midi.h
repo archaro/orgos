@@ -118,3 +118,40 @@ typedef struct {
   orgos_midi_output_losses_t info;
 } orgos_midi_output_losses_result_t;
 orgos_midi_output_losses_result_t orgos_midi_get_output_losses(void);
+
+// Aggregate current-boot attachment policy; no device ownership identity.
+typedef struct {
+  uint64_t enabled;
+  uint64_t attempts;
+  uint64_t input_started;
+  uint64_t input_skipped;
+  uint64_t input_failed;
+  uint64_t output_started;
+  uint64_t output_skipped;
+  uint64_t output_failed;
+  uint64_t input_retries;
+  uint64_t output_retries;
+  uint64_t input_terminal;
+  uint64_t output_terminal;
+  uint64_t input_pending;
+  uint64_t output_pending;
+} orgos_midi_auto_info_t;
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  orgos_midi_auto_info_t info;
+} orgos_midi_auto_result_t;
+orgos_midi_auto_result_t orgos_midi_get_auto_status(void);
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  bool enabled;
+  uint64_t owner_us;
+} orgos_midi_auto_set_result_t;
+orgos_midi_auto_set_result_t orgos_midi_set_auto_enabled(bool enabled);
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  uint32_t last_generation;
+} orgos_midi_auto_detail_result_t;
+orgos_midi_auto_detail_result_t orgos_midi_get_auto_detail(void);

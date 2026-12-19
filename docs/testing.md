@@ -660,3 +660,102 @@ wall time externally from command submission to final prompt, UART baud,
 traffic load, watchdog status and the handler samples above separately.
 Total console time includes UART/formatting and service interleaving.
 No target timing or physical acceptance is implied by native passes.
+
+## Authorized subsystem policy acceptance
+
+Build/validate both existing selections, then run the focused procedures:
+
+```sh
+make APP=console profile
+make APP=console userspace-check
+make APP=diagnostic profile
+make APP=diagnostic userspace-check
+python3 -B tools/policy_test.py
+python3 -B tools/application_capacity_test.py
+python3 -B tools/system_information_test.py
+python3 -B tools/memory_information_test.py
+python3 -B tools/usb_midi_observation_test.py
+```
+
+`policy_test.py` executes actual scalar owner setters and the MSI owner's
+register/event ordering through fixed native edges, including preparation
+and handshake failure stages, 32-pass exhaustion, verified disarm and
+retained uncertainty on repeated disable. Policy handlers, clients, grants,
+trusted console admission and checked EL0 presentation run against modeled
+contexts/subsystems. The lifetime fixture exercises the new grants and
+policy persistence through real context exit, fault, watchdog, reset and
+replacement with modeled architecture/hardware. Native output is labeled.
+Optional sanitizers use `POLICY_TEST_FLAGS`, for example
+`-fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie`.
+Use `ASAN_OPTIONS=detect_leaks=0` under a ptrace-based runner.
+
+Use `make APP=console` to select the console firmware before installing it.
+Record serial output and physical receiver evidence. At EL1, with both
+contexts EMPTY, run `ipc test` and `ipc integration`; require zero failures
+and the existing USB-policy restoration. Launch `terminal console 0`.
+Run `usb auto status`, `midi auto status` and `pci msi mode`: public policy
+and mode fields must print; restricted observation portions may deny.
+Without control grants, all of these must deny and leave state unchanged:
+
+```text
+usb auto off
+midi auto off
+pci msi mode off
+```
+
+Exit, press Enter for recovery, and `el0ctx reset 0`. Launch one permission
+at a time (`usb-policy`, `midi-policy`, `msi-control`), run its setter and
+attempt the other two. Only the granted domain may change. A launch with
+`memory-observe` or `irq-control` must still deny all three controls. Exit
+and replace the console without grants; established policy must remain,
+while mutation authority must be absent. Repeat termination checks using
+the fixed lifetime/watchdog diagnostics under their existing prerequisites.
+Do not reset an active unrelated workload to make a test start.
+
+For connected-device tests, launch:
+
+```text
+terminal console 0 usb-policy midi-policy msi-control memory-observe
+```
+
+Capture `usb devices`, `usb resources`, `usb transfers G`,
+`midi rx status G`, `midi input status G`, `midi output status G` and
+`midi output losses` for the actual generation G under real MIDI traffic.
+Disable USB enumeration and MIDI attachment. Existing devices, owners and
+continuing MIDI traffic must remain operational; counts may advance and
+must not be cleared. New automatic work must respect disabled policy.
+Exit to EL1 while MIDI attachment remains off and exercise an available
+explicit logical-port open under its existing definition/ownership
+contract; disabling automatic attachment must not itself refuse the open.
+Do not displace an existing owner merely to make this case pass.
+
+Reconnect a supported device with automatic policy disabled, observe the
+pending/admission evidence, then re-enable USB enumeration and MIDI
+attachment. Ordinary foreground work must resume without an immediate
+attachment/enumeration completion claim from SET. Restore the desired
+policy explicitly; exit alone does not restore it.
+
+While USB/MIDI traffic is active, run `pci msi mode off` then `on`, repeating
+the pair several times and observing `pci msi irq` and `pci msi mode`
+between transitions. A transition from enabled to disabled must say
+"disarming verified" and normal polling must continue. Repeated off must
+say "already disabled: no new verification". Enable must report established
+enabled state; repeated on must report rejection. Hardware IRQ counts and
+foreground-consumption observations must remain distinct and advance when
+traffic produces work. Existing transfer/queue ownership must remain valid.
+
+If disarming fails, retain the fault/disarm/USB-availability evidence; do
+not treat mode.enabled=No as safe polling or repeatedly request a transition
+to hide failure. Use the fixed native failure cases for faults unsafe to
+provoke physically. Run retained physical MSI delivery/rearming, transport,
+DMA and fault diagnostics only under their documented exclusive conditions.
+Diagnostic firmware retains its EL1 policy controls for that purpose.
+
+Record returned owner-operation timings for initial/repeated enable and
+disable under idle and active traffic. Those intervals cover only the
+owner setter inside trusted IPC; authorization, snapshots, encoding/copy,
+EL0 formatting and UART are excluded. Record external command wall time,
+UART baud, traffic load, service continuity, IRQ/watchdog status and any
+receiver losses separately. No target measurements or hard real-time bounds
+are established by the host passes. Actual EL0 execution and physical
+MSI/polling/MIDI continuity remain developer target-acceptance requirements.

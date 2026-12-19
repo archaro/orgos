@@ -191,6 +191,8 @@ static uint32_t observe(uint64_t operation, uint32_t index, uint64_t identity,
 }
 ipc_result_t ipc_midi_observation(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply, size_t capacity) {
+  if (operation >= IPC_MIDI_AUTO_STATUS)
+    return ipc_midi_policy(sender, operation, request, length, reply, capacity);
   if (!ipc_application_eligible(sender)) return (ipc_result_t){SYSCALL_EACCES, 0};
   size_t expected, size;bool restricted;unsigned int kind;const uint64_t *limits;
   if (!shape(operation, &expected, &size, &restricted, &kind, &limits))

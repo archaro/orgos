@@ -615,8 +615,14 @@ terminal ownership status, mapping observations/audit controls and PCIe/MSI
 observations are removed. EL1 retains SVC/exception tests, context
 admission/ execution/reset diagnostics (including their own fixed result
 output), kmap test, allocator/protection/backing tests, pci dma test, pci
-msi test/repeat-test, and pci msi mode on/off. `terminal recovery` reports
+msi test/repeat-test. MSI mode on/off uses the independent
+[policy contract](subsystem-policy.md) and MSI grant. `terminal recovery` reports
 only temporary editor recovery policy; `terminal console` remains trusted
 launch. Removal acceptance requires actual Pi verification of replacements
 and retained procedures. See [testing](testing.md#system-information-
 checks) for physical acceptance.
+
+The independent MSI service control is operation 38, specified in
+[subsystem policy](subsystem-policy.md). Its synchronous bounded owner
+transition is separate from the existing IRQ test request/deferred control
+contract and preserves the mode observation operations above.

@@ -3,6 +3,7 @@
 #include <stdbool.h>
 
 #include "console.h"
+#include "application.identity.h"
 #include "console_args.h"
 #include "console_commands.h"
 #include "timer.h"
@@ -242,16 +243,26 @@ void cmd_pci(const char *args) {
   }
   if (console_arg_word(&args, "msi")) {
     if (console_arg_word(&args, "mode")) {
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
       if (console_arg_command(&args, "on")) {
         console_puts(usb_msi_mode_set(true) ? "Continuous MSI enabled.\n" :
             "Unable to enable continuous MSI.\n");
         return;
       }
       if (console_arg_command(&args, "off")) {
-        console_puts(usb_msi_mode_set(false) ? "Continuous MSI disabled.\n" :
-            "MSI disable verification failed.\n");
+        usb_msi_mode_info_t before = {0}, after = {0};
+        usb_msi_mode_get_info(&before);
+        bool accepted = usb_msi_mode_set(false);
+        if (!usb_msi_mode_get_info(&after) || !accepted || after.disarm_failed)
+          console_puts("MSI disable unverified; retain failure evidence.\n");
+        else
+          console_puts(before.enabled ? "Continuous MSI disarming verified.\n" :
+              "Continuous MSI already disabled; no new verification.\n");
         return;
       }
+#else
+      console_puts("MSI configuration: use EL0 pci msi mode on|off.\n");
+#endif
     } else {
       const char *probe = args;
       bool software = console_arg_command(&probe, "test");
