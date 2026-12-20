@@ -1169,10 +1169,7 @@ static console_command_result_t midi_auto(const char *args,
   return COMMAND_CONTINUE;
 }
 
-console_command_result_t console_midi_observe(const char *args, console_command_output_t out) {
-  bool handled;
-  console_command_result_t port=console_midi_ports(args,out,&handled);
-  if (handled) return port;
+static console_command_result_t midi_observations(const char *args, console_command_output_t out) {
   if (console_arg_word(&args, "auto")) return midi_auto(args, out);
   if (console_arg_word(&args,"rx")) {
     uint32_t g;if (!console_arg_word(&args,"status") || !generation(args, &g))
@@ -1194,4 +1191,12 @@ console_command_result_t console_midi_observe(const char *args, console_command_
     SHOW(midi, output, g);return COMMAND_CONTINUE;
   }
   return message(out,"Usage: midi rx status g | input status g | output status g | output losses\r\n");
+}
+
+// Keep large observation temporaries off the port-command presentation stack.
+console_command_result_t console_midi_observe(const char *args,
+    console_command_output_t out) {
+  bool handled;
+  console_command_result_t result=console_midi_ports(args,out,&handled);
+  return handled ? result : midi_observations(args,out);
 }

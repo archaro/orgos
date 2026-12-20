@@ -94,10 +94,17 @@ void console_midi_command(const char *args) {
 #endif
     return;
   }
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
   if (console_arg_word(&args, "port")) {
     cmd_midi_port(args);
     return;
   }
+#endif
+#if EMBEDDED_APPLICATION_IS_CONSOLE
+  console_puts("Use EL0 for MIDI ports, I/O and verify/generate.\n"
+      "EL1: midi input selftest | cleanup <context>\n");
+#else
   console_puts("Usage: midi [auto | input selftest | port]\n");
+#endif
 }
 

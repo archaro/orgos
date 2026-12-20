@@ -958,10 +958,10 @@ verification and its exclusive ownership preconditions.
    BUSY, never forced cross-owner close. Native claims also block removal.
    Stale expected-serial and copied-peer tests use the fixed procedure,
    since normal commands obtain fresh identities automatically. For native
-   I/O regression, provision/release definitions in EL0, exit, then use the
-   retained EL1 `midi port open`, read/write/SysEx, verifier and generator
-   under their existing contracts. A public resource ID is not an EL1 native
-   handle. Preserve physical bidirectional MIDI checks with an external peer.
+   I/O regression, use public EL0 read/write/SysEx and verifier/generator
+   commands. Native setup remains diagnostic-selection-only for direct I/O
+   procedures; public IDs are not native handles. Preserve independent
+   physical bidirectional MIDI capture.
 8. Verify automatic MIDI attachment after `midi auto on`, ordinary USB
    enumeration/lifecycle and deferred requests, MSI/polling, UART and watchdog
    behavior. Run existing memory/system/USB/MIDI observation and IPC
@@ -1052,3 +1052,33 @@ apply after discovery and TTBR1 replacement. Host tests do not establish
 hardware RAM access, translation-register sequencing, cache coherence,
 physical DMA completion, USB/MIDI delivery or masked-audit latency. Record
 those target results separately for SD and network boot.
+
+## Application-owned MIDI policy checks
+
+Run `python3 tools/midi_work_test.py` for the fixed public-client/native
+queue procedure. It exercises readiness authority and whole-device/retired
+start checks, exact patterns and cyclic counts, manual/automatic bounds,
+mismatches/extras/missing events, explicit identities, pacing, pressure,
+unknown acceptance, time failure, frozen results and actual presentation
+continuations. It uses production MIDI ownership/queues and public MIDI/time
+handlers and clients; USB/clock/CPU/UART edges are modeled. The existing
+capacity/lifetime/watchdog fixture verifies full private backing scrubbing
+and trusted native cleanup, independently of application policy.
+
+Build/image-check diagnostic and console selections. Confirm console
+kernel inputs and ELF contain no native verifier/generator, native port
+handle/session array or duplicate open/close frontend. Diagnostic setup is
+retained only for existing native transport procedures. The application
+ELF must contain the policy and use only approved public dependencies.
+Follow the exact [physical sequence](midi-testing.md) under "EL0 verifier
+and generator physical acceptance", including long observations during
+bidirectional traffic. Record local acceptance, completion, external
+reception, work timing and console latency separately. No host fixture
+establishes target timing or external delivery.
+
+The RAM fixture also mutates every active upper/user descriptor word at
+validity, permission, physical-address and execute-never bit positions.
+Each mutation must fail the complete audit. Valid map/permission changes
+with unchanged descriptors must also fail, establishing fresh derivation
+rather than cached validation. This covers the chunked audit implementation
+without changing the existing application/IPC validation boundaries.

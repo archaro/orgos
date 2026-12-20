@@ -275,3 +275,16 @@ typedef struct {
   orgos_midi_cleanup_t info;
 } orgos_midi_cleanup_result_t;
 orgos_midi_cleanup_result_t orgos_midi_cleanup(uint32_t context,uint64_t instance);
+
+// Requires memory-observe in addition to exact resource ownership.
+typedef struct {
+  uint64_t resource, port, serial, generation, cable, direction;
+  uint64_t native_status, ready, duration_us;
+} orgos_midi_readiness_t;
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  bool valid;
+  orgos_midi_readiness_t info;
+} orgos_midi_readiness_result_t;
+orgos_midi_readiness_result_t orgos_midi_resource_readiness(uint64_t resource);

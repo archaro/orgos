@@ -4,6 +4,7 @@
 #include "kernel_address.h"
 #include "exceptions.h"
 #include "timer.h"
+#include "foreground_timing.h"
 #include "application_image.h"
 #include "string.h"
 
@@ -192,7 +193,7 @@ static bool pinned_live(void) {
   return true;
 }
 
-static bool pinned(void) {
+static bool pinned_check(void) {
   if (!pinned_live() || !kernel_upper_valid(&upper, ram, &layout) ||
       !idle_valid())
     return false;
@@ -200,6 +201,13 @@ static bool pinned(void) {
     if (!kernel_user_valid(&users[u], &layout, u))
       return false;
   return true;
+}
+
+static bool pinned(void) {
+  foreground_timing_token_t sample = foreground_timing_begin();
+  bool valid = pinned_check();
+  foreground_timing_end(FOREGROUND_MMU, sample);
+  return valid;
 }
 
 static void replace(uint64_t value, bool high) {

@@ -280,6 +280,11 @@ semantics. Verification: existing patterns, stop/reset, output pressure,
 stale handles and physical external capture. Retire privileged verifier/
 generator frontends and policy calls, preserving subsystem servicing.
 Stop with ordinary application activities replacing console-owned policy.
+The [application work contract](midi-work.md) defines editor/presentation
+checkpoints, exact resource pins, non-consuming restricted readiness and
+unchanged start preconditions. Native policy and foreground calls are
+removed; console production inputs exclude native port setup/formatting.
+Diagnostic-only setup remains for existing transport procedures.
 
 ### H2.10.14 — Complete diagnostic isolation
 

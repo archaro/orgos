@@ -138,3 +138,16 @@ section ordering and table reservations. Boot checks FDT/image separation
 before clearing storage. The permanent MMU validates complete registered
 topology before admitting user execution. See [building](testing.md),
 [address contracts](address-spaces.md) and [console diagnostics](console.md).
+
+The runtime audit rebuilds its expected coverage from validated RAM on every
+invocation. A call-local sorted union handles adjacency, and checked leaf
+attribute encodings are reused only within that invocation. Upper-table
+expectations are constructed in 64-word temporary chunks; every active
+entry, including absent/reserved words, is compared exactly. Local scratch
+is cleared with word stores; four-word comparisons preserve exact equality
+without a branch for every descriptor. User-root
+validation compares all mapped spans and all zero gaps separately. No audit
+call site, root-switch check, mapping permission or bank restriction is
+removed, and no validation proof is retained across calls. The temporary
+upper-audit frame is 1328 bytes with the current AArch64 compiler, on the
+existing 16 KiB kernel stack; application stack capacity is unchanged.

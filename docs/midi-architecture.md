@@ -236,18 +236,20 @@ storage limits observable.
 
 ## Foreground service and ownership boundaries
 
-The console owns its diagnostic handles and SysEx sessions in
-[`console_midi_port.c`](../src/console_midi_port.c), alongside the receive
-verifier's pinned handle snapshot. Service inspection/dispatch is separate
-in [`console_midi.c`](../src/console_midi.c); event formatting consumes
-copies and retains no parser or capability ownership.
+The EL0 console owns verification/generation policy and public resource IDs
+in `midi_work.c`. Native diagnostic handles and SysEx setup remain only in
+the diagnostic selection, in `console_midi_port.c` with the private
+`console_midi_format.c` helper. Neither selection has a native verifier or
+generator policy fallback. The private helper is not an application API.
 
-The main loop in [`main.c`](../src/main.c) calls `kernel_observe()`,
-`usb_service()`, bounded `console_midi_service()`, `terminal_step()`,
-`console_session_step()`, `usb_policy_authority_step()` and `console_poll()`
-in that order. At most one console application entry and applicable syscall
-service occurs per ordinary iteration; authority reconciliation follows it
-before EL1 input resumes. The loop retains its 1 ms idle delay. Application
+The main loop calls `kernel_observe()`, `usb_service()`, instance-resource
+reclamation, `system_control_step()`, `console_session_step()` and
+`console_poll()` in that order. USB servicing retains authoritative output,
+receive/parser, attachment and registry work. The application performs
+bounded [editor/presentation work cycles](midi-work.md) through public calls.
+At most one console entry and applicable syscall service occurs per kernel
+iteration; trusted lifetime/terminal ownership remains independent.
+The loop retains its 1 ms idle delay. Application
 calls do not recursively service USB, and cooperative execution alone
 cannot recover a nontrapping application.
 

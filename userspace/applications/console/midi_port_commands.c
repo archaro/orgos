@@ -1,5 +1,6 @@
 #include "midi_port_commands.h"
 #include "midi_io_commands.h"
+#include "midi_work.h"
 #include "presentation.h"
 #include "args.h"
 #include <orgos/midi.h>
@@ -90,10 +91,8 @@ static console_command_result_t resources(console_command_output_t out,
   }
   return COMMAND_CONTINUE;
 }
-console_command_result_t console_midi_ports(const char *args,
+static console_command_result_t port_management(const char *args,
     console_command_output_t out, bool *handled) {
-  console_command_result_t io=console_midi_io(args,out,handled);
-  if (*handled) return io;
   *handled=false;
   if (!console_arg_word(&args,"port")) return COMMAND_CONTINUE;
   *handled=true;
@@ -174,4 +173,13 @@ console_command_result_t console_midi_ports(const char *args,
   return status ? resources(out,id,false) : COMMAND_CONTINUE;
 usage:
   return message(out,"Usage: midi port list|bind ID in|out G C|status ID|clear ID|open ID|close ID|close resource R|resources|resource R|change ID|dequeue ID\r\n");
+}
+
+// Keep management snapshots off background work nested in I/O presentation.
+console_command_result_t console_midi_ports(const char *args,
+    console_command_output_t out, bool *handled) {
+  console_command_result_t result=console_midi_work_command(args,out,handled);
+  if (*handled) return result;
+  result=console_midi_io(args,out,handled);
+  return *handled ? result : port_management(args,out,handled);
 }

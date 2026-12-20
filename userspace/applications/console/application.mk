@@ -1,5 +1,7 @@
 # Independently linked ordinary C console application.
 override USER_NAME := console
+# Keep the fixed static text budget as application policy moves to EL0.
+override USER_OPT := -Os
 override USER_SOURCES := userspace/applications/console/main.c \
   userspace/applications/console/editor.c \
   userspace/applications/console/commands.c \
@@ -8,7 +10,8 @@ override USER_SOURCES := userspace/applications/console/main.c \
   userspace/applications/console/usb_midi_commands.c \
   userspace/applications/console/usb_request_commands.c \
   userspace/applications/console/midi_port_commands.c \
-  userspace/applications/console/midi_io_commands.c
+  userspace/applications/console/midi_io_commands.c \
+  userspace/applications/console/midi_work.c
 override USER_ENTRY := _start
 override USER_SHARED_SOURCES := userspace/image_layout.S
 override USER_RUNTIME_SOURCES := common/memory.c common/format.c \

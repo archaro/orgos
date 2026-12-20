@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory(prefix="orgos-midi-resources-") as directory:
         "userspace/runtime/midi_ports.c", "userspace/runtime/observation.c",
         "userspace/applications/console/midi_port_commands.c",
         "userspace/applications/console/midi_io_commands.c",
+        "userspace/applications/console/midi_work.c", "userspace/runtime/time.c",
         "userspace/runtime/midi_io.c", "common/format.c",
         "-o", executable], check=True)
     subprocess.run([executable], check=True)

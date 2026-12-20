@@ -1,5 +1,6 @@
 #include "midi_io_commands.h"
 #include "midi_port_commands.h"
+#include "midi_work.h"
 #include "presentation.h"
 #include "args.h"
 #include <orgos/midi.h>
@@ -31,6 +32,12 @@ static console_command_result_t resolve(console_command_output_t out,target_t *t
     t->id=0;return message(out,"Select one exact resource/session; missing or ambiguous logical port.\r\n");
   }
   t->id=selected;return COMMAND_CONTINUE;
+}
+console_command_result_t console_midi_select_resource(console_command_output_t out,
+    uint64_t *id, bool exact) {
+  target_t t={*id,exact};
+  console_command_result_t result=resolve(out,&t,false);
+  *id=t.id;return result;
 }
 static bool hex(const char **args,uint8_t *byte) {
   const char *p=console_arg_skip(*args);
@@ -88,6 +95,8 @@ console_command_result_t console_midi_io(const char *args,
     } else if (!console_arg_end(args)) goto usage;
     console_command_result_t selected=resolve(out,&t,false);
     if (!t.id || selected!=COMMAND_CONTINUE) return selected;
+    if (console_midi_work_conflict(t.id,read))
+      return message(out,"Resource has active application policy; stop it first.\r\n");
     if (write) {
       orgos_midi_io_result_t r=orgos_midi_write(t.id,bytes[0],count,bytes[1],bytes[2]);
       if (r.call.status || r.result!=IPC_MIDI_OK) return console_midi_error(out,r.call,r.result);
@@ -132,6 +141,8 @@ console_command_result_t console_midi_io(const char *args,
   } else if (!console_arg_end(args)) goto usage;
   console_command_result_t selected=resolve(out,&t,!begin);
   if (!t.id || selected!=COMMAND_CONTINUE) return selected;
+  if (begin && console_midi_work_conflict(t.id,false))
+    return message(out,"Stop generation before acquiring SysEx on this resource.\r\n");
   if (begin || release) {
     orgos_midi_io_result_t r=begin ? orgos_midi_sysex_begin(t.id) : orgos_midi_session_release(t.id);
     if (r.call.status || r.result!=IPC_MIDI_OK) return console_midi_error(out,r.call,r.result);

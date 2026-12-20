@@ -480,3 +480,7 @@ fixed SysEx sessions, partial acceptance and application-independent native
 claim reclamation. Public resource and session IDs never expose native
 handles. Target execution and external MIDI delivery require physical
 acceptance; host fixtures model context or USB edges.
+
+The console receive verifier and paced generator are
+[EL0 application policy](midi-work.md) using the reusable public MIDI/time
+clients. Their commands never call this privileged native API directly.

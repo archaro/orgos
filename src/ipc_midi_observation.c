@@ -191,7 +191,7 @@ static uint32_t observe(uint64_t operation, uint32_t index, uint64_t identity,
 }
 ipc_result_t ipc_midi_observation(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply, size_t capacity) {
-  if (operation >= IPC_MIDI_READ && operation <= IPC_MIDI_CLEANUP)
+  if (operation >= IPC_MIDI_READ && operation <= IPC_MIDI_RESOURCE_READINESS)
     return ipc_midi_io(sender,operation,request,length,reply,capacity);
   if (operation >= IPC_MIDI_DEFINITION_NEXT && operation <= IPC_MIDI_CHANGE_DEQUEUE)
     return ipc_midi_ports(sender, operation, request, length, reply, capacity);

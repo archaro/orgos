@@ -28,6 +28,8 @@
 #include "application_image.h"
 #include "application.identity.h"
 #include "kernel_map.h"
+#include "foreground_timing.h"
+#include "terminal.h"
 
 #define UART_BAUD 115200U
 
@@ -515,11 +517,28 @@ void main(void) {
   console_start();
   for (;;) {
     kernel_observe(&kernel_foreground_observation);
+    foreground_timing_token_t sample = foreground_timing_begin();
     usb_service();
-    console_midi_service();
+    foreground_timing_end(FOREGROUND_USB, sample);
+    sample = foreground_timing_begin();
     el0_context_reclaim_step();
+    foreground_timing_end(FOREGROUND_RECLAIM, sample);
+    sample = foreground_timing_begin();
     system_control_step();
+    foreground_timing_end(FOREGROUND_CONTROL, sample);
+    sample = foreground_timing_begin();
     console_session_step();
-    if (!console_poll()) timer_delay_ms(1U);
+    foreground_timing_end(FOREGROUND_SESSION, sample);
+    sample = foreground_timing_begin();
+    bool polled = console_poll();
+    foreground_timing_end(FOREGROUND_POLL, sample);
+    // A console application still has bounded foreground work to perform
+    // after its trap. Keep USB/MIDI progress between every resume, without
+    // imposing the EL1 editor's polling delay on each application IPC.
+    if (!polled && terminal_get_info().state != TERMINAL_APPLICATION) {
+      sample = foreground_timing_begin();
+      timer_delay_ms(1U);
+      foreground_timing_end(FOREGROUND_DELAY, sample);
+    }
   }
 }

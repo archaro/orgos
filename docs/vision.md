@@ -367,9 +367,10 @@ A fixed trusted table keeps native handles private and original generations
 pinned; public IDs never repeat in a boot. Cleanup participates in reset and
 replacement barriers, while accepted output stays subsystem-owned. Public event, short-message and SysEx calls retain exact native ownership
 and partial-acceptance semantics. A fixed session table cancels original
-claims before permissions close on application death. Native verifier and
-generator policy remain privileged. See [MIDI resources](midi-resources.md)
-and [MIDI I/O](midi-io.md).
+claims before permissions close on application death. Verifier and generator
+policy run in bounded EL0 application cycles; native diagnostic setup is
+excluded from normal console inputs. See [MIDI resources](midi-resources.md),
+[MIDI I/O](midi-io.md) and [application work](midi-work.md).
 Application-independent instance lifetime management revokes permission at
 EXIT, contained fault or trusted cancellation. Resource reclamation is
 separate: reset and replacement retain the old identity, evidence and

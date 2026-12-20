@@ -4,8 +4,41 @@
 #include "console_session.h"
 #include "el0_layout.h"
 #include "terminal.h"
+#include "foreground_timing.h"
+
+static void timing_report(void) {
+  static const char *const names[] = {
+    "USB/MIDI", "reclamation", "control", "console session", "EL1 poll",
+    "idle delay", "resume/trap", "IPC dispatch", "full MMU audit"
+  };
+  foreground_timing_info_t info;
+  foreground_timing_read(&info);
+  console_printf("Foreground timing: %s; nested rows overlap.\n",
+      info.active ? "active" : "stopped");
+  for (unsigned int i = 0; i < FOREGROUND_TIMING_COUNT; i++) {
+    foreground_timing_row_t *row = &info.rows[i];
+    console_printf("  %s: calls %llu total %llu us max %llu us mean %llu us\n",
+        names[i], (unsigned long long)row->calls,
+        (unsigned long long)row->total_us, (unsigned long long)row->max_us,
+        (unsigned long long)(row->calls ? row->total_us / row->calls : 0));
+  }
+}
 
 void cmd_terminal(const char *args) {
+  if (console_arg_word(&args, "timing")) {
+    if (console_arg_command(&args, "start")) {
+      foreground_timing_start();
+      console_puts("Foreground timing started; counters cleared.\n");
+    } else if (console_arg_command(&args, "stop")) {
+      foreground_timing_stop();
+      timing_report();
+    } else if (console_arg_command(&args, "status")) {
+      timing_report();
+    } else {
+      console_puts("Usage: terminal timing start | status | stop\n");
+    }
+    return;
+  }
   if (console_arg_word(&args, "console")) {
     unsigned int id = 0;
     bool valid = true;
@@ -86,7 +119,8 @@ void cmd_terminal(const char *args) {
         console_recovery_active() ? "Yes" : "No", console_recovery_discards());
     return;
   }
-  console_puts("Usage: terminal recovery | console [0|1] [usb-policy] "
+  console_puts("Usage: terminal timing start | status | stop; "
+      "terminal recovery | console [0|1] [usb-policy] "
       "[memory-observe] [irq-control] [audit-control] [midi-policy] [msi-control] [usb-hardware] [midi-provision]\n"
       "Ownership observations: EL0 terminal.\n");
 }

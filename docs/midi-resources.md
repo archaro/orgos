@@ -291,15 +291,15 @@ State, serial, native validity, loss, retirement and timing remain distinct.
 
 Console firmware excludes ordinary EL1 list/bind/status/clear/change paths.
 Diagnostic firmware temporarily retains those for native transport-test
-setup. Native EL1 open/close and handle arrays remain in both selections for
-verifier and generator. Console firmware excludes native read/write/SysEx
-frontends and the native SysEx session array. Diagnostic firmware temporarily
-retains those development paths. See [MIDI I/O](midi-io.md). These private
-permissions cannot operate a public resource and native removal guards
-public associations. Retire duplicate acquisition/release
-with event/session migration and operational-policy migration; finish fixed
-procedure isolation before removing the interpreter. No extra firmware
-selection or generic execute-test operation was added.
+setup. Native EL1 port I/O/open/close and handle/session arrays remain only
+in diagnostic firmware for development setup. Console firmware excludes
+those inputs and their formatting helper. Verification and generation are
+[application policy](midi-work.md), with no native fallback. See
+[MIDI I/O](midi-io.md). Private diagnostic permissions cannot operate a
+public resource and native removal guards public associations. Remaining
+diagnostic setup awaits fixed-procedure isolation before interpreter
+removal. No extra firmware selection or generic execute-test operation was
+added.
 
 Native operation timings exclude UART and outer transport copies. Inspection
 time includes native reconciliation and validity queries; removal/definition

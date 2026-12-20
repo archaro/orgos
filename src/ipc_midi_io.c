@@ -17,9 +17,10 @@ ipc_result_t ipc_midi_io(unsigned int sender,uint64_t operation,
     case IPC_MIDI_SYSEX_END:case IPC_MIDI_SYSEX_CANCEL:
     case IPC_MIDI_SESSION_GET:case IPC_MIDI_SESSION_NEXT:size=IPC_MIDI_SESSION_SIZE;break;
     case IPC_MIDI_CLEANUP:expected=16;size=IPC_MIDI_CLEANUP_SIZE;break;
+    case IPC_MIDI_RESOURCE_READINESS:size=IPC_MIDI_READINESS_SIZE;break;
     default:return (ipc_result_t){SYSCALL_ENOSYS,0};
   }
-  if (operation == IPC_MIDI_CLEANUP &&
+  if ((operation == IPC_MIDI_CLEANUP || operation == IPC_MIDI_RESOURCE_READINESS) &&
       !memory_observation_authority_authorized(sender))
     return (ipc_result_t){SYSCALL_EACCES,0};
   if (!q || (operation == IPC_MIDI_SYSEX_PAYLOAD ?
@@ -31,7 +32,13 @@ ipc_result_t ipc_midi_io(unsigned int sender,uint64_t operation,
   bool denied=false,valid=false;
   if (!id && operation != IPC_MIDI_SESSION_NEXT && operation != IPC_MIDI_CLEANUP)
     return (ipc_result_t){SYSCALL_EINVAL,0};
-  if (operation == IPC_MIDI_CLEANUP) {
+  if (operation == IPC_MIDI_RESOURCE_READINESS) {
+    midi_readiness_info_t i;
+    result=midi_resources_readiness(sender,id,&i,&denied,&valid);
+    v[0]=i.resource;v[1]=i.port;v[2]=i.serial;v[3]=i.generation;
+    v[4]=i.cable;v[5]=i.direction;v[6]=i.native_status;
+    v[7]=i.ready;v[8]=i.duration_us;
+  } else if (operation == IPC_MIDI_CLEANUP) {
     if (obs_get32(q)>=EL0_CONTEXT_COUNT || obs_get32(q+4) || !obs_get64(q+8))
       return (ipc_result_t){SYSCALL_EINVAL,0};
     midi_cleanup_info_t i;

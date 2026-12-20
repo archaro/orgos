@@ -2,6 +2,7 @@
 #include "syscall_abi.h"
 #include "el0_context.h"
 #include "ipc.h"
+#include "foreground_timing.h"
 
 typedef enum { SYSCALL_RETURN, SYSCALL_TERMINATE } syscall_action_t;
 typedef struct {
@@ -65,7 +66,9 @@ bool syscall_service(unsigned int id) {
   // Claim with idle TTBR0 and expired transition pointers before dispatch.
   if (!el0_context_syscall_begin(id, &call))
     return false;
+  foreground_timing_token_t sample = foreground_timing_begin();
   syscall_outcome_t outcome = dispatch(id, &call);
+  foreground_timing_end(FOREGROUND_DISPATCH, sample);
   bool completed = outcome.action == SYSCALL_TERMINATE ?
       el0_context_syscall_exit(id, outcome.value.exit_status) :
       el0_context_syscall_complete(id, outcome.value.returning.status,
@@ -76,7 +79,10 @@ bool syscall_service(unsigned int id) {
 }
 
 bool syscall_resume(unsigned int id) {
-  if (!el0_context_resume(id))
+  foreground_timing_token_t sample = foreground_timing_begin();
+  bool resumed = el0_context_resume(id);
+  foreground_timing_end(FOREGROUND_RESUME, sample);
+  if (!resumed)
     return false;
   el0_context_info_t info;
   if (!el0_context_get_info(id, &info))

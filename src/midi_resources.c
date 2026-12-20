@@ -1,6 +1,8 @@
 #include "midi_resources.h"
 #include "ipc_application.h"
 #include "midi_output.h"
+#include "midi_input.h"
+#include "usb_midi_rx.h"
 #include "timer.h"
 #include "mmu.h"
 #include <stddef.h>
@@ -518,4 +520,47 @@ void midi_resources_step(void) {
           IPC_MIDI_RESOURCE_PENDING : IPC_MIDI_RESOURCE_BLOCKED;
     return; // At most one native release per reconciliation call.
   }
+}
+
+uint32_t midi_resources_readiness(unsigned int sender, uint64_t id,
+    midi_readiness_info_t *info, bool *denied, bool *valid) {
+  *info = (midi_readiness_info_t){0};
+  *valid = false;
+  midi_resource_t *r = resource_lookup(sender, id, denied);
+  if (!r) return IPC_MIDI_STALE;
+  *valid = true;
+  uint64_t began = timer_now_us();
+  *info = (midi_readiness_info_t){.resource=id, .port=r->handle.port,
+    .serial=r->handle.definition_serial, .generation=r->handle.generation,
+    .cable=r->handle.cable, .direction=r->handle.direction==MIDI_PORT_IN ?
+      IPC_MIDI_DIRECTION_IN : IPC_MIDI_DIRECTION_OUT};
+  midi_port_handle_info_t handle;
+  midi_status_t status = midi_port_get_handle_info(&r->handle, &handle);
+  if (status == MIDI_STATUS_OK) status = handle.status;
+  info->native_status = midi_resource_status_code(status);
+  if (r->state != IPC_MIDI_RESOURCE_ACTIVE) {
+    info->native_status = r->state==IPC_MIDI_RESOURCE_BLOCKED ?
+        IPC_MIDI_CLEANUP_BLOCKED : IPC_MIDI_CLEANUP_PENDING;
+  } else if (status == MIDI_STATUS_OK && r->handle.direction == MIDI_PORT_IN) {
+    midi_port_info_t port;
+    midi_port_lifecycle_info_t life;
+    static midi_input_info_t input; // Large native device-wide observation.
+    usb_midi_rx_info_t rx;
+    bool known = midi_port_get_info(r->handle.port, &port) == MIDI_STATUS_OK &&
+        midi_port_lifecycle_get_info(r->handle.port, &life) == MIDI_STATUS_OK &&
+        midi_input_get_info(r->handle.generation, &input) &&
+        usb_midi_rx_get_info(r->handle.generation, &rx);
+    if (!known) info->native_status = IPC_MIDI_FAILED;
+    else info->ready = port.state == MIDI_PORT_BOUND &&
+        port.definition_serial == r->handle.definition_serial &&
+        port.generation == r->handle.generation &&
+        life.opened_generation == port.generation && input.attached &&
+        !input.queue_depth && !input.pending_aborts && !life.retired_depth &&
+        !rx.queue_depth && !rx.staged;
+  } else if (status == MIDI_STATUS_OK) {
+    info->ready = !handle.sysex_active && !handle.service_queue_depth &&
+        !handle.service_in_flight;
+  }
+  info->duration_us = timer_now_us() - began;
+  return IPC_MIDI_OK;
 }

@@ -137,6 +137,41 @@ static void allocator(const physmem_map_t *m) {
   assert(page_get_stats(&stats) && !stats.allocated_pages);
 }
 
+static void audit_every_word(const physmem_map_t *m) {
+  const unsigned int bits[]={0,7,12,53,54};
+  // Every root/link/leaf/hole word participates in the exact comparison.
+  for (unsigned int t=0;t<upper.table_count;t++) {
+    for (unsigned int i=0;i<MMU_TABLE_ENTRIES;i++) {
+      uint64_t old=upper_pages[t][i];
+      for (unsigned int b=0;b<sizeof(bits)/sizeof(bits[0]);b++) {
+        upper_pages[t][i]=old^(1ULL<<bits[b]);
+        assert(!kernel_upper_valid(&upper,m,&layout));
+      }
+      upper_pages[t][i]=old;
+    }
+  }
+  for (unsigned int id=0;id<EL0_CONTEXT_COUNT;id++) {
+    for (unsigned int t=0;t<KERNEL_USER_TABLES;t++) {
+      for (unsigned int i=0;i<MMU_TABLE_ENTRIES;i++) {
+        uint64_t old=tables[id][t][i];
+        for (unsigned int b=0;b<sizeof(bits)/sizeof(bits[0]);b++) {
+          tables[id][t][i]=old^(1ULL<<bits[b]);
+          assert(!kernel_user_valid(&users[id],&layout,id));
+        }
+        tables[id][t][i]=old;
+      }
+    }
+    assert(kernel_user_valid(&users[id],&layout,id));
+  }
+  assert(kernel_upper_valid(&upper,m,&layout));
+  physmem_map_t changed=*m;
+  changed.banks[0].size-=MMU_PAGE_SIZE;
+  assert(!kernel_upper_valid(&upper,&changed,&layout));
+  kernel_layout_t permissions=layout;
+  permissions.text.end-=MMU_PAGE_SIZE;
+  assert(!kernel_upper_valid(&upper,m,&permissions));
+}
+
 int main(void) {
   assert(!capacity_regression_main()); // actual EL0 protection/admission checks
   const fdt_memory_range_t reported[] = {
@@ -144,6 +179,7 @@ int main(void) {
     {0x100000000ULL, 0x80000000}, {0x180000000ULL, 0x80000000}
   };
   physmem_map_t m = memory(reported, 4);build(&m);
+  audit_every_word(&m);
   assert(upper.table_count == KERNEL_UPPER_BASE_TABLES +
       kernel_image_blocks(layout.kernel.end) + 1);
   mapped_ram(0x3b2ff000, MMU_DESC_PAGE);

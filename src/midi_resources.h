@@ -63,3 +63,11 @@ uint32_t midi_sessions_inspect(unsigned int sender,uint64_t id,bool next,
 uint32_t midi_sessions_release(unsigned int sender,uint64_t id,bool *denied);
 bool midi_resources_cleanup_info(unsigned int context,uint64_t instance,
     midi_cleanup_info_t *info);
+
+// Restricted non-consuming whole-definition/device quiescence observation.
+typedef struct {
+  uint64_t resource, port, serial, generation, cable, direction;
+  uint64_t native_status, ready, duration_us;
+} midi_readiness_info_t;
+uint32_t midi_resources_readiness(unsigned int sender, uint64_t id,
+    midi_readiness_info_t *info, bool *denied, bool *valid);

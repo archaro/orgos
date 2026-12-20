@@ -489,7 +489,9 @@ receiver/input/output status/loss formatters are removed. Authoritative
 mechanisms and fixed development diagnostics remain. EL1 retains live
 hubports/auto ports/lifecycle port, enumeration/recovery requests, policy
 controls, direct MIDI transport, wrap/submission/reap/stress/DMA/fault
-tests, logical MIDI port/resource/I/O and verifier/generator operations.
+tests and diagnostic-selection-only native MIDI port setup/I/O. Verifier
+and generator policy is [application-owned](midi-work.md), without a
+privileged fallback.
 MIDI input selftest remains a named fixed procedure; ordinary last-event
 payload presentation is retired. Run python3 -B
 tools/usb_midi_observation_test.py after staging console headers. The fixed

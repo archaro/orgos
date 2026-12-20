@@ -150,3 +150,17 @@ orgos_midi_cleanup_result_t orgos_midi_cleanup(uint32_t context,uint64_t instanc
     return (orgos_midi_cleanup_result_t){.call=observation_bad()};
   r.info=(orgos_midi_cleanup_t){v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8]};return r;
 }
+
+orgos_midi_readiness_result_t orgos_midi_resource_readiness(uint64_t id) {
+  orgos_midi_readiness_result_t r={0};uint64_t v[9]={0};
+  unsigned char q[8];observation_put64(q,id);
+  static const uint64_t limits[]={UINT64_MAX,32,UINT32_MAX,UINT32_MAX,15,1,
+    IPC_MIDI_UNBOUND,1,UINT64_MAX};
+  r.call=call(IPC_MIDI_RESOURCE_READINESS,q,8,9,limits,v,&r.result,&r.valid);
+  if (r.call.status || !r.valid) return r;
+  if (r.result!=IPC_MIDI_OK || !id || v[0]!=id || !v[1] || !v[2] || !v[3] ||
+      (v[7] && v[6]!=IPC_MIDI_OK))
+    return (orgos_midi_readiness_result_t){.call=observation_bad()};
+  r.info=(orgos_midi_readiness_t){v[0],v[1],v[2],v[3],v[4],v[5],v[6],v[7],v[8]};
+  return r;
+}

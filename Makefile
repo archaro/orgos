@@ -27,6 +27,11 @@ ELF     := $(BUILD_DIR)/kernel8.elf
 PROFILE_IMAGE := $(BUILD_DIR)/kernel8.img
 
 C_SRCS := $(wildcard $(SRC_DIR)/*.c)
+# Native MIDI port setup is retained only for named development procedures.
+ifeq ($(APP),console)
+C_SRCS := $(filter-out $(SRC_DIR)/console_midi_port.c \
+  $(SRC_DIR)/console_midi_format.c,$(C_SRCS))
+endif
 S_SRCS := $(wildcard $(SRC_DIR)/*.S)
 
 C_OBJS := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(C_SRCS))
@@ -118,9 +123,10 @@ USER_EMBED := $(USER_DIR)/application.embed.S \
   $(USER_DIR)/application.image.inc
 USER_INVALID := $(USER_PRODUCTS) $(USER_EMBED) \
   $(OBJ_DIR)/application.embed.o $(OBJ_DIR)/application_image.o
+USER_OPT ?= -O2
 USER_CFLAGS := -std=gnu17 $(ARCHFLAGS) -ffreestanding -fno-builtin \
   -fno-stack-protector -fno-pic -fno-pie -mgeneral-regs-only \
-  -mstrict-align -mcmodel=small -Wall -Wextra -O2 -nostdinc \
+  -mstrict-align -mcmodel=small -Wall -Wextra $(USER_OPT) -nostdinc \
   -fno-unwind-tables -fno-asynchronous-unwind-tables -fstack-usage -MD -MP
 USER_ASFLAGS := $(ARCHFLAGS) -ffreestanding -fno-pic -fno-pie \
   -mgeneral-regs-only -mstrict-align -nostdinc -MD -MP

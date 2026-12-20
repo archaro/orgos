@@ -24,6 +24,7 @@ fixtures = {
         "userspace/applications/console/usb_midi_commands.c",
         "userspace/applications/console/midi_port_commands.c",
         "userspace/applications/console/midi_io_commands.c",
+        "userspace/applications/console/midi_work.c", "userspace/runtime/time.c",
         "userspace/runtime/midi_io.c",
         "userspace/runtime/midi_ports.c",
         "userspace/applications/console/usb_request_commands.c", "common/format.c"]}

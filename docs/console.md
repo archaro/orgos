@@ -21,12 +21,11 @@ arguments from complete-subcommand matching. Complete matches commit the
 input cursor only after validating the end. A malformed suffix cannot
 fall through to another diagnostic or mode change.
 
-MIDI service inspection/dispatch is in `console_midi.c`; logical handles,
-SysEx sessions and the receive verifier share `console_midi_port.c`.
-Copied-event formatting is in `console_midi_format.c`. The private helper
-header is not an application interface. Verifier snapshots remain pinned
-to the original open token, and automatic consumption remains bounded to
-32 events per foreground iteration.
+MIDI diagnostic dispatch remains in `console_midi.c`. Verification and
+paced generation run in the EL0 application through public clients, with
+32 automatic reads and one due write per explicit work cycle. Native port
+setup and its copied-event formatter are diagnostic-selection-only inputs.
+See [application MIDI work](midi-work.md) for checkpoints and pinned IDs.
 
 USB family/test routing is in `console_usb.c`, controller/hub inspection
 in `console_usb_diag.c`, and generation-specific enumeration, recovery,
@@ -524,7 +523,8 @@ midi port generate [status | stop | reset]
 
 The native read/write/SysEx spellings above are development-only in the
 diagnostic selection. Console firmware uses the [EL0 I/O](midi-io.md)
-commands; native open/close, verifier and generator remain for diagnostics.
+commands. Native open/close/I/O setup remains only in the diagnostic
+selection; verifier and generator policy are application-owned.
 
 `rx` inspects transport FIFO/staging, `input` the parsed per-cable queues,
 `output` batching/completion/loss accounting, and `port` the logical
@@ -568,8 +568,9 @@ exclusive-test preconditions. Live USB queries and existing physical MSI,
 transport/DMA/fault and logical MIDI diagnostics remain available. See
 [policy contracts](subsystem-policy.md) for exact results and persistence.
 
-Public MIDI resources are separate from the temporarily retained EL1
-open/close/session arrays used by native I/O and verifier/generator commands.
+Public MIDI resources are separate from diagnostic-selection-only native
+open/close/session arrays. Normal console firmware excludes those inputs;
+verifier/generator commands use public resources in EL0.
 See [the complete ownership and wire contract](midi-resources.md). Public
 close by logical ID rejects multiple retained incarnations; select an exact
 resource ID. Definition creation can succeed without a usable binding.

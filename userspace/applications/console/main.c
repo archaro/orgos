@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include "editor.h"
 #include "commands.h"
+#include "midi_work.h"
 
 static console_editor_t editor;
 static unsigned char input[32];
@@ -12,12 +13,19 @@ static size_t pending;
 // All callers supply messages within the public 256-byte IPC limit.
 static bool output(const void *buffer, size_t length) {
   const unsigned char *bytes = buffer;
+  unsigned int attempts=0;size_t progressed=0;
   while (length) {
-    orgos_console_result_t r = orgos_console_write(bytes, length);
+    size_t chunk=length>128 ? 128 : length;
+    orgos_console_result_t r = orgos_console_write(bytes, chunk);
     if (r.status != SYSCALL_OK)
       return false; // Effects may have occurred; no safe retry position.
     bytes += r.count;
     length -= r.count;
+    progressed+=r.count;attempts++;
+    // A bounded presentation continuation, not every arbitrary service trap.
+    if (progressed>=128 || attempts==4) {
+      console_midi_work();progressed=0;attempts=0;
+    }
   }
   return true;
 }
@@ -51,6 +59,7 @@ int main(void) {
   if (!output(banner, sizeof(banner) - 1))
     return 1; // WRITE or reply protocol error.
   for (;;) {
+    console_midi_work(); // One editor cycle processes at most 32 input bytes.
     orgos_console_result_t r = orgos_console_read(input, sizeof(input));
     if (r.status != SYSCALL_OK)
       return 2; // READ or reply protocol error.

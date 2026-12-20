@@ -223,16 +223,18 @@ line limit is smaller than the SDK's maximum payload request. Presentation
 failure does not undo acceptance/consumption. Numeric states/termination
 modes in output use the codes above; every output acceptance remains local.
 
-Console firmware excludes duplicate ordinary EL1 event/short/SysEx command
-handlers and its SysEx session array. Diagnostic firmware temporarily
-retains these as development setup until diagnostic isolation. Native EL1
-open/close and handle storage remain in both selections for verifier and
-paced-generator consumers. These are private native permissions, incapable
-of acting through public IDs or cancelling a public claim. Operational
-policy migration must use this public SDK, then retire those arrays and
-native verifier/generator frontends. Direct transport/DMA procedures remain
-separate. No general test-execution IPC or additional firmware selection is
-introduced.
+Console firmware excludes native port setup/I/O and its formatting helper
+from kernel inputs. Diagnostic firmware temporarily retains native setup
+for direct transport procedures. Verification and paced generation use
+[public application work](midi-work.md); native policy/state/foreground
+calls are removed. Direct transport/DMA procedures remain separate. No
+general test-execution IPC or extra firmware selection is introduced.
+
+RESOURCE_READINESS selector 28 is specified in
+[application work](midi-work.md).
+It is an owner-scoped, restricted non-consuming definition/device property,
+not a privileged operational-policy operation. Existing selectors 0..27
+retain the contracts above.
 
 Native duration observations exclude outer IPC copies and terminal output;
 read retrieval time is separate. Cleanup durations measure one native

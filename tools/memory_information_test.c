@@ -33,6 +33,7 @@ static orgos_ipc_result_t forced_result;
 static el0_context_info_t contexts[2];
 static char output[65536];
 static size_t used, output_limit;
+uint64_t timer_now_us(void) { return 0; }
 static bool output_failed;
 static bool parsing, launched_usb, launched_memory, launched_irq, launched_audit;
 static unsigned int launches, launched_id;

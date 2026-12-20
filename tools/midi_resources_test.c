@@ -32,6 +32,7 @@ static bool lost_reply;
 static size_t corrupt_offset=SIZE_MAX;
 static uint64_t corrupt_value;
 static unsigned int rx_starts;
+static uint32_t rx_model_depth, rx_model_staged;
 static bool second_device,transport_hold;
 static xhci_bulk_out_async_info_t hardware[3];
 static unsigned char capture[3][8192];static size_t captured[3];
@@ -104,7 +105,8 @@ bool usb_midi_rx_start_auto_generation(uint32_t g) {
 }
 bool usb_midi_rx_get_info(uint32_t g,usb_midi_rx_info_t *i) {
   *i=(usb_midi_rx_info_t){.generation=g,.slot_id=1,.cables=16,
-    .state=rx_running ? USB_MIDI_RX_RUNNING : USB_MIDI_RX_IDLE};
+    .state=rx_running ? USB_MIDI_RX_RUNNING : USB_MIDI_RX_IDLE,
+    .queue_depth=rx_model_depth,.staged=rx_model_staged};
   return g==generation;
 }
 bool usb_midi_rx_subscribe(uint32_t g,usb_midi_rx_consumer_t consumer,void *context) {
@@ -121,7 +123,7 @@ orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint,uint64_t operation,
     const void *q,size_t n,void *reply,size_t capacity) {
   assert(endpoint==7 && capacity<=256);begin(sender);
   unsigned char bytes[264];memset(bytes,0xa5,sizeof(bytes));
-  ipc_result_t r=operation>=IPC_MIDI_READ && operation<=IPC_MIDI_CLEANUP ?
+  ipc_result_t r=operation>=IPC_MIDI_READ && operation<=IPC_MIDI_RESOURCE_READINESS ?
       ipc_midi_io(sender,operation,q,n,bytes+4,capacity) :
       ipc_midi_ports(sender,operation,q,n,bytes+4,capacity);
   assert(r.length<=capacity && (!r.status || !r.length));

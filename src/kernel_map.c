@@ -321,7 +321,27 @@ bool kernel_user_build(mmu_address_space_t *space,
       mmu_space_map(space, EL0_APP_DATA_VA, layout->app_data[id].start,
       EL0_APP_DATA_BYTES, MMU_DESC_PAGE, stack) && mmu_space_seal(space);
 }
-// Exact lower policy: no privileged identity map, extra leaves or aliases.
+static bool zero_entries(const uint64_t *entries,unsigned int first,
+    unsigned int end) {
+  unsigned int i=first;
+  for (;end-i>=4;i+=4)
+    if (entries[i]|entries[i+1]|entries[i+2]|entries[i+3]) return false;
+  for (;i<end;i++) if (entries[i]) return false;
+  return true;
+}
+static bool single_entry(const uint64_t *entries,unsigned int index,
+    uint64_t expected) {
+  return entries[index]==expected && zero_entries(entries,0,index) &&
+      zero_entries(entries,index+1,MMU_TABLE_ENTRIES);
+}
+static bool page_entries(const uint64_t *entries,unsigned int first,
+    unsigned int end,paddr_t physical,uint64_t attrs) {
+  for (unsigned int i=first;i<end;i++,physical+=MMU_PAGE_SIZE)
+    if (entries[i]!=(physical|attrs)) return false;
+  return true;
+}
+
+// Exact lower policy: every descriptor is compared, including all holes.
 bool kernel_user_valid(const mmu_address_space_t *s,
     const kernel_layout_t *layout, unsigned int id) {
   if (!s || !layout_valid(layout) || id > 1 ||
@@ -333,55 +353,86 @@ bool kernel_user_valid(const mmu_address_space_t *s,
       s->mair != MMU_MAIR_DEVICE_NC_WB || s->tcr != MMU_TCR_4K_36BIT ||
       (s->state != MMU_SPACE_SEALED && s->state != MMU_SPACE_ACTIVE))
     return false;
-  for (unsigned int t = 0; t < KERNEL_USER_TABLES; t++) {
-    if (s->tables[t].level != (t == 0 ? 1U : t == 2 || t == 4 ? 3U : 2U) ||
-        !table_backing_valid(&s->tables[t], layout)) return false;
+  for (unsigned int t=0;t<KERNEL_USER_TABLES;t++) {
+    if (s->tables[t].level!=(t==0 ? 1U : t==2 || t==4 ? 3U : 2U) ||
+        !table_backing_valid(&s->tables[t],layout)) return false;
     for (unsigned int j=0;j<t;j++)
-      if (s->tables[t].physical == s->tables[j].physical ||
-          s->tables[t].entries == s->tables[j].entries) return false;
-    for (unsigned int i = 0; i < 512; i++) {
-      uint64_t expected = 0;
-      if (t == 0 && i == 0) expected = s->tables[1].physical | 3;
-      if (t == 0 && i == EL0_STACK_VA / MMU_L1_SIZE)
-        expected = s->tables[3].physical | 3;
-      if (t == 1 && i == layout->el0_text.start / MMU_BLOCK_SIZE)
-        expected = s->tables[2].physical | 3;
-      if (t == 3 && i == 0) expected = s->tables[4].physical | 3;
-      mmu_mapping_attrs_t attrs = ram_attrs();
-      if (t == 2 && i == (layout->el0_text.start / MMU_PAGE_SIZE) %
-          MMU_TABLE_ENTRIES) {
-        attrs.ap = 3; attrs.uxn = false;
-        if (!mmu_leaf_descriptor(layout->el0_text.start, MMU_DESC_PAGE,
-                                  attrs, &expected)) return false;
-      }
-      if (t == 4 && i == 0) {
-        attrs.ap = 1;
-        if (!mmu_leaf_descriptor(layout->el0_stack[id].start, MMU_DESC_PAGE,
-                                  attrs, &expected)) return false;
-      }
-      if (t == 4) {
-        vaddr_t va = EL0_STACK_VA + (uint64_t)i * MMU_PAGE_SIZE;
-        paddr_t pa = 0;
-        if (va >= application_image.text.start &&
-            va < application_image.text.mapping_end) {
-          attrs.ap = 3; attrs.uxn = false;
-          pa = layout->app_text.start + va - application_image.text.start;
-        } else if (va >= application_image.constants.start &&
-                   va < application_image.constants.mapping_end) {
-          attrs.ap = 3;
-          pa = layout->app_constants.start +
-              va - application_image.constants.start;
-        } else if (va >= EL0_APP_DATA_VA && va < EL0_APP_DATA_TOP) {
-          attrs.ap = 1;
-          pa = layout->app_data[id].start + va - EL0_APP_DATA_VA;
-        }
-        if (pa && !mmu_leaf_descriptor(pa, MMU_DESC_PAGE, attrs, &expected))
-          return false;
-      }
-      if (s->tables[t].entries[i] != expected) return false;
-    }
+      if (s->tables[t].physical==s->tables[j].physical ||
+          s->tables[t].entries==s->tables[j].entries) return false;
   }
-  return true;
+  mmu_mapping_attrs_t code=ram_attrs(),constant=code,data=code;
+  code.ap=3;code.uxn=false;constant.ap=3;data.ap=1;
+  uint64_t code_page,constant_page,data_page;
+  // layout_valid proves page alignment and the <=16 MiB physical bounds.
+  if (!mmu_leaf_descriptor(0,MMU_DESC_PAGE,code,&code_page) ||
+      !mmu_leaf_descriptor(0,MMU_DESC_PAGE,constant,&constant_page) ||
+      !mmu_leaf_descriptor(0,MMU_DESC_PAGE,data,&data_page)) return false;
+  const uint64_t *root=s->tables[0].entries;
+  unsigned int stack_l1=EL0_STACK_VA/MMU_L1_SIZE;
+  if (root[0]!=(s->tables[1].physical|3) ||
+      root[stack_l1]!=(s->tables[3].physical|3) ||
+      !zero_entries(root,1,stack_l1) ||
+      !zero_entries(root,stack_l1+1,MMU_TABLE_ENTRIES) ||
+      !single_entry(s->tables[1].entries,layout->el0_text.start/MMU_BLOCK_SIZE,
+        s->tables[2].physical|3) ||
+      !single_entry(s->tables[3].entries,0,s->tables[4].physical|3) ||
+      !single_entry(s->tables[2].entries,
+        layout->el0_text.start/MMU_PAGE_SIZE%MMU_TABLE_ENTRIES,
+        layout->el0_text.start|code_page)) return false;
+  const uint64_t *page=s->tables[4].entries;
+  unsigned int text_first=(EL0_APP_TEXT_VA-EL0_STACK_VA)/MMU_PAGE_SIZE;
+  unsigned int text_end=(application_image.text.mapping_end-EL0_STACK_VA)/MMU_PAGE_SIZE;
+  unsigned int const_first=(EL0_APP_RODATA_VA-EL0_STACK_VA)/MMU_PAGE_SIZE;
+  unsigned int const_end=(application_image.constants.mapping_end-EL0_STACK_VA)/MMU_PAGE_SIZE;
+  unsigned int data_first=(EL0_APP_DATA_VA-EL0_STACK_VA)/MMU_PAGE_SIZE;
+  unsigned int data_end=(EL0_APP_DATA_TOP-EL0_STACK_VA)/MMU_PAGE_SIZE;
+  return page[0]==(layout->el0_stack[id].start|data_page) &&
+      zero_entries(page,1,text_first) &&
+      page_entries(page,text_first,text_end,layout->app_text.start,code_page) &&
+      zero_entries(page,text_end,const_first) &&
+      page_entries(page,const_first,const_end,layout->app_constants.start,constant_page) &&
+      zero_entries(page,const_end,data_first) &&
+      page_entries(page,data_first,data_end,layout->app_data[id].start,data_page) &&
+      zero_entries(page,data_end,MMU_TABLE_ENTRIES);
+}
+
+// Audit-local sorted union. Rebuilt from validated authoritative RAM on
+// every call; this is not a cached validation result or descriptor snapshot.
+typedef struct {
+  kernel_range_t range[FDT_MAX_MEMORY_BANKS];
+  unsigned int count;
+} ram_union_t;
+
+static ram_union_t audit_ram_union(const physmem_map_t *memory) {
+  ram_union_t u={0};
+  for (unsigned int i=0;i<memory->bank_count;i++) {
+    kernel_range_t r={memory->banks[i].address,
+      memory->banks[i].address+memory->banks[i].size};
+    unsigned int j=u.count++;
+    while (j && u.range[j-1].start>r.start) {
+      u.range[j]=u.range[j-1];j--;
+    }
+    u.range[j]=r;
+  }
+  unsigned int count=0;
+  for (unsigned int i=0;i<u.count;i++) {
+    if (count && u.range[count-1].end==u.range[i].start)
+      u.range[count-1].end=u.range[i].end;
+    else u.range[count++]=u.range[i];
+  }
+  u.count=count;
+  return u;
+}
+#define AUDIT_CHUNK 64U
+_Static_assert(MMU_TABLE_ENTRIES%AUDIT_CHUNK==0, "Exact audit chunks");
+
+static void expected_span(uint64_t expected[AUDIT_CHUNK],paddr_t first,
+    uint64_t stride,paddr_t lo,paddr_t hi,uint64_t attrs) {
+  paddr_t end=first+AUDIT_CHUNK*stride;
+  if (lo<first) lo=first;
+  if (hi>end) hi=end;
+  for (paddr_t pa=lo;pa<hi;pa+=stride)
+    expected[(pa-first)/stride]=pa|attrs;
 }
 
 bool kernel_upper_valid(const mmu_address_space_t *s,
@@ -398,6 +449,22 @@ bool kernel_upper_valid(const mmu_address_space_t *s,
       s->tcr != MMU_TCR_DUAL_4K ||
       (s->state != MMU_SPACE_ACTIVE && s->state != MMU_SPACE_SEALED) ||
       s->root_physical != s->tables[0].physical) return false;
+  ram_union_t ram=audit_ram_union(memory);
+  unsigned int protected=kernel_image_blocks(layout->kernel.end);
+  // Encode attributes once per audit, still using the checked backend.
+  // Validated RAM/layout geometry bounds and aligns every expected PA;
+  // physical address bits cannot overlap these attribute/type bits.
+  _Static_assert(RAM_LIMIT <= (1ULL << MMU_PA_BITS) &&
+      PCIE_END <= (1ULL << MMU_PA_BITS), "Audit physical address bounds");
+  uint64_t normal_block,normal_page,text_page,ro_page,device_block;
+  mmu_mapping_attrs_t normal=ram_attrs(),text=normal,ro=normal,device=normal;
+  text.ap=2;text.pxn=false;ro.ap=2;
+  device.attr_index=MMU_ATTR_DEVICE;device.shareability=0;
+  if (!mmu_leaf_descriptor(0,MMU_DESC_BLOCK,normal,&normal_block) ||
+      !mmu_leaf_descriptor(0,MMU_DESC_PAGE,normal,&normal_page) ||
+      !mmu_leaf_descriptor(0,MMU_DESC_PAGE,text,&text_page) ||
+      !mmu_leaf_descriptor(0,MMU_DESC_PAGE,ro,&ro_page) ||
+      !mmu_leaf_descriptor(0,MMU_DESC_BLOCK,device,&device_block)) return false;
   for (unsigned int t = 0; t < s->table_count; t++) {
     const mmu_table_ref_t *r = &s->tables[t];
     if (!table_backing_valid(r, layout) ||
@@ -406,48 +473,75 @@ bool kernel_upper_valid(const mmu_address_space_t *s,
     for (unsigned int j = 0; j < t; j++)
       if (r->physical == s->tables[j].physical ||
           r->entries == s->tables[j].entries) return false;
-    for (unsigned int i = 0; i < 512; i++) {
-      uint64_t expected = 0;
-      mmu_mapping_attrs_t a = ram_attrs();
-      paddr_t pa = 0;
-      bool leaf = false;
-      if (t == 0) {
-        unsigned int child = i < 8 ? i+1 : i == 24 ? 9 : 0;
-        expected = child ? s->tables[child].physical | 3 : 0;
-      } else if (t < 9) {
-        pa = ((uint64_t)(t-1) << 30) + (uint64_t)i * MMU_BLOCK_SIZE;
-        // Derive the required descriptor kind from RAM geometry, never from
-        // the descriptor under inspection. Protected blocks always use L3.
-        bool partial = false;
-        for (unsigned int bank = 0; bank < memory->bank_count; bank++)
-          if (memory->banks[bank].address < pa + MMU_BLOCK_SIZE &&
-              memory->banks[bank].address + memory->banks[bank].size > pa)
-            partial = true;
-        leaf = ram_contains(memory, pa, MMU_BLOCK_SIZE);
-        if (pa < kernel_image_blocks(layout->kernel.end) * MMU_BLOCK_SIZE ||
-            (partial && !leaf)) {
-          int child = l3_index(&plan, pa);
-          if (child < 0) return false;
-          expected = s->tables[child].physical | 3;
-          leaf = false;
-        }
-        if (pa >= PERIPHERAL_START && pa < PERIPHERAL_END) {
-          leaf = true; a.attr_index = MMU_ATTR_DEVICE; a.shareability = 0;
-        }
-      } else if (t == 9 && i < 32) {
-        pa = PCIE_START + (uint64_t)i*MMU_BLOCK_SIZE;
-        a.attr_index = MMU_ATTR_DEVICE; a.shareability = 0; leaf = true;
-      } else if (t >= KERNEL_UPPER_BASE_TABLES) {
-        pa = plan.blocks[t - KERNEL_UPPER_BASE_TABLES] +
-            (uint64_t)i * MMU_PAGE_SIZE;
-        a = page_attrs(pa, layout);
-        leaf = ram_contains(memory, pa, MMU_PAGE_SIZE);
+    // A small call-local scratch chunk keeps the exact full comparison
+    // linear without repeated bank/attribute decoding for each descriptor.
+    for (unsigned int start=0;start<MMU_TABLE_ENTRIES;start+=AUDIT_CHUNK) {
+      uint64_t expected[AUDIT_CHUNK];
+      // Word stores avoid the freestanding byte-wise memset used for an
+      // aggregate initializer. Volatile applies only to local scratch and
+      // prevents the compiler from recreating that library call.
+      volatile uint64_t *clear=expected;
+      for (unsigned int i=0;i<AUDIT_CHUNK;i+=4) {
+        clear[i]=0;clear[i+1]=0;clear[i+2]=0;clear[i+3]=0;
       }
-      if (leaf && !mmu_leaf_descriptor(pa,
-              t >= KERNEL_UPPER_BASE_TABLES ? MMU_DESC_PAGE :
-                                       MMU_DESC_BLOCK, a, &expected))
-        return false;
-      if (r->entries[i] != expected) return false;
+      if (t==0) {
+        if (start==0) {
+          for (unsigned int i=0;i<KERNEL_RAM_REGIONS;i++)
+            expected[i]=s->tables[i+1].physical|3;
+          expected[24]=s->tables[9].physical|3;
+        }
+      } else if (t<9) {
+        paddr_t first=((uint64_t)(t-1)<<30)+start*MMU_BLOCK_SIZE;
+        paddr_t end=first+AUDIT_CHUNK*MMU_BLOCK_SIZE;
+        for (unsigned int bank=0;bank<ram.count;bank++) {
+          paddr_t lo=(ram.range[bank].start+MMU_BLOCK_SIZE-1)&~(MMU_BLOCK_SIZE-1);
+          paddr_t hi=ram.range[bank].end&~(MMU_BLOCK_SIZE-1);
+          expected_span(expected,first,MMU_BLOCK_SIZE,lo,hi,normal_block);
+          // Partial blocks are derived independently from RAM boundaries.
+          // Merged adjacent banks have no artificial internal boundary.
+          paddr_t boundary[]={ram.range[bank].start,ram.range[bank].end};
+          for (unsigned int j=0;j<2;j++) {
+            if (!(boundary[j]&(MMU_BLOCK_SIZE-1))) continue;
+            paddr_t block=boundary[j]&~(MMU_BLOCK_SIZE-1);
+            if (block<first || block>=end) continue;
+            int child=l3_index(&plan,block);
+            if (child<0) return false;
+            expected[(block-first)/MMU_BLOCK_SIZE]=s->tables[child].physical|3;
+          }
+        }
+        for (unsigned int i=0;i<protected;i++) {
+          paddr_t block=i*MMU_BLOCK_SIZE;
+          if (block>=first && block<end)
+            expected[(block-first)/MMU_BLOCK_SIZE]=
+                s->tables[KERNEL_UPPER_BASE_TABLES+i].physical|3;
+        }
+        expected_span(expected,first,MMU_BLOCK_SIZE,
+            PERIPHERAL_START,PERIPHERAL_END,device_block);
+      } else if (t==9) {
+        paddr_t first=PCIE_START+start*MMU_BLOCK_SIZE;
+        expected_span(expected,first,MMU_BLOCK_SIZE,
+            PCIE_START,PCIE_END,device_block);
+      } else {
+        paddr_t first=plan.blocks[t-KERNEL_UPPER_BASE_TABLES]+start*MMU_PAGE_SIZE;
+        for (unsigned int bank=0;bank<ram.count;bank++)
+          expected_span(expected,first,MMU_PAGE_SIZE,
+              ram.range[bank].start,ram.range[bank].end,normal_page);
+        // All section pages lie inside the already-validated RAM-covered
+        // kernel extent. Overlay only their original section permissions.
+        expected_span(expected,first,MMU_PAGE_SIZE,
+            layout->kernel.start,layout->text.start,ro_page);
+        expected_span(expected,first,MMU_PAGE_SIZE,
+            layout->rodata.start,layout->rodata.end,ro_page);
+        expected_span(expected,first,MMU_PAGE_SIZE,
+            layout->el0_text.start,layout->el0_text.end,ro_page);
+        expected_span(expected,first,MMU_PAGE_SIZE,
+            layout->text.start,layout->text.end,text_page);
+      }
+      for (unsigned int i=0;i<AUDIT_CHUNK;i+=4)
+        if ((r->entries[start+i]^expected[i]) |
+            (r->entries[start+i+1]^expected[i+1]) |
+            (r->entries[start+i+2]^expected[i+2]) |
+            (r->entries[start+i+3]^expected[i+3])) return false;
     }
   }
   return true;
@@ -463,6 +557,5 @@ bool kernel_idle_valid(const mmu_address_space_t *s) {
       ((uintptr_t)s->tables[0].entries & 4095) || (s->root_physical & 4095) ||
       (s->state != MMU_SPACE_SEALED && s->state != MMU_SPACE_ACTIVE))
     return false;
-  for (unsigned int i=0;i<512;i++) if (s->tables[0].entries[i]) return false;
-  return true;
+  return zero_entries(s->tables[0].entries,0,MMU_TABLE_ENTRIES);
 }
