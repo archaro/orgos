@@ -345,7 +345,9 @@ static bool sysex_write(midi_output_record_t *output,
       return false;
 
     output->info.sysex_staged = 0U;
-    output->info.sysex_fragments++;
+    // Once a prefix was accepted, cancellation must never mistake a counter
+    // wrap for an entirely unsubmitted message. This is progress, not identity.
+    if (output->info.sysex_fragments != UINT32_MAX) output->info.sysex_fragments++;
 
   } else {
     return false;

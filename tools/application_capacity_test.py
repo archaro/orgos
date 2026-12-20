@@ -143,6 +143,24 @@ def main():
         "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
         str(backing), "-o", str(lifetime)])
     run([str(lifetime)])
+    native_lifetime = work / "midi-session-lifetime-check"
+    run(cc + ["-DMIDI_NATIVE_LIFETIME"] + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
+        "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
+        "-Wl,--gc-sections", "-DINSTANCE_LIFETIME_TEST", "-Isrc",
+        "-I" + str(work), "src/application_image.c", "src/kernel_map.c",
+        "src/mmu_tables.c", "src/kernel_user_code.c", "src/el0_context.c",
+        "src/execution_watchdog.c",
+        "src/user_memory.c", "src/instance_resources.c", "src/midi_resources.c",
+        "src/midi_provision_authority.c",
+        "src/instance_authority.c", "src/terminal.c",
+        "src/usb_policy_authority.c", "src/usb_hardware_authority.c", "src/usb_requests.c", "src/midi_policy_authority.c", "src/ipc_usb.c", "src/syscall.c",
+        "src/ipc_midi_policy.c", "src/ipc_system_msi_policy.c",
+        "src/memory_observation_authority.c", "src/system_authority.c",
+        "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
+        "tools/midi_native_lifetime.c", "src/midi_ports.c", "src/midi_port_io.c",
+        "src/midi_input.c", "src/midi_usb_bridge.c", "src/midi_stream.c", "src/usb_midi.c",
+        str(backing), "-o", str(native_lifetime)])
+    run([str(native_lifetime)])
     print("Application capacity: linker/package bounds and padding PASS")
 
 

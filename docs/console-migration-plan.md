@@ -242,7 +242,7 @@ The [MIDI resource contract](midi-resources.md) defines selectors 8..17,
 original-handle retirement, non-consuming binding observations, restricted
 shared dequeue and cleanup-gated reuse. Native open/close/session arrays
 remain until their I/O and operational-policy consumers migrate or are
-isolated. Public event and SysEx operations are not part of this boundary.
+isolated. Public event and SysEx operations extend this boundary in the I/O layer.
 Stop at safe reusable discovery/handle lifecycle.
 
 ### H2.10.12 — Public MIDI input, output and SysEx
@@ -258,6 +258,14 @@ Verification: physical bidirectional MIDI, queue full/empty, loss,
 disconnect/reconnect, cancellation during termination and uncertain work.
 Retire EL1 read/write/SysEx frontends after replacement; retain direct
 transport coverage in isolated procedures. Stop with reusable public I/O.
+The [I/O contract](midi-io.md) defines selectors 18..27, fixed 64/32 session
+records, explicit history release, exact-prefix submission and native
+claim cancellation before permission close. Independent reclamation uses
+one session and one resource attempt per pass. Blocked reasons remain
+observable; reset and replacement remain gated. Console firmware excludes
+ordinary native I/O/SysEx frontends; diagnostic firmware retains development
+setup pending isolation. Native handles/open/close remain for .13 consumers.
+Physical acceptance includes external MIDI capture and latency observations.
 
 ### H2.10.13 — Application-owned MIDI operational policy
 

@@ -13,6 +13,11 @@ static bool number(console_command_output_t out, const char *label,
   return formatted(out,"  %s: %llu\r\n",label,value);
 }
 
+static bool hex16(console_command_output_t out,const char *label,
+    unsigned long long value) {
+  return formatted(out,"  %s: 0x%016llx\r\n",label,value);
+}
+
 typedef enum { SHOWN, STOP, OUTPUT_FAILED } shown_t;
 static console_command_result_t finish(shown_t r) {
   return r == OUTPUT_FAILED?COMMAND_OUTPUT_ERROR:COMMAND_CONTINUE;
@@ -84,11 +89,11 @@ static shown_t print_usb_controller_raw(console_command_output_t out,
     return OUTPUT_FAILED;
   if (!number(out,"config", (unsigned long long)r->info.config))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  command ring: 0x%016llx\r\n", (unsigned long long)r->info.command_ring))
+  if (!hex16(out,"command ring", (unsigned long long)r->info.command_ring))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  dcbaa: 0x%016llx\r\n", (unsigned long long)r->info.dcbaa))
+  if (!hex16(out,"dcbaa", (unsigned long long)r->info.dcbaa))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  hccparams1: 0x%016llx\r\n", (unsigned long long)r->info.hccparams1))
+  if (!hex16(out,"hccparams1", (unsigned long long)r->info.hccparams1))
     return OUTPUT_FAILED;
   return SHOWN;
 }
@@ -148,13 +153,13 @@ static shown_t print_usb_event_raw(console_command_output_t out,
     return OUTPUT_FAILED;
   if (!number(out,"last control", (unsigned long long)r->info.last_control))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  unhandled parameter: 0x%016llx\r\n", (unsigned long long)r->info.unhandled_parameter))
+  if (!hex16(out,"unhandled parameter", (unsigned long long)r->info.unhandled_parameter))
     return OUTPUT_FAILED;
   if (!number(out,"unhandled status", (unsigned long long)r->info.unhandled_status))
     return OUTPUT_FAILED;
   if (!number(out,"unhandled control", (unsigned long long)r->info.unhandled_control))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  last portsc: 0x%016llx\r\n", (unsigned long long)r->info.last_portsc))
+  if (!hex16(out,"last portsc", (unsigned long long)r->info.last_portsc))
     return OUTPUT_FAILED;
   if (!number(out,"last completion", (unsigned long long)r->info.last_completion))
     return OUTPUT_FAILED;
@@ -234,7 +239,7 @@ static shown_t print_usb_root_port_raw(console_command_output_t out,
     return OUTPUT_FAILED;
   if (!number(out,"port", (unsigned long long)r->info.port))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  portsc: 0x%016llx\r\n", (unsigned long long)r->info.portsc))
+  if (!hex16(out,"portsc", (unsigned long long)r->info.portsc))
     return OUTPUT_FAILED;
   return SHOWN;
 }
@@ -384,7 +389,7 @@ static shown_t print_usb_hub_notification(console_command_output_t out,
     return OUTPUT_FAILED;
   if (!number(out,"changes", (unsigned long long)r->info.changes))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  transfer trb: 0x%016llx\r\n", (unsigned long long)r->info.transfer_trb))
+  if (!hex16(out,"transfer trb", (unsigned long long)r->info.transfer_trb))
     return OUTPUT_FAILED;
   if (!number(out,"notifications", (unsigned long long)r->info.notifications))
     return OUTPUT_FAILED;

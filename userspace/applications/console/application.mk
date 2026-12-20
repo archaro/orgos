@@ -7,7 +7,8 @@ override USER_SOURCES := userspace/applications/console/main.c \
   userspace/applications/console/system_commands.c \
   userspace/applications/console/usb_midi_commands.c \
   userspace/applications/console/usb_request_commands.c \
-  userspace/applications/console/midi_port_commands.c
+  userspace/applications/console/midi_port_commands.c \
+  userspace/applications/console/midi_io_commands.c
 override USER_ENTRY := _start
 override USER_SHARED_SOURCES := userspace/image_layout.S
 override USER_RUNTIME_SOURCES := common/memory.c common/format.c \
@@ -17,4 +18,4 @@ override USER_RUNTIME_SOURCES := common/memory.c common/format.c \
   userspace/runtime/time.c userspace/runtime/usb.c userspace/runtime/memory.c \
   userspace/runtime/system.c \
   userspace/runtime/observation.c userspace/runtime/usb_observation.c \
-  userspace/runtime/midi_observation.c userspace/runtime/midi_ports.c
+  userspace/runtime/midi_observation.c userspace/runtime/midi_ports.c userspace/runtime/midi_io.c

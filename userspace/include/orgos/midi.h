@@ -215,3 +215,63 @@ typedef struct {
 } orgos_midi_change_result_t;
 // Restricted shared dequeue. Ordinary binding observation is definition_get.
 orgos_midi_change_result_t orgos_midi_change_dequeue(uint32_t id, uint32_t serial);
+
+// Consuming I/O and sessions: transport success is not external delivery.
+typedef struct {
+  uint64_t resource, port, serial, generation, cable, event_valid, type;
+  uint64_t status, length, data0, data1, byte, retired, duration_us, retrieved_us;
+} orgos_midi_event_t;
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  bool valid;
+  orgos_midi_event_t info;
+} orgos_midi_event_result_t;
+orgos_midi_event_result_t orgos_midi_read(uint64_t resource);
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  bool valid;
+  uint64_t id, resource, duration_us;
+  bool accepted;
+} orgos_midi_io_result_t;
+orgos_midi_io_result_t orgos_midi_write(uint64_t resource,uint8_t status,
+    uint8_t length,uint8_t data0,uint8_t data1);
+orgos_midi_io_result_t orgos_midi_sysex_begin(uint64_t resource);
+orgos_midi_io_result_t orgos_midi_session_release(uint64_t session);
+typedef struct {
+  uint64_t id, resource, port, serial, generation, cable, state, native_status;
+  uint64_t claim_present, accepted_total, accepted_saturated, staged, fragments;
+  uint64_t last_result, last_accepted, duration_us, created_us, finished_us;
+  uint64_t reclaim, terminating, termination, termination_status;
+} orgos_midi_session_t;
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  bool valid;
+  orgos_midi_session_t info;
+} orgos_midi_session_result_t;
+orgos_midi_session_result_t orgos_midi_sysex_end(uint64_t session);
+orgos_midi_session_result_t orgos_midi_sysex_cancel(uint64_t session);
+orgos_midi_session_result_t orgos_midi_session_get(uint64_t session);
+orgos_midi_session_result_t orgos_midi_session_next(uint64_t after);
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  bool valid;
+  uint64_t session, accepted, state, native_status, duration_us;
+} orgos_midi_payload_result_t;
+// Maximum 240 bytes, validate all first. Never automatically retry a prefix.
+orgos_midi_payload_result_t orgos_midi_sysex_payload(uint64_t session,
+    const uint8_t *bytes,size_t count);
+typedef struct {
+  uint64_t context, instance, resources, sessions, blocked, phase, result;
+  uint64_t duration_us, attempts;
+} orgos_midi_cleanup_t;
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  bool valid;
+  orgos_midi_cleanup_t info;
+} orgos_midi_cleanup_result_t;
+orgos_midi_cleanup_result_t orgos_midi_cleanup(uint32_t context,uint64_t instance);

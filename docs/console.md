@@ -74,6 +74,9 @@ not change EL1 editing.
 | `midi port open ID` / `midi port close ID` | Own logical permissions |
 | `midi port resources` / `midi port resource R` | Recover/inspect own IDs |
 | `midi port close resource R` | Release one exact retained incarnation |
+| `midi port read ID` / `midi port write ID hh ...` | Own MIDI I/O |
+| `midi port sysex ...` | Own bounded sessions; see [I/O](midi-io.md) |
+| `midi cleanup CTX INSTANCE` | Memory-observation grant; aggregate only |
 | `midi port change ID` | Current binding; shared history is not consumed |
 | `midi port dequeue ID` | Provisioning-authorized shared history dequeue |
 | `midi auto [status|detail|on|off]` | Aggregate attachment policy; independent mutation grant |
@@ -515,6 +518,10 @@ midi port verify ...
 midi port generate start <id> <count> <rate>
 midi port generate [status | stop | reset]
 ```
+
+The native read/write/SysEx spellings above are development-only in the
+diagnostic selection. Console firmware uses the [EL0 I/O](midi-io.md)
+commands; native open/close, verifier and generator remain for diagnostics.
 
 `rx` inspects transport FIFO/staging, `input` the parsed per-cable queues,
 `output` batching/completion/loss accounting, and `port` the logical

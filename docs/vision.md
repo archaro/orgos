@@ -338,7 +338,7 @@ clients; presentation remains in EL0 and trusted EL1 frontends remain
 available. A separate context/instance-bound USB policy grant, requested
 explicitly at trusted launch, permits on/off without granting general
 administrative privilege. Policy persists beyond application lifetime;
-read-only calls need no grant. Public MIDI event I/O remains future work.
+read-only calls need no grant. Public MIDI event and SysEx I/O use owner-scoped endpoint 7 calls.
 Memory endpoint 5 supplies cached startup observations, immutable firmware
 and processed inventories, and live MMU/page accounting through a reusable
 client. The EL0 `memory`, `fdt memory`, `physmem` and `page` commands replace
@@ -365,9 +365,11 @@ MIDI endpoint 7 supplies public logical definitions, independent authorized
 provisioning, non-consuming binding observations and instance-owned opens.
 A fixed trusted table keeps native handles private and original generations
 pinned; public IDs never repeat in a boot. Cleanup participates in reset and
-replacement barriers, while accepted output stays subsystem-owned. Native
-MIDI event I/O, SysEx and operational diagnostics remain privileged pending
-their migration. See [MIDI resources](midi-resources.md).
+replacement barriers, while accepted output stays subsystem-owned. Public event, short-message and SysEx calls retain exact native ownership
+and partial-acceptance semantics. A fixed session table cancels original
+claims before permissions close on application death. Native verifier and
+generator policy remain privileged. See [MIDI resources](midi-resources.md)
+and [MIDI I/O](midi-io.md).
 Application-independent instance lifetime management revokes permission at
 EXIT, contained fault or trusted cancellation. Resource reclamation is
 separate: reset and replacement retain the old identity, evidence and
@@ -660,3 +662,9 @@ experimentation and carefully bounded engineering work.
 progress on the others.**
 
 And, eventually, Doom.
+
+See [public MIDI I/O](midi-io.md) for owner-scoped events, short output,
+fixed SysEx sessions, partial acceptance and application-independent native
+claim reclamation. Public resource and session IDs never expose native
+handles. Target execution and external MIDI delivery require physical
+acceptance; host fixtures model context or USB edges.

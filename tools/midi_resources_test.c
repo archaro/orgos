@@ -32,6 +32,14 @@ static bool lost_reply;
 static size_t corrupt_offset=SIZE_MAX;
 static uint64_t corrupt_value;
 static unsigned int rx_starts;
+static bool second_device,transport_hold;
+static xhci_bulk_out_async_info_t hardware[3];
+static unsigned char capture[3][8192];static size_t captured[3];
+static usb_device_t second(void) {
+  return (usb_device_t){.generation=1000,.slot_id=2,.root_port=1,
+    .parent_slot=1,.parent_port=4,.vendor_id=0x1234,.product_id=0x5678,
+    .state=USB_DEVICE_ACTIVE};
+}
 uint64_t timer_now_us(void) {return ticks++;}
 bool el0_context_get_info(unsigned int id,el0_context_info_t *i) {
   if (id>=2) return false; *i=contexts[id]; return true;
@@ -54,29 +62,43 @@ static usb_device_t device(void) {
     .state=USB_DEVICE_ACTIVE};
 }
 bool usb_get_device_at(unsigned int i,usb_device_t *d) {
-  *d=device();return connected && i==0;
+  *d=i==1 ? second() : device();return i==1 ? second_device : connected && i==0;
 }
 bool usb_get_device_by_generation(uint32_t g,usb_device_t *d) {
-  *d=device();return connected && g==generation;
+  *d=g==1000 ? second() : device();return g==1000 ? second_device : connected && g==generation;
 }
 bool usb_get_device_by_slot(uint8_t slot,usb_device_t *d) {
-  *d=device();return connected && slot==1;
+  *d=slot==2 ? second() : device();return slot==2 ? second_device : connected && slot==1;
 }
 bool usb_get_device_by_connection(uint8_t r,uint8_t h,uint8_t p,usb_device_t *d) {
-  *d=device();return connected && r==1 && h==1 && p==3;
+  *d=p==4 ? second() : device();return p==4 ? second_device && r==1 && h==1 : connected && r==1 && h==1 && p==3;
 }
 bool usb_get_enumeration_generation(uint32_t g,usb_enum_info_t *i) {
   *i=(usb_enum_info_t){.result=USB_ENUM_OK,.slot_id=1,.hub_port=3,
     .vendor_id=0x1234,.product_id=0x5678,
     .midi={.midi_found=true,.in_found=true,.out_found=true,
       .bulk_in_jacks=16,.bulk_out_jacks=16}};
+  if (g==1000) {i->slot_id=2;i->hub_port=4;return second_device;}
   return connected && g==generation;
 }
 bool xhci_dma_diag_owned(uint8_t slot) {(void)slot;return false;}
 bool xhci_bulk_out_async_get(uint8_t slot,xhci_bulk_out_async_info_t *i) {
-  assert(slot==1);*i=(xhci_bulk_out_async_info_t){.state=XHCI_BULK_OUT_ASYNC_IDLE};
-  return true;
+  assert(slot==1 || slot==2);*i=hardware[slot];return true;
 }
+xhci_bulk_out_result_t xhci_bulk_out_async_start(uint8_t slot,const uint8_t *data,uint32_t count) {
+  assert(slot==1 || slot==2);assert(hardware[slot].state==XHCI_BULK_OUT_ASYNC_IDLE);
+  assert(captured[slot]+count<=sizeof(capture[slot]));
+  memcpy(capture[slot]+captured[slot],data,count);captured[slot]+=count;
+  hardware[slot]=(xhci_bulk_out_async_info_t){.state=transport_hold ?
+    XHCI_BULK_OUT_ASYNC_PENDING : XHCI_BULK_OUT_ASYNC_COMPLETE,
+    .result=XHCI_BULK_OUT_OK,.transfer={.length=count}};
+  return XHCI_BULK_OUT_OK;
+}
+bool xhci_bulk_out_async_reap(uint8_t slot,xhci_bulk_out_async_info_t *i) {
+  if (hardware[slot].state!=XHCI_BULK_OUT_ASYNC_COMPLETE) return false;
+  *i=hardware[slot];hardware[slot]=(xhci_bulk_out_async_info_t){0};return true;
+}
+
 bool usb_midi_rx_start_auto_generation(uint32_t g) {
   assert(g==generation);rx_running=true;rx_starts++;return true;
 }
@@ -99,7 +121,9 @@ orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint,uint64_t operation,
     const void *q,size_t n,void *reply,size_t capacity) {
   assert(endpoint==7 && capacity<=256);begin(sender);
   unsigned char bytes[264];memset(bytes,0xa5,sizeof(bytes));
-  ipc_result_t r=ipc_midi_ports(sender,operation,q,n,bytes+4,capacity);
+  ipc_result_t r=operation>=IPC_MIDI_READ && operation<=IPC_MIDI_CLEANUP ?
+      ipc_midi_io(sender,operation,q,n,bytes+4,capacity) :
+      ipc_midi_ports(sender,operation,q,n,bytes+4,capacity);
   assert(r.length<=capacity && (!r.status || !r.length));
   for (size_t k=0;k<sizeof(bytes);k++)
     if (k<4 || k>=4+r.length) assert(bytes[k]==0xa5);
@@ -413,4 +437,5 @@ int main(void) {
   assert(orgos_midi_define(1,0,&key).result==IPC_MIDI_FAILED);
   puts("MIDI resources: PASS (production table/registry/native ownership/retirement/IPC/client/console, 64/32 limits)");
   puts("USB/controller/context edges modeled; no target EL0, DMA, external MIDI or SysEx death-cleanup claim.");
+  return 0;
 }

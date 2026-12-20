@@ -22,6 +22,8 @@ with tempfile.TemporaryDirectory(prefix="orgos-system-") as directory:
       "userspace/applications/console/system_commands.c",
       "userspace/applications/console/usb_midi_commands.c",
         "userspace/applications/console/midi_port_commands.c",
+        "userspace/applications/console/midi_io_commands.c",
+        "userspace/runtime/midi_io.c",
         "userspace/runtime/midi_ports.c",
         "userspace/applications/console/usb_request_commands.c",
       "userspace/runtime/observation.c",

@@ -5,7 +5,8 @@ The USB, parser, input and output services still run at EL1. Definitions and
 binding observations are public to eligible APPLICATION callers. Resources
 belong to exact trusted context/nonzero-instance pairs. A numeric logical
 port, public binding key or resource ID does not independently confer access.
-No event read, short output or SysEx operation is provided by this protocol.
+[MIDI I/O](midi-io.md) extends these permissions with event retrieval, short
+output and instance-owned SysEx sessions.
 
 ## Native owners and execution
 
@@ -137,7 +138,7 @@ continue. An original output claim at the resource's generation/cable blocks
 close, even when the native handle has become stale. No claim is cancelled
 by this package. Termination is not evidence of DMA quiescence.
 
-## Application lifetime and future event I/O
+## Application lifetime and event I/O
 
 `instance_resources` participates directly in termination, reset and direct
 replacement admission. Revocation marks matching resources PENDING without
@@ -145,7 +146,8 @@ calling native owners, and revokes provisioning authority immediately.
 Subsequent eligible owner operations fail the trusted lifetime check.
 
 At a quiescent idle-root foreground boundary, reconciliation detects stale
-instances and tries at most one native release, round robin across retained
+instances and tries at most one native session cancellation and one native
+permission release, round robin across retained
 cleanup records. It checks the kernel root before native work; empty/live
 resource tables do not trigger an extra mapping audit. BUSY/QUEUE_FULL stays
 PENDING; other native release failures become BLOCKED and remain accounted
@@ -160,17 +162,11 @@ terminal handover complete. Terminal handover alone does not permit reuse.
 Once application permissions are safely released, independently owned output,
 receiver or quarantine evidence does not unnecessarily pin that application.
 
-The next event-I/O layer must extend this trusted table under the same owned
-claim, validate exact public ID/owner/lifecycle and invoke native operations
-with the stored original handle. It must never manufacture a handle from a
-current definition or accept native fields from EL0. Retired input must use
-that original handle/token. Future SysEx records must pin the exact resource,
-owner and original native claim; cancellation must complete before affected
-output permissions close. Pending cancellation must retain the record and
-reuse barrier without discarding an accepted prefix. No public session
-records, session cancellation, payload handling or SysEx death cleanup is
-implemented or verified here. The present original-claim guard deliberately
-refuses to bypass such ownership.
+The [event and SysEx contract](midi-io.md) extends the same trusted table
+using stored original handles and exact native claims. Session cancellation
+must resolve before affected output permissions close; pending or blocked
+cancellation retains both reuse barriers. No DMA ownership is reclaimed on
+application death. Independent permissions can still be released.
 
 ## Endpoint 7 wire protocol
 
@@ -185,7 +181,7 @@ mutation. Reserved fields must be zero. Unknown/high-bit selectors return
 ENOSYS. Authorization failure is transport EACCES; malformed requests EINVAL;
 short capacity ENOBUFS. Ordinary errors publish no reply bytes.
 
-Every new reply starts with u32 service result at byte 0 and canonical u32
+Every reply for selectors 8..17 starts with u32 service result at byte 0 and canonical u32
 valid at byte 4. Valid is one exactly for result OK. All payload fields are
 u64 slots beginning at byte 8; non-OK payloads are entirely zero. Successful
 inspection's native validity is a separate payload field. No C structure or
@@ -295,10 +291,12 @@ State, serial, native validity, loss, retirement and timing remain distinct.
 
 Console firmware excludes ordinary EL1 list/bind/status/clear/change paths.
 Diagnostic firmware temporarily retains those for native transport-test
-setup. Native EL1 open/close and handle/session arrays remain in both
-selections because read/write, SysEx, verifier and generator still consume
-them. These private permissions cannot operate a public resource and native
-removal guards public associations. Retire duplicate acquisition/release
+setup. Native EL1 open/close and handle arrays remain in both selections for
+verifier and generator. Console firmware excludes native read/write/SysEx
+frontends and the native SysEx session array. Diagnostic firmware temporarily
+retains those development paths. See [MIDI I/O](midi-io.md). These private
+permissions cannot operate a public resource and native removal guards
+public associations. Retire duplicate acquisition/release
 with event/session migration and operational-policy migration; finish fixed
 procedure isolation before removing the interpreter. No extra firmware
 selection or generic execute-test operation was added.

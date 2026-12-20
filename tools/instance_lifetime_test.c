@@ -236,6 +236,7 @@ bool usb_hub_get_init_info(usb_hub_init_info_t *i) {
   *i = (usb_hub_init_info_t){.result=USB_HUB_INIT_OK, .ports=4}; return true;
 }
 uint32_t usb_connection_epoch(uint8_t port) { assert(port <= 4); return 7; }
+#ifndef MIDI_NATIVE_LIFETIME
 bool usb_get_device_at(unsigned int index, usb_device_t *device) {
   (void)index; (void)device; return false;
 }
@@ -243,9 +244,12 @@ bool usb_managed_record_identity(unsigned int index, uint64_t *incarnation) {
   (void)index; (void)incarnation; return false;
 }
 
+#endif
+
 // Controlled native close edge for the production resource table/barriers.
 // No firmware hook; the separate owner fixture exercises actual MIDI handles.
 static bool midi_close_blocked;
+#ifndef MIDI_NATIVE_LIFETIME
 midi_status_t midi_port_get_info(unsigned int id, midi_port_info_t *i) {
   *i=(midi_port_info_t){.id=id, .definition_serial=42, .generation=55,
     .state=MIDI_PORT_BOUND, .key={.root_port=1, .hub_port=1,
@@ -266,10 +270,33 @@ midi_status_t midi_port_close(midi_port_handle_t *h) {
 bool midi_output_get_info(uint32_t g, midi_output_info_t *i) {
   (void)g; (void)i; return false;
 }
+midi_status_t midi_port_sysex_get_info(const midi_port_sysex_t *s,
+    midi_port_sysex_info_t *i) {
+  (void)s;(void)i;assert(!"unexpected session in resource-only fixture");
+  return MIDI_STATUS_FAILED;
+}
+midi_status_t midi_port_sysex_cancel(midi_port_sysex_t *s) {
+  (void)s;assert(!"unexpected session in resource-only fixture");return MIDI_STATUS_FAILED;
+}
+midi_status_t midi_port_sysex_end(midi_port_sysex_t *s) {
+  (void)s;assert(!"unexpected session in resource-only fixture");return MIDI_STATUS_FAILED;
+}
+
+
+
+#else
+void midi_native_lifetime_prepare(void);
+void midi_native_lifetime_progress(void);
+void midi_native_lifetime_check(void);
+void midi_native_advance_time(void) {counter+=100000;}
+#endif
 
 static void terminated_case(unsigned int mode) {
   assert(el0_context_start_application(0));
   assert(el0_context_start_application(1));
+#ifdef MIDI_NATIVE_LIFETIME
+  midi_native_lifetime_prepare();
+#endif
   uint64_t old = info(0).instance;
   instance_authority_t independent = {0};
   assert(instance_authority_bind(&independent, 0));
@@ -326,7 +353,17 @@ static void terminated_case(unsigned int mode) {
   assert(request.admission == IPC_USB_REQUEST_ACCEPTED && request.id);
   assert(usb_requests_pending());
   midi_resource_result_t midi_resource;
-  assert(midi_resources_open(0,1,42,55,&midi_resource) == IPC_MIDI_OK);
+  midi_port_info_t definition;
+  assert(midi_port_get_info(1,&definition) == MIDI_STATUS_OK);
+  assert(midi_resources_open(0,1,definition.definition_serial,definition.generation,&midi_resource) == IPC_MIDI_OK);
+#ifdef MIDI_NATIVE_LIFETIME
+  bool midi_denied;uint64_t session,duration;size_t accepted;
+  midi_public_session_t session_info;bool valid;
+  assert(midi_sessions_begin(0,midi_resource.id,&session,&duration,&midi_denied) == IPC_MIDI_OK);
+  unsigned char payload[191]={0};
+  assert(midi_sessions_payload(0,session,payload,sizeof(payload),&accepted,
+      &session_info,&midi_denied,&valid) == IPC_MIDI_OK && accepted == sizeof(payload));
+#endif
   assert(midi_resource.id);
   midi_close_blocked=true;
   policy(0, mode != 1, SYSCALL_OK);
@@ -435,12 +472,24 @@ static void terminated_case(unsigned int mode) {
   assert(terminal_kernel_input_allowed());
   assert(info(0).reclamation == INSTANCE_RECLAIM_PENDING);
   assert(midi_resources_status(0,old) == INSTANCE_RECLAIM_PENDING);
+#ifdef MIDI_NATIVE_LIFETIME
+  midi_cleanup_info_t cleanup;
+  assert(midi_resources_cleanup_info(0,old,&cleanup));
+  assert(cleanup.resources==1 && cleanup.sessions==1 &&
+      cleanup.phase==1 && cleanup.result==IPC_MIDI_QUEUE_FULL);
+#endif
   snapshot();
   assert(!el0_context_reset(0) && !el0_context_start_application(0));
   unchanged();
   midi_close_blocked=false;
+#ifdef MIDI_NATIVE_LIFETIME
+  midi_native_lifetime_progress();
+#endif
   el0_context_reclaim_step();
   assert(midi_resources_status(0,old) == INSTANCE_RECLAIM_COMPLETE);
+#ifdef MIDI_NATIVE_LIFETIME
+  midi_native_lifetime_check();
+#endif
   assert(info(0).reclamation == INSTANCE_RECLAIM_COMPLETE);
   assert(terminal_kernel_input_allowed());
   snapshot();

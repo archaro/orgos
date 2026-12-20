@@ -77,6 +77,19 @@ midi_status_t midi_port_close(midi_port_handle_t *h) {
 bool midi_output_get_info(uint32_t g, midi_output_info_t *i) {
   (void)g; (void)i; return false;
 }
+midi_status_t midi_port_sysex_get_info(const midi_port_sysex_t *s,
+    midi_port_sysex_info_t *i) {
+  (void)s;(void)i;assert(!"unexpected session in resource-only fixture");
+  return MIDI_STATUS_FAILED;
+}
+midi_status_t midi_port_sysex_cancel(midi_port_sysex_t *s) {
+  (void)s;assert(!"unexpected session in resource-only fixture");return MIDI_STATUS_FAILED;
+}
+midi_status_t midi_port_sysex_end(midi_port_sysex_t *s) {
+  (void)s;assert(!"unexpected session in resource-only fixture");return MIDI_STATUS_FAILED;
+}
+
+
 // Capacity-only checks never enter EL0, but admission shares start code.
 bool execution_timer_irqs_enabled(void) { return false; }
 uint64_t execution_timer_now(void) { return 0; }

@@ -1,6 +1,6 @@
 # OrgOS application MIDI API
 
-Include [`src/midi.h`](../src/midi.h). It is the complete application interface;
+Native EL1 callers include [`src/midi.h`](../src/midi.h);
 applications do not need USB, xHCI, parser, registry or service headers. This guide
 describes the implemented GNU17 interface, not a proposed configuration format.
 See [architecture](midi-architecture.md) for the implementation and
@@ -10,8 +10,8 @@ See [architecture](midi-architecture.md) for the implementation and
 
 This is an in-kernel C interface used by high-linked EL1 foreground code.
 EL0 clients use `orgos/midi.h` for
-[definitions and owned resources](midi-resources.md), observations and policy.
-This native event/handle API has no public EL0 event or session binding. Handles
+[definitions and owned resources](midi-resources.md), observations, policy
+and [event/short-message/SysEx I/O](midi-io.md). Native handles
 implement software ownership checks within that privileged environment;
 they are not an isolated service or a hardware protection boundary.
 
@@ -474,3 +474,9 @@ behaviour are in [`midi_input.c`](../src/midi_input.c), with transport
 receive staging in [`usb_midi_rx.c`](../src/usb_midi_rx.c). The
 [MIDI validation guide](midi-testing.md) describes on-device verification
 and its limits.
+
+See [public MIDI I/O](midi-io.md) for owner-scoped events, short output,
+fixed SysEx sessions, partial acceptance and application-independent native
+claim reclamation. Public resource and session IDs never expose native
+handles. Target execution and external MIDI delivery require physical
+acceptance; host fixtures model context or USB edges.

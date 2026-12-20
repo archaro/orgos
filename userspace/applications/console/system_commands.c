@@ -4,6 +4,12 @@
 #include "args.h"
 #include <orgos/system.h>
 
+// Share repeated field suffixes within the fixed application constant budget.
+static bool number(console_command_output_t output,const char *label,
+    unsigned long long value) {
+  return formatted(output,"  %s: %llu\r\n",label,value);
+}
+
 typedef enum { DISPLAY_OK, DISPLAY_STOP, DISPLAY_ABSENT, DISPLAY_OUTPUT_ERROR } display_t;
 static console_command_result_t finish(display_t d) {
   return d == DISPLAY_OUTPUT_ERROR ? COMMAND_OUTPUT_ERROR : COMMAND_CONTINUE;
@@ -65,21 +71,21 @@ static display_t show_fdt_info(console_command_output_t output) {
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Fdt info (cached firmware):\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  total size: %llu\r\n",
+  if (!number(output,"total size",
           (unsigned long long)r.info.total_size)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  version: %llu\r\n",
+  if (!number(output,"version",
           (unsigned long long)r.info.version)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  compatible version: %llu\r\n",
+  if (!number(output,"compatible version",
           (unsigned long long)r.info.compatible_version)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  structure offset: %llu\r\n",
+  if (!number(output,"structure offset",
           (unsigned long long)r.info.structure_offset)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  strings offset: %llu\r\n",
+  if (!number(output,"strings offset",
           (unsigned long long)r.info.strings_offset)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  reservations offset: %llu\r\n",
+  if (!number(output,"reservations offset",
           (unsigned long long)r.info.reservations_offset)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  structure size: %llu\r\n",
+  if (!number(output,"structure size",
           (unsigned long long)r.info.structure_size)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  strings size: %llu\r\n",
+  if (!number(output,"strings size",
           (unsigned long long)r.info.strings_size)) return DISPLAY_OUTPUT_ERROR;
   return DISPLAY_OK;
 }
@@ -103,19 +109,19 @@ static display_t show_fdt_dma(console_command_output_t output,
   if (r->call.status || r->result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r->call, r->result);
   if (!text(output, "Fdt dma (cached firmware):\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  child cells: %llu\r\n",
+  if (!number(output,"child cells",
           (unsigned long long)r->info.child_cells)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  parent cells: %llu\r\n",
+  if (!number(output,"parent cells",
           (unsigned long long)r->info.parent_cells)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  size cells: %llu\r\n",
+  if (!number(output,"size cells",
           (unsigned long long)r->info.size_cells)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  dma count: %llu\r\n",
+  if (!number(output,"dma count",
           (unsigned long long)r->info.dma_count)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  scb count: %llu\r\n",
+  if (!number(output,"scb count",
           (unsigned long long)r->info.scb_count)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  decoded: %s\r\n",
           r->info.decoded ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  decoded bytes: %llu\r\n",
+  if (!number(output,"decoded bytes",
           (unsigned long long)r->info.decoded_bytes)) return DISPLAY_OUTPUT_ERROR;
   return DISPLAY_OK;
 }
@@ -125,7 +131,7 @@ static display_t show_fdt_dma_cell(console_command_output_t output, uint32_t ind
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Fdt dma cell (cached firmware):\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  index: %llu\r\n",
+  if (!number(output,"index",
           (unsigned long long)r.info.index)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  kind: %s\r\n",
           r.info.kind ? "brcm,scb-sizes" : "dma-ranges")) return DISPLAY_OUTPUT_ERROR;
@@ -145,7 +151,7 @@ static display_t show_fdt_dma_decoded(console_command_output_t output) {
           (unsigned long long)r.info.bus_base)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  cpu base: 0x%016llx\r\n",
           (unsigned long long)r.info.cpu_base)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  bytes: %llu\r\n",
+  if (!number(output,"bytes",
           (unsigned long long)r.info.bytes)) return DISPLAY_OUTPUT_ERROR;
   return DISPLAY_OK;
 }
@@ -155,9 +161,9 @@ static display_t show_cache(console_command_output_t output) {
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Cache:\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  data line bytes: %llu\r\n",
+  if (!number(output,"data line bytes",
           (unsigned long long)r.info.data_line)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  instruction line bytes: %llu\r\n",
+  if (!number(output,"instruction line bytes",
           (unsigned long long)r.info.instruction_line)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  data enabled: %s\r\n",
           r.info.data_enabled ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
@@ -167,7 +173,7 @@ static display_t show_cache(console_command_output_t output) {
           r.info.idc ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  dic: %s\r\n",
           r.info.dic ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  l1 instruction policy: %llu\r\n",
+  if (!number(output,"l1 instruction policy",
           (unsigned long long)r.info.l1_instruction_policy)) return DISPLAY_OUTPUT_ERROR;
   return DISPLAY_OK;
 }
@@ -189,31 +195,31 @@ static display_t show_irq(console_command_output_t output) {
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Irq:\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  handled: %llu\r\n",
+  if (!number(output,"handled",
           (unsigned long long)r.info.handled)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  uart overruns: %llu\r\n",
+  if (!number(output,"uart overruns",
           (unsigned long long)r.info.uart_overruns)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  uart discards: %llu\r\n",
+  if (!number(output,"uart discards",
           (unsigned long long)r.info.uart_discards)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  watchdog ready: %s\r\n",
           r.info.watchdog_ready ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.watchdog_ready) && !formatted(output, "  frequency: %llu\r\n",
+  if ((r.info.watchdog_ready) && !number(output,"frequency",
           (unsigned long long)r.info.frequency)) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.watchdog_ready) && !formatted(output, "  budget ticks: %llu\r\n",
+  if ((r.info.watchdog_ready) && !number(output,"budget ticks",
           (unsigned long long)r.info.budget_ticks)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  arms: %llu\r\n",
+  if (!number(output,"arms",
           (unsigned long long)r.info.arms)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  returns: %llu\r\n",
+  if (!number(output,"returns",
           (unsigned long long)r.info.returns)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  timeouts: %llu\r\n",
+  if (!number(output,"timeouts",
           (unsigned long long)r.info.timeouts)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  stale irqs: %llu\r\n",
+  if (!number(output,"stale irqs",
           (unsigned long long)r.info.stale_irqs)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  max return ticks: %llu\r\n",
+  if (!number(output,"max return ticks",
           (unsigned long long)r.info.max_return_ticks)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  max arm ticks: %llu\r\n",
+  if (!number(output,"max arm ticks",
           (unsigned long long)r.info.max_arm_ticks)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  max disarm ticks: %llu\r\n",
+  if (!number(output,"max disarm ticks",
           (unsigned long long)r.info.max_disarm_ticks)) return DISPLAY_OUTPUT_ERROR;
   if (!r.info.watchdog_ready && !text(output, "  Watchdog configuration: unavailable.\r\n"))
     return DISPLAY_OUTPUT_ERROR;
@@ -237,7 +243,7 @@ static display_t show_irq_record(console_command_output_t output, uint32_t index
           (unsigned long long)r.info.source)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  redirected: %s\r\n",
           r.info.redirected ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  entry: %llu\r\n",
+  if (!number(output,"entry",
           (unsigned long long)r.info.entry)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  handler: 0x%016llx\r\n",
           (unsigned long long)r.info.handler)) return DISPLAY_OUTPUT_ERROR;
@@ -255,9 +261,9 @@ static display_t show_irq_record(console_command_output_t output, uint32_t index
           (unsigned long long)r.info.interrupted_sp)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  interrupted pstate: 0x%016llx\r\n",
           (unsigned long long)r.info.interrupted_pstate)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  count before: %llu\r\n",
+  if (!number(output,"count before",
           (unsigned long long)r.info.count_before)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  count after: %llu\r\n",
+  if (!number(output,"count after",
           (unsigned long long)r.info.count_after)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  vbar: 0x%016llx\r\n",
           (unsigned long long)r.info.vbar)) return DISPLAY_OUTPUT_ERROR;
@@ -283,11 +289,11 @@ static display_t show_irq_request(console_command_output_t output, uint32_t acti
   if (!text(output, "Irq request:\r\n")) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  outcome: %s\r\n",
           control_outcome(r.info.outcome))) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  action: %llu\r\n",
+  if (!number(output,"action",
           (unsigned long long)r.info.action)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  serial: %llu\r\n",
+  if (!number(output,"serial",
           (unsigned long long)r.info.serial)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  reason: %llu\r\n",
+  if (!number(output,"reason",
           (unsigned long long)r.info.reason)) return DISPLAY_OUTPUT_ERROR;
   return DISPLAY_OK;
 }
@@ -299,11 +305,11 @@ static display_t show_irq_request_status(console_command_output_t output) {
   if (!text(output, "Irq request status (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  outcome: %s\r\n",
           control_outcome(r.info.outcome))) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  action: %llu\r\n",
+  if (!number(output,"action",
           (unsigned long long)r.info.action)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  serial: %llu\r\n",
+  if (!number(output,"serial",
           (unsigned long long)r.info.serial)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  reason: %llu\r\n",
+  if (!number(output,"reason",
           (unsigned long long)r.info.reason)) return DISPLAY_OUTPUT_ERROR;
   return DISPLAY_OK;
 }
@@ -317,9 +323,9 @@ static display_t show_context(console_command_output_t output, uint32_t id, uint
     return formatted(output, "Context %llu: EMPTY (no instance)\r\n",
         (unsigned long long)r.info.id) ? DISPLAY_OK : DISPLAY_OUTPUT_ERROR;
   if (!text(output, "Context:\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  id: %llu\r\n",
+  if (!number(output,"id",
           (unsigned long long)r.info.id)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  instance: %llu\r\n",
+  if (!number(output,"instance",
           (unsigned long long)r.info.instance)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  state: %s\r\n",
           execution_state(r.info.state))) return DISPLAY_OUTPUT_ERROR;
@@ -337,9 +343,9 @@ static display_t show_context(console_command_output_t output, uint32_t id, uint
       !formatted(output, "  exit status: %lld\r\n",
           (long long)(r.info.exit_status <= INT32_MAX ?
            (int64_t)r.info.exit_status : (int64_t)r.info.exit_status - (1LL << 32)))) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  resumptions: %llu\r\n",
+  if (!number(output,"resumptions",
           (unsigned long long)r.info.resumptions)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  yields: %llu\r\n",
+  if (!number(output,"yields",
           (unsigned long long)r.info.yields)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  live application: %s\r\n",
           r.info.live_application ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
@@ -351,9 +357,9 @@ static display_t show_context_mapping(console_command_output_t output, uint32_t 
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Context mapping (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  id: %llu\r\n",
+  if (!number(output,"id",
           (unsigned long long)r.info.id)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  instance: %llu\r\n",
+  if (!number(output,"instance",
           (unsigned long long)r.info.instance)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  virtual stack: 0x%016llx\r\n",
           (unsigned long long)r.info.virtual_stack)) return DISPLAY_OUTPUT_ERROR;
@@ -399,9 +405,9 @@ static display_t show_context_fault(console_command_output_t output, uint32_t id
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Context fault (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  id: %llu\r\n",
+  if (!number(output,"id",
           (unsigned long long)r.info.id)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  instance: %llu\r\n",
+  if (!number(output,"instance",
           (unsigned long long)r.info.instance)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  far valid: %s\r\n",
           r.info.far_valid ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
@@ -425,9 +431,9 @@ static display_t show_context_timeout(console_command_output_t output, uint32_t 
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Context timeout (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  id: %llu\r\n",
+  if (!number(output,"id",
           (unsigned long long)r.info.id)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  instance: %llu\r\n",
+  if (!number(output,"instance",
           (unsigned long long)r.info.instance)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  pc: 0x%016llx\r\n",
           (unsigned long long)r.info.pc)) return DISPLAY_OUTPUT_ERROR;
@@ -435,15 +441,15 @@ static display_t show_context_timeout(console_command_output_t output, uint32_t 
           (unsigned long long)r.info.sp)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  pstate: 0x%016llx\r\n",
           (unsigned long long)r.info.pstate)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  entry: %llu\r\n",
+  if (!number(output,"entry",
           (unsigned long long)r.info.entry)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  started: %llu\r\n",
+  if (!number(output,"started",
           (unsigned long long)r.info.started)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  deadline: %llu\r\n",
+  if (!number(output,"deadline",
           (unsigned long long)r.info.deadline)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  irq at: %llu\r\n",
+  if (!number(output,"irq at",
           (unsigned long long)r.info.irq_at)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  continued at: %llu\r\n",
+  if (!number(output,"continued at",
           (unsigned long long)r.info.continued_at)) return DISPLAY_OUTPUT_ERROR;
   return DISPLAY_OK;
 }
@@ -456,9 +462,9 @@ static display_t show_context_diagnostic(console_command_output_t output, uint32
     return text(output, "Calculation diagnostic: not applicable\r\n") ?
         DISPLAY_OK : DISPLAY_OUTPUT_ERROR;
   if (!text(output, "Context diagnostic (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  id: %llu\r\n",
+  if (!number(output,"id",
           (unsigned long long)r.info.id)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  instance: %llu\r\n",
+  if (!number(output,"instance",
           (unsigned long long)r.info.instance)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  applicable: %s\r\n",
           r.info.applicable ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
@@ -488,11 +494,11 @@ static display_t show_terminal(console_command_output_t output) {
           terminal_name(r.info.state))) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  associated: %s\r\n",
           r.info.associated ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  transitions: %llu\r\n",
+  if (!number(output,"transitions",
           (unsigned long long)r.info.transitions)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  uart overruns: %llu\r\n",
+  if (!number(output,"uart overruns",
           (unsigned long long)r.info.uart_overruns)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  uart discards: %llu\r\n",
+  if (!number(output,"uart discards",
           (unsigned long long)r.info.uart_discards)) return DISPLAY_OUTPUT_ERROR;
   return DISPLAY_OK;
 }
@@ -504,9 +510,9 @@ static display_t show_terminal_owner(console_command_output_t output) {
   if (!text(output, "Terminal owner:\r\n")) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  state: %s\r\n",
           terminal_name(r.info.state))) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  context id: %llu\r\n",
+  if (!number(output,"context id",
           (unsigned long long)r.info.context_id)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  instance: %llu\r\n",
+  if (!number(output,"instance",
           (unsigned long long)r.info.instance)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  reclamation: %s\r\n",
           reclamation(r.info.reclamation))) return DISPLAY_OUTPUT_ERROR;
@@ -522,25 +528,25 @@ static display_t show_mapping(console_command_output_t output) {
   if (!text(output, "Mapping:\r\n")) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  enabled: %s\r\n",
           r.info.enabled ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  physical bits: %llu\r\n",
+  if (!number(output,"physical bits",
           (unsigned long long)r.info.physical_bits)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  granule 4k: %s\r\n",
           r.info.granule_4k ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  image capacity: %llu\r\n",
+  if (!number(output,"image capacity",
           (unsigned long long)r.info.image_capacity)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  image bytes: %llu\r\n",
+  if (!number(output,"image bytes",
           (unsigned long long)r.info.image_bytes)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  protected bytes: %llu\r\n",
+  if (!number(output,"protected bytes",
           (unsigned long long)r.info.protected_bytes)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  table capacity: %llu\r\n",
+  if (!number(output,"table capacity",
           (unsigned long long)r.info.table_capacity)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  table count: %llu\r\n",
+  if (!number(output,"table count",
           (unsigned long long)r.info.table_count)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  kernel stack bytes: %llu\r\n",
+  if (!number(output,"kernel stack bytes",
           (unsigned long long)r.info.kernel_stack_bytes)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  contexts: %llu\r\n",
+  if (!number(output,"contexts",
           (unsigned long long)r.info.contexts)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  user window bytes: %llu\r\n",
+  if (!number(output,"user window bytes",
           (unsigned long long)r.info.user_window_bytes)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  kernel valid: %s\r\n",
           r.info.kernel_valid ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
@@ -592,39 +598,39 @@ static display_t show_application_layout(console_command_output_t output) {
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Application layout:\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  text capacity: %llu\r\n",
+  if (!number(output,"text capacity",
           (unsigned long long)r.info.text_capacity)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  text occupied: %llu\r\n",
+  if (!number(output,"text occupied",
           (unsigned long long)r.info.text_occupied)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  text mapped: %llu\r\n",
+  if (!number(output,"text mapped",
           (unsigned long long)r.info.text_mapped)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  text copy: %llu\r\n",
+  if (!number(output,"text copy",
           (unsigned long long)r.info.text_copy)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  constants capacity: %llu\r\n",
+  if (!number(output,"constants capacity",
           (unsigned long long)r.info.constants_capacity)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  constants occupied: %llu\r\n",
+  if (!number(output,"constants occupied",
           (unsigned long long)r.info.constants_occupied)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  constants mapped: %llu\r\n",
+  if (!number(output,"constants mapped",
           (unsigned long long)r.info.constants_mapped)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  constants copy: %llu\r\n",
+  if (!number(output,"constants copy",
           (unsigned long long)r.info.constants_copy)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  writable capacity: %llu\r\n",
+  if (!number(output,"writable capacity",
           (unsigned long long)r.info.writable_capacity)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  initialized bytes: %llu\r\n",
+  if (!number(output,"initialized bytes",
           (unsigned long long)r.info.initialized_bytes)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  bss bytes: %llu\r\n",
+  if (!number(output,"bss bytes",
           (unsigned long long)r.info.bss_bytes)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  writable mapped: %llu\r\n",
+  if (!number(output,"writable mapped",
           (unsigned long long)r.info.writable_mapped)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  writable copy: %llu\r\n",
+  if (!number(output,"writable copy",
           (unsigned long long)r.info.writable_copy)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  stack capacity: %llu\r\n",
+  if (!number(output,"stack capacity",
           (unsigned long long)r.info.stack_capacity)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  stack mapped: %llu\r\n",
+  if (!number(output,"stack mapped",
           (unsigned long long)r.info.stack_mapped)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  stack copy: %llu\r\n",
+  if (!number(output,"stack copy",
           (unsigned long long)r.info.stack_copy)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  payload bytes: %llu\r\n",
+  if (!number(output,"payload bytes",
           (unsigned long long)r.info.payload_bytes)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  stack occupied known: %s\r\n",
           r.info.stack_occupied_known ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
@@ -637,7 +643,7 @@ static display_t show_application_region(console_command_output_t output, uint32
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Application region:\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  index: %llu\r\n",
+  if (!number(output,"index",
           (unsigned long long)r.info.index)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  capacity start: 0x%016llx\r\n",
           (unsigned long long)r.info.capacity_start)) return DISPLAY_OUTPUT_ERROR;
@@ -655,7 +661,7 @@ static display_t show_application_region(console_command_output_t output, uint32
           (unsigned long long)r.info.copy_start)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  copy end: 0x%016llx\r\n",
           (unsigned long long)r.info.copy_end)) return DISPLAY_OUTPUT_ERROR;
-  if ((index == IPC_SYSTEM_REGION_WRITABLE) && !formatted(output, "  initialized bytes: %llu\r\n",
+  if ((index == IPC_SYSTEM_REGION_WRITABLE) && !number(output,"initialized bytes",
           (unsigned long long)r.info.initialized_bytes)) return DISPLAY_OUTPUT_ERROR;
   if ((index == IPC_SYSTEM_REGION_WRITABLE) && !formatted(output, "  bss start: 0x%016llx\r\n",
           (unsigned long long)r.info.bss_start)) return DISPLAY_OUTPUT_ERROR;
@@ -677,13 +683,13 @@ static display_t show_audit(console_command_output_t output) {
   if (!text(output, "Audit:\r\n")) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  active: %s\r\n",
           r.info.active ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  calls: %llu\r\n",
+  if (!number(output,"calls",
           (unsigned long long)r.info.calls)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  failures: %llu\r\n",
+  if (!number(output,"failures",
           (unsigned long long)r.info.failures)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  total us: %llu\r\n",
+  if (!number(output,"total us",
           (unsigned long long)r.info.total_us)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  max us: %llu\r\n",
+  if (!number(output,"max us",
           (unsigned long long)r.info.max_us)) return DISPLAY_OUTPUT_ERROR;
   if (!mean(output, "mean audit", r.info.total_us, r.info.calls))
     return DISPLAY_OUTPUT_ERROR;
@@ -697,13 +703,13 @@ static display_t show_audit_control(console_command_output_t output, uint32_t ac
   if (!text(output, "Audit control:\r\n")) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  active: %s\r\n",
           r.info.active ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  calls: %llu\r\n",
+  if (!number(output,"calls",
           (unsigned long long)r.info.calls)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  failures: %llu\r\n",
+  if (!number(output,"failures",
           (unsigned long long)r.info.failures)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  total us: %llu\r\n",
+  if (!number(output,"total us",
           (unsigned long long)r.info.total_us)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  max us: %llu\r\n",
+  if (!number(output,"max us",
           (unsigned long long)r.info.max_us)) return DISPLAY_OUTPUT_ERROR;
   if (!mean(output, "mean audit", r.info.total_us, r.info.calls))
     return DISPLAY_OUTPUT_ERROR;
@@ -719,21 +725,21 @@ static display_t show_pci(console_command_output_t output) {
           r.info.root_complex ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  link up: %s\r\n",
           r.info.link_up ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.root_complex && r.info.link_up) && !formatted(output, "  root vendor: %llu\r\n",
+  if ((r.info.root_complex && r.info.link_up) && !number(output,"root vendor",
           (unsigned long long)r.info.root_vendor)) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.root_complex && r.info.link_up) && !formatted(output, "  root device: %llu\r\n",
+  if ((r.info.root_complex && r.info.link_up) && !number(output,"root device",
           (unsigned long long)r.info.root_device)) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.root_complex && r.info.link_up) && !formatted(output, "  secondary bus: %llu\r\n",
+  if ((r.info.root_complex && r.info.link_up) && !number(output,"secondary bus",
           (unsigned long long)r.info.secondary_bus)) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.root_complex && r.info.link_up) && !formatted(output, "  subordinate bus: %llu\r\n",
+  if ((r.info.root_complex && r.info.link_up) && !number(output,"subordinate bus",
           (unsigned long long)r.info.subordinate_bus)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  endpoint present: %s\r\n",
           r.info.endpoint_present ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.endpoint_present) && !formatted(output, "  endpoint vendor: %llu\r\n",
+  if ((r.info.endpoint_present) && !number(output,"endpoint vendor",
           (unsigned long long)r.info.endpoint_vendor)) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.endpoint_present) && !formatted(output, "  endpoint device: %llu\r\n",
+  if ((r.info.endpoint_present) && !number(output,"endpoint device",
           (unsigned long long)r.info.endpoint_device)) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.endpoint_present) && !formatted(output, "  endpoint class: %llu\r\n",
+  if ((r.info.endpoint_present) && !number(output,"endpoint class",
           (unsigned long long)r.info.endpoint_class)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  xhci ready: %s\r\n",
           r.info.xhci_ready ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
@@ -791,9 +797,9 @@ static display_t show_pci_dma(console_command_output_t output) {
           (unsigned long long)r.info.bus_base)) return DISPLAY_OUTPUT_ERROR;
   if ((r.info.configured) && !formatted(output, "  cpu base: 0x%016llx\r\n",
           (unsigned long long)r.info.cpu_base)) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.configured) && !formatted(output, "  aperture bytes: %llu\r\n",
+  if ((r.info.configured) && !number(output,"aperture bytes",
           (unsigned long long)r.info.aperture_bytes)) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.configured) && !formatted(output, "  software limit bytes: %llu\r\n",
+  if ((r.info.configured) && !number(output,"software limit bytes",
           (unsigned long long)r.info.software_limit_bytes)) return DISPLAY_OUTPUT_ERROR;
   if (!r.info.configured && !text(output, "  Programmed DMA window: unavailable.\r\n"))
     return DISPLAY_OUTPUT_ERROR;
@@ -805,9 +811,9 @@ static display_t show_pci_interrupts(console_command_output_t output) {
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Pci interrupts:\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  interrupt line: %llu\r\n",
+  if (!number(output,"interrupt line",
           (unsigned long long)r.info.interrupt_line)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  interrupt pin: %llu\r\n",
+  if (!number(output,"interrupt pin",
           (unsigned long long)r.info.interrupt_pin)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  capabilities: %s\r\n",
           r.info.capabilities ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
@@ -823,7 +829,7 @@ static display_t show_pci_interrupts(console_command_output_t output) {
           r.info.msix_enabled ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  msix masked: %s\r\n",
           r.info.msix_masked ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  capabilities scanned: %llu\r\n",
+  if (!number(output,"capabilities scanned",
           (unsigned long long)r.info.capabilities_scanned)) return DISPLAY_OUTPUT_ERROR;
   return DISPLAY_OK;
 }
@@ -867,21 +873,21 @@ static display_t show_msi_irq(console_command_output_t output) {
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Msi irq:\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  total: %llu\r\n",
+  if (!number(output,"total",
           (unsigned long long)r.info.total)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  hardware: %llu\r\n",
+  if (!number(output,"hardware",
           (unsigned long long)r.info.hardware)) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.last_time_valid) && !formatted(output, "  last time us: %llu\r\n",
+  if ((r.info.last_time_valid) && !number(output,"last time us",
           (unsigned long long)r.info.last_time_us)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  notification valid: %s\r\n",
           r.info.notification_valid ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.notification_valid) && !formatted(output, "  irq sequence: %llu\r\n",
+  if ((r.info.notification_valid) && !number(output,"irq sequence",
           (unsigned long long)r.info.irq_sequence)) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.notification_valid) && !formatted(output, "  last observed: %llu\r\n",
+  if ((r.info.notification_valid) && !number(output,"last observed",
           (unsigned long long)r.info.last_observed)) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.notification_valid) && !formatted(output, "  notifications: %llu\r\n",
+  if ((r.info.notification_valid) && !number(output,"notifications",
           (unsigned long long)r.info.notifications)) return DISPLAY_OUTPUT_ERROR;
-  if ((r.info.notification_valid) && !formatted(output, "  service passes: %llu\r\n",
+  if ((r.info.notification_valid) && !number(output,"service passes",
           (unsigned long long)r.info.service_passes)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  last time valid: %s\r\n",
           r.info.last_time_valid ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
@@ -929,29 +935,29 @@ static display_t show_msi_mode(console_command_output_t output) {
           r.info.disarm_failed ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  usb available: %s\r\n",
           r.info.usb_available ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  last rearmed: %llu\r\n",
+  if (!number(output,"last rearmed",
           (unsigned long long)r.info.last_rearmed)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  rearms: %llu\r\n",
+  if (!number(output,"rearms",
           (unsigned long long)r.info.rearms)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  failures: %llu\r\n",
+  if (!number(output,"failures",
           (unsigned long long)r.info.failures)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  fault stage: %llu\r\n",
+  if (!number(output,"fault stage",
           (unsigned long long)r.info.fault_stage)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  pending deferrals: %llu\r\n",
+  if (!number(output,"pending deferrals",
           (unsigned long long)r.info.pending_deferrals)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  unexpected pending: %llu\r\n",
+  if (!number(output,"unexpected pending",
           (unsigned long long)r.info.unexpected_pending)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  irq dispatches: %llu\r\n",
+  if (!number(output,"irq dispatches",
           (unsigned long long)r.info.irq_dispatches)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  catchup dispatches: %llu\r\n",
+  if (!number(output,"catchup dispatches",
           (unsigned long long)r.info.catchup_dispatches)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  fallback dispatches: %llu\r\n",
+  if (!number(output,"fallback dispatches",
           (unsigned long long)r.info.fallback_dispatches)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  skipped dispatches: %llu\r\n",
+  if (!number(output,"skipped dispatches",
           (unsigned long long)r.info.skipped_dispatches)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  fallback progress: %llu\r\n",
+  if (!number(output,"fallback progress",
           (unsigned long long)r.info.fallback_progress)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  fallback idle: %llu\r\n",
+  if (!number(output,"fallback idle",
           (unsigned long long)r.info.fallback_idle)) return DISPLAY_OUTPUT_ERROR;
   return DISPLAY_OK;
 }
@@ -961,11 +967,11 @@ static display_t show_msi_timing(console_command_output_t output) {
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Msi timing:\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  samples: %llu\r\n",
+  if (!number(output,"samples",
           (unsigned long long)r.info.samples)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  total us: %llu\r\n",
+  if (!number(output,"total us",
           (unsigned long long)r.info.total_us)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  max us: %llu\r\n",
+  if (!number(output,"max us",
           (unsigned long long)r.info.max_us)) return DISPLAY_OUTPUT_ERROR;
   if (!mean(output, "mean response", r.info.total_us, r.info.samples))
     return DISPLAY_OUTPUT_ERROR;
@@ -997,19 +1003,19 @@ static display_t show_event_dispatch(console_command_output_t output) {
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Event dispatch:\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  calls: %llu\r\n",
+  if (!number(output,"calls",
           (unsigned long long)r.info.calls)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  idle: %llu\r\n",
+  if (!number(output,"idle",
           (unsigned long long)r.info.idle)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  progress: %llu\r\n",
+  if (!number(output,"progress",
           (unsigned long long)r.info.progress)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  errors: %llu\r\n",
+  if (!number(output,"errors",
           (unsigned long long)r.info.errors)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  zero us: %llu\r\n",
+  if (!number(output,"zero us",
           (unsigned long long)r.info.zero_us)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  total us: %llu\r\n",
+  if (!number(output,"total us",
           (unsigned long long)r.info.total_us)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  max us: %llu\r\n",
+  if (!number(output,"max us",
           (unsigned long long)r.info.max_us)) return DISPLAY_OUTPUT_ERROR;
   if (!mean(output, "mean dispatch", r.info.total_us, r.info.calls))
     return DISPLAY_OUTPUT_ERROR;
@@ -1021,31 +1027,31 @@ static display_t show_event_latency(console_command_output_t output) {
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Event latency:\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  foreground events: %llu\r\n",
+  if (!number(output,"foreground events",
           (unsigned long long)r.info.foreground_events)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  synchronous events: %llu\r\n",
+  if (!number(output,"synchronous events",
           (unsigned long long)r.info.synchronous_events)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  port wait events: %llu\r\n",
+  if (!number(output,"port wait events",
           (unsigned long long)r.info.port_wait_events)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  correlated events: %llu\r\n",
+  if (!number(output,"correlated events",
           (unsigned long long)r.info.correlated_events)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  uncorrelated events: %llu\r\n",
+  if (!number(output,"uncorrelated events",
           (unsigned long long)r.info.uncorrelated_events)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  foreground samples: %llu\r\n",
+  if (!number(output,"foreground samples",
           (unsigned long long)r.info.foreground_samples)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  synchronous samples: %llu\r\n",
+  if (!number(output,"synchronous samples",
           (unsigned long long)r.info.synchronous_samples)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  port wait samples: %llu\r\n",
+  if (!number(output,"port wait samples",
           (unsigned long long)r.info.port_wait_samples)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  latency total us: %llu\r\n",
+  if (!number(output,"latency total us",
           (unsigned long long)r.info.latency_total_us)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  latency max us: %llu\r\n",
+  if (!number(output,"latency max us",
           (unsigned long long)r.info.latency_max_us)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  foreground latency us: %llu\r\n",
+  if (!number(output,"foreground latency us",
           (unsigned long long)r.info.foreground_latency_us)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  synchronous latency us: %llu\r\n",
+  if (!number(output,"synchronous latency us",
           (unsigned long long)r.info.synchronous_latency_us)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  port wait latency us: %llu\r\n",
+  if (!number(output,"port wait latency us",
           (unsigned long long)r.info.port_wait_latency_us)) return DISPLAY_OUTPUT_ERROR;
   if (!mean(output, "mean correlated latency", r.info.latency_total_us, r.info.correlated_events))
     return DISPLAY_OUTPUT_ERROR;
@@ -1063,23 +1069,23 @@ static display_t show_msi_rearm(console_command_output_t output) {
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Msi rearm:\r\n")) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  iman pending: %llu\r\n",
+  if (!number(output,"iman pending",
           (unsigned long long)r.info.iman_pending)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  ehb busy: %llu\r\n",
+  if (!number(output,"ehb busy",
           (unsigned long long)r.info.ehb_busy)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  both clear: %llu\r\n",
+  if (!number(output,"both clear",
           (unsigned long long)r.info.both_clear)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  state failures: %llu\r\n",
+  if (!number(output,"state failures",
           (unsigned long long)r.info.state_failures)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  post checks: %llu\r\n",
+  if (!number(output,"post checks",
           (unsigned long long)r.info.post_checks)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  post idle: %llu\r\n",
+  if (!number(output,"post idle",
           (unsigned long long)r.info.post_idle)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  post progress: %llu\r\n",
+  if (!number(output,"post progress",
           (unsigned long long)r.info.post_progress)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  post failures: %llu\r\n",
+  if (!number(output,"post failures",
           (unsigned long long)r.info.post_failures)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  post irq changes: %llu\r\n",
+  if (!number(output,"post irq changes",
           (unsigned long long)r.info.post_irq_changes)) return DISPLAY_OUTPUT_ERROR;
   return DISPLAY_OK;
 }

@@ -31,5 +31,35 @@ void midi_resources_revoke(unsigned int context, uint64_t instance);
 void midi_resources_step(void);
 instance_reclaim_state_t midi_resources_status(unsigned int context,
     uint64_t instance);
-// H2.10.12 must add exact-owner session cancellation before native close.
-// No public event/session operations or cancellation are implemented here.
+// Session cleanup is owned here, before affected native permissions close.
+
+typedef struct {
+  uint64_t resource, port, serial, generation, cable, event_valid, type;
+  uint64_t status, length, data0, data1, byte, retired, duration_us, retrieved_us;
+} midi_public_event_t;
+typedef struct {
+  uint64_t id, resource, port, serial, generation, cable, state, native_status;
+  uint64_t claim_present, accepted_total, accepted_saturated, staged, fragments;
+  uint64_t last_result, last_accepted, duration_us, created_us, finished_us;
+  uint64_t reclaim, terminating, termination, termination_status;
+} midi_public_session_t;
+typedef struct {
+  uint64_t context, instance, resources, sessions, blocked, phase, result;
+  uint64_t duration_us, attempts;
+} midi_cleanup_info_t;
+uint32_t midi_resources_read(unsigned int sender,uint64_t id,
+    midi_public_event_t *event,bool *denied,bool *valid);
+uint32_t midi_resources_write(unsigned int sender,uint64_t id,
+    const midi_short_message_t *message,uint64_t *duration,bool *denied,bool *valid);
+uint32_t midi_sessions_begin(unsigned int sender,uint64_t resource,
+    uint64_t *id,uint64_t *duration,bool *denied);
+uint32_t midi_sessions_payload(unsigned int sender,uint64_t id,
+    const unsigned char *bytes,size_t count,size_t *accepted,
+    midi_public_session_t *info,bool *denied,bool *valid);
+uint32_t midi_sessions_finish(unsigned int sender,uint64_t id,bool cancel,
+    midi_public_session_t *info,bool *denied,bool *valid);
+uint32_t midi_sessions_inspect(unsigned int sender,uint64_t id,bool next,
+    midi_public_session_t *info,bool *denied,bool *valid);
+uint32_t midi_sessions_release(unsigned int sender,uint64_t id,bool *denied);
+bool midi_resources_cleanup_info(unsigned int context,uint64_t instance,
+    midi_cleanup_info_t *info);

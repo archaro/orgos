@@ -15,8 +15,8 @@ descriptors retain physical/device bus addresses, not high CPU pointers.
 Switching a diagnostic EL0 root does not move these services to EL0.
 There are no isolated driver processes. Endpoint 7 exposes protected
 [definition/resource operations](midi-resources.md), observations and policy;
-public event I/O and SysEx remain separate work. The trusted resource table
-pins original native handles and participates in application-independent
+[public event I/O and SysEx](midi-io.md) use exact owned associations. The
+trusted resource/session tables pin original native handles and participate in application-independent
 reclamation without transferring controller ownership to EL0.
 
 ## Data flow
@@ -271,3 +271,9 @@ Automatic attachment policy is also available through the authorized EL0
 this foreground service, close owners or alter explicit logical opens.
 MSI policy enable retains the owner's bounded event-drain handshake inside
 a claimed configuration call; it does not recursively run MIDI services.
+
+See [public MIDI I/O](midi-io.md) for owner-scoped events, short output,
+fixed SysEx sessions, partial acceptance and application-independent native
+claim reclamation. Public resource and session IDs never expose native
+handles. Target execution and external MIDI delivery require physical
+acceptance; host fixtures model context or USB edges.

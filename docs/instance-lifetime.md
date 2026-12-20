@@ -161,7 +161,8 @@ never transfers old request-owner permission. See
 
 The trusted MIDI resource table participates in revoke/status/step alongside
 terminal handover. Revocation marks exact owned rows pending without native
-work. At most one native permission is released per foreground step;
+work. At most one native session cancellation and one permission release are
+attempted per foreground step;
 failures retain pending or blocked rows, owner tuple and original handle.
 Both reset and direct replacement admission consult the production table,
 including resources owned by a still-live instance. Rejected reuse preserves
@@ -169,4 +170,6 @@ permission, backing and evidence. Safely released output permissions do not
 pin a context merely because independent USB/output work continues.
 Provisioning authority is revoked independently. The
 [MIDI resource contract](midi-resources.md) defines original-generation
-retirement, native claim guards and the future session cleanup boundary.
+retirement and native claim guards. The [MIDI I/O contract](midi-io.md)
+defines cancellation ordering, retained blocked reasons and the boundary
+between application permissions and continuing subsystem-owned output.

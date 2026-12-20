@@ -176,7 +176,8 @@ logical-definition creation/removal and restricted shared transition dequeue,
 without resource-owner permission or MIDI attachment/USB/observation control.
 Its matching authority is revoked by the application-independent owner;
 MIDI resource cleanup separately gates reuse. See
-[public MIDI resources](midi-resources.md). Distinct options follow
+[public MIDI resources](midi-resources.md) and
+[SysEx cancellation](midi-io.md). Distinct options follow
 the optional ID in any order;
 observation permission grants neither control domain. Duplicate and unknown
 options reject before admission. Memory grant failure resets only that

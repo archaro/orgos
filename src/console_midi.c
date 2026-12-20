@@ -11,6 +11,8 @@
 #include "midi_auto.h"
 #include "midi_input.h"
 #include "midi_output.h"
+#include "midi_resources.h"
+#include "el0_context.h"
 
 #if !EMBEDDED_APPLICATION_IS_CONSOLE
 static void cmd_midi_auto(const char *args) {
@@ -61,6 +63,21 @@ static void cmd_midi_auto(const char *args) {
 #endif
 
 void console_midi_command(const char *args) {
+  if (console_arg_word(&args,"cleanup")) {
+    unsigned int context;el0_context_info_t owner;midi_cleanup_info_t info;
+    if (!console_arg_uint(&args,&context) || !console_arg_end(args) ||
+        !el0_context_get_info(context,&owner) ||
+        !midi_resources_cleanup_info(context,owner.instance,&info)) {
+      console_puts("EL1 usage: midi cleanup <current context>\n");return;
+    }
+    console_printf("MIDI cleanup: resources %llu sessions %llu blocked %llu, "
+        "phase %llu result %llu, %llu us, attempts %llu\n",
+        (unsigned long long)info.resources,(unsigned long long)info.sessions,
+        (unsigned long long)info.blocked,(unsigned long long)info.phase,
+        (unsigned long long)info.result,(unsigned long long)info.duration_us,
+        (unsigned long long)info.attempts);
+    return; // Fixed read-only development observation; no cleanup invocation.
+  }
   if (console_arg_word(&args, "input")) {
     if (console_arg_command(&args, "selftest"))
       console_printf("MIDI input FIFO overflow: %s\n",

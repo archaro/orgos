@@ -8,6 +8,7 @@
 #include "midi_ports_usb.h"
 #include "usb_midi_rx.h"
 
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
 static int midi_hex_digit(char c) {
   if (c >= '0' && c <= '9')
     return c - '0';
@@ -83,6 +84,8 @@ static bool midi_console_short_message(const char *args,
 
   return true;
 }
+
+#endif
 
 #if !EMBEDDED_APPLICATION_IS_CONSOLE
 static const char *midi_port_state_name(midi_port_state_t state) {
@@ -160,6 +163,7 @@ static void midi_port_print(const midi_port_info_t *info) {
 
 #endif
 
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
 static midi_port_sysex_t console_sysex[MIDI_PORT_CAPACITY];
 
 static bool midi_sysex_port_id(const char **args, unsigned int *id) {
@@ -282,6 +286,8 @@ usage:
       "       midi port sysex write "
       "<id> <hh> [hh ...]\n");
 }
+#endif
+
 
 typedef enum {
   VERIFY_NO_FAILURE,
@@ -539,10 +545,12 @@ void cmd_midi_port(const char *args) {
     console_midi_generate_command(p, console_handles);
     return;
   }
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
   if (console_arg_word(&p, "sysex")) {
     cmd_midi_port_sysex(p);
     return;
   }
+#endif
 #if !EMBEDDED_APPLICATION_IS_CONSOLE
   if (console_arg_command(&p, "list")) {
     unsigned int count = 0U;
@@ -654,16 +662,19 @@ void cmd_midi_port(const char *args) {
         id == 0U || id > MIDI_PORT_CAPACITY)
       goto usage;
 
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
     if (console_sysex[id - 1U].active) {
       console_puts("End or cancel SysEx before closing this port.\n");
       return;
     }
+#endif
 
     midi_status_t closed = midi_port_close(console_port_handle(id));
     console_printf("MIDI port %u: %s\n", id, midi_status_name(closed));
     return;
   }
 
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
   if (console_arg_word(&p, "read")) {
     unsigned int id = 0U;
 
@@ -702,6 +713,7 @@ void cmd_midi_port(const char *args) {
     return;
   }
 
+#endif
 
 #if !EMBEDDED_APPLICATION_IS_CONSOLE
   if (console_arg_word(&p, "change")) {
@@ -733,7 +745,7 @@ void cmd_midi_port(const char *args) {
 usage:
 #if EMBEDDED_APPLICATION_IS_CONSOLE
   console_puts("Use EL0 for definitions, binding and resource status.\n"
-      "EL1: midi port open|close|read|write|sysex|verify|generate (native diagnostics)\n");
+      "EL1: midi port open|close|verify|generate (native diagnostics)\n");
 #else
   console_puts("Usage: midi port "
       "[list | status <id> | clear <id> | verify | generate |\n"

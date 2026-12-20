@@ -983,3 +983,9 @@ injection rather than bypassing ownership. Native fixture clock readings
 verify timing accounting, not Pi performance. SysEx death-cleanup, public
 I/O and physical delivery through the new resource interface are outside
 this acceptance boundary.
+
+See [public MIDI I/O](midi-io.md) for owner-scoped events, short output,
+fixed SysEx sessions, partial acceptance and application-independent native
+claim reclamation. Public resource and session IDs never expose native
+handles. Target execution and external MIDI delivery require physical
+acceptance; host fixtures model context or USB edges.

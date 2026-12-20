@@ -1,9 +1,10 @@
 #include "midi_port_commands.h"
+#include "midi_io_commands.h"
 #include "presentation.h"
 #include "args.h"
 #include <orgos/midi.h>
 
-static const char *result_name(uint32_t code) {
+const char *console_midi_result_name(uint32_t code) {
   static const char *const names[]={"OK","EMPTY","NOT_OPEN","DISCONNECTED",
     "BUSY","QUEUE_FULL","FAILED","INVALID_ARGUMENT","NOT_DEFINED",
     "AMBIGUOUS","DATA_LOST","STALE","TABLE_FULL","INSTANCE_FULL",
@@ -14,19 +15,19 @@ static const char *binding_name(uint64_t state) {
   return state==IPC_MIDI_BINDING_BOUND ? "BOUND" :
       state==IPC_MIDI_BINDING_AMBIGUOUS ? "AMBIGUOUS" : "UNBOUND";
 }
-static console_command_result_t error(console_command_output_t out,
+console_command_result_t console_midi_error(console_command_output_t out,
     orgos_observation_call_t call, uint32_t result) {
   if (call.bad_reply) return message(out,"Malformed MIDI reply; reconcile resources.\r\n");
   if (call.status==SYSCALL_EACCES) return message(out,"MIDI authority denied.\r\n");
   if (call.status) return formatted(out,
       "MIDI transport %lld; accepted resources may remain.\r\n",
       (long long)call.status) ? COMMAND_CONTINUE : COMMAND_OUTPUT_ERROR;
-  return formatted(out,"MIDI result %s (%u).\r\n",result_name(result),result) ?
+  return formatted(out,"MIDI result %s (%u).\r\n",console_midi_result_name(result),result) ?
       COMMAND_CONTINUE : COMMAND_OUTPUT_ERROR;
 }
 static console_command_result_t show_definition(console_command_output_t out,
     const orgos_midi_definition_result_t *r) {
-  if (r->call.status || !r->valid) return error(out,r->call,r->result);
+  if (r->call.status || !r->valid) return console_midi_error(out,r->call,r->result);
   const orgos_midi_definition_t *i=&r->info;
   return formatted(out,
       "Port %llu serial %llu %s: %s, generation %llu\r\n"
@@ -50,7 +51,7 @@ static console_command_result_t show_resource(console_command_output_t out,
       "  Native open/inspection %llu/%llu us.\r\n",
       (unsigned long long)i->id,(unsigned long long)i->port,
       (unsigned long long)i->serial,(unsigned long long)i->generation,
-      result_name((uint32_t)i->native_status),(unsigned long long)i->current_serial,
+      console_midi_result_name((uint32_t)i->native_status),(unsigned long long)i->current_serial,
       (unsigned long long)i->current_generation,binding_name(i->current_binding),
       (unsigned long long)i->state,
       (unsigned long long)i->retired_depth,(unsigned long long)i->queue_valid,
@@ -69,9 +70,9 @@ static console_command_result_t resources(console_command_output_t out,
   unsigned int matches=0;
   for (unsigned int n=0;n<IPC_MIDI_INSTANCE_CAPACITY;n++) {
     orgos_midi_resource_result_t r=orgos_midi_resource_next(after);
-    if (r.call.status) return error(out,r.call,r.result);
+    if (r.call.status) return console_midi_error(out,r.call,r.result);
     if (r.result == IPC_MIDI_EMPTY) break;
-    if (!r.valid) return error(out,r.call,r.result);
+    if (!r.valid) return console_midi_error(out,r.call,r.result);
     after=r.info.id;
     if (port && r.info.port != port) continue;
     selected=r.info.id;matches++;
@@ -82,7 +83,7 @@ static console_command_result_t resources(console_command_output_t out,
     if (matches != 1) return message(out,
         "Close needs one matching resource; use close resource ID.\r\n");
     orgos_midi_mutation_result_t r=orgos_midi_close(selected);
-    if (r.call.status || !r.valid) return error(out,r.call,r.result);
+    if (r.call.status || !r.valid) return console_midi_error(out,r.call,r.result);
     return formatted(out,"Released resource %llu; native close %llu us.\r\n",
         (unsigned long long)r.id,(unsigned long long)r.duration_us) ?
         COMMAND_CONTINUE : COMMAND_OUTPUT_ERROR;
@@ -91,6 +92,8 @@ static console_command_result_t resources(console_command_output_t out,
 }
 console_command_result_t console_midi_ports(const char *args,
     console_command_output_t out, bool *handled) {
+  console_command_result_t io=console_midi_io(args,out,handled);
+  if (*handled) return io;
   *handled=false;
   if (!console_arg_word(&args,"port")) return COMMAND_CONTINUE;
   *handled=true;
@@ -99,9 +102,9 @@ console_command_result_t console_midi_ports(const char *args,
     uint32_t after=0;
     for (unsigned int n=0;n<32;n++) {
       orgos_midi_definition_result_t r=orgos_midi_definition_next(after);
-      if (r.call.status) return error(out,r.call,r.result);
+      if (r.call.status) return console_midi_error(out,r.call,r.result);
       if (r.result == IPC_MIDI_EMPTY) break;
-      if (!r.valid) return error(out,r.call,r.result);
+      if (!r.valid) return console_midi_error(out,r.call,r.result);
       after=(uint32_t)r.info.id;
       if (show_definition(out,&r) == COMMAND_OUTPUT_ERROR) return COMMAND_OUTPUT_ERROR;
     }
@@ -113,7 +116,7 @@ console_command_result_t console_midi_ports(const char *args,
     uint64_t id;
     if (!console_arg_u64(&args,&id) || !id || !console_arg_end(args)) goto usage;
     orgos_midi_resource_result_t r=orgos_midi_resource_get(id);
-    return r.call.status || !r.valid ? error(out,r.call,r.result) : show_resource(out,&r.info);
+    return r.call.status || !r.valid ? console_midi_error(out,r.call,r.result) : show_resource(out,&r.info);
   }
   args=original;
   if (console_arg_word(&args,"bind")) {
@@ -133,7 +136,7 @@ console_command_result_t console_midi_ports(const char *args,
     uint64_t id;
     if (!console_arg_u64(&args,&id) || !id || !console_arg_end(args)) goto usage;
     orgos_midi_mutation_result_t r=orgos_midi_close(id);
-    if (r.call.status || !r.valid) return error(out,r.call,r.result);
+    if (r.call.status || !r.valid) return console_midi_error(out,r.call,r.result);
     return formatted(out,"Released resource %llu; native close %llu us.\r\n",
         (unsigned long long)r.id,(unsigned long long)r.duration_us) ?
         COMMAND_CONTINUE : COMMAND_OUTPUT_ERROR;
@@ -148,12 +151,12 @@ console_command_result_t console_midi_ports(const char *args,
       !console_arg_u32(&args,&id) || !id || id>32 || !console_arg_end(args)) goto usage;
   if (close) return resources(out,id,true);
   orgos_midi_definition_result_t d=orgos_midi_definition_get(id,0);
-  if (d.call.status || !d.valid) return error(out,d.call,d.result);
+  if (d.call.status || !d.valid) return console_midi_error(out,d.call,d.result);
   if (open || clear) {
     orgos_midi_mutation_result_t r=open ?
         orgos_midi_open(id,(uint32_t)d.info.serial,(uint32_t)d.info.generation) :
         orgos_midi_remove(id,(uint32_t)d.info.serial);
-    if (r.call.status || !r.valid) return error(out,r.call,r.result);
+    if (r.call.status || !r.valid) return console_midi_error(out,r.call,r.result);
     return formatted(out,"%s %llu (port %u), operation %llu us.\r\n",
         open ? "Acquired resource" : "Removed definition",
         (unsigned long long)r.id,id,(unsigned long long)r.duration_us) ?
@@ -161,7 +164,7 @@ console_command_result_t console_midi_ports(const char *args,
   }
   if (dequeue) {
     orgos_midi_change_result_t r=orgos_midi_change_dequeue(id,(uint32_t)d.info.serial);
-    if (r.call.status || !r.valid) return error(out,r.call,r.result);
+    if (r.call.status || !r.valid) return console_midi_error(out,r.call,r.result);
     return formatted(out,"Shared transition: %llu/%llu -> %llu/%llu.\r\n",
         (unsigned long long)r.previous,(unsigned long long)r.previous_generation,
         (unsigned long long)r.current,(unsigned long long)r.current_generation) ?

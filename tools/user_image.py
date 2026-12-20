@@ -158,7 +158,7 @@ def check_inputs(objects, dependencies, output):
                      for name in ("start.S", "syscall.S", "syscall.c", "ipc.c",
                                   "console.c", "time.c", "usb.c", "memory.c",
                                   "system.c", "observation.c",
-                                  "usb_observation.c", "midi_observation.c", "midi_ports.c")}
+                                  "usb_observation.c", "midi_observation.c", "midi_ports.c", "midi_io.c")}
   runtime_header = Path("userspace/runtime/internal.h").resolve()
   observation_header = Path("userspace/runtime/observation_internal.h").resolve()
   shared_sources = runtime_sources | {Path(name).resolve() for name in
@@ -180,7 +180,7 @@ def check_inputs(objects, dependencies, output):
               path == runtime_header and files[0] in runtime_sources or
               path == observation_header and files[0] in {
                 Path("userspace/runtime", n).resolve() for n in
-                ("observation.c", "usb_observation.c", "midi_observation.c", "midi_ports.c")} or
+                ("observation.c", "usb_observation.c", "midi_observation.c", "midi_ports.c", "midi_io.c")} or
               path.is_relative_to(application_sources) and
               path.suffix == ".h",
               "unapproved application dependency " + str(path))

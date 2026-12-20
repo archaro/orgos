@@ -31,7 +31,7 @@ static const struct {
   {"context", context, "Show execution context ID"},
   {"uptime", uptime, "Show time since OrgOS started"},
   {"usb", console_usb_observe, "USB observations/requests; request status|timing|ack"},
-  {"midi", console_midi_observe, "MIDI ports/resources, observations and attachment policy"},
+  {"midi", console_midi_observe, "MIDI ports/resources, read/write/SysEx, cleanup and policy"},
   {"memory", console_memory, "Cached startup and aggregate memory information"},
   {"fdt", console_system_fdt, "Cached FDT metadata, memory or dma"},
   {"physmem", console_physmem, "Processed physical inventory"},

@@ -124,3 +124,85 @@ alongside USB service and the EL0 console. Changing USB enumeration policy
 does not close their existing device-generation or logical-port ownership.
 The generation, logical port ID and cable must come from the current system,
 not from an earlier device incarnation.
+
+## Public event, short-message and SysEx acceptance
+
+Run `python3 tools/midi_resources_test.py`,
+`python3 tools/midi_io_test.py` and
+`python3 tools/application_capacity_test.py` on the host. The I/O procedure
+uses production registry, input, output, port I/O, resource/session tables,
+handlers, client and console parser. USB completions and context edges are
+modeled. It exercises 0..7 and 239/240-byte payloads, exact partial suffix
+retry, native queue pressure, loss ordering, original-generation retirement,
+peer denial, 64/32 history limits, native claim exhaustion, blocked cleanup,
+independent cleanup and continuing subsystem output after local claim
+release. Production staged transport checks rejected reply extents and a
+post-validation copy-out invariant without reinserting consumed input.
+The lifetime procedure additionally runs production EXIT, fault, watchdog,
+trusted termination and both reuse barriers with real native SysEx claims;
+assembly/MMU/USB completion edges remain modeled. These are fixed host
+procedures, not an application test-execution interface.
+
+Build and image-check both `APP=console` and `APP=diagnostic`; publish the
+console image last. On a physical Pi 4B use the console image, an adapter
+with known IN/OUT cable counts and an independent MIDI sender/receiver.
+Do not send arbitrary SysEx to an instrument whose commands are unknown.
+Use a capture-only receiver or the existing controlled loopback setup.
+
+1. At EL1 run the established `ipc test`, context/lifetime/watchdog,
+   user-memory and mapping diagnostics. All must pass. Start
+   `terminal console 0 midi-provision memory-observe`.
+   Use `midi port list` and `midi port status 1` to identify existing
+   definitions. If absent, bind an unused logical IN/OUT pair with
+   `midi port bind 1 in G 0` and `midi port bind 2 out G 0`, replacing G
+   with the actual current generation. Never silently redefine a live ID.
+2. Run `midi port open 1`, `midi port open 2`, then
+   `midi port resources`. Record exact public resource IDs and generation.
+   Run `midi port read 1` with no incoming traffic: expect EMPTY. Send
+   `90 3c 64` externally and read again: expect SHORT, length 3, original
+   generation/cable and bytes 90/3c/64. Read once more: expect EMPTY.
+3. Run `midi port write 2 90 3c 64`, then `... c0 05` and `... f8`.
+   Replies establish local acceptance only. Independently capture the exact
+   three-, two- and one-byte messages. Invalid length/data/status commands
+   must not produce packets. Record printed native durations separately
+   from receiver timestamps and USB output observations.
+4. Run `midi port sysex begin 2`; record S from the reply. Run
+   `midi port sysex write session S 01 02 03 04`, then
+   `midi port sysex status session S` and
+   `midi port sysex end session S`. Expect accepted prefix 4/4, ENDED,
+   no claim and END termination mode 1. External capture must show exactly
+   F0 01 02 03 04 F7. Test lengths 0, 1, 2, 3, 5 and 7 as well. Run
+   `midi port sysex release session S` after inspecting each terminal row.
+5. Begin another session; try an invalid tail such as `01 02 80`.
+   Expect no accepted prefix. While active, a competing OUT cable on the
+   same device must be BUSY, without affecting an independent device. Cancel
+   the exact session, repeat cancel and inspect: no duplicate EOX. Missing
+   or ambiguous logical selections require `resource R` or `session S`.
+6. Begin, submit `01 02`, then exit without ending. The queued F0/01/02
+   fragment must precede exactly one cleanup EOX when normal service permits.
+   At EL1 inspect `el0ctx status 0` and `midi cleanup 0`, then reset and
+   launch a fresh instance. Former IDs must not confer owner access.
+   Use the fixed host lifetime procedure for deterministic full-queue
+   pressure and contained-fault/watchdog cases; an ordinary terminal cannot
+   promise to fill a queue before foreground service drains it.
+7. With incoming events pending, disconnect/reconnect. Retain old R,
+   reopen the definition and read by explicit `resource R`. Old retained
+   events must show retired/original generation; the replacement resource
+   cannot read them. Closing old R must leave replacement input intact.
+   Generate sustained cable-local traffic to exercise accepted prefix,
+   ABORT then DATA_LOST. Close/reopen that cable; another cable must remain
+   usable. Record finite retirement loss rather than expecting unlimited
+   history.
+8. Repeat existing USB auto/lifecycle, polling/MSI, MIDI attachment,
+   transport-loss and retained verifier/generator procedures. Console
+   firmware's EL1 read/write/SysEx frontends must be absent; native verifier,
+   generator and their open/close setup remain available. Diagnostic
+   firmware retains direct I/O setup for development procedures.
+
+Record event-read, short-write, payload and `midi cleanup` native durations,
+EL0 command/IPC round-trip time if independently instrumented, and observed
+MIDI service continuity under traffic/backpressure. Existing USB request
+timing reports are separate USB-operation observations. Record external
+capture and USB completion independently: neither follows from local
+acceptance. Host clocks in these fixtures are synthetic and provide no
+operational timing evidence. Hard real-time guarantees are not established.
