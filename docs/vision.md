@@ -338,7 +338,7 @@ clients; presentation remains in EL0 and trusted EL1 frontends remain
 available. A separate context/instance-bound USB policy grant, requested
 explicitly at trusted launch, permits on/off without granting general
 administrative privilege. Policy persists beyond application lifetime;
-read-only calls need no grant. MIDI service IPC remains future work.
+read-only calls need no grant. Public MIDI event I/O remains future work.
 Memory endpoint 5 supplies cached startup observations, immutable firmware
 and processed inventories, and live MMU/page accounting through a reusable
 client. The EL0 `memory`, `fdt memory`, `physmem` and `page` commands replace
@@ -361,6 +361,13 @@ work cancels on requester death; started work stays USB-owned. Synchronous
 EL1 control/command waits remain application-latency debt; deferral is not a
 nonblocking hardware implementation. See
 [USB requests](usb-hardware-requests.md).
+MIDI endpoint 7 supplies public logical definitions, independent authorized
+provisioning, non-consuming binding observations and instance-owned opens.
+A fixed trusted table keeps native handles private and original generations
+pinned; public IDs never repeat in a boot. Cleanup participates in reset and
+replacement barriers, while accepted output stays subsystem-owned. Native
+MIDI event I/O, SysEx and operational diagnostics remain privileged pending
+their migration. See [MIDI resources](midi-resources.md).
 Application-independent instance lifetime management revokes permission at
 EXIT, contained fault or trusted cancellation. Resource reclamation is
 separate: reset and replacement retain the old identity, evidence and

@@ -6,6 +6,15 @@ These commands retain their existing ownership and lifecycle requirements.
 Local output acceptance, USB confirmation and physical MIDI delivery are
 distinct observations.
 
+Public definition/resource acceptance is described in
+[the build/testing guide](testing.md#public-midi-resource-acceptance).
+Native EL1 open/close, verifier, generator and session arrays remain for
+these I/O diagnostics. In console firmware, provision definitions in an
+explicitly authorized EL0 session, close its public resources and exit,
+then acquire separate native diagnostic handles. A public resource ID is
+not a native diagnostic handle. Diagnostic firmware retains its native
+provisioning setup until fixed-procedure isolation.
+
 ## Paced production output generator
 
 Use an already bound/opened logical OUT port with drained service output:

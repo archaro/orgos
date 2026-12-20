@@ -871,3 +871,115 @@ failures explicitly. Hardware completion does not prove external MIDI
 receipt. No measured maximum or EL0 watchdog establishes an EL1 execution
 or hard real-time bound. Remaining synchronous waits are documented in the
 [request contract](usb-hardware-requests.md).
+
+## Public MIDI resource acceptance
+
+Run `python3 tools/midi_resources_test.py` for the fixed native production
+procedure. It uses the actual registry, native port I/O, input/parser queues,
+output service, trusted resource table, service handler, public clients and
+console handlers. USB/controller/context edges are modeled. It fills 32
+records per instance and all 64 global rows across reconnect generations;
+a narrowly injected owner association distinguishes the global-capacity
+result from the two-context per-instance limit. It checks real retired-event
+tagging and finite storage loss, connection-history overflow, cable-local
+loss, accepted output preservation, peer denial, native SysEx close refusal,
+blocked cleanup, authority, malformed messages/replies and exhaustion.
+No public event or SysEx operation is introduced by this procedure.
+
+`python3 tools/application_capacity_test.py` additionally exercises production
+context EXIT, fault, watchdog and trusted termination, with the real resource
+table/barriers and a controlled native-close refusal. It proves that reset
+and direct replacement still reject after terminal handover, preserves old
+backing/evidence while pending, and permits reuse after safe release. This
+models the native refusal; it is not physical USB/DMA or SysEx death cleanup.
+
+Optional ASan/UBSan flags are `MIDI_RESOURCE_TEST_FLAGS`, for example
+`-fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie`.
+Use `ASAN_OPTIONS=detect_leaks=0` where host tracing prevents LeakSanitizer.
+Build and image-check both existing application selections. These automated
+checks do not establish actual AArch64 EL0 execution or physical MIDI behavior.
+
+For physical acceptance, cold boot the **console** image on the Pi 4B with
+the supported USB-MIDI device and normal UART settings. Keep a full terminal
+transcript. Public MIDI event I/O is absent; preserve native physical
+verification and its exclusive ownership preconditions.
+
+1. At EL1, launch `terminal console 0` without grants. Run `midi port list`
+   and `midi port resources`. Both are ordinary application observations;
+   empty lists are valid. `midi port bind 1 in G 0` and `midi port dequeue 1`
+   must deny missing provisioning authority (an absent ID may be reported
+   before the console attempts dequeue). Exit, press Enter at recovery,
+   retain completion evidence, then reset context 0 before relaunch. Other
+   policy/USB/observation grants must not authorize provisioning.
+2. Launch `terminal console 0 midi-provision memory-observe midi-policy`.
+   Use `usb devices` to identify live generation G and supported cables.
+   Run `midi auto off`, then `midi port bind 1 in G 0` and
+   `midi port bind 2 out G 0`. Creation must identify a serial and distinguish
+   BOUND, UNBOUND and AMBIGUOUS. Native hardware preconditions still apply;
+   failed/stale generation or unsupported cable must not silently retarget.
+   A repeated bind to occupied ID reports BUSY, preserving its serial.
+3. Run `midi port change 1` twice and compare transition pending/drop counts.
+   Ordinary observations do not dequeue history. Under the provisioning
+   grant, `midi port dequeue 1` explicitly consumes the oldest shared
+   transition, or reports EMPTY. This affects all history consumers; save
+   evidence before dequeue. Verify `midi port list` and `midi port status 1`
+   remain observational and report the current binding separately.
+4. Exit/reset the completed console and launch `terminal console 0` with no
+   grants. Definitions persist across application lifetime. With automatic
+   attachment still off, `midi port open 1` and `midi port open 2` must acquire
+   permissions or give an explicit native admission failure. Save both
+   public resource IDs. `midi port resources` must recover them independently
+   of any previously printed reply. Reopening a current logical definition
+   reports BUSY; it does not replace the record. `midi port clear 1` is denied
+   without provisioning authority even though this instance owns a resource.
+   Inspect `midi port resource R` and the selected input queue/loss fields.
+5. With an input resource R retained, send a small known MIDI prefix from an
+   external peer, disconnect and reconnect the device, and inspect
+   `midi port status 1` / `midi port resources`. The original resource must
+   keep its serial/generation, become DISCONNECTED and retain eligible old
+   input evidence. Once binding has a new generation, explicitly open port 1
+   again. Its new resource ID is distinct. `midi port close 1` must reject
+   ambiguity; use `midi port close resource OLD_R`. Closing the old open must
+   preserve the new resource. Repeating old close returns STALE. No public
+   event reading is claimed; exact token ownership and finite retirement
+   behavior are exercised by the production native fixture.
+6. Open several permitted logical resources and exit normally without closing
+   them. Foreground cleanup must release permissions and eventually complete
+   the terminal/context handover. At EL1, preserve termination evidence;
+   a fresh context-1 console must not inherit old IDs or provisioning grants.
+   Its owner list starts empty, and old released IDs report STALE. Actual
+   simultaneously live peer denial and capacity saturation are covered by
+   native fixtures; ordinary manual launch serializes terminal ownership.
+   Do not claim that sequential consoles physically prove concurrent-peer
+   checks. Fault/watchdog and genuinely pending barriers are covered by the
+   production context fixture; retain existing target watchdog regressions.
+7. After closing public resources, use an explicitly granted provisioning
+   session to clear definitions. An open or retained resource must produce
+   BUSY, never forced cross-owner close. Native claims also block removal.
+   Stale expected-serial and copied-peer tests use the fixed procedure,
+   since normal commands obtain fresh identities automatically. For native
+   I/O regression, provision/release definitions in EL0, exit, then use the
+   retained EL1 `midi port open`, read/write/SysEx, verifier and generator
+   under their existing contracts. A public resource ID is not an EL1 native
+   handle. Preserve physical bidirectional MIDI checks with an external peer.
+8. Verify automatic MIDI attachment after `midi auto on`, ordinary USB
+   enumeration/lifecycle and deferred requests, MSI/polling, UART and watchdog
+   behavior. Run existing memory/system/USB/MIDI observation and IPC
+   diagnostics under their documented EMPTY/quiescent/exclusive conditions.
+   Diagnostic firmware retains native provisioning/status/history setup;
+   console firmware directs those ordinary operations to EL0. No additional
+   acceptance application or firmware selection is required.
+
+Record native open/close microseconds printed by commands and inspection
+microseconds in resource output. These exclude UART and outer controlled
+copies, and do not imply a hard bound. Measure serial round-trip response
+separately. For cleanup, retain the exit/handover transcript and context
+reclamation observations; a sampled interval includes foreground and UART
+sampling delays. No dedicated per-resource cleanup-duration IPC is supplied.
+Log active MIDI input overflow/output backlog/loss observations where
+ownership permits; closing output permission must not retract accepted
+output or establish DMA quiescence. Document unsafe or unavailable failure
+injection rather than bypassing ownership. Native fixture clock readings
+verify timing accounting, not Pi performance. SysEx death-cleanup, public
+I/O and physical delivery through the new resource interface are outside
+this acceptance boundary.

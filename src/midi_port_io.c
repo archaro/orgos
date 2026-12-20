@@ -5,6 +5,7 @@
 #include "midi.h"
 #include "midi_ports.h"
 #include "midi_ports_internal.h"
+#include "midi_resources.h"
 #include "midi_input.h"
 #include "midi_output.h"
 #include "usb_midi_rx.h"
@@ -547,6 +548,12 @@ midi_status_t midi_port_undefine(unsigned int id) {
   midi_status_t status = port_lookup(id, &current);
   if (status != MIDI_STATUS_OK)
     return status;
+
+  if (midi_resources_definition_busy(id, current.definition_serial) ||
+      (current.key.direction == MIDI_PORT_OUT &&
+       midi_output_port_claimed(current.key.root_port, current.key.hub_port,
+           current.key.cable)))
+    return MIDI_STATUS_BUSY;
 
   port_runtime_t *runtime = &runtimes[id - 1U];
 

@@ -13,7 +13,11 @@ Their static state and buffers use high kernel VAs; CPU access to MMIO and
 DMA memory follows the [address contracts](address-spaces.md). Hardware
 descriptors retain physical/device bus addresses, not high CPU pointers.
 Switching a diagnostic EL0 root does not move these services to EL0.
-There are no isolated driver processes or MIDI IPC endpoints.
+There are no isolated driver processes. Endpoint 7 exposes protected
+[definition/resource operations](midi-resources.md), observations and policy;
+public event I/O and SysEx remain separate work. The trusted resource table
+pins original native handles and participates in application-independent
+reclamation without transferring controller ownership to EL0.
 
 ## Data flow
 

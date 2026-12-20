@@ -102,3 +102,7 @@ bool midi_output_get_info(uint32_t generation, midi_output_info_t *info);
 bool midi_output_loss_get_info(midi_output_loss_info_t *info);
 
 void midi_output_service(void);
+
+// Pure foreground claim observation across retained generations at a socket.
+// Prevent definition removal from bypassing original native SysEx ownership.
+bool midi_output_port_claimed(uint8_t root, uint8_t hub, uint8_t cable);

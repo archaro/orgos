@@ -36,12 +36,13 @@ static size_t used, output_limit;
 static bool output_failed;
 static bool parsing, launched_usb, launched_memory, launched_irq, launched_audit;
 static unsigned int launches, launched_id;
-static bool launched_midi, launched_msi, launched_hardware;
+static bool launched_midi, launched_msi, launched_hardware, launched_provision;
 
 // Trusted launch parser only: malformed options must never reach admission.
 console_session_launch_result_t console_session_launch(unsigned int id,
     bool usb, bool memory, bool irq_control, bool audit_control,
-    bool midi_policy, bool msi_control, bool usb_hardware) {
+    bool midi_policy, bool msi_control, bool usb_hardware, bool midi_provision) {
+  launched_provision=midi_provision;
   launched_hardware = usb_hardware;
   launched_midi=midi_policy; launched_msi=msi_control;
   launched_irq = irq_control; launched_audit = audit_control;
@@ -78,6 +79,9 @@ static void launch_arguments(void) {
   cmd_terminal("console 0 midi-policy msi-control");
   assert(launches == before_new + 1 && launched_midi && launched_msi &&
       !launched_usb && !launched_memory && !launched_irq && !launched_audit);
+  cmd_terminal("console midi-provision");
+  assert(launched_provision && !launched_hardware && !launched_midi &&
+      !launched_memory && !launched_usb && !launched_msi);
   cmd_terminal("console usb-hardware");
   assert(launched_hardware && !launched_usb && !launched_memory &&
       !launched_midi && !launched_msi);
@@ -89,6 +93,7 @@ static void launch_arguments(void) {
     "console 1 memory-observe 0", "console USB-POLICY",
     "console irq-control irq-control", "console audit-control audit-control",
     "console irq-control 1", "console audit-control x",
+    "console midi-provision midi-provision", "console midi-provision junk",
     "console usb-hardware usb-hardware", "console usb-hardware extra",
     "console midi-policy midi-policy", "console msi-control msi-control",
     "console midi-policy 1", "console 0 msi-control extra"};

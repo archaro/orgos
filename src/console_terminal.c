@@ -12,12 +12,15 @@ void cmd_terminal(const char *args) {
     bool usb_policy = false, memory_observation = false;
     bool irq_control = false, audit_control = false;
     bool midi_policy = false, msi_control = false, usb_hardware = false;
+    bool midi_provision = false;
     console_arg_uint(&args, &id); // Optional ID only before grant options.
     while (!console_arg_end(args)) {
       if (!usb_policy && console_arg_word(&args, "usb-policy"))
         usb_policy = true;
       else if (!usb_hardware && console_arg_word(&args, "usb-hardware"))
         usb_hardware = true;
+      else if (!midi_provision && console_arg_word(&args, "midi-provision"))
+        midi_provision = true;
       else if (!midi_policy && console_arg_word(&args, "midi-policy"))
         midi_policy = true;
       else if (!msi_control && console_arg_word(&args, "msi-control"))
@@ -34,11 +37,11 @@ void cmd_terminal(const char *args) {
       }
     }
     if (!valid || id >= EL0_CONTEXT_COUNT || !console_arg_end(args)) {
-      console_puts("Usage: terminal console [0|1] [usb-policy] [memory-observe] [irq-control] [audit-control] [midi-policy] [msi-control] [usb-hardware]\n");
+      console_puts("Usage: terminal console [0|1] [usb-policy] [memory-observe] [irq-control] [audit-control] [midi-policy] [msi-control] [usb-hardware] [midi-provision]\n");
       return;
     }
     switch (console_session_launch(id, usb_policy, memory_observation,
-        irq_control, audit_control, midi_policy, msi_control, usb_hardware)) {
+        irq_control, audit_control, midi_policy, msi_control, usb_hardware, midi_provision)) {
       case CONSOLE_SESSION_STARTED:
         break;
       case CONSOLE_SESSION_UNAVAILABLE:
@@ -62,6 +65,9 @@ void cmd_terminal(const char *args) {
       case CONSOLE_SESSION_USB_HARDWARE_GRANT_FAILED:
         console_puts("Cannot grant USB hardware administration authority.\n");
         break;
+      case CONSOLE_SESSION_MIDI_PROVISION_GRANT_FAILED:
+        console_puts("Cannot grant MIDI provisioning authority.\n");
+        break;
       case CONSOLE_SESSION_MSI_GRANT_FAILED:
         console_puts("Cannot grant console MSI configuration authority.\n");
         break;
@@ -81,6 +87,6 @@ void cmd_terminal(const char *args) {
     return;
   }
   console_puts("Usage: terminal recovery | console [0|1] [usb-policy] "
-      "[memory-observe] [irq-control] [audit-control] [midi-policy] [msi-control] [usb-hardware]\n"
+      "[memory-observe] [irq-control] [audit-control] [midi-policy] [msi-control] [usb-hardware] [midi-provision]\n"
       "Ownership observations: EL0 terminal.\n");
 }

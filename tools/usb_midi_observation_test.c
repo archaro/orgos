@@ -318,3 +318,10 @@ ipc_result_t ipc_usb_requests(unsigned int id, uint64_t op,
   (void)id;(void)op;(void)q;(void)n;(void)p;(void)cap;assert(false);
   return (ipc_result_t){SYSCALL_ENOSYS,0};
 }
+
+ipc_result_t ipc_midi_ports(unsigned int sender, uint64_t op,
+    const unsigned char *q, size_t n, unsigned char *r, size_t cap) {
+  (void)sender; (void)op; (void)q; (void)n; (void)r; (void)cap;
+  assert(!"legacy observation fixture unexpectedly entered MIDI ownership");
+  return (ipc_result_t){SYSCALL_ENOSYS, 0};
+}

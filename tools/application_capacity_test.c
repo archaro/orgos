@@ -9,6 +9,8 @@
 #include "../src/kernel_address.h"
 #include "../src/kernel_map.h"
 #include "../src/user_memory.h"
+#include "../src/midi_resources.h"
+#include "../src/midi_output.h"
 
 static uint64_t tables[EL0_CONTEXT_COUNT][KERNEL_USER_TABLES][512]
     __attribute__((aligned(4096)));
@@ -55,6 +57,7 @@ paddr_t el0_stack_physical(unsigned int id) {
 bool mmu_enabled(void) { return true; }
 bool el0_test_active(void) { return false; }
 paddr_t mmu_current_root(void) { return current_root; }
+bool mmu_kernel_valid(void) { return current_root == idle.root_physical; }
 #ifdef INSTANCE_LIFETIME_TEST
 bool mmu_activate_address_space(const mmu_address_space_t *space) {
   current_root = space->root_physical;
@@ -68,6 +71,12 @@ extern void instance_lifetime_test(void);
 #else
 bool uart_rx_discard_pending(void) { return true; }
 uint64_t timer_now_us(void) { return 0; }
+midi_status_t midi_port_close(midi_port_handle_t *h) {
+  (void)h; return MIDI_STATUS_NOT_OPEN;
+}
+bool midi_output_get_info(uint32_t g, midi_output_info_t *i) {
+  (void)g; (void)i; return false;
+}
 // Capacity-only checks never enter EL0, but admission shares start code.
 bool execution_timer_irqs_enabled(void) { return false; }
 uint64_t execution_timer_now(void) { return 0; }

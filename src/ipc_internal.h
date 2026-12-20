@@ -83,3 +83,7 @@ ipc_result_t ipc_system_msi_policy(unsigned int sender,
 ipc_result_t ipc_usb_requests(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity);
+
+ipc_result_t ipc_midi_ports(unsigned int sender, uint64_t operation,
+    const unsigned char *request, size_t length, unsigned char *reply,
+    size_t capacity);

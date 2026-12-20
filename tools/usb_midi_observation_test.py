@@ -22,6 +22,8 @@ fixtures = {
         "userspace/runtime/observation.c", "userspace/runtime/usb_observation.c",
         "userspace/runtime/midi_observation.c",
         "userspace/applications/console/usb_midi_commands.c",
+        "userspace/applications/console/midi_port_commands.c",
+        "userspace/runtime/midi_ports.c",
         "userspace/applications/console/usb_request_commands.c", "common/format.c"]}
 with tempfile.TemporaryDirectory(prefix="orgos-usb-midi-") as directory:
   for name, sources in fixtures.items():

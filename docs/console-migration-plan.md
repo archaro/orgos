@@ -237,6 +237,12 @@ public binding observations. Preserve one current logical open; retired
 handles cannot acquire replacement authority. Verification: peer/guessed/
 copied/stale handles, BUSY opens, ambiguity and cleanup-gated reuse.
 Retire corresponding EL1 port frontends and isolate useful diagnostics.
+The [MIDI resource contract](midi-resources.md) defines selectors 8..17,
+64 global/32 per-instance records, compare-with-absence provisioning,
+original-handle retirement, non-consuming binding observations, restricted
+shared dequeue and cleanup-gated reuse. Native open/close/session arrays
+remain until their I/O and operational-policy consumers migrate or are
+isolated. Public event and SysEx operations are not part of this boundary.
 Stop at safe reusable discovery/handle lifecycle.
 
 ### H2.10.12 — Public MIDI input, output and SysEx

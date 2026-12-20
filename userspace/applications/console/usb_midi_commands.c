@@ -1,9 +1,17 @@
 #include "usb_midi_commands.h"
+#include "midi_port_commands.h"
 #include "usb_request_commands.h"
 #include "presentation.h"
 #include "args.h"
 #include <orgos/usb.h>
 #include <orgos/midi.h>
+
+// Share the format suffix across the many observation fields. This keeps
+// their presentation while respecting the fixed application constant extent.
+static bool number(console_command_output_t out, const char *label,
+    unsigned long long value) {
+  return formatted(out,"  %s: %llu\r\n",label,value);
+}
 
 typedef enum { SHOWN, STOP, OUTPUT_FAILED } shown_t;
 static console_command_result_t finish(shown_t r) {
@@ -34,15 +42,15 @@ static shown_t print_usb_controller(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB controller (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  version: %llu\r\n", (unsigned long long)r->info.version))
+  if (!number(out,"version", (unsigned long long)r->info.version))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  max slots: %llu\r\n", (unsigned long long)r->info.max_slots))
+  if (!number(out,"max slots", (unsigned long long)r->info.max_slots))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  max interrupters: %llu\r\n", (unsigned long long)r->info.max_interrupters))
+  if (!number(out,"max interrupters", (unsigned long long)r->info.max_interrupters))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  max ports: %llu\r\n", (unsigned long long)r->info.max_ports))
+  if (!number(out,"max ports", (unsigned long long)r->info.max_ports))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  capability bytes: %llu\r\n", (unsigned long long)r->info.capability_bytes))
+  if (!number(out,"capability bytes", (unsigned long long)r->info.capability_bytes))
     return OUTPUT_FAILED;
   if (!formatted(out,"  memory decode: %s\r\n", r->info.memory_decode?"Yes":"No"))
     return OUTPUT_FAILED;
@@ -62,19 +70,19 @@ static shown_t print_usb_controller_raw(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB controller raw (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  pci command: %llu\r\n", (unsigned long long)r->info.pci_command))
+  if (!number(out,"pci command", (unsigned long long)r->info.pci_command))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  runtime offset: %llu\r\n", (unsigned long long)r->info.runtime_offset))
+  if (!number(out,"runtime offset", (unsigned long long)r->info.runtime_offset))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  doorbell offset: %llu\r\n", (unsigned long long)r->info.doorbell_offset))
+  if (!number(out,"doorbell offset", (unsigned long long)r->info.doorbell_offset))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  command: %llu\r\n", (unsigned long long)r->info.command))
+  if (!number(out,"command", (unsigned long long)r->info.command))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  status: %llu\r\n", (unsigned long long)r->info.status))
+  if (!number(out,"status", (unsigned long long)r->info.status))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  pagesize: %llu\r\n", (unsigned long long)r->info.pagesize))
+  if (!number(out,"pagesize", (unsigned long long)r->info.pagesize))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  config: %llu\r\n", (unsigned long long)r->info.config))
+  if (!number(out,"config", (unsigned long long)r->info.config))
     return OUTPUT_FAILED;
   if (!formatted(out,"  command ring: 0x%016llx\r\n", (unsigned long long)r->info.command_ring))
     return OUTPUT_FAILED;
@@ -90,41 +98,41 @@ static shown_t print_usb_events(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB events (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  port changes: %llu\r\n", (unsigned long long)r->info.port_changes))
+  if (!number(out,"port changes", (unsigned long long)r->info.port_changes))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  last port: %llu\r\n", (unsigned long long)r->info.last_port))
+  if (!number(out,"last port", (unsigned long long)r->info.last_port))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  command events: %llu\r\n", (unsigned long long)r->info.command_events))
+  if (!number(out,"command events", (unsigned long long)r->info.command_events))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  transfer events: %llu\r\n", (unsigned long long)r->info.transfer_events))
+  if (!number(out,"transfer events", (unsigned long long)r->info.transfer_events))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  read errors: %llu\r\n", (unsigned long long)r->info.read_errors))
+  if (!number(out,"read errors", (unsigned long long)r->info.read_errors))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  unhandled events: %llu\r\n", (unsigned long long)r->info.unhandled_events))
+  if (!number(out,"unhandled events", (unsigned long long)r->info.unhandled_events))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  unsupported events: %llu\r\n", (unsigned long long)r->info.unsupported_events))
+  if (!number(out,"unsupported events", (unsigned long long)r->info.unsupported_events))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  unmatched events: %llu\r\n", (unsigned long long)r->info.unmatched_events))
+  if (!number(out,"unmatched events", (unsigned long long)r->info.unmatched_events))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  duplicate events: %llu\r\n", (unsigned long long)r->info.duplicate_events))
+  if (!number(out,"duplicate events", (unsigned long long)r->info.duplicate_events))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  port queue depth: %llu\r\n", (unsigned long long)r->info.port_queue_depth))
+  if (!number(out,"port queue depth", (unsigned long long)r->info.port_queue_depth))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  port queue peak: %llu\r\n", (unsigned long long)r->info.port_queue_peak))
+  if (!number(out,"port queue peak", (unsigned long long)r->info.port_queue_peak))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  port queue overflows: %llu\r\n", (unsigned long long)r->info.port_queue_overflows))
+  if (!number(out,"port queue overflows", (unsigned long long)r->info.port_queue_overflows))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  service calls: %llu\r\n", (unsigned long long)r->info.service_calls))
+  if (!number(out,"service calls", (unsigned long long)r->info.service_calls))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  service events: %llu\r\n", (unsigned long long)r->info.service_events))
+  if (!number(out,"service events", (unsigned long long)r->info.service_events))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  sync in services: %llu\r\n", (unsigned long long)r->info.sync_in_services))
+  if (!number(out,"sync in services", (unsigned long long)r->info.sync_in_services))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  service failures: %llu\r\n", (unsigned long long)r->info.service_failures))
+  if (!number(out,"service failures", (unsigned long long)r->info.service_failures))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  processed: %llu\r\n", (unsigned long long)r->info.processed))
+  if (!number(out,"processed", (unsigned long long)r->info.processed))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  failures: %llu\r\n", (unsigned long long)r->info.failures))
+  if (!number(out,"failures", (unsigned long long)r->info.failures))
     return OUTPUT_FAILED;
   if (!formatted(out,"  root fault: %s\r\n", r->info.root_fault?"Yes":"No"))
     return OUTPUT_FAILED;
@@ -136,19 +144,19 @@ static shown_t print_usb_event_raw(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB event raw (retained):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  last status: %llu\r\n", (unsigned long long)r->info.last_status))
+  if (!number(out,"last status", (unsigned long long)r->info.last_status))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  last control: %llu\r\n", (unsigned long long)r->info.last_control))
+  if (!number(out,"last control", (unsigned long long)r->info.last_control))
     return OUTPUT_FAILED;
   if (!formatted(out,"  unhandled parameter: 0x%016llx\r\n", (unsigned long long)r->info.unhandled_parameter))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  unhandled status: %llu\r\n", (unsigned long long)r->info.unhandled_status))
+  if (!number(out,"unhandled status", (unsigned long long)r->info.unhandled_status))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  unhandled control: %llu\r\n", (unsigned long long)r->info.unhandled_control))
+  if (!number(out,"unhandled control", (unsigned long long)r->info.unhandled_control))
     return OUTPUT_FAILED;
   if (!formatted(out,"  last portsc: 0x%016llx\r\n", (unsigned long long)r->info.last_portsc))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  last completion: %llu\r\n", (unsigned long long)r->info.last_completion))
+  if (!number(out,"last completion", (unsigned long long)r->info.last_completion))
     return OUTPUT_FAILED;
   return SHOWN;
 }
@@ -158,21 +166,21 @@ static shown_t print_usb_protocol(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB protocol (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  index: %llu\r\n", (unsigned long long)r->info.index))
+  if (!number(out,"index", (unsigned long long)r->info.index))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  major: %llu\r\n", (unsigned long long)r->info.major))
+  if (!number(out,"major", (unsigned long long)r->info.major))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  minor: %llu\r\n", (unsigned long long)r->info.minor))
+  if (!number(out,"minor", (unsigned long long)r->info.minor))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  name: %llu\r\n", (unsigned long long)r->info.name))
+  if (!number(out,"name", (unsigned long long)r->info.name))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  first port: %llu\r\n", (unsigned long long)r->info.first_port))
+  if (!number(out,"first port", (unsigned long long)r->info.first_port))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  port count: %llu\r\n", (unsigned long long)r->info.port_count))
+  if (!number(out,"port count", (unsigned long long)r->info.port_count))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  slot type: %llu\r\n", (unsigned long long)r->info.slot_type))
+  if (!number(out,"slot type", (unsigned long long)r->info.slot_type))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  speed ids: %llu\r\n", (unsigned long long)r->info.speed_ids))
+  if (!number(out,"speed ids", (unsigned long long)r->info.speed_ids))
     return OUTPUT_FAILED;
   return SHOWN;
 }
@@ -182,13 +190,13 @@ static shown_t print_usb_root_port(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB root port (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  index: %llu\r\n", (unsigned long long)r->info.index))
+  if (!number(out,"index", (unsigned long long)r->info.index))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  port: %llu\r\n", (unsigned long long)r->info.port))
+  if (!number(out,"port", (unsigned long long)r->info.port))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  speed: %llu\r\n", (unsigned long long)r->info.speed))
+  if (!number(out,"speed", (unsigned long long)r->info.speed))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  link: %llu\r\n", (unsigned long long)r->info.link))
+  if (!number(out,"link", (unsigned long long)r->info.link))
     return OUTPUT_FAILED;
   if (!formatted(out,"  connected: %s\r\n", r->info.connected?"Yes":"No"))
     return OUTPUT_FAILED;
@@ -222,9 +230,9 @@ static shown_t print_usb_root_port_raw(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB root port raw (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  index: %llu\r\n", (unsigned long long)r->info.index))
+  if (!number(out,"index", (unsigned long long)r->info.index))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  port: %llu\r\n", (unsigned long long)r->info.port))
+  if (!number(out,"port", (unsigned long long)r->info.port))
     return OUTPUT_FAILED;
   if (!formatted(out,"  portsc: 0x%016llx\r\n", (unsigned long long)r->info.portsc))
     return OUTPUT_FAILED;
@@ -236,27 +244,27 @@ static shown_t print_usb_device(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB device (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  index: %llu\r\n", (unsigned long long)r->info.index))
+  if (!number(out,"index", (unsigned long long)r->info.index))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  incarnation: %llu\r\n", (unsigned long long)r->info.incarnation))
+  if (!number(out,"incarnation", (unsigned long long)r->info.incarnation))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  generation: %llu\r\n", (unsigned long long)r->info.generation))
+  if (!number(out,"generation", (unsigned long long)r->info.generation))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  root port: %llu\r\n", (unsigned long long)r->info.root_port))
+  if (!number(out,"root port", (unsigned long long)r->info.root_port))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  parent slot: %llu\r\n", (unsigned long long)r->info.parent_slot))
+  if (!number(out,"parent slot", (unsigned long long)r->info.parent_slot))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  parent port: %llu\r\n", (unsigned long long)r->info.parent_port))
+  if (!number(out,"parent port", (unsigned long long)r->info.parent_port))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  slot: %llu\r\n", (unsigned long long)r->info.slot))
+  if (!number(out,"slot", (unsigned long long)r->info.slot))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  address: %llu\r\n", (unsigned long long)r->info.address))
+  if (!number(out,"address", (unsigned long long)r->info.address))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  vendor: %llu\r\n", (unsigned long long)r->info.vendor))
+  if (!number(out,"vendor", (unsigned long long)r->info.vendor))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  product: %llu\r\n", (unsigned long long)r->info.product))
+  if (!number(out,"product", (unsigned long long)r->info.product))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  speed: %llu\r\n", (unsigned long long)r->info.speed))
+  if (!number(out,"speed", (unsigned long long)r->info.speed))
     return OUTPUT_FAILED;
   if (!formatted(out,"  state: %s\r\n", device_state(r->info.state)))
     return OUTPUT_FAILED;
@@ -273,35 +281,35 @@ static shown_t print_usb_enumeration(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB enumeration (retained):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  index: %llu\r\n", (unsigned long long)r->info.index))
+  if (!number(out,"index", (unsigned long long)r->info.index))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  incarnation: %llu\r\n", (unsigned long long)r->info.incarnation))
+  if (!number(out,"incarnation", (unsigned long long)r->info.incarnation))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  generation: %llu\r\n", (unsigned long long)r->info.generation))
+  if (!number(out,"generation", (unsigned long long)r->info.generation))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  result: %llu\r\n", (unsigned long long)r->info.result))
+  if (!number(out,"result", (unsigned long long)r->info.result))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  detail: %llu\r\n", (unsigned long long)r->info.detail))
+  if (!number(out,"detail", (unsigned long long)r->info.detail))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  hub ports: %llu\r\n", (unsigned long long)r->info.hub_ports))
+  if (!number(out,"hub ports", (unsigned long long)r->info.hub_ports))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  hub port: %llu\r\n", (unsigned long long)r->info.hub_port))
+  if (!number(out,"hub port", (unsigned long long)r->info.hub_port))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  speed: %llu\r\n", (unsigned long long)r->info.speed))
+  if (!number(out,"speed", (unsigned long long)r->info.speed))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  slot: %llu\r\n", (unsigned long long)r->info.slot))
+  if (!number(out,"slot", (unsigned long long)r->info.slot))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  address: %llu\r\n", (unsigned long long)r->info.address))
+  if (!number(out,"address", (unsigned long long)r->info.address))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  vendor: %llu\r\n", (unsigned long long)r->info.vendor))
+  if (!number(out,"vendor", (unsigned long long)r->info.vendor))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  product: %llu\r\n", (unsigned long long)r->info.product))
+  if (!number(out,"product", (unsigned long long)r->info.product))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  quirks: %llu\r\n", (unsigned long long)r->info.quirks))
+  if (!number(out,"quirks", (unsigned long long)r->info.quirks))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  config length: %llu\r\n", (unsigned long long)r->info.config_length))
+  if (!number(out,"config length", (unsigned long long)r->info.config_length))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  stage: %llu\r\n", (unsigned long long)r->info.stage))
+  if (!number(out,"stage", (unsigned long long)r->info.stage))
     return OUTPUT_FAILED;
   if (!formatted(out,"  slot attempted: %s\r\n", r->info.slot_attempted?"Yes":"No"))
     return OUTPUT_FAILED;
@@ -315,7 +323,7 @@ static shown_t print_usb_enumeration(console_command_output_t out,
     return OUTPUT_FAILED;
   if (!formatted(out,"  ep0 failed: %s\r\n", r->info.ep0_failed?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  ep0 result: %llu\r\n", (unsigned long long)r->info.ep0_result))
+  if (!number(out,"ep0 result", (unsigned long long)r->info.ep0_result))
     return OUTPUT_FAILED;
   if (!formatted(out,"  Enumeration: %s\r\n", r->info.result?"FAILED (retained attempt)":"successful"))return OUTPUT_FAILED;
   return SHOWN;
@@ -326,29 +334,29 @@ static shown_t print_usb_enumeration_midi(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB enumeration midi (retained):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  index: %llu\r\n", (unsigned long long)r->info.index))
+  if (!number(out,"index", (unsigned long long)r->info.index))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  incarnation: %llu\r\n", (unsigned long long)r->info.incarnation))
+  if (!number(out,"incarnation", (unsigned long long)r->info.incarnation))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  generation: %llu\r\n", (unsigned long long)r->info.generation))
+  if (!number(out,"generation", (unsigned long long)r->info.generation))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  configuration: %llu\r\n", (unsigned long long)r->info.configuration))
+  if (!number(out,"configuration", (unsigned long long)r->info.configuration))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  interface: %llu\r\n", (unsigned long long)r->info.interface))
+  if (!number(out,"interface", (unsigned long long)r->info.interface))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  alternate: %llu\r\n", (unsigned long long)r->info.alternate))
+  if (!number(out,"alternate", (unsigned long long)r->info.alternate))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  bulk in: %llu\r\n", (unsigned long long)r->info.bulk_in))
+  if (!number(out,"bulk in", (unsigned long long)r->info.bulk_in))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  bulk out: %llu\r\n", (unsigned long long)r->info.bulk_out))
+  if (!number(out,"bulk out", (unsigned long long)r->info.bulk_out))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  in cables: %llu\r\n", (unsigned long long)r->info.in_cables))
+  if (!number(out,"in cables", (unsigned long long)r->info.in_cables))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  out cables: %llu\r\n", (unsigned long long)r->info.out_cables))
+  if (!number(out,"out cables", (unsigned long long)r->info.out_cables))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  in mps: %llu\r\n", (unsigned long long)r->info.in_mps))
+  if (!number(out,"in mps", (unsigned long long)r->info.in_mps))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  out mps: %llu\r\n", (unsigned long long)r->info.out_mps))
+  if (!number(out,"out mps", (unsigned long long)r->info.out_mps))
     return OUTPUT_FAILED;
   if (!formatted(out,"  midi found: %s\r\n", r->info.midi_found?"Yes":"No"))
     return OUTPUT_FAILED;
@@ -364,23 +372,23 @@ static shown_t print_usb_hub_notification(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB hub notification (retained):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  state: %llu\r\n", (unsigned long long)r->info.state))
+  if (!number(out,"state", (unsigned long long)r->info.state))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  slot: %llu\r\n", (unsigned long long)r->info.slot))
+  if (!number(out,"slot", (unsigned long long)r->info.slot))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  endpoint: %llu\r\n", (unsigned long long)r->info.endpoint))
+  if (!number(out,"endpoint", (unsigned long long)r->info.endpoint))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  completion: %llu\r\n", (unsigned long long)r->info.completion))
+  if (!number(out,"completion", (unsigned long long)r->info.completion))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  length: %llu\r\n", (unsigned long long)r->info.length))
+  if (!number(out,"length", (unsigned long long)r->info.length))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  changes: %llu\r\n", (unsigned long long)r->info.changes))
+  if (!number(out,"changes", (unsigned long long)r->info.changes))
     return OUTPUT_FAILED;
   if (!formatted(out,"  transfer trb: 0x%016llx\r\n", (unsigned long long)r->info.transfer_trb))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  notifications: %llu\r\n", (unsigned long long)r->info.notifications))
+  if (!number(out,"notifications", (unsigned long long)r->info.notifications))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  ring wraps: %llu\r\n", (unsigned long long)r->info.ring_wraps))
+  if (!number(out,"ring wraps", (unsigned long long)r->info.ring_wraps))
     return OUTPUT_FAILED;
   return SHOWN;
 }
@@ -390,19 +398,19 @@ static shown_t print_usb_hub_cached(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB hub cached (cached):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  index: %llu\r\n", (unsigned long long)r->info.index))
+  if (!number(out,"index", (unsigned long long)r->info.index))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  port: %llu\r\n", (unsigned long long)r->info.port))
+  if (!number(out,"port", (unsigned long long)r->info.port))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  sequence: %llu\r\n", (unsigned long long)r->info.sequence))
+  if (!number(out,"sequence", (unsigned long long)r->info.sequence))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  observed us: %llu\r\n", (unsigned long long)r->info.observed_us))
+  if (!number(out,"observed us", (unsigned long long)r->info.observed_us))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  epoch: %llu\r\n", (unsigned long long)r->info.epoch))
+  if (!number(out,"epoch", (unsigned long long)r->info.epoch))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  status: %llu\r\n", (unsigned long long)r->info.status))
+  if (!number(out,"status", (unsigned long long)r->info.status))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  change: %llu\r\n", (unsigned long long)r->info.change))
+  if (!number(out,"change", (unsigned long long)r->info.change))
     return OUTPUT_FAILED;
   return SHOWN;
 }
@@ -412,29 +420,29 @@ static shown_t print_usb_history(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB history (retained):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  oldest: %llu\r\n", (unsigned long long)r->info.oldest))
+  if (!number(out,"oldest", (unsigned long long)r->info.oldest))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  latest: %llu\r\n", (unsigned long long)r->info.latest))
+  if (!number(out,"latest", (unsigned long long)r->info.latest))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  retained: %llu\r\n", (unsigned long long)r->info.retained))
+  if (!number(out,"retained", (unsigned long long)r->info.retained))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  displaced: %llu\r\n", (unsigned long long)r->info.displaced))
+  if (!number(out,"displaced", (unsigned long long)r->info.displaced))
     return OUTPUT_FAILED;
   if (!formatted(out,"  exhausted: %s\r\n", r->info.exhausted?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  recorded: %llu\r\n", (unsigned long long)r->info.recorded))
+  if (!number(out,"recorded", (unsigned long long)r->info.recorded))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  consumed: %llu\r\n", (unsigned long long)r->info.consumed))
+  if (!number(out,"consumed", (unsigned long long)r->info.consumed))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  dropped: %llu\r\n", (unsigned long long)r->info.dropped))
+  if (!number(out,"dropped", (unsigned long long)r->info.dropped))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  acknowledgements: %llu\r\n", (unsigned long long)r->info.acknowledgements))
+  if (!number(out,"acknowledgements", (unsigned long long)r->info.acknowledgements))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  errors: %llu\r\n", (unsigned long long)r->info.errors))
+  if (!number(out,"errors", (unsigned long long)r->info.errors))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  queued: %llu\r\n", (unsigned long long)r->info.queued))
+  if (!number(out,"queued", (unsigned long long)r->info.queued))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  last error port: %llu\r\n", (unsigned long long)r->info.last_error_port))
+  if (!number(out,"last error port", (unsigned long long)r->info.last_error_port))
     return OUTPUT_FAILED;
   if (!formatted(out,"  failed: %s\r\n", r->info.failed?"Yes":"No"))
     return OUTPUT_FAILED;
@@ -446,17 +454,17 @@ static shown_t print_usb_history_record(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB history record (retained):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  sequence: %llu\r\n", (unsigned long long)r->info.sequence))
+  if (!number(out,"sequence", (unsigned long long)r->info.sequence))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  observed us: %llu\r\n", (unsigned long long)r->info.observed_us))
+  if (!number(out,"observed us", (unsigned long long)r->info.observed_us))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  epoch: %llu\r\n", (unsigned long long)r->info.epoch))
+  if (!number(out,"epoch", (unsigned long long)r->info.epoch))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  port: %llu\r\n", (unsigned long long)r->info.port))
+  if (!number(out,"port", (unsigned long long)r->info.port))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  status: %llu\r\n", (unsigned long long)r->info.status))
+  if (!number(out,"status", (unsigned long long)r->info.status))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  change: %llu\r\n", (unsigned long long)r->info.change))
+  if (!number(out,"change", (unsigned long long)r->info.change))
     return OUTPUT_FAILED;
   return SHOWN;
 }
@@ -466,27 +474,27 @@ static shown_t print_usb_resources(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB resources (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  downstream capacity: %llu\r\n", (unsigned long long)r->info.downstream_capacity))
+  if (!number(out,"downstream capacity", (unsigned long long)r->info.downstream_capacity))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  downstream free: %llu\r\n", (unsigned long long)r->info.downstream_free))
+  if (!number(out,"downstream free", (unsigned long long)r->info.downstream_free))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  downstream owned: %llu\r\n", (unsigned long long)r->info.downstream_owned))
+  if (!number(out,"downstream owned", (unsigned long long)r->info.downstream_owned))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  assigned slots: %llu\r\n", (unsigned long long)r->info.assigned_slots))
+  if (!number(out,"assigned slots", (unsigned long long)r->info.assigned_slots))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  pending slots: %llu\r\n", (unsigned long long)r->info.pending_slots))
+  if (!number(out,"pending slots", (unsigned long long)r->info.pending_slots))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  controller pages: %llu\r\n", (unsigned long long)r->info.controller_pages))
+  if (!number(out,"controller pages", (unsigned long long)r->info.controller_pages))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  hub pages: %llu\r\n", (unsigned long long)r->info.hub_pages))
+  if (!number(out,"hub pages", (unsigned long long)r->info.hub_pages))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  downstream pages: %llu\r\n", (unsigned long long)r->info.downstream_pages))
+  if (!number(out,"downstream pages", (unsigned long long)r->info.downstream_pages))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  waiter capacity: %llu\r\n", (unsigned long long)r->info.waiter_capacity))
+  if (!number(out,"waiter capacity", (unsigned long long)r->info.waiter_capacity))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  active waiters: %llu\r\n", (unsigned long long)r->info.active_waiters))
+  if (!number(out,"active waiters", (unsigned long long)r->info.active_waiters))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  completed waiters: %llu\r\n", (unsigned long long)r->info.completed_waiters))
+  if (!number(out,"completed waiters", (unsigned long long)r->info.completed_waiters))
     return OUTPUT_FAILED;
   if (!formatted(out,"  controller running: %s\r\n", r->info.controller_running?"Yes":"No"))
     return OUTPUT_FAILED;
@@ -504,23 +512,23 @@ static shown_t print_usb_resource_detail(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB resource detail (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  command waiters: %llu\r\n", (unsigned long long)r->info.command_waiters))
+  if (!number(out,"command waiters", (unsigned long long)r->info.command_waiters))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  hub waiters: %llu\r\n", (unsigned long long)r->info.hub_waiters))
+  if (!number(out,"hub waiters", (unsigned long long)r->info.hub_waiters))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  downstream waiters: %llu\r\n", (unsigned long long)r->info.downstream_waiters))
+  if (!number(out,"downstream waiters", (unsigned long long)r->info.downstream_waiters))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  orphan waiters: %llu\r\n", (unsigned long long)r->info.orphan_waiters))
+  if (!number(out,"orphan waiters", (unsigned long long)r->info.orphan_waiters))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  waiter high water: %llu\r\n", (unsigned long long)r->info.waiter_high_water))
+  if (!number(out,"waiter high water", (unsigned long long)r->info.waiter_high_water))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  command reserve: %llu\r\n", (unsigned long long)r->info.command_reserve))
+  if (!number(out,"command reserve", (unsigned long long)r->info.command_reserve))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  capacity rejections: %llu\r\n", (unsigned long long)r->info.capacity_rejections))
+  if (!number(out,"capacity rejections", (unsigned long long)r->info.capacity_rejections))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  duplicate rejections: %llu\r\n", (unsigned long long)r->info.duplicate_rejections))
+  if (!number(out,"duplicate rejections", (unsigned long long)r->info.duplicate_rejections))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  invalid rejections: %llu\r\n", (unsigned long long)r->info.invalid_rejections))
+  if (!number(out,"invalid rejections", (unsigned long long)r->info.invalid_rejections))
     return OUTPUT_FAILED;
   return SHOWN;
 }
@@ -530,11 +538,11 @@ static shown_t print_usb_transfers(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB transfers (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  generation: %llu\r\n", (unsigned long long)r->info.generation))
+  if (!number(out,"generation", (unsigned long long)r->info.generation))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  slot: %llu\r\n", (unsigned long long)r->info.slot))
+  if (!number(out,"slot", (unsigned long long)r->info.slot))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  active waiters: %llu\r\n", (unsigned long long)r->info.active_waiters))
+  if (!number(out,"active waiters", (unsigned long long)r->info.active_waiters))
     return OUTPUT_FAILED;
   if (!formatted(out,"  quiesced: %s\r\n", r->info.quiesced?"Yes":"No"))
     return OUTPUT_FAILED;
@@ -546,15 +554,15 @@ static shown_t print_usb_transfers(console_command_output_t out,
     return OUTPUT_FAILED;
   if (!formatted(out,"  ep0 complete: %s\r\n", r->info.ep0_complete?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  ep0 code: %llu\r\n", (unsigned long long)r->info.ep0_code))
+  if (!number(out,"ep0 code", (unsigned long long)r->info.ep0_code))
     return OUTPUT_FAILED;
   if (!formatted(out,"  ep0 uncertain: %s\r\n", r->info.ep0_uncertain?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  ep0 late: %llu\r\n", (unsigned long long)r->info.ep0_late))
+  if (!number(out,"ep0 late", (unsigned long long)r->info.ep0_late))
     return OUTPUT_FAILED;
   if (!formatted(out,"  ep0 state valid: %s\r\n", r->info.ep0_state_valid?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (r->info.ep0_state_valid && !formatted(out,"  ep0 state: %llu\r\n", (unsigned long long)r->info.ep0_state))
+  if (r->info.ep0_state_valid && !number(out,"ep0 state", (unsigned long long)r->info.ep0_state))
     return OUTPUT_FAILED;
   if (!formatted(out,"  out active: %s\r\n", r->info.out_active?"Yes":"No"))
     return OUTPUT_FAILED;
@@ -568,13 +576,13 @@ static shown_t print_usb_transfers(console_command_output_t out,
     return OUTPUT_FAILED;
   if (!formatted(out,"  in failed: %s\r\n", r->info.in_failed?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  in code: %llu\r\n", (unsigned long long)r->info.in_code))
+  if (!number(out,"in code", (unsigned long long)r->info.in_code))
     return OUTPUT_FAILED;
   if (!formatted(out,"  endpoint states valid: %s\r\n", r->info.endpoint_states_valid?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (r->info.endpoint_states_valid && !formatted(out,"  in state: %llu\r\n", (unsigned long long)r->info.in_state))
+  if (r->info.endpoint_states_valid && !number(out,"in state", (unsigned long long)r->info.in_state))
     return OUTPUT_FAILED;
-  if (r->info.endpoint_states_valid && !formatted(out,"  out state: %llu\r\n", (unsigned long long)r->info.out_state))
+  if (r->info.endpoint_states_valid && !number(out,"out state", (unsigned long long)r->info.out_state))
     return OUTPUT_FAILED;
   return SHOWN;
 }
@@ -584,9 +592,9 @@ static shown_t print_usb_midi_in_transport(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB midi in transport (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  generation: %llu\r\n", (unsigned long long)r->info.generation))
+  if (!number(out,"generation", (unsigned long long)r->info.generation))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  slot: %llu\r\n", (unsigned long long)r->info.slot))
+  if (!number(out,"slot", (unsigned long long)r->info.slot))
     return OUTPUT_FAILED;
   if (!formatted(out,"  started: %s\r\n", r->info.started?"Yes":"No"))
     return OUTPUT_FAILED;
@@ -594,21 +602,21 @@ static shown_t print_usb_midi_in_transport(console_command_output_t out,
     return OUTPUT_FAILED;
   if (!formatted(out,"  paused: %s\r\n", r->info.paused?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  queue depth: %llu\r\n", (unsigned long long)r->info.queue_depth))
+  if (!number(out,"queue depth", (unsigned long long)r->info.queue_depth))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  queue peak: %llu\r\n", (unsigned long long)r->info.queue_peak))
+  if (!number(out,"queue peak", (unsigned long long)r->info.queue_peak))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  pauses: %llu\r\n", (unsigned long long)r->info.pauses))
+  if (!number(out,"pauses", (unsigned long long)r->info.pauses))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  ring wraps: %llu\r\n", (unsigned long long)r->info.ring_wraps))
+  if (!number(out,"ring wraps", (unsigned long long)r->info.ring_wraps))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  transfers: %llu\r\n", (unsigned long long)r->info.transfers))
+  if (!number(out,"transfers", (unsigned long long)r->info.transfers))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  bytes: %llu\r\n", (unsigned long long)r->info.bytes))
+  if (!number(out,"bytes", (unsigned long long)r->info.bytes))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  last completion: %llu\r\n", (unsigned long long)r->info.last_completion))
+  if (!number(out,"last completion", (unsigned long long)r->info.last_completion))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  last arm result: %llu\r\n", (unsigned long long)r->info.last_arm_result))
+  if (!number(out,"last arm result", (unsigned long long)r->info.last_arm_result))
     return OUTPUT_FAILED;
   return SHOWN;
 }
@@ -620,25 +628,25 @@ static shown_t print_usb_auto_ports(console_command_output_t out,
   if (!text(out,"USB auto ports (cached):\r\n"))return OUTPUT_FAILED;
   if (!formatted(out,"  pending: %s\r\n", r->info.pending?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  next port: %llu\r\n", (unsigned long long)r->info.next_port))
+  if (!number(out,"next port", (unsigned long long)r->info.next_port))
     return OUTPUT_FAILED;
   if (!formatted(out,"  cached valid: %s\r\n", r->info.cached_valid?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  observed us: %llu\r\n", (unsigned long long)r->info.observed_us))
+  if (r->info.cached_valid && !number(out,"observed us", (unsigned long long)r->info.observed_us))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  observed pending: %llu\r\n", (unsigned long long)r->info.observed_pending))
+  if (r->info.cached_valid && !number(out,"observed pending", (unsigned long long)r->info.observed_pending))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  observed next: %llu\r\n", (unsigned long long)r->info.observed_next))
+  if (r->info.cached_valid && !number(out,"observed next", (unsigned long long)r->info.observed_next))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  eligible: %llu\r\n", (unsigned long long)r->info.eligible))
+  if (r->info.cached_valid && !number(out,"eligible", (unsigned long long)r->info.eligible))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  record ready: %llu\r\n", (unsigned long long)r->info.record_ready))
+  if (r->info.cached_valid && !number(out,"record ready", (unsigned long long)r->info.record_ready))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  selected: %llu\r\n", (unsigned long long)r->info.selected))
+  if (r->info.cached_valid && !number(out,"selected", (unsigned long long)r->info.selected))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  free contexts: %llu\r\n", (unsigned long long)r->info.free_contexts))
+  if (r->info.cached_valid && !number(out,"free contexts", (unsigned long long)r->info.free_contexts))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  waiter headroom: %llu\r\n", (unsigned long long)r->info.waiter_headroom))
+  if (r->info.cached_valid && !number(out,"waiter headroom", (unsigned long long)r->info.waiter_headroom))
     return OUTPUT_FAILED;
   if (r->info.cached_valid && !formatted(out,"  resources ready: %s\r\n", r->info.resources_ready?"Yes":"No"))
     return OUTPUT_FAILED;
@@ -653,29 +661,29 @@ static shown_t print_usb_auto_port(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB auto port (cached):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  index: %llu\r\n", (unsigned long long)r->info.index))
+  if (!number(out,"index", (unsigned long long)r->info.index))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  port: %llu\r\n", (unsigned long long)r->info.port))
+  if (!number(out,"port", (unsigned long long)r->info.port))
     return OUTPUT_FAILED;
   if (!formatted(out,"  pending: %s\r\n", r->info.pending?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  epoch: %llu\r\n", (unsigned long long)r->info.epoch))
+  if (!number(out,"epoch", (unsigned long long)r->info.epoch))
     return OUTPUT_FAILED;
   if (!formatted(out,"  cached valid: %s\r\n", r->info.cached_valid?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  observed epoch: %llu\r\n", (unsigned long long)r->info.observed_epoch))
+  if (r->info.cached_valid && !number(out,"observed epoch", (unsigned long long)r->info.observed_epoch))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  observed us: %llu\r\n", (unsigned long long)r->info.observed_us))
+  if (r->info.cached_valid && !number(out,"observed us", (unsigned long long)r->info.observed_us))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  result: %llu\r\n", (unsigned long long)r->info.result))
+  if (r->info.cached_valid && !number(out,"result", (unsigned long long)r->info.result))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  status: %llu\r\n", (unsigned long long)r->info.status))
+  if (r->info.cached_valid && !number(out,"status", (unsigned long long)r->info.status))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  change: %llu\r\n", (unsigned long long)r->info.change))
+  if (r->info.cached_valid && !number(out,"change", (unsigned long long)r->info.change))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  generation: %llu\r\n", (unsigned long long)r->info.generation))
+  if (r->info.cached_valid && !number(out,"generation", (unsigned long long)r->info.generation))
     return OUTPUT_FAILED;
-  if (r->info.cached_valid && !formatted(out,"  slot: %llu\r\n", (unsigned long long)r->info.slot))
+  if (r->info.cached_valid && !number(out,"slot", (unsigned long long)r->info.slot))
     return OUTPUT_FAILED;
   if (!r->info.cached_valid && !text(out,"  No owner admission observation cached.\r\n"))return OUTPUT_FAILED;
   return SHOWN;
@@ -686,23 +694,23 @@ static shown_t print_usb_recovery(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB recovery (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  generation: %llu\r\n", (unsigned long long)r->info.generation))
+  if (!number(out,"generation", (unsigned long long)r->info.generation))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  result: %llu\r\n", (unsigned long long)r->info.result))
+  if (!number(out,"result", (unsigned long long)r->info.result))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  slot: %llu\r\n", (unsigned long long)r->info.slot))
+  if (!number(out,"slot", (unsigned long long)r->info.slot))
     return OUTPUT_FAILED;
   if (!formatted(out,"  ep0 submitted: %s\r\n", r->info.ep0_submitted?"Yes":"No"))
     return OUTPUT_FAILED;
   if (!formatted(out,"  ep0 complete: %s\r\n", r->info.ep0_complete?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  ep0 code: %llu\r\n", (unsigned long long)r->info.ep0_code))
+  if (!number(out,"ep0 code", (unsigned long long)r->info.ep0_code))
     return OUTPUT_FAILED;
   if (!formatted(out,"  ep0 state valid: %s\r\n", r->info.ep0_state_valid?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (r->info.ep0_state_valid && !formatted(out,"  ep0 state: %llu\r\n", (unsigned long long)r->info.ep0_state))
+  if (r->info.ep0_state_valid && !number(out,"ep0 state", (unsigned long long)r->info.ep0_state))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  ep0 late: %llu\r\n", (unsigned long long)r->info.ep0_late))
+  if (!number(out,"ep0 late", (unsigned long long)r->info.ep0_late))
     return OUTPUT_FAILED;
   return SHOWN;
 }
@@ -712,13 +720,13 @@ static shown_t print_usb_lifecycle(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"USB lifecycle (retained):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  generation: %llu\r\n", (unsigned long long)r->info.generation))
+  if (!number(out,"generation", (unsigned long long)r->info.generation))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  next: %llu\r\n", (unsigned long long)r->info.next))
+  if (!number(out,"next", (unsigned long long)r->info.next))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  slot: %llu\r\n", (unsigned long long)r->info.slot))
+  if (!number(out,"slot", (unsigned long long)r->info.slot))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  waiters: %llu\r\n", (unsigned long long)r->info.waiters))
+  if (!number(out,"waiters", (unsigned long long)r->info.waiters))
     return OUTPUT_FAILED;
   if (!formatted(out,"  quiesced: %s\r\n", r->info.quiesced?"Yes":"No"))
     return OUTPUT_FAILED;
@@ -734,25 +742,25 @@ static shown_t print_usb_lifecycle(console_command_output_t out,
     return OUTPUT_FAILED;
   if (!formatted(out,"  executor valid: %s\r\n", r->info.executor_valid?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (r->info.executor_valid && !formatted(out,"  executor state: %llu\r\n", (unsigned long long)r->info.executor_state))
+  if (r->info.executor_valid && !number(out,"executor state", (unsigned long long)r->info.executor_state))
     return OUTPUT_FAILED;
-  if (r->info.executor_valid && !formatted(out,"  last action: %llu\r\n", (unsigned long long)r->info.last_action))
+  if (r->info.executor_valid && !number(out,"last action", (unsigned long long)r->info.last_action))
     return OUTPUT_FAILED;
-  if (r->info.executor_valid && !formatted(out,"  steps: %llu\r\n", (unsigned long long)r->info.steps))
+  if (r->info.executor_valid && !number(out,"steps", (unsigned long long)r->info.steps))
     return OUTPUT_FAILED;
-  if (r->info.executor_valid && !formatted(out,"  last result: %llu\r\n", (unsigned long long)r->info.last_result))
+  if (r->info.executor_valid && !number(out,"last result", (unsigned long long)r->info.last_result))
     return OUTPUT_FAILED;
   if (r->info.executor_valid && !formatted(out,"  succeeded: %s\r\n", r->info.succeeded?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (r->info.executor_valid && !formatted(out,"  fault: %llu\r\n", (unsigned long long)r->info.fault))
+  if (r->info.executor_valid && !number(out,"fault", (unsigned long long)r->info.fault))
     return OUTPUT_FAILED;
-  if (r->info.executor_valid && !formatted(out,"  executor slot: %llu\r\n", (unsigned long long)r->info.executor_slot))
+  if (r->info.executor_valid && !number(out,"executor slot", (unsigned long long)r->info.executor_slot))
     return OUTPUT_FAILED;
-  if (r->info.executor_valid && !formatted(out,"  command result: %llu\r\n", (unsigned long long)r->info.command_result))
+  if (r->info.executor_valid && !number(out,"command result", (unsigned long long)r->info.command_result))
     return OUTPUT_FAILED;
-  if (r->info.executor_valid && !formatted(out,"  completion: %llu\r\n", (unsigned long long)r->info.completion))
+  if (r->info.executor_valid && !number(out,"completion", (unsigned long long)r->info.completion))
     return OUTPUT_FAILED;
-  if (r->info.executor_valid && !formatted(out,"  observed generation: %llu\r\n", (unsigned long long)r->info.observed_generation))
+  if (r->info.executor_valid && !number(out,"observed generation", (unsigned long long)r->info.observed_generation))
     return OUTPUT_FAILED;
   return SHOWN;
 }
@@ -762,29 +770,29 @@ static shown_t print_midi_receiver(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"MIDI receiver (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  generation: %llu\r\n", (unsigned long long)r->info.generation))
+  if (!number(out,"generation", (unsigned long long)r->info.generation))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  state: %llu\r\n", (unsigned long long)r->info.state))
+  if (!number(out,"state", (unsigned long long)r->info.state))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  slot: %llu\r\n", (unsigned long long)r->info.slot))
+  if (!number(out,"slot", (unsigned long long)r->info.slot))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  cables: %llu\r\n", (unsigned long long)r->info.cables))
+  if (!number(out,"cables", (unsigned long long)r->info.cables))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  transfers: %llu\r\n", (unsigned long long)r->info.transfers))
+  if (!number(out,"transfers", (unsigned long long)r->info.transfers))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  events: %llu\r\n", (unsigned long long)r->info.events))
+  if (!number(out,"events", (unsigned long long)r->info.events))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  rejected: %llu\r\n", (unsigned long long)r->info.rejected))
+  if (!number(out,"rejected", (unsigned long long)r->info.rejected))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  staged: %llu\r\n", (unsigned long long)r->info.staged))
+  if (!number(out,"staged", (unsigned long long)r->info.staged))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  queue depth: %llu\r\n", (unsigned long long)r->info.queue_depth))
+  if (!number(out,"queue depth", (unsigned long long)r->info.queue_depth))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  queue peak: %llu\r\n", (unsigned long long)r->info.queue_peak))
+  if (!number(out,"queue peak", (unsigned long long)r->info.queue_peak))
     return OUTPUT_FAILED;
   if (!formatted(out,"  discard unclaimed: %s\r\n", r->info.discard_unclaimed?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  unclaimed dropped: %llu\r\n", (unsigned long long)r->info.unclaimed_dropped))
+  if (!number(out,"unclaimed dropped", (unsigned long long)r->info.unclaimed_dropped))
     return OUTPUT_FAILED;
   return SHOWN;
 }
@@ -794,9 +802,9 @@ static shown_t print_midi_input(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"MIDI input (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  generation: %llu\r\n", (unsigned long long)r->info.generation))
+  if (!number(out,"generation", (unsigned long long)r->info.generation))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  cables: %llu\r\n", (unsigned long long)r->info.cables))
+  if (!number(out,"cables", (unsigned long long)r->info.cables))
     return OUTPUT_FAILED;
   if (!formatted(out,"  attached: %s\r\n", r->info.attached?"Yes":"No"))
     return OUTPUT_FAILED;
@@ -804,33 +812,33 @@ static shown_t print_midi_input(console_command_output_t out,
     return OUTPUT_FAILED;
   if (!formatted(out,"  port filtered: %s\r\n", r->info.port_filtered?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  open cables: %llu\r\n", (unsigned long long)r->info.open_cables))
+  if (!number(out,"open cables", (unsigned long long)r->info.open_cables))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  unclaimed packets: %llu\r\n", (unsigned long long)r->info.unclaimed_packets))
+  if (!number(out,"unclaimed packets", (unsigned long long)r->info.unclaimed_packets))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  closed events: %llu\r\n", (unsigned long long)r->info.closed_events))
+  if (!number(out,"closed events", (unsigned long long)r->info.closed_events))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  packets: %llu\r\n", (unsigned long long)r->info.packets))
+  if (!number(out,"packets", (unsigned long long)r->info.packets))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  malformed: %llu\r\n", (unsigned long long)r->info.malformed))
+  if (!number(out,"malformed", (unsigned long long)r->info.malformed))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  short messages: %llu\r\n", (unsigned long long)r->info.short_messages))
+  if (!number(out,"short messages", (unsigned long long)r->info.short_messages))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  sysex begins: %llu\r\n", (unsigned long long)r->info.sysex_begins))
+  if (!number(out,"sysex begins", (unsigned long long)r->info.sysex_begins))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  sysex bytes: %llu\r\n", (unsigned long long)r->info.sysex_bytes))
+  if (!number(out,"sysex bytes", (unsigned long long)r->info.sysex_bytes))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  sysex ends: %llu\r\n", (unsigned long long)r->info.sysex_ends))
+  if (!number(out,"sysex ends", (unsigned long long)r->info.sysex_ends))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  sysex aborts: %llu\r\n", (unsigned long long)r->info.sysex_aborts))
+  if (!number(out,"sysex aborts", (unsigned long long)r->info.sysex_aborts))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  fifo losses: %llu\r\n", (unsigned long long)r->info.fifo_losses))
+  if (!number(out,"fifo losses", (unsigned long long)r->info.fifo_losses))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  queue depth: %llu\r\n", (unsigned long long)r->info.queue_depth))
+  if (!number(out,"queue depth", (unsigned long long)r->info.queue_depth))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  queue peak: %llu\r\n", (unsigned long long)r->info.queue_peak))
+  if (!number(out,"queue peak", (unsigned long long)r->info.queue_peak))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  pending aborts: %llu\r\n", (unsigned long long)r->info.pending_aborts))
+  if (!number(out,"pending aborts", (unsigned long long)r->info.pending_aborts))
     return OUTPUT_FAILED;
   if (!text(out,"  Counts only; MIDI payload and terminal ABORT are not consumed.\r\n"))return OUTPUT_FAILED;
   return SHOWN;
@@ -841,23 +849,23 @@ static shown_t print_midi_input_cable(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"MIDI input cable (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  generation: %llu\r\n", (unsigned long long)r->info.generation))
+  if (!number(out,"generation", (unsigned long long)r->info.generation))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  cable: %llu\r\n", (unsigned long long)r->info.cable))
+  if (!number(out,"cable", (unsigned long long)r->info.cable))
     return OUTPUT_FAILED;
   if (!formatted(out,"  data lost: %s\r\n", r->info.data_lost?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  overflow packets: %llu\r\n", (unsigned long long)r->info.overflow_packets))
+  if (!number(out,"overflow packets", (unsigned long long)r->info.overflow_packets))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  dropped packets: %llu\r\n", (unsigned long long)r->info.dropped_packets))
+  if (!number(out,"dropped packets", (unsigned long long)r->info.dropped_packets))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  queue depth: %llu\r\n", (unsigned long long)r->info.queue_depth))
+  if (!number(out,"queue depth", (unsigned long long)r->info.queue_depth))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  queue peak: %llu\r\n", (unsigned long long)r->info.queue_peak))
+  if (!number(out,"queue peak", (unsigned long long)r->info.queue_peak))
     return OUTPUT_FAILED;
   if (!formatted(out,"  pending abort: %s\r\n", r->info.pending_abort?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  capacity: %llu\r\n", (unsigned long long)r->info.capacity))
+  if (!number(out,"capacity", (unsigned long long)r->info.capacity))
     return OUTPUT_FAILED;
   if (!text(out,"  Counts only; MIDI payload and terminal ABORT are not consumed.\r\n"))return OUTPUT_FAILED;
   return SHOWN;
@@ -868,47 +876,47 @@ static shown_t print_midi_output(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"MIDI output (live):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  generation: %llu\r\n", (unsigned long long)r->info.generation))
+  if (!number(out,"generation", (unsigned long long)r->info.generation))
     return OUTPUT_FAILED;
   if (!formatted(out,"  state: %s\r\n", output_state(r->info.state)))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  slot: %llu\r\n", (unsigned long long)r->info.slot))
+  if (!number(out,"slot", (unsigned long long)r->info.slot))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  cables: %llu\r\n", (unsigned long long)r->info.cables))
+  if (!number(out,"cables", (unsigned long long)r->info.cables))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  accepted: %llu\r\n", (unsigned long long)r->info.accepted))
+  if (!number(out,"accepted", (unsigned long long)r->info.accepted))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  confirmed: %llu\r\n", (unsigned long long)r->info.confirmed))
+  if (!number(out,"confirmed", (unsigned long long)r->info.confirmed))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  transfers: %llu\r\n", (unsigned long long)r->info.transfers))
+  if (!number(out,"transfers", (unsigned long long)r->info.transfers))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  failures: %llu\r\n", (unsigned long long)r->info.failures))
+  if (!number(out,"failures", (unsigned long long)r->info.failures))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  full rejections: %llu\r\n", (unsigned long long)r->info.full_rejections))
+  if (!number(out,"full rejections", (unsigned long long)r->info.full_rejections))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  queue depth: %llu\r\n", (unsigned long long)r->info.queue_depth))
+  if (!number(out,"queue depth", (unsigned long long)r->info.queue_depth))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  queue peak: %llu\r\n", (unsigned long long)r->info.queue_peak))
+  if (!number(out,"queue peak", (unsigned long long)r->info.queue_peak))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  in flight: %llu\r\n", (unsigned long long)r->info.in_flight))
+  if (!number(out,"in flight", (unsigned long long)r->info.in_flight))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  last error: %llu\r\n", (unsigned long long)r->info.last_error))
+  if (!number(out,"last error", (unsigned long long)r->info.last_error))
     return OUTPUT_FAILED;
   if (!formatted(out,"  sysex active: %s\r\n", r->info.sysex_active?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  sysex cable: %llu\r\n", (unsigned long long)r->info.sysex_cable))
+  if (!number(out,"sysex cable", (unsigned long long)r->info.sysex_cable))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  sysex staged: %llu\r\n", (unsigned long long)r->info.sysex_staged))
+  if (!number(out,"sysex staged", (unsigned long long)r->info.sysex_staged))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  sysex started: %llu\r\n", (unsigned long long)r->info.sysex_started))
+  if (!number(out,"sysex started", (unsigned long long)r->info.sysex_started))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  sysex completed: %llu\r\n", (unsigned long long)r->info.sysex_completed))
+  if (!number(out,"sysex completed", (unsigned long long)r->info.sysex_completed))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  sysex payload bytes: %llu\r\n", (unsigned long long)r->info.sysex_payload_bytes))
+  if (!number(out,"sysex payload bytes", (unsigned long long)r->info.sysex_payload_bytes))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  sysex fragments: %llu\r\n", (unsigned long long)r->info.sysex_fragments))
+  if (!number(out,"sysex fragments", (unsigned long long)r->info.sysex_fragments))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  sysex cancelled: %llu\r\n", (unsigned long long)r->info.sysex_cancelled))
+  if (!number(out,"sysex cancelled", (unsigned long long)r->info.sysex_cancelled))
     return OUTPUT_FAILED;
   if (!text(out,"  Local acceptance and USB confirmation do not prove external MIDI delivery.\r\n"))return OUTPUT_FAILED;
   return SHOWN;
@@ -919,25 +927,25 @@ static shown_t print_midi_output_losses(console_command_output_t out,
   if (r->call.status || r->result != OBS_PRESENT)
     return unavailable(out, r->call, r->result);
   if (!text(out,"MIDI output losses (boot retained):\r\n"))return OUTPUT_FAILED;
-  if (!formatted(out,"  not submitted: %llu\r\n", (unsigned long long)r->info.not_submitted))
+  if (!number(out,"not submitted", (unsigned long long)r->info.not_submitted))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  submitted unconfirmed: %llu\r\n", (unsigned long long)r->info.submitted_unconfirmed))
+  if (!number(out,"submitted unconfirmed", (unsigned long long)r->info.submitted_unconfirmed))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  loss events: %llu\r\n", (unsigned long long)r->info.loss_events))
+  if (!number(out,"loss events", (unsigned long long)r->info.loss_events))
     return OUTPUT_FAILED;
-  if (!formatted(out,"  invariant violations: %llu\r\n", (unsigned long long)r->info.invariant_violations))
+  if (!number(out,"invariant violations", (unsigned long long)r->info.invariant_violations))
     return OUTPUT_FAILED;
   if (!formatted(out,"  last valid: %s\r\n", r->info.last_valid?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (r->info.last_valid && !formatted(out,"  last generation: %llu\r\n", (unsigned long long)r->info.last_generation))
+  if (r->info.last_valid && !number(out,"last generation", (unsigned long long)r->info.last_generation))
     return OUTPUT_FAILED;
-  if (r->info.last_valid && !formatted(out,"  last state: %llu\r\n", (unsigned long long)r->info.last_state))
+  if (r->info.last_valid && !number(out,"last state", (unsigned long long)r->info.last_state))
     return OUTPUT_FAILED;
-  if (r->info.last_valid && !formatted(out,"  last error: %llu\r\n", (unsigned long long)r->info.last_error))
+  if (r->info.last_valid && !number(out,"last error", (unsigned long long)r->info.last_error))
     return OUTPUT_FAILED;
-  if (r->info.last_valid && !formatted(out,"  last not submitted: %llu\r\n", (unsigned long long)r->info.last_not_submitted))
+  if (r->info.last_valid && !number(out,"last not submitted", (unsigned long long)r->info.last_not_submitted))
     return OUTPUT_FAILED;
-  if (r->info.last_valid && !formatted(out,"  last submitted unconfirmed: %llu\r\n", (unsigned long long)r->info.last_submitted_unconfirmed))
+  if (r->info.last_valid && !number(out,"last submitted unconfirmed", (unsigned long long)r->info.last_submitted_unconfirmed))
     return OUTPUT_FAILED;
   if (!text(out,"  Local acceptance and USB confirmation do not prove external MIDI delivery.\r\n"))return OUTPUT_FAILED;
   return SHOWN;
@@ -1157,6 +1165,9 @@ static console_command_result_t midi_auto(const char *args,
 }
 
 console_command_result_t console_midi_observe(const char *args, console_command_output_t out) {
+  bool handled;
+  console_command_result_t port=console_midi_ports(args,out,&handled);
+  if (handled) return port;
   if (console_arg_word(&args, "auto")) return midi_auto(args, out);
   if (console_arg_word(&args,"rx")) {
     uint32_t g;if (!console_arg_word(&args,"status") || !generation(args, &g))

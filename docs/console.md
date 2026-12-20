@@ -35,8 +35,8 @@ tests remain in `console_usb_midi.c`. Private USB helper declarations do
 not change subsystem ownership or make recovery unconditional.
 
 `terminal console [0|1] [usb-policy] [memory-observe] [irq-control]
-[audit-control] [midi-policy] [msi-control] [usb-hardware]` launches the
-console;
+[audit-control] [midi-policy] [msi-control] [usb-hardware]
+[midi-provision]` launches the console;
 see [terminal ownership and recovery](terminal.md#explicit-cooperative-console).
 The EL0 editor accepts 255 ASCII characters, converts Tab to a space, and
 supports Backspace/DEL, CR/LF and split CRLF. At overflow, further ordinary
@@ -69,6 +69,13 @@ not change EL1 editing.
 | `usb resources` / `usb transfers G` | Capacity and restricted ownership |
 | `usb recover status G` / `usb lifecycle status G` | Passive eligibility/progress |
 | `usb test midiin status G` | Passive transport receiver statistics |
+| `midi port list` / `midi port status ID` | Definitions and own resources |
+| `midi port bind ID in\|out G C` / `midi port clear ID` | Provisioning grant |
+| `midi port open ID` / `midi port close ID` | Own logical permissions |
+| `midi port resources` / `midi port resource R` | Recover/inspect own IDs |
+| `midi port close resource R` | Release one exact retained incarnation |
+| `midi port change ID` | Current binding; shared history is not consumed |
+| `midi port dequeue ID` | Provisioning-authorized shared history dequeue |
 | `midi auto [status|detail|on|off]` | Aggregate attachment policy; independent mutation grant |
 | `midi rx status G` / `midi input status G` | Restricted receiver/cable counts |
 | `midi output status G` / `midi output losses` | Acceptance, confirmation and loss |
@@ -550,3 +557,11 @@ retains them temporarily because it has no EL0 console for establishing
 exclusive-test preconditions. Live USB queries and existing physical MSI,
 transport/DMA/fault and logical MIDI diagnostics remain available. See
 [policy contracts](subsystem-policy.md) for exact results and persistence.
+
+Public MIDI resources are separate from the temporarily retained EL1
+open/close/session arrays used by native I/O and verifier/generator commands.
+See [the complete ownership and wire contract](midi-resources.md). Public
+close by logical ID rejects multiple retained incarnations; select an exact
+resource ID. Definition creation can succeed without a usable binding.
+Acquisition and output presentation are separate: use owner discovery after
+a missing reply or failed printing, rather than opening speculatively.

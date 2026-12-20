@@ -437,3 +437,15 @@ claim release. Independent `usb-hardware` authority is required to adopt;
 `memory-observe` permits administrative inspection but no mutation.
 See the [request contract](usb-hardware-requests.md) for wire fields,
 identity and lifetime details.
+
+## Public MIDI definition and resource operations
+
+Endpoint 7 selectors 8..17 extend existing observation/policy selectors
+0..7. The [MIDI resource contract](midi-resources.md) defines every byte,
+stable result, validity field and independent permission. Definitions are
+public; provisioning and destructive shared-history dequeue require the
+live `midi-provision` grant. Resource operations use trusted exact instance
+ownership and boot-unique IDs, without exposing native handles or tokens.
+New replies distinguish service result from validity, while existing
+observation headers retain their established meaning. Resource cleanup
+participates directly in reset and replacement-admission barriers.

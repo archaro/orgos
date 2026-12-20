@@ -1,4 +1,5 @@
 #include "console.h"
+#include "application.identity.h"
 #include "console_args.h"
 #include "console_midi.h"
 #include "console_midi_internal.h"
@@ -83,6 +84,7 @@ static bool midi_console_short_message(const char *args,
   return true;
 }
 
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
 static const char *midi_port_state_name(midi_port_state_t state) {
   switch (state) {
     case MIDI_PORT_UNBOUND: return "Unbound";
@@ -97,12 +99,15 @@ static const char *midi_port_direction_name(
   return direction == MIDI_PORT_IN ? "IN" : "OUT";
 }
 
+#endif
+
 static midi_port_handle_t console_handles[MIDI_PORT_CAPACITY];
 
 static midi_port_handle_t *console_port_handle(unsigned int id) {
   return id >= 1U && id <= MIDI_PORT_CAPACITY ? &console_handles[id - 1U] : NULL;
 }
 
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
 static void midi_port_print(const midi_port_info_t *info) {
   console_printf("MIDI port %u:\n", info->id);
   console_printf("  Direction  : %s\n",
@@ -152,6 +157,8 @@ static void midi_port_print(const midi_port_info_t *info) {
     }
   }
 }
+
+#endif
 
 static midi_port_sysex_t console_sysex[MIDI_PORT_CAPACITY];
 
@@ -536,6 +543,7 @@ void cmd_midi_port(const char *args) {
     cmd_midi_port_sysex(p);
     return;
   }
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
   if (console_arg_command(&p, "list")) {
     unsigned int count = 0U;
     unsigned int cursor = 0U;
@@ -624,6 +632,7 @@ void cmd_midi_port(const char *args) {
     return;
   }
 
+#endif
   if (console_arg_word(&p, "open")) {
     unsigned int id = 0U;
 
@@ -694,6 +703,7 @@ void cmd_midi_port(const char *args) {
   }
 
 
+#if !EMBEDDED_APPLICATION_IS_CONSOLE
   if (console_arg_word(&p, "change")) {
     unsigned int id = 0U;
 
@@ -719,11 +729,17 @@ void cmd_midi_port(const char *args) {
     return;
   }
 
+#endif
 usage:
+#if EMBEDDED_APPLICATION_IS_CONSOLE
+  console_puts("Use EL0 for definitions, binding and resource status.\n"
+      "EL1: midi port open|close|read|write|sysex|verify|generate (native diagnostics)\n");
+#else
   console_puts("Usage: midi port "
       "[list | status <id> | clear <id> | verify | generate |\n"
       "  bind <id> in|out <generation> <cable> |\n"
       "  open <id> | read <id> | change <id> | close <id> |\n"
       "  write <id> <hh> [hh ...] | sysex ...]\n");
+#endif
 }
 

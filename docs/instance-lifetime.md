@@ -156,3 +156,17 @@ memory, so history and started work do not retain the application context.
 Existing terminal and other resource barriers continue to apply. Reuse
 never transfers old request-owner permission. See
 [request retention and lifetime](usb-hardware-requests.md).
+
+## Logical MIDI permissions
+
+The trusted MIDI resource table participates in revoke/status/step alongside
+terminal handover. Revocation marks exact owned rows pending without native
+work. At most one native permission is released per foreground step;
+failures retain pending or blocked rows, owner tuple and original handle.
+Both reset and direct replacement admission consult the production table,
+including resources owned by a still-live instance. Rejected reuse preserves
+permission, backing and evidence. Safely released output permissions do not
+pin a context merely because independent USB/output work continues.
+Provisioning authority is revoked independently. The
+[MIDI resource contract](midi-resources.md) defines original-generation
+retirement, native claim guards and the future session cleanup boundary.

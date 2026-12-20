@@ -140,7 +140,7 @@ callers. The diagnostic application does not request terminal access.
 
 Build with `APP=console`, then use
 `terminal console [0|1] [usb-policy] [memory-observe] [irq-control]
-[audit-control] [midi-policy] [msi-control] [usb-hardware]`
+[audit-control] [midi-policy] [msi-control] [usb-hardware] [midi-provision]`
 (default context 0, no administrative grants).
 Diagnostic firmware reports this operation unavailable. A generated trusted
 build identity selects this policy; no executable inspection or application
@@ -171,7 +171,12 @@ observation grants. `usb-hardware` independently authorizes bounded USB
 hardware request adoption and exact-owner result acknowledgement. It
 confers none of the policy or observation permissions. Queued requests
 cancel on instance revocation; started work stays USB-owned. See
-[USB hardware requests](usb-hardware-requests.md). Distinct options follow
+[USB hardware requests](usb-hardware-requests.md). `midi-provision` grants
+logical-definition creation/removal and restricted shared transition dequeue,
+without resource-owner permission or MIDI attachment/USB/observation control.
+Its matching authority is revoked by the application-independent owner;
+MIDI resource cleanup separately gates reuse. See
+[public MIDI resources](midi-resources.md). Distinct options follow
 the optional ID in any order;
 observation permission grants neither control domain. Duplicate and unknown
 options reject before admission. Memory grant failure resets only that

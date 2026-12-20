@@ -237,3 +237,9 @@ It permits [deferred USB requests](usb-hardware-requests.md), without
 conferring automatic-enumeration, MIDI attachment, MSI, IRQ or audit control.
 Those policy grants do not authorize hardware requests. Request revocation
 cancels unstarted work; established subsystem policies still persist.
+
+The separate `midi-provision` grant authorizes logical definition mutation
+and restricted shared transition dequeue. It is independent of attachment
+policy, hardware administration and observation grants. Ordinary definition
+discovery and opening need no admin grant; provisioning does not confer
+another instance's resource ownership. See [MIDI resources](midi-resources.md).

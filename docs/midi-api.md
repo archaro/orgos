@@ -9,8 +9,9 @@ See [architecture](midi-architecture.md) for the implementation and
 ## Calling context and storage
 
 This is an in-kernel C interface used by high-linked EL1 foreground code.
-EL0 clients provide [observations and policy](subsystem-policy.md), while
-this native event/handle API has no EL0 binding. Handles
+EL0 clients use `orgos/midi.h` for
+[definitions and owned resources](midi-resources.md), observations and policy.
+This native event/handle API has no public EL0 event or session binding. Handles
 implement software ownership checks within that privileged environment;
 they are not an isolated service or a hardware protection boundary.
 
@@ -52,7 +53,8 @@ the numeric ID nor a reused xHCI slot authorises an old handle to use it. Handle
 also contain an `open_token` identifying the particular open. Tokens do not
 repeat within a boot; exhausted token allocation fails rather than wrapping.
 
-Definitions are provisioned by the system/diagnostic console, not by this API.
+Definitions are provisioned through authorized service operations or the
+trusted diagnostic console, rather than this native handle API.
 Discovery includes unbound and ambiguous definitions. It neither creates them nor
 automatically selects a device when several match.
 

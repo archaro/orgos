@@ -640,3 +640,12 @@ void midi_output_service(void) {
     // queued messages and reconsider them later.
   }
 }
+
+bool midi_output_port_claimed(uint8_t root, uint8_t hub, uint8_t cable) {
+  for (unsigned int i = 0; i < USB_MANAGED_DEVICE_CAPACITY; i++) {
+    const midi_output_record_t *r = &outputs[i];
+    if (r->root_port == root && r->parent_port == hub &&
+        r->info.sysex_active && r->info.sysex_cable == cable) return true;
+  }
+  return false;
+}

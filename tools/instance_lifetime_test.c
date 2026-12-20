@@ -24,6 +24,9 @@
 #include "memory_observation_authority.h"
 #include "system_authority.h"
 #include "midi_policy_authority.h"
+#include "midi_provision_authority.h"
+#include "midi_resources.h"
+#include "midi_output.h"
 #include "midi_auto.h"
 #include "midi_abi.h"
 #include "system_abi.h"
@@ -240,6 +243,30 @@ bool usb_managed_record_identity(unsigned int index, uint64_t *incarnation) {
   (void)index; (void)incarnation; return false;
 }
 
+// Controlled native close edge for the production resource table/barriers.
+// No firmware hook; the separate owner fixture exercises actual MIDI handles.
+static bool midi_close_blocked;
+midi_status_t midi_port_get_info(unsigned int id, midi_port_info_t *i) {
+  *i=(midi_port_info_t){.id=id, .definition_serial=42, .generation=55,
+    .state=MIDI_PORT_BOUND, .key={.root_port=1, .hub_port=1,
+      .direction=MIDI_PORT_OUT}};
+  return id == 1 ? MIDI_STATUS_OK : MIDI_STATUS_NOT_DEFINED;
+}
+midi_status_t midi_port_open(unsigned int id, midi_port_handle_t *h) {
+  assert(id == 1 && !h->active);
+  *h=(midi_port_handle_t){.active=true, .port=1, .definition_serial=42,
+    .generation=55, .open_token=1, .direction=MIDI_PORT_OUT};
+  return MIDI_STATUS_OK;
+}
+midi_status_t midi_port_close(midi_port_handle_t *h) {
+  assert(h->active);
+  if (midi_close_blocked) return MIDI_STATUS_BUSY;
+  h->active=false; return MIDI_STATUS_OK;
+}
+bool midi_output_get_info(uint32_t g, midi_output_info_t *i) {
+  (void)g; (void)i; return false;
+}
+
 static void terminated_case(unsigned int mode) {
   assert(el0_context_start_application(0));
   assert(el0_context_start_application(1));
@@ -254,6 +281,7 @@ static void terminated_case(unsigned int mode) {
   assert(terminal_request_grant(0));
   assert(memory_observation_authority_grant(0));
   assert(midi_policy_authority_grant(0));
+  assert(midi_provision_authority_grant(0));
   assert(system_msi_authority_grant(0));
   assert(system_irq_authority_grant(0));
   assert(system_audit_authority_grant(0));
@@ -286,6 +314,7 @@ static void terminated_case(unsigned int mode) {
   assert(usb_hardware_authority_authorized(0));
   assert(memory_observation_authority_authorized(0));
   assert(midi_policy_authority_authorized(0));
+  assert(midi_provision_authority_authorized(0));
   assert(system_msi_authority_authorized(0));
   assert(system_irq_authority_authorized(0));
   assert(system_audit_authority_authorized(0));
@@ -296,6 +325,10 @@ static void terminated_case(unsigned int mode) {
       IPC_USB_REQUEST_HUB, &target);
   assert(request.admission == IPC_USB_REQUEST_ACCEPTED && request.id);
   assert(usb_requests_pending());
+  midi_resource_result_t midi_resource;
+  assert(midi_resources_open(0,1,42,55,&midi_resource) == IPC_MIDI_OK);
+  assert(midi_resource.id);
+  midi_close_blocked=true;
   policy(0, mode != 1, SYSCALL_OK);
   unsigned char configuration[8] = {mode != 1}, reply[88];
   ipc_result_t midi = ipc_midi_policy(0, IPC_MIDI_SET_AUTO_ENABLED,
@@ -366,6 +399,7 @@ static void terminated_case(unsigned int mode) {
   assert(!terminal_syscall_authorized(0));
   assert(!memory_observation_authority_authorized(0));
   assert(!midi_policy_authority_authorized(0));
+  assert(!midi_provision_authority_authorized(0));
   assert(!system_msi_authority_authorized(0));
   assert(!system_irq_authority_authorized(0));
   assert(!system_audit_authority_authorized(0));
@@ -396,6 +430,17 @@ static void terminated_case(unsigned int mode) {
   }
   rx_empty = true;
   el0_context_reclaim_step();
+  // Terminal handover alone is insufficient: a real native release refusal
+  // in the production table must gate both authoritative admission paths.
+  assert(terminal_kernel_input_allowed());
+  assert(info(0).reclamation == INSTANCE_RECLAIM_PENDING);
+  assert(midi_resources_status(0,old) == INSTANCE_RECLAIM_PENDING);
+  snapshot();
+  assert(!el0_context_reset(0) && !el0_context_start_application(0));
+  unchanged();
+  midi_close_blocked=false;
+  el0_context_reclaim_step();
+  assert(midi_resources_status(0,old) == INSTANCE_RECLAIM_COMPLETE);
   assert(info(0).reclamation == INSTANCE_RECLAIM_COMPLETE);
   assert(terminal_kernel_input_allowed());
   snapshot();
@@ -416,6 +461,7 @@ static void terminated_case(unsigned int mode) {
   assert(!usb_hardware_authority_authorized(0));
   assert(!memory_observation_authority_authorized(0));
   assert(!midi_policy_authority_authorized(0));
+  assert(!midi_provision_authority_authorized(0));
   assert(!system_msi_authority_authorized(0));
   assert(!system_irq_authority_authorized(0));
   assert(!system_audit_authority_authorized(0));
@@ -429,11 +475,13 @@ static void terminated_case(unsigned int mode) {
   usb_hardware_authority_revoke(0, old);
   assert(memory_observation_authority_grant(0));
   assert(midi_policy_authority_grant(0));
+  assert(midi_provision_authority_grant(0));
   assert(system_msi_authority_grant(0));
   assert(system_irq_authority_grant(0));
   assert(system_audit_authority_grant(0));
   memory_observation_authority_revoke(0, old);
   midi_policy_authority_revoke(0, old);
+  midi_provision_authority_revoke(0, old);
   system_authority_revoke(0, old);
   terminal_instance_revoke(0, old);
   claim(0);
@@ -441,6 +489,7 @@ static void terminated_case(unsigned int mode) {
   assert(usb_hardware_authority_authorized(0));
   assert(memory_observation_authority_authorized(0));
   assert(midi_policy_authority_authorized(0));
+  assert(midi_provision_authority_authorized(0));
   assert(system_msi_authority_authorized(0));
   assert(system_irq_authority_authorized(0));
   assert(system_audit_authority_authorized(0));

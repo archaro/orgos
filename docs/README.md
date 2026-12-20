@@ -100,3 +100,7 @@ physical device operation.
 [Deferred USB hardware requests](usb-hardware-requests.md) defines the
 independent `usb-hardware` grant, per-port retained request facility,
 endpoint-4 wire protocol and foreground ownership/latency limits.
+
+[Public MIDI resources](midi-resources.md) describes protected definition
+provisioning, independent grants, per-instance opens, retained native
+identity and application reclamation, with reusable EL0 client interfaces.

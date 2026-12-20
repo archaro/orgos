@@ -1,0 +1,229 @@
+#include "midi_resources.h"
+#include "ipc_application.h"
+#include "midi_output.h"
+#include "timer.h"
+#include "mmu.h"
+#include <stddef.h>
+
+typedef struct {
+  uint64_t id, instance, open_us;
+  unsigned int context;
+  uint32_t state;
+  midi_port_key_t original_key;
+  midi_port_handle_t handle;
+} midi_resource_t;
+static midi_resource_t resources[IPC_MIDI_RESOURCE_CAPACITY];
+static uint64_t resource_serial;
+static unsigned int reclaim_cursor;
+
+uint32_t midi_resource_status_code(midi_status_t value) {
+  switch (value) {
+    case MIDI_STATUS_OK: return IPC_MIDI_OK;
+    case MIDI_STATUS_EMPTY: return IPC_MIDI_EMPTY;
+    case MIDI_STATUS_NOT_OPEN: return IPC_MIDI_NOT_OPEN;
+    case MIDI_STATUS_DISCONNECTED: return IPC_MIDI_DISCONNECTED;
+    case MIDI_STATUS_BUSY: return IPC_MIDI_BUSY;
+    case MIDI_STATUS_QUEUE_FULL: return IPC_MIDI_QUEUE_FULL;
+    case MIDI_STATUS_FAILED: return IPC_MIDI_FAILED;
+    case MIDI_STATUS_INVALID_ARGUMENT: return IPC_MIDI_INVALID_ARGUMENT;
+    case MIDI_STATUS_NOT_DEFINED: return IPC_MIDI_NOT_DEFINED;
+    case MIDI_STATUS_AMBIGUOUS: return IPC_MIDI_AMBIGUOUS;
+    case MIDI_STATUS_DATA_LOST: return IPC_MIDI_DATA_LOST;
+  }
+  return IPC_MIDI_FAILED;
+}
+static bool caller(unsigned int sender, uint64_t *instance) {
+  el0_context_info_t info;
+  if (!ipc_application_eligible(sender) ||
+      !el0_context_get_info(sender, &info)) return false;
+  *instance = info.instance;
+  return true;
+}
+static bool owned(const midi_resource_t *r, unsigned int context,
+    uint64_t instance) {
+  return r->id && r->context == context && r->instance == instance;
+}
+bool midi_resources_definition_busy(unsigned int port, uint32_t serial) {
+  for (unsigned int i = 0; i < IPC_MIDI_RESOURCE_CAPACITY; i++)
+    if (resources[i].id && resources[i].handle.port == port &&
+        resources[i].handle.definition_serial == serial) return true;
+  return false;
+}
+uint32_t midi_resources_open(unsigned int sender, uint32_t port,
+    uint32_t serial, uint32_t generation, midi_resource_result_t *result) {
+  *result = (midi_resource_result_t){0};
+  uint64_t instance;
+  if (!caller(sender, &instance)) return IPC_MIDI_INVALID_ARGUMENT;
+  unsigned int count = 0;
+  midi_resource_t *free = NULL;
+  for (unsigned int i = 0; i < IPC_MIDI_RESOURCE_CAPACITY; i++) {
+    if (owned(&resources[i], sender, instance)) count++;
+    if (!resources[i].id && !free) free = &resources[i];
+  }
+  if (count >= IPC_MIDI_INSTANCE_CAPACITY) return IPC_MIDI_INSTANCE_FULL;
+  if (!free) return IPC_MIDI_TABLE_FULL;
+  if (resource_serial == UINT64_MAX) return IPC_MIDI_ID_EXHAUSTED;
+  midi_port_info_t definition;
+  midi_status_t status = midi_port_get_info(port, &definition);
+  if (status != MIDI_STATUS_OK) return midi_resource_status_code(status);
+  if (!serial || definition.definition_serial != serial ||
+      definition.generation != generation) return IPC_MIDI_STALE;
+  if (definition.state == MIDI_PORT_UNBOUND) return IPC_MIDI_UNBOUND;
+  if (definition.state == MIDI_PORT_AMBIGUOUS) return IPC_MIDI_AMBIGUOUS;
+  // Reserve capacity/identity before native acquisition. Foreground is serial;
+  // no fallible publication follows a successful open, even if reply copy fails.
+  midi_port_handle_t handle = {0};
+  uint64_t began = timer_now_us();
+  status = midi_port_open(port, &handle);
+  uint64_t elapsed = timer_now_us() - began;
+  if (status != MIDI_STATUS_OK) return midi_resource_status_code(status);
+  *free = (midi_resource_t){.id=++resource_serial, .instance=instance,
+    .context=sender, .state=IPC_MIDI_RESOURCE_ACTIVE,
+    .original_key=definition.key, .handle=handle, .open_us=elapsed};
+  *result = (midi_resource_result_t){free->id, port, elapsed};
+  return IPC_MIDI_OK;
+}
+static midi_status_t release(midi_resource_t *r) {
+  // Future sessions must be cancelled by their exact trusted claim before
+  // this boundary. Do not bypass an original claim on a stale native handle.
+  if (r->handle.direction == MIDI_PORT_OUT) {
+    midi_output_info_t output;
+    if (midi_output_get_info(r->handle.generation, &output) &&
+        output.sysex_active && output.sysex_cable == r->handle.cable)
+      return MIDI_STATUS_BUSY;
+  }
+  midi_status_t status = midi_port_close(&r->handle);
+  if (status == MIDI_STATUS_OK ||
+      (status == MIDI_STATUS_NOT_OPEN && !r->handle.active)) {
+    *r = (midi_resource_t){0};
+    return MIDI_STATUS_OK;
+  }
+  return status;
+}
+uint32_t midi_resources_close(unsigned int sender, uint64_t id,
+    midi_resource_result_t *result, bool *denied) {
+  *result = (midi_resource_result_t){0}; *denied = false;
+  uint64_t instance;
+  if (!caller(sender, &instance)) { *denied=true; return IPC_MIDI_FAILED; }
+  for (unsigned int i = 0; i < IPC_MIDI_RESOURCE_CAPACITY; i++) {
+    midi_resource_t *r = &resources[i];
+    if (!id || r->id != id) continue;
+    if (!owned(r, sender, instance)) { *denied=true; return IPC_MIDI_FAILED; }
+    if (r->state != IPC_MIDI_RESOURCE_ACTIVE)
+      return r->state == IPC_MIDI_RESOURCE_PENDING ? IPC_MIDI_CLEANUP_PENDING :
+          IPC_MIDI_CLEANUP_BLOCKED;
+    uint32_t port = r->handle.port;
+    uint64_t began = timer_now_us();
+    midi_status_t status = release(r);
+    if (status == MIDI_STATUS_OK)
+      *result = (midi_resource_result_t){id, port, timer_now_us()-began};
+    return midi_resource_status_code(status);
+  }
+  return IPC_MIDI_STALE;
+}
+uint32_t midi_resources_inspect(unsigned int sender, uint64_t id, bool next,
+    midi_resource_info_t *info, bool *denied) {
+  *info = (midi_resource_info_t){0}; *denied=false;
+  uint64_t instance;
+  if (!caller(sender, &instance)) { *denied=true; return IPC_MIDI_FAILED; }
+  midi_resource_t *selected = NULL;
+  for (unsigned int i = 0; i < IPC_MIDI_RESOURCE_CAPACITY; i++) {
+    midi_resource_t *r = &resources[i];
+    if (next) {
+      if (owned(r, sender, instance) && r->id > id &&
+          (!selected || r->id < selected->id)) selected=r;
+    } else if (id && r->id == id) {
+      if (!owned(r, sender, instance)) { *denied=true; return IPC_MIDI_FAILED; }
+      selected=r; break;
+    }
+  }
+  if (!selected) return next ? IPC_MIDI_EMPTY : IPC_MIDI_STALE;
+  midi_resource_t *r = selected;
+  uint64_t began = timer_now_us();
+  midi_port_handle_info_t native;
+  midi_status_t status = midi_port_get_handle_info(&r->handle, &native);
+  if (status != MIDI_STATUS_OK) return midi_resource_status_code(status);
+  midi_port_info_t current = {0};
+  midi_status_t current_status = midi_port_get_info(r->handle.port, &current);
+  *info = (midi_resource_info_t){.id=r->id, .port=r->handle.port,
+    .serial=r->handle.definition_serial, .generation=r->handle.generation,
+    .direction=r->original_key.direction == MIDI_PORT_IN ?
+      IPC_MIDI_DIRECTION_IN : IPC_MIDI_DIRECTION_OUT,
+    .cable=r->original_key.cable, .root=r->original_key.root_port,
+    .hub=r->original_key.hub_port, .vendor=r->original_key.vendor_id,
+    .product=r->original_key.product_id, .state=r->state,
+    .native_status=midi_resource_status_code(native.status),
+    .current_serial=current_status == MIDI_STATUS_OK ? current.definition_serial : 0,
+    .current_generation=current_status == MIDI_STATUS_OK ? current.generation : 0,
+    .current_binding=current_status == MIDI_STATUS_OK ?
+      (current.state == MIDI_PORT_BOUND ? IPC_MIDI_BINDING_BOUND :
+       current.state == MIDI_PORT_AMBIGUOUS ? IPC_MIDI_BINDING_AMBIGUOUS :
+       IPC_MIDI_BINDING_UNBOUND) : IPC_MIDI_BINDING_UNBOUND,
+    .retired_depth=native.retired_depth, .open_us=r->open_us};
+  // Shared service queues/counters and other cables remain restricted.
+  if (r->handle.direction == MIDI_PORT_IN && native.service_present) {
+    info->queue_valid=1; info->queue_depth=native.cable_queue_depth;
+    info->queue_capacity=native.cable_queue_capacity;
+    info->queue_peak=native.cable_queue_peak;
+    info->data_lost=native.cable_data_lost;
+    info->overflow=native.cable_overflow_packets;
+    info->dropped=native.cable_dropped_packets;
+  }
+  if (current_status == MIDI_STATUS_OK &&
+      current.definition_serial == r->handle.definition_serial) {
+    midi_port_lifecycle_info_t life;
+    if (midi_port_lifecycle_get_info(r->handle.port,&life) == MIDI_STATUS_OK) {
+      info->retirement_accounting_valid=1;
+      info->definition_retired_dropped=life.retired_dropped;
+      info->definition_retirement_missed=life.retirement_missed;
+    }
+  }
+  info->inspect_us=timer_now_us()-began;
+  return IPC_MIDI_OK;
+}
+void midi_resources_revoke(unsigned int context, uint64_t instance) {
+  for (unsigned int i = 0; i < IPC_MIDI_RESOURCE_CAPACITY; i++)
+    if (owned(&resources[i], context, instance) &&
+        resources[i].state == IPC_MIDI_RESOURCE_ACTIVE)
+      resources[i].state = IPC_MIDI_RESOURCE_PENDING;
+}
+instance_reclaim_state_t midi_resources_status(unsigned int context,
+    uint64_t instance) {
+  instance_reclaim_state_t result = INSTANCE_RECLAIM_COMPLETE;
+  for (unsigned int i = 0; i < IPC_MIDI_RESOURCE_CAPACITY; i++) {
+    if (!owned(&resources[i], context, instance)) continue;
+    if (resources[i].state == IPC_MIDI_RESOURCE_BLOCKED)
+      return INSTANCE_RECLAIM_BLOCKED;
+    result = INSTANCE_RECLAIM_PENDING;
+  }
+  return result;
+}
+void midi_resources_step(void) {
+  if (!el0_context_foreground_quiescent()) return;
+  // Defensive reconciliation detects invalidated instances without granting
+  // them a chance to operate; revoke alone never calls a native owner.
+  for (unsigned int i = 0; i < IPC_MIDI_RESOURCE_CAPACITY; i++) {
+    midi_resource_t *r = &resources[i];
+    if (r->id && !el0_context_instance_live(r->context, r->instance) &&
+        r->state == IPC_MIDI_RESOURCE_ACTIVE) r->state=IPC_MIDI_RESOURCE_PENDING;
+  }
+  bool pending=false;
+  for (unsigned int i=0;i<IPC_MIDI_RESOURCE_CAPACITY;i++)
+    if (resources[i].id && resources[i].state != IPC_MIDI_RESOURCE_ACTIVE)
+      pending=true;
+  if (!pending) return;
+  const mmu_address_space_t *idle = mmu_kernel_address_space();
+  if (!idle || mmu_current_root() != idle->root_physical || !mmu_kernel_valid())
+    return;
+  for (unsigned int n = 0; n < IPC_MIDI_RESOURCE_CAPACITY; n++) {
+    unsigned int i = (reclaim_cursor+n) % IPC_MIDI_RESOURCE_CAPACITY;
+    midi_resource_t *r = &resources[i];
+    if (!r->id || r->state == IPC_MIDI_RESOURCE_ACTIVE) continue;
+    reclaim_cursor=(i+1) % IPC_MIDI_RESOURCE_CAPACITY;
+    midi_status_t status = release(r);
+    if (status != MIDI_STATUS_OK)
+      r->state = status == MIDI_STATUS_BUSY || status == MIDI_STATUS_QUEUE_FULL ?
+          IPC_MIDI_RESOURCE_PENDING : IPC_MIDI_RESOURCE_BLOCKED;
+    return; // At most one native release per reconciliation call.
+  }
+}

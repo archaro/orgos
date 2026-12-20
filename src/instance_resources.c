@@ -3,10 +3,14 @@
 #include "usb_policy_authority.h"
 #include "usb_hardware_authority.h"
 #include "midi_policy_authority.h"
+#include "midi_provision_authority.h"
+#include "midi_resources.h"
 #include "memory_observation_authority.h"
 #include "system_authority.h"
 
 void instance_resources_revoke(unsigned int id, uint64_t instance) {
+  midi_resources_revoke(id, instance);
+  midi_provision_authority_revoke(id, instance);
   system_authority_revoke(id, instance);
   usb_policy_authority_revoke(id, instance);
   usb_hardware_authority_revoke(id, instance);
@@ -17,17 +21,15 @@ void instance_resources_revoke(unsigned int id, uint64_t instance) {
 
 instance_reclaim_state_t instance_resources_status(unsigned int id,
     uint64_t instance) {
-  // Queued USB requests cancel at revocation. Started requests and retained
-  // evidence contain copied identities, no application memory or resources;
-  // USB owns completion/quarantine, so they add no context reuse barrier.
-  // Administrative grants have no asynchronous resource to reclaim.
-  // Established policies persist independently; terminal epoch completion
-  // remains a reclamation barrier.
+  instance_reclaim_state_t midi = midi_resources_status(id, instance);
+  if (midi != INSTANCE_RECLAIM_COMPLETE) return midi;
   return terminal_instance_reclaimed(id, instance) ?
       INSTANCE_RECLAIM_COMPLETE : INSTANCE_RECLAIM_PENDING;
 }
 
 void instance_resources_step(void) {
+  midi_provision_authority_step();
+  midi_resources_step();
   system_authority_step();
   terminal_step();
   usb_policy_authority_step();

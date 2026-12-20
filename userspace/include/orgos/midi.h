@@ -155,3 +155,63 @@ typedef struct {
   uint32_t last_generation;
 } orgos_midi_auto_detail_result_t;
 orgos_midi_auto_detail_result_t orgos_midi_get_auto_detail(void);
+
+// Public definitions and resources. No native handle/token crosses this API.
+typedef struct {
+  uint32_t root, hub, vendor, product, cable, direction;
+} orgos_midi_key_t;
+typedef struct {
+  uint64_t id, serial, direction, root, hub, vendor, product, cable;
+  uint64_t binding, generation, bound, pending_changes, changes_dropped;
+  uint64_t change_capacity, duration_us;
+} orgos_midi_definition_t;
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  bool valid;
+  orgos_midi_definition_t info;
+} orgos_midi_definition_result_t;
+orgos_midi_definition_result_t orgos_midi_definition_next(uint32_t after);
+orgos_midi_definition_result_t orgos_midi_definition_get(uint32_t id,
+    uint32_t expected_serial);
+orgos_midi_definition_result_t orgos_midi_define(uint32_t id,
+    uint32_t expected_serial, const orgos_midi_key_t *key);
+orgos_midi_definition_result_t orgos_midi_bind(uint32_t id,
+    uint32_t expected_serial, uint32_t generation, uint32_t cable,
+    uint32_t direction);
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  bool valid;
+  uint64_t id, port, serial, duration_us;
+} orgos_midi_mutation_result_t;
+orgos_midi_mutation_result_t orgos_midi_remove(uint32_t id, uint32_t serial);
+orgos_midi_mutation_result_t orgos_midi_open(uint32_t id, uint32_t serial,
+    uint32_t generation);
+orgos_midi_mutation_result_t orgos_midi_close(uint64_t resource);
+
+typedef struct {
+  uint64_t id, port, serial, generation, direction, cable;
+  uint64_t root, hub, vendor, product, state;
+  uint64_t native_status, current_serial, current_generation, current_binding;
+  uint64_t retired_depth, queue_valid, queue_depth, queue_capacity, queue_peak;
+  uint64_t data_lost, overflow, dropped, open_us, inspect_us;
+  uint64_t retirement_accounting_valid, definition_retired_dropped;
+  uint64_t definition_retirement_missed;
+} orgos_midi_resource_t;
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  bool valid;
+  orgos_midi_resource_t info;
+} orgos_midi_resource_result_t;
+orgos_midi_resource_result_t orgos_midi_resource_next(uint64_t after);
+orgos_midi_resource_result_t orgos_midi_resource_get(uint64_t id);
+typedef struct {
+  orgos_observation_call_t call;
+  uint32_t result;
+  bool valid;
+  uint64_t port, previous, current, previous_generation, current_generation;
+} orgos_midi_change_result_t;
+// Restricted shared dequeue. Ordinary binding observation is definition_get.
+orgos_midi_change_result_t orgos_midi_change_dequeue(uint32_t id, uint32_t serial);
