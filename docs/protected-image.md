@@ -21,7 +21,8 @@ With a 4 KiB granule and 2 MiB L2 blocks:
 ```
 N = (image_phys_end - 1) / block_size + 1
 protected_end = N * block_size
-active_upper_tables = 10 + N
+E = distinct partial RAM blocks outside the protected prefix
+active_upper_tables = 10 + N + E  (E <= 2 * 16)
 ```
 
 C rejects zero or over-capacity ends before subtraction. Fixed table
@@ -34,13 +35,14 @@ ordering, firmware entry, vectors, stack capacities and diagnostic code.
 | --- | ---:| ---:|
 | Bootstrap upper | 18 | 10 + N |
 | Temporary bootstrap lower | 3 | Three until retirement |
-| Permanent upper | 18 | 10 + N |
+| Permanent upper | 50 | 10 + N + E |
 | Both user roots | 10 | Five per root |
 | Idle root | 1 | One empty root |
 
-Fifty reserved pages occupy 204800 bytes. Bootstrap pages count
+Eighty-two reserved pages occupy 335872 bytes. Bootstrap pages count
 once through `.boot_tables`; permanent tables count once through BSS.
-Unused protected L3 capacity is zero, reserved and unlinked. Only active
+Unused protected and RAM-boundary L3 capacity is zero, reserved and
+unlinked. Only active
 permanent references are registered. Initialization checks inactive
 bootstrap/permanent pages; ordinary masked audits inspect active topology
 and reject unexpected references into inactive capacity.
@@ -60,12 +62,30 @@ execution. Bootstrap table aliases similarly retain their provisional
 write access and permanent RO/XN protection. Sections crossing block
 boundaries receive the same per-page policy on both sides.
 
-Permanent construction retains discovered, nonoverlapping 2 MiB-aligned
-RAM banks and a continuous bank containing the image. It maps only RAM
-pages within the protected prefix, ordinary RAM blocks outside it, and
-the existing Device/PCIe windows. Holes remain absent. RAM after the image
-inside the last protected block is normal privileged RW/XN and may be
-allocated. No dynamic tables or new bank geometry are introduced.
+Permanent construction accepts nonempty, nonoverlapping 4 KiB-aligned RAM
+banks with the entire image covered by their union. It rejects overflow,
+out-of-range banks and intersections with the fixed peripheral window.
+Complete ordinary 2 MiB spans use L2 blocks. Partial leading/trailing
+spans use L3 pages, sharing one table for fragments in the same block.
+Adjacent records whose union fills a block use a block leaf. Protected
+blocks keep their existing L3 identity and section permissions; their
+boundary fragments never acquire a second conflicting registration.
+
+There are at most two boundary blocks per bank, hence 32 extra L3 backing
+pages for at most 16 banks. Deduplication, protected-prefix reuse and
+complete unions can only reduce that bound. The limit lives in the shared
+`memory_limits.h` contract used by FDT and assembly/C/linker capacity
+headers. Both headers are explicit linker-script build dependencies.
+Permanent storage is 10 base + 8 protected + 32 boundary pages (200 KiB).
+Bootstrap storage remains 21 pages including its temporary lower hierarchy;
+its pre-FDT provisional map is unchanged and is replaced after discovery.
+
+No bank is rounded or truncated. Only firmware-described RAM pages and the
+existing Device/PCIe windows are mapped in the final hierarchy. Holes remain
+absent, including holes inside a protected block outside the actual image.
+RAM after the image inside its last protected block remains privileged
+RW/XN and may be allocated subject to reservations. No dynamic tables or
+early allocator dependency are introduced.
 
 Exact validation independently derives all expected links and leaves.
 Root/table identities, pointer/PA binding, levels, counts, image ownership,

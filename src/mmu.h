@@ -36,6 +36,8 @@ bool mmu_translate_write(uint64_t address, mmu_translation_t *result);
 bool mmu_inspect(uint64_t address, mmu_descriptor_info_t *info);
 
 bool mmu_init(const physmem_map_t *memory);
+// Static boot-failure stage; not a recoverable runtime error interface.
+const char *mmu_init_error(void);
 
 // One empty kernel TTBR0 root and two user-only roots. Objects are borrowed,
 // sealed/active and immutable except for MMU-managed activation state.

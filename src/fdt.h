@@ -27,7 +27,7 @@ bool fdt_get_info(fdt_info_t *info);
 // A normal Raspberry Pi 4 FDT should fit comfortably.
 // Exceeding a limit causes parsing to fail rather
 // than silently discarding memory reservations.
-#define FDT_MAX_MEMORY_BANKS 16U
+#include "memory_limits.h"
 #define FDT_MAX_RESERVATIONS 64U
 
 typedef struct {

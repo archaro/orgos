@@ -171,6 +171,8 @@ SECTIONS {
   __kernel_canary_phys = el0_test_kernel_canary - KERNEL_BASE;
   __image_capacity = KERNEL_IMAGE_LIMIT;
   __image_l3_capacity = KERNEL_IMAGE_L3_CAPACITY;
+  __ram_l3_capacity = KERNEL_RAM_L3_CAPACITY;
+  __upper_table_capacity = KERNEL_UPPER_TABLE_CAPACITY;
   __image_protected_blocks = (__image_phys_end - 1) /
       KERNEL_IMAGE_BLOCK_SIZE + 1;
   __image_protected_end = __image_protected_blocks * KERNEL_IMAGE_BLOCK_SIZE;

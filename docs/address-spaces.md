@@ -28,9 +28,11 @@ match. `kernel_address.c` provides narrow checked conversions:
 
 Conversions validate representable ranges; they do not prove installed
 RAM or ownership. FDT/physical inventory and allocator policy establish
-those separately. Final upper tables map discovered, 2 MiB-aligned banks
-only, with protected 4 KiB pages through the linked image end rounded up
-to 2 MiB. The supported exclusive image end is 16 MiB; only the actual
+those separately. Final upper tables map discovered, nonoverlapping RAM
+banks with 4 KiB-aligned bases and sizes. Complete ordinary 2 MiB spans
+use L2 blocks; partial spans use L3 pages without mapping holes or rounding
+banks. Protected 4 KiB pages cover the linked image end rounded up to
+2 MiB. The supported exclusive image end is 16 MiB; only the actual
 linked reservation is excluded from allocation. Table CPU pointers
 are distinct from PAs written into descriptors. Runtime registration
 checks bind the two representations exactly.
@@ -110,3 +112,31 @@ See [console diagnostics](testing.md),
 [`kernel_address.c`](../src/kernel_address.c),
 [`kernel_map.c`](../src/kernel_map.c), [`mmu.c`](../src/mmu.c) and
 [`dma.c`](../src/dma.c).
+
+## RAM boundaries and allocator consistency
+
+RAM banks must be nonempty, page aligned, nonoverlapping, nonoverflowing,
+below 8 GiB and outside the peripheral Device window. Bank order need not
+be sorted. Adjacent banks can jointly cover a whole block; disjoint
+fragments within one block share a single L3 table with absent holes.
+A fragment inside the protected image prefix uses that prefix's existing
+L3 table and retains section permissions. The entire linked kernel must
+be covered by the RAM union. All active table backing is inside its BSS.
+
+Each bank contributes at most two partial block boundaries. With the
+16-bank inventory limit, final storage reserves 32 additional L3 pages;
+only distinct partial blocks outside the protected prefix activate them.
+No early table comes from the physical allocator. See
+[table capacity](protected-image.md) for reservations and active counts.
+The structural auditor derives expected coverage from the RAM inventory
+and permissions from the linked layout, rather than accepting arbitrary
+builder-produced descriptors as the expected map.
+
+The page allocator retains exact page-aligned bank bounds and firmware,
+low-page, FDT and linked-image exclusions. It never allocates holes or a
+page beyond a bank. Adjacent inventory records remain separate allocator
+banks; allocation runs need not cross them even if the direct map can use
+one block for their union. RAM reservations remain mapped where RAM exists;
+being mapped does not imply being allocatable. DMA obtains claimed pages
+through that allocator and keeps its existing bus translation and ownership
+checks. Address conversion alone still proves neither RAM nor ownership.

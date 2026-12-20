@@ -22,6 +22,8 @@ static const physmem_map_t *ram;
 static kernel_roots_t roots;
 static uint64_t pinned_sctlr;
 static bool ready;
+static const char *init_error = "MMU not initialized";
+const char *mmu_init_error(void) { return init_error; }
 static mmu_audit_info_t audit;
 extern char __image_protected_blocks[], __image_protected_end[];
 extern char __boot_ram_l2_phys[], __boot_protected_l3_phys[];
@@ -144,8 +146,7 @@ static bool idle_valid(void) {
 
 static bool registrations_valid(void) {
   if (upper.tables != upper_refs ||
-      upper.table_count != KERNEL_UPPER_BASE_TABLES +
-          kernel_image_blocks(layout.kernel.end) ||
+      upper.table_count != kernel_upper_table_count(ram, layout.kernel.end) ||
       upper.root_physical != physical(upper_pages[0]))
     return false;
   for (unsigned int t = 0; t < upper.table_count; t++) {
@@ -210,7 +211,7 @@ static void replace(uint64_t value, bool high) {
   __asm__ volatile("isb\ntlbi vmalle1\ndsb sy\nisb" : : : "memory");
 }
 // Registration order is part of kernel_map.c's fixed hierarchy contract:
-// upper = L1, eight RAM L2s, PCIe L2, protected-image L3;
+// upper = L1, eight RAM L2s, PCIe L2, protected then RAM-boundary L3;
 // user = L1, code L2/L3, stack L2/L3. Keep levels explicit rather than
 // encoding both different hierarchies in a nested conditional.
 static void register_tables(mmu_table_ref_t *refs,
@@ -250,7 +251,11 @@ static bool bootstrap_capacity_valid(unsigned int blocks) {
 
 static bool register_owned_tables(void) {
   unsigned int blocks = kernel_image_blocks(layout.kernel.end);
-  unsigned int count = KERNEL_UPPER_BASE_TABLES + blocks;
+  unsigned int count = kernel_upper_table_count(ram, layout.kernel.end);
+  if (!count || count > KERNEL_UPPER_TABLE_CAPACITY) {
+    init_error = "MMU RAM L3 table capacity";
+    return false;
+  }
   if (!blocks || blocks != (uintptr_t)__image_protected_blocks ||
       blocks * MMU_BLOCK_SIZE != (uintptr_t)__image_protected_end ||
       !bootstrap_capacity_valid(blocks))
@@ -277,9 +282,14 @@ static bool register_owned_tables(void) {
 }
 
 bool mmu_init(const physmem_map_t *memory) {
+  init_error = "MMU prerequisites or application image";
   if (ready || !memory || !mmu_enabled() || !mmu_granule_4k_supported() ||
       mmu_physical_address_bits() < 36 || !application_image_valid())
     return false;
+  if (!kernel_ram_valid(memory)) {
+    init_error = "MMU invalid RAM geometry";
+    return false;
+  }
   uint64_t f = lock();
   layout = (kernel_layout_t){
     .kernel = {(uintptr_t)__image_phys_start, (uintptr_t)__image_phys_end},
@@ -309,6 +319,7 @@ bool mmu_init(const physmem_map_t *memory) {
     memset(application_data_backing(id), 0,
            EL0_APP_DATA_BYTES);
   ram = memory;
+  init_error = "MMU bootstrap or table backing registration";
   if (!register_owned_tables()) {
     unlock(f);
     return false;
@@ -318,11 +329,17 @@ bool mmu_init(const physmem_map_t *memory) {
     .mair = MMU_MAIR_DEVICE_NC_WB, .tcr = MMU_TCR_4K_36BIT,
     .root_physical = idle_ref.physical, .tables = &idle_ref, .table_count = 1,
     .state = MMU_SPACE_ACTIVE};
-  bool ok = kernel_upper_build(&upper, upper_refs, KERNEL_UPPER_BASE_TABLES +
-      kernel_image_blocks(layout.kernel.end), memory, &layout) &&
+  init_error = "MMU mapping construction or kernel RAM coverage";
+  bool ok = kernel_upper_build(&upper, upper_refs,
+      kernel_upper_table_count(memory, layout.kernel.end), memory, &layout) &&
       kernel_user_build(&users[0],user_refs[0], &layout, 0) &&
       kernel_user_build(&users[1],user_refs[1], &layout, 1);
-  if (!ok || !registrations_valid() || !idle_valid() ||
+  if (!ok) {
+    unlock(f);
+    return false;
+  }
+  init_error = "MMU structural mapping validation";
+  if (!registrations_valid() || !idle_valid() ||
       !kernel_upper_valid(&upper, ram, &layout) ||
       !kernel_user_valid(&users[0], &layout, 0) ||
       !kernel_user_valid(&users[1], &layout, 1) ||
@@ -330,6 +347,7 @@ bool mmu_init(const physmem_map_t *memory) {
     unlock(f);
     return false;
   }
+  init_error = "MMU bootstrap register state";
   mmu_info_t before;
   mmu_get_info(&before);
   if (before.ttbr1 != (uintptr_t)__boot_upper_phys ||
@@ -350,6 +368,7 @@ bool mmu_init(const physmem_map_t *memory) {
   ready = true;
   if (!pinned())
     exception_panic(4, 0, (uintptr_t)mmu_init, 0, 5);
+  init_error = "MMU initialized";
   unlock(f);
   return true;
 }

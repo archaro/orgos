@@ -989,3 +989,66 @@ fixed SysEx sessions, partial acceptance and application-independent native
 claim reclamation. Public resource and session IDs never expose native
 handles. Target execution and external MIDI delivery require physical
 acceptance; host fixtures model context or USB edges.
+
+## Page-aligned RAM boundary acceptance
+
+Run `python3 tools/kernel_ram_test.py` after installing the cross compiler.
+It reuses the checked application fixture and production upper/user mapper,
+structural auditor and page allocator. Only CPU pointer/PA binding and
+register activation are modeled. The procedure covers the exact four-bank
+EEPROM map, aligned banks, leading/trailing boundaries, single-block banks,
+multiple fragments sharing a block, adjacent union coverage, holes inside
+the protected prefix, maximum bank count, malformed/out-of-range geometry,
+insufficient registered capacity and conflicting registrations. Deliberate
+wrong-address/attribute/permission/extra-hole leaves must fail the auditor.
+Every page of the reported final partial block is compared with inventory
+coverage. Allocator claims include each bank's last page, rejection of the
+first page beyond bank 0, and unchanged firmware/kernel exclusions. The
+same fixture runs existing EL0 mapping/admission/controlled-copy tests.
+
+Clean-build both selections, validate each with `userspace-check`, and keep
+the exact image selected for hardware boot. No change to GPU memory split,
+EEPROM, DTB or firmware configuration is required by the mapping fix.
+
+On the Raspberry Pi 4B, repeat this procedure for both microSD and TFTP
+boot with the updated EEPROM. Use identical image bytes for both paths;
+retain the boot log and identify the boot source and firmware version.
+
+1. Require physical inventory, MMU and allocator initialization to complete.
+   A fatal error now distinguishes invalid RAM geometry, table capacity,
+   registration/bootstrap state, construction/coverage or structural
+   validation. Do not treat a build as proof of successful activation.
+2. With both contexts EMPTY, run `kmap test`, `usermem test`, `syscall test`,
+   `ipc test`, `ipc integration`, `svc` and `watchdog test 0`. Require PASS
+   and zero unexpected faults. `kmap test` must show PA `0x3b2ff000` as
+   RAM/PASS and PA `0x3b300000` as absent/PASS, plus the other bank
+   boundaries. For the four-bank map and an image ending below 4 MiB,
+   expect 13 active upper tables: 10 base, 2 protected, 1 RAM boundary.
+   It probes translation, not the contents of inaccessible addresses.
+3. Run `page test`, `page runtest`, `dma owner`, `dma cache` and `dma edge`.
+   Require successful allocation/free and unchanged accounting after each
+   bounded test; reservations, including early table storage, remain
+   excluded. These DMA self-tests do not prove physical USB DMA completion.
+4. Launch `terminal console 0 memory-observe audit-control`. Run `memory`,
+   `fdt memory`, `physmem`, `page` and `kmap`; confirm the four exact bank
+   ranges and 8,051 MiB / 2,061,056 described RAM pages before exclusions.
+   Run `kmap audit start`, exercise application commands, then
+   `kmap audit status` and `kmap audit stop`. Require zero audit failures.
+   Check active counts separately from statically reserved table capacity.
+   Exit, reset context 0 and launch a fresh instance to check normal reuse.
+5. Boot the diagnostic selection too and run `el0ctx application start 0`,
+   resume its expected yielded steps with `el0ctx resume 0`, inspect retained
+   completion and reset after cleanup. Retain the ordinary fault/alias/peer
+   and watchdog acceptance procedures; no protection should be relaxed.
+6. On the console selection, verify normal USB enumeration/attachment,
+   existing deferred lifecycle requests, polling/MSI observations, and
+   externally captured MIDI IN, short output and SysEx using the documented
+   [MIDI procedure](midi-testing.md).
+   Require unchanged USB ownership/loss accounting and no new faults during
+   traffic. Local queue acceptance is separate from external reception.
+
+The pre-FDT assembly map is provisional and unchanged. Final-map audits
+apply after discovery and TTBR1 replacement. Host tests do not establish
+hardware RAM access, translation-register sequencing, cache coherence,
+physical DMA completion, USB/MIDI delivery or masked-audit latency. Record
+those target results separately for SD and network boot.

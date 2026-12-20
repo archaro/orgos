@@ -466,8 +466,10 @@ void main(void) {
   // A failed initialization is fatal, because
   // later subsystems will depend on translation.
   console_puts("Initialising MMU... ");
-  if (!memory_ok || !mmu_init(physmem_get_map()))
-    boot_halt("memory information or MMU");
+  if (!memory_ok)
+    boot_halt("memory information");
+  if (!mmu_init(physmem_get_map()))
+    boot_halt(mmu_init_error());
   console_puts("OK (high kernel; user-only TTBR0).\n");
 
   // Now we have the physical memory map and the MMU is configured,

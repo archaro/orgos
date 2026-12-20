@@ -97,24 +97,32 @@ static bool in_range(vaddr_t address, kernel_range_t range) {
 
 static bool ram_contains(const physmem_map_t *memory, paddr_t start,
     uint64_t size) {
-  for (unsigned int i = 0; i < memory->bank_count; i++) {
-    uint64_t base = memory->banks[i].address;
-    uint64_t length = memory->banks[i].size;
-    if (start >= base && start - base <= length &&
-        size <= length - (start - base))
-      return true;
+  // Walk the union without sorting or mutating the firmware inventory.
+  // Adjacent banks can jointly cover an extent; holes never can.
+  if (!size || size > UINT64_MAX - start) return false;
+  uint64_t end = start + size, cursor = start;
+  for (unsigned int step = 0; step < memory->bank_count; step++) {
+    uint64_t next = cursor;
+    for (unsigned int i = 0; i < memory->bank_count; i++) {
+      uint64_t base = memory->banks[i].address;
+      uint64_t limit = base + memory->banks[i].size;
+      if (base <= cursor && limit > next) next = limit;
+    }
+    if (next >= end) return true;
+    if (next == cursor) return false;
+    cursor = next;
   }
   return false;
 }
 
-static bool memory_valid(const physmem_map_t *memory) {
+bool kernel_ram_valid(const physmem_map_t *memory) {
   if (!memory || !memory->bank_count ||
       memory->bank_count > FDT_MAX_MEMORY_BANKS)
     return false;
   uint64_t total = 0;
   for (unsigned int i = 0; i < memory->bank_count; i++) {
     uint64_t start = memory->banks[i].address, size = memory->banks[i].size;
-    if (!size || ((start | size) & (MMU_BLOCK_SIZE - 1U)) ||
+    if (!size || ((start | size) & (MMU_PAGE_SIZE - 1U)) ||
         start >= RAM_LIMIT || size > RAM_LIMIT - start ||
         size > UINT64_MAX - total)
       return false;
@@ -129,6 +137,54 @@ static bool memory_valid(const physmem_map_t *memory) {
     total += size;
   }
   return true;
+}
+
+// The protected prefix is always first. Each bank contributes at most two
+// boundary blocks; duplicate/shared blocks and fully covered unions need
+// no additional table. This bound is independent of total RAM size.
+typedef struct {
+  paddr_t blocks[KERNEL_IMAGE_L3_CAPACITY + KERNEL_RAM_L3_CAPACITY];
+  unsigned int count;
+} upper_l3_plan_t;
+
+static bool l3_plan(const physmem_map_t *memory, paddr_t image_end,
+    upper_l3_plan_t *plan) {
+  unsigned int protected = kernel_image_blocks(image_end);
+  if (!protected || !kernel_ram_valid(memory)) return false;
+  *plan = (upper_l3_plan_t){0};
+  for (unsigned int i = 0; i < protected; i++)
+    plan->blocks[plan->count++] = i * MMU_BLOCK_SIZE;
+  for (unsigned int i = 0; i < memory->bank_count; i++) {
+    paddr_t start = memory->banks[i].address;
+    paddr_t end = start + memory->banks[i].size;
+    paddr_t candidates[] = {start & ~(MMU_BLOCK_SIZE - 1U),
+                           (end - 1U) & ~(MMU_BLOCK_SIZE - 1U)};
+    for (unsigned int j = 0; j < 2; j++) {
+      paddr_t block = candidates[j];
+      if (ram_contains(memory, block, MMU_BLOCK_SIZE)) continue;
+      bool found = false;
+      for (unsigned int k = 0; k < plan->count; k++)
+        if (plan->blocks[k] == block) found = true;
+      if (found) continue;
+      if (plan->count == sizeof(plan->blocks) / sizeof(plan->blocks[0]))
+        return false;
+      plan->blocks[plan->count++] = block;
+    }
+  }
+  return true;
+}
+
+unsigned int kernel_upper_table_count(const physmem_map_t *memory,
+    paddr_t image_end) {
+  upper_l3_plan_t plan;
+  return l3_plan(memory, image_end, &plan) ?
+      KERNEL_UPPER_BASE_TABLES + plan.count : 0;
+}
+
+static int l3_index(const upper_l3_plan_t *plan, paddr_t block) {
+  for (unsigned int i = 0; i < plan->count; i++)
+    if (plan->blocks[i] == block) return KERNEL_UPPER_BASE_TABLES + i;
+  return -1;
 }
 
 static mmu_mapping_attrs_t ram_attrs(void) {
@@ -164,12 +220,13 @@ bool kernel_upper_build(mmu_address_space_t *space,
     const mmu_table_ref_t *tables, size_t count,
     const physmem_map_t *memory, const kernel_layout_t *layout) {
   if (!space || !tables || !layout_valid(layout) ||
-      !memory_valid(memory) ||
+      !kernel_ram_valid(memory) ||
       !ram_contains(memory, layout->kernel.start,
                     layout->kernel.end - layout->kernel.start))
     return false;
-  unsigned int blocks = kernel_image_blocks(layout->kernel.end);
-  if (count != KERNEL_UPPER_BASE_TABLES + blocks)
+  upper_l3_plan_t plan;
+  if (!l3_plan(memory, layout->kernel.end, &plan) ||
+      count != KERNEL_UPPER_BASE_TABLES + plan.count)
     return false;
   for (unsigned int i = 0; i < count; i++) {
     unsigned int expected_level = i == 0U ? 1U :
@@ -192,28 +249,27 @@ bool kernel_upper_build(mmu_address_space_t *space,
   }
   if (!mmu_space_link_table(space, base + PCIE_START, 1, tables[9].physical))
     return false;
-  for (unsigned int block = 0; block < blocks; block++)
-    if (!mmu_space_link_table(space, base + block * MMU_BLOCK_SIZE, 2,
-            tables[KERNEL_UPPER_BASE_TABLES + block].physical))
+  for (unsigned int i = 0; i < plan.count; i++)
+    if (!mmu_space_link_table(space, base + plan.blocks[i], 2,
+            tables[KERNEL_UPPER_BASE_TABLES + i].physical))
       return false;
-  uint64_t protected_end = blocks * MMU_BLOCK_SIZE;
 
   mmu_mapping_attrs_t normal = ram_attrs();
-  for (unsigned int i = 0; i < memory->bank_count; i++) {
-    uint64_t start = memory->banks[i].address;
-    uint64_t end = start + memory->banks[i].size;
-    if (start < protected_end)
-      start = protected_end;
-    if (start < end && !mmu_space_map(space, base + start, start, end - start,
-                                     MMU_DESC_BLOCK, normal))
+  for (paddr_t block = 0; block < RAM_LIMIT; block += MMU_BLOCK_SIZE) {
+    if (l3_index(&plan, block) >= 0) continue;
+    if (ram_contains(memory, block, MMU_BLOCK_SIZE) &&
+        !mmu_space_map(space, base + block, block, MMU_BLOCK_SIZE,
+                       MMU_DESC_BLOCK, normal))
       return false;
   }
-  for (paddr_t address = 0; address < protected_end;
-       address += MMU_PAGE_SIZE) {
-    if (ram_contains(memory, address, MMU_PAGE_SIZE) &&
-        !mmu_space_map(space, base + address, address, MMU_PAGE_SIZE,
-                       MMU_DESC_PAGE, page_attrs(address, layout)))
-      return false;
+  for (unsigned int i = 0; i < plan.count; i++) {
+    for (unsigned int page = 0; page < MMU_TABLE_ENTRIES; page++) {
+      paddr_t address = plan.blocks[i] + page * MMU_PAGE_SIZE;
+      if (ram_contains(memory, address, MMU_PAGE_SIZE) &&
+          !mmu_space_map(space, base + address, address, MMU_PAGE_SIZE,
+                         MMU_DESC_PAGE, page_attrs(address, layout)))
+        return false;
+    }
   }
   mmu_mapping_attrs_t device = normal;
   device.attr_index = MMU_ATTR_DEVICE;
@@ -330,11 +386,12 @@ bool kernel_user_valid(const mmu_address_space_t *s,
 
 bool kernel_upper_valid(const mmu_address_space_t *s,
     const physmem_map_t *memory, const kernel_layout_t *layout) {
-  if (!s || !layout_valid(layout) || !memory_valid(memory) ||
+  upper_l3_plan_t plan;
+  if (!s || !layout_valid(layout) ||
+      !l3_plan(memory, layout->kernel.end, &plan) ||
       !ram_contains(memory,layout->kernel.start,
                     layout->kernel.end-layout->kernel.start) ||
-      s->table_count != KERNEL_UPPER_BASE_TABLES +
-          kernel_image_blocks(layout->kernel.end) || !s->tables ||
+      s->table_count != KERNEL_UPPER_BASE_TABLES + plan.count || !s->tables ||
       s->geometry.region != MMU_REGION_TTBR1 || s->geometry.va_bits != 39 ||
       s->geometry.pa_bits != 36 || s->geometry.granule_shift != 12 ||
       s->geometry.start_level != 1 || s->mair != MMU_MAIR_DEVICE_NC_WB ||
@@ -357,11 +414,23 @@ bool kernel_upper_valid(const mmu_address_space_t *s,
       if (t == 0) {
         unsigned int child = i < 8 ? i+1 : i == 24 ? 9 : 0;
         expected = child ? s->tables[child].physical | 3 : 0;
-      } else if (t == 1 && i < kernel_image_blocks(layout->kernel.end)) {
-        expected = s->tables[KERNEL_UPPER_BASE_TABLES + i].physical | 3;
       } else if (t < 9) {
         pa = ((uint64_t)(t-1) << 30) + (uint64_t)i * MMU_BLOCK_SIZE;
+        // Derive the required descriptor kind from RAM geometry, never from
+        // the descriptor under inspection. Protected blocks always use L3.
+        bool partial = false;
+        for (unsigned int bank = 0; bank < memory->bank_count; bank++)
+          if (memory->banks[bank].address < pa + MMU_BLOCK_SIZE &&
+              memory->banks[bank].address + memory->banks[bank].size > pa)
+            partial = true;
         leaf = ram_contains(memory, pa, MMU_BLOCK_SIZE);
+        if (pa < kernel_image_blocks(layout->kernel.end) * MMU_BLOCK_SIZE ||
+            (partial && !leaf)) {
+          int child = l3_index(&plan, pa);
+          if (child < 0) return false;
+          expected = s->tables[child].physical | 3;
+          leaf = false;
+        }
         if (pa >= PERIPHERAL_START && pa < PERIPHERAL_END) {
           leaf = true; a.attr_index = MMU_ATTR_DEVICE; a.shareability = 0;
         }
@@ -369,7 +438,7 @@ bool kernel_upper_valid(const mmu_address_space_t *s,
         pa = PCIE_START + (uint64_t)i*MMU_BLOCK_SIZE;
         a.attr_index = MMU_ATTR_DEVICE; a.shareability = 0; leaf = true;
       } else if (t >= KERNEL_UPPER_BASE_TABLES) {
-        pa = (t - KERNEL_UPPER_BASE_TABLES) * MMU_BLOCK_SIZE +
+        pa = plan.blocks[t - KERNEL_UPPER_BASE_TABLES] +
             (uint64_t)i * MMU_PAGE_SIZE;
         a = page_attrs(pa, layout);
         leaf = ram_contains(memory, pa, MMU_PAGE_SIZE);

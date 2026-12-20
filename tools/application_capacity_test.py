@@ -24,9 +24,11 @@ def rejected(elf, layout):
   raise AssertionError("malformed fixture accepted")
 
 
-def main():
+def main(ram_only=False):
   cross = os.environ.get("CROSS", "aarch64-linux-gnu-")
   cc = shlex.split(os.environ.get("CC", "cc"))
+  if ram_only:
+    cc += shlex.split(os.environ.get("RAM_TEST_FLAGS", ""))
   with tempfile.TemporaryDirectory(prefix="orgos-capacity-") as directory:
     work = Path(directory)
     script = work / "application.ld"
@@ -122,9 +124,12 @@ def main():
         "src/midi_provision_authority.c", "src/instance_authority.c",
         "src/terminal.c", "src/usb_policy_authority.c", "src/usb_hardware_authority.c", "src/usb_requests.c", "src/midi_policy_authority.c",
         "src/memory_observation_authority.c", "src/system_authority.c",
-        "tools/application_capacity_test.c", str(backing), "-o",
+        "tools/kernel_ram_test.c" if ram_only else "tools/application_capacity_test.c",
+        *(["src/page.c"] if ram_only else []), str(backing), "-o",
         str(executable)])
     run([str(executable)])
+    if ram_only:
+      return
     # Same checked payload and mapping setup, with modeled transitions/RX
     # boundaries to exercise actual lifetime and resource-owner code.
     lifetime = work / "lifetime-check"

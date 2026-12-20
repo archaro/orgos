@@ -1,4 +1,5 @@
 #pragma once
+#include "memory_limits.h"
 
 // Shared by physical assembly, C and the preprocessed linker script.
 // These are numeric geometry/capacity values, never CPU pointers.
@@ -8,9 +9,13 @@
 #define KERNEL_IMAGE_L3_CAPACITY \
   (KERNEL_IMAGE_LIMIT / KERNEL_IMAGE_BLOCK_SIZE)
 #define KERNEL_UPPER_BASE_TABLES 10
+#define KERNEL_RAM_L3_CAPACITY (2 * FDT_MAX_MEMORY_BANKS)
 #define KERNEL_UPPER_TABLE_CAPACITY \
-  (KERNEL_UPPER_BASE_TABLES + KERNEL_IMAGE_L3_CAPACITY)
-#define KERNEL_BOOT_TABLE_PAGES (KERNEL_UPPER_TABLE_CAPACITY + 3)
+  (KERNEL_UPPER_BASE_TABLES + KERNEL_IMAGE_L3_CAPACITY + \
+   KERNEL_RAM_L3_CAPACITY)
+// Bootstrap precedes FDT parsing and retains its fixed provisional map.
+#define KERNEL_BOOT_TABLE_PAGES \
+  (KERNEL_UPPER_BASE_TABLES + KERNEL_IMAGE_L3_CAPACITY + 3)
 
 #ifndef __ASSEMBLER__
 #ifndef KERNEL_LINKER_SCRIPT

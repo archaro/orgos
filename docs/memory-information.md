@@ -193,3 +193,11 @@ remains independent. The diagnostic application selection has service
 diagnostics but no interactive EL0 command interpreter. Acceptance must
 verify the console replacement and retained diagnostics on physical hardware;
 native fixtures are not target acceptance. See [testing](testing.md).
+
+The final kernel direct map accepts the same exact 4 KiB bank geometry as
+the page allocator. Complete 2 MiB spans use block mappings and partial
+spans use deduplicated L3 page tables; bank lengths and accounting are not
+rounded. Existing reservations still exclude allocation and do not create
+RAM where the inventory contains a hole. The
+[address-space contract](address-spaces.md)
+defines bounds, capacity and mapping/allocator responsibilities.

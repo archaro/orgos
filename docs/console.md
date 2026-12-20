@@ -265,6 +265,9 @@ execution service. See
 
 - `kmap test` runs the nested high C/stack probe once, prints decimal
   result 42 and the three observed PCs/SPs with hardware translations.
+  It audits RAM geometry and probes the first/last page of every bank and
+  adjacent pages using hardware translation instructions, without target
+  loads. Expected RAM, Device or absent coverage comes from the inventory.
   It also inspects application mappings on every occupied immutable and
   private writable page, unmapped capacities/guards, and high/physical
   aliases. Descriptor-copy rejection and full writable-backing scrub/reuse
