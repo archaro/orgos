@@ -15,24 +15,69 @@ endif
 ifneq ($(filter $(value APP),$(SUPPORTED_APPS)),$(value APP))
 $(error Unsupported APP selection; supported: $(SUPPORTED_APPS))
 endif
+DIAG ?= none
+DIAG_CONTEXT ?= 0
+DIAG_PORT ?= 0
+DIAG_CABLE ?= 0
+DIAG_PA ?= 0
+DIAG_DURATION ?= 30000
+# Restrict interpolated numeric arguments before any shell recipe.
+digits_only = $(subst 9,,$(subst 8,,$(subst 7,,$(subst 6,,\
+  $(subst 5,,$(subst 4,,$(subst 3,,$(subst 2,,\
+  $(subst 1,,$(subst 0,,$(1)))))))))))
+$(foreach v,DIAG_CONTEXT DIAG_PORT DIAG_CABLE DIAG_PA DIAG_DURATION,\
+  $(if $(strip $(call digits_only,$(value $(v)))),\
+    $(error $(v) must contain decimal digits only)))
+SUPPORTED_DIAGNOSTICS := none page page-run el1-svc el0-serial contexts \
+  context-fault context-cross context-alias mapping user-copy syscall \
+  ipc ipc-integration watchdog pcie-dma msi-software msi-physical \
+  dma-owner dma-cache dma-edge dma-completion ep0-match ep0-late \
+  ep0-recovery out-stop cancellation route-fault disable-fault noops \
+  midi-out midi-wrap raw-out raw-in midi-in-stress midi-backpressure \
+  exact-dma-in exact-dma-out foreground-profile
+ifneq ($(words $(value DIAG)),1)
+$(error DIAG must select exactly one named procedure)
+endif
+ifneq ($(filter $(value DIAG),$(SUPPORTED_DIAGNOSTICS)),$(value DIAG))
+$(error Unknown DIAG procedure)
+endif
 include userspace/applications/$(APP)/application.mk
 
 .DEFAULT_GOAL := all
 SRC_DIR := src
+FIRMWARE ?= production
+ifneq ($(words $(value FIRMWARE)),1)
+$(error FIRMWARE must select production or development)
+endif
+ifneq ($(filter $(value FIRMWARE),production development),$(value FIRMWARE))
+$(error Unsupported FIRMWARE selection)
+endif
+ifeq ($(FIRMWARE),development)
+BUILD_DIR := obj/development/$(APP)
+else
 BUILD_DIR := obj/$(APP)
+endif
 OBJ_DIR := $(BUILD_DIR)/kernel
+DEVELOPMENT := $(if $(filter development,$(FIRMWARE)),1,0)
+ifeq ($(FIRMWARE),production)
+DIAG_IDENT := $(DIAG):$(DIAG_CONTEXT):$(DIAG_PORT):$(DIAG_CABLE)
+DIAG_MEMORY := $(DIAG_PA):$(DIAG_DURATION)
+ifneq ($(DIAG_IDENT):$(DIAG_MEMORY),none:0:0:0:0:30000)
+$(error Diagnostic selection/parameters require FIRMWARE=development)
+endif
+endif
+
 
 TARGET  := kernel8.img
 ELF     := $(BUILD_DIR)/kernel8.elf
 PROFILE_IMAGE := $(BUILD_DIR)/kernel8.img
 
 C_SRCS := $(wildcard $(SRC_DIR)/*.c)
-# Native MIDI port setup is retained only for named development procedures.
-ifeq ($(APP),console)
-C_SRCS := $(filter-out $(SRC_DIR)/console_midi_port.c \
-  $(SRC_DIR)/console_midi_format.c,$(C_SRCS))
-endif
 S_SRCS := $(wildcard $(SRC_DIR)/*.S)
+ifeq ($(FIRMWARE),development)
+C_SRCS += $(wildcard $(SRC_DIR)/development/*.c)
+S_SRCS += $(wildcard $(SRC_DIR)/development/*.S)
+endif
 
 C_OBJS := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(C_SRCS))
 S_OBJS := $(patsubst $(SRC_DIR)/%.S,$(OBJ_DIR)/%.S.o,$(S_SRCS))
@@ -45,6 +90,7 @@ ARCHFLAGS := -mcpu=cortex-a72
 
 CFLAGS := \
   -std=gnu17 \
+  -DORGOS_DEVELOPMENT=$(DEVELOPMENT) -Isrc \
   $(ARCHFLAGS) \
   -ffreestanding \
   -fno-builtin \
@@ -58,9 +104,10 @@ CFLAGS := \
   -mcmodel=large \
   -mgeneral-regs-only \
   -mstrict-align \
-  -MMD -MP
+  -fstack-usage -MMD -MP
 
 ASFLAGS := \
+  -Isrc -DORGOS_DEVELOPMENT=$(DEVELOPMENT) \
   $(ARCHFLAGS) \
   -ffreestanding \
   -fno-pic \
@@ -102,7 +149,7 @@ $(OBJ_DIR)/%.S.o: $(SRC_DIR)/%.S | $(OBJ_DIR)
 	$(KERNEL_AS_COMMAND) -c $< -o $@
 
 $(OBJ_DIR):
-	mkdir -p $@
+	mkdir -p $@ $(OBJ_DIR)/development
 
 # Independent application link, followed by checked kernel embedding.
 USER_DIR := $(BUILD_DIR)/userspace
@@ -229,12 +276,6 @@ $(USER_CONFIG) $(USER_IDENTITY) &: user-config-force | $(USER_DIR)
 
 $(OBJ_DIR)/main.o $(OBJ_DIR)/console_session.o: $(USER_IDENTITY)
 
-$(OBJ_DIR)/console_midi.o $(OBJ_DIR)/console_usb_diag.o $(OBJ_DIR)/console_pci.o \
-  $(OBJ_DIR)/console_usb.o $(OBJ_DIR)/console_usb_devices.o \
-  $(OBJ_DIR)/console_midi_port.o: \
-    $(OBJ_DIR)/%.o: src/%.c $(USER_IDENTITY) | $(OBJ_DIR)
-	$(KERNEL_IMAGE_C_COMMAND) -c $< -o $@
-
 
 $(OBJ_DIR)/console_session.o: src/console_session.c | $(OBJ_DIR)
 	$(KERNEL_IMAGE_C_COMMAND) -c $< -o $@
@@ -247,7 +288,7 @@ $(OBJ_DIR)/main.o: src/main.c | $(OBJ_DIR)
 # an unchanged invocation preserves object and publication timestamps.
 COMMAND_DIR := $(BUILD_DIR)/commands
 STAMP := $(PYTHON) tools/build_stamp.py
-KERNEL_C_COMMAND := $(CC) $(CFLAGS)
+KERNEL_C_COMMAND := $(CC) $(CFLAGS) -I$(USER_DIR)
 KERNEL_MEMORY_COMMAND := $(CC) $(CFLAGS) $(MEMORY_CFLAGS) -fstack-usage
 KERNEL_IMAGE_C_COMMAND := $(CC) $(CFLAGS) -I$(USER_DIR)
 KERNEL_AS_COMMAND := $(CC) $(ASFLAGS)
@@ -260,7 +301,7 @@ USER_LINK_COMMAND := $(LD) -T $(USER_SCRIPT) --orphan-handling=error \
   --build-id=none -z max-page-size=4096 $(USER_OBJS) \
   -Map=$(USER_DIR)/application.map
 
-KERNEL_CPP_COMMAND := $(CC) -E -P -x c -DKERNEL_LINKER_SCRIPT -Isrc
+KERNEL_CPP_COMMAND := $(CC) -E -P -x c -DKERNEL_LINKER_SCRIPT -DORGOS_DEVELOPMENT=$(DEVELOPMENT) -Isrc
 USER_CPP_COMMAND := $(CC) -E -P -x c -include src/el0_layout.h \
   -DAPPLICATION_ENTRY=$(USER_ENTRY)
 OBJCOPY_COMMAND := $(OBJCOPY) -O binary
@@ -292,10 +333,7 @@ $(COMMAND_DIR)/objcopy: command-force tools/build_stamp.py
 	$(STAMP) $@ $(OBJCOPY_COMMAND)
 
 KERNEL_IMAGE_C_OBJS := $(OBJ_DIR)/main.o $(OBJ_DIR)/application_image.o \
-  $(OBJ_DIR)/console_session.o $(OBJ_DIR)/console_midi.o \
-  $(OBJ_DIR)/console_usb_diag.o $(OBJ_DIR)/console_pci.o \
-  $(OBJ_DIR)/console_usb.o $(OBJ_DIR)/console_usb_devices.o \
-  $(OBJ_DIR)/console_midi_port.o
+  $(OBJ_DIR)/console_session.o
 KERNEL_MEMORY_OBJ := $(OBJ_DIR)/common/memory.o
 $(filter-out $(KERNEL_IMAGE_C_OBJS) $(KERNEL_MEMORY_OBJ),$(C_OBJS)): \
     $(COMMAND_DIR)/kernel-c
@@ -315,3 +353,13 @@ clean:
 	rm -rf obj $(TARGET)
 
 -include $(DEPS) $(USER_DEPS)
+
+ifeq ($(FIRMWARE),development)
+DEVELOPMENT_HEADER := $(BUILD_DIR)/userspace/development_selection.h
+.PHONY: development-config-force
+$(DEVELOPMENT_HEADER): development-config-force tools/development_config.py | $(OBJ_DIR)
+	$(PYTHON) tools/development_config.py --output $@ --app $(APP) \
+	  --procedure $(DIAG) --context '$(DIAG_CONTEXT)' --port '$(DIAG_PORT)' \
+	  --cable '$(DIAG_CABLE)' --pa '$(DIAG_PA)' --duration '$(DIAG_DURATION)'
+$(C_OBJS): $(DEVELOPMENT_HEADER)
+endif

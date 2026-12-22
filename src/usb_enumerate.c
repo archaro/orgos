@@ -1,3 +1,4 @@
+#include "development_config.h"
 
 #include <stddef.h>
 #include <stdbool.h>
@@ -965,6 +966,7 @@ void usb_device_port_changed(uint8_t port, uint16_t status, uint16_t change) {
 
 // Explicit diagnostic retirement uses the same binding transition as a
 // physical disconnect. The normal lifecycle owns Stop/Disable/cleanup.
+#if ORGOS_DEVELOPMENT
 bool usb_device_quiesce_dma_diagnostic(uint32_t generation) {
   usb_managed_device_t *record = usb_managed_by_generation(generation);
   xhci_dma_diag_info_t info = {0};
@@ -978,6 +980,21 @@ bool usb_device_quiesce_dma_diagnostic(uint32_t generation) {
   record->device.state = USB_DEVICE_DISCONNECTING;
   return true;
 }
+#endif
+
+#if ORGOS_DEVELOPMENT
+bool usb_device_quiesce_development(uint32_t generation, uint8_t slot) {
+  usb_managed_device_t *record = usb_managed_by_generation(generation);
+  if (!record || !slot || record->device.slot_id != slot ||
+      usb_managed_by_slot(slot) != record ||
+      (record->device.state != USB_DEVICE_ACTIVE &&
+       record->device.state != USB_DEVICE_DISCONNECTING) ||
+      !xhci_downstream_quiesce(slot))
+    return false;
+  record->device.state = USB_DEVICE_DISCONNECTING;
+  return true;
+}
+#endif
 
 bool usb_device_finalize_disconnect_generation(
     uint32_t generation, uint8_t slot_id) {

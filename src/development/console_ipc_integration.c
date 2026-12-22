@@ -1,3 +1,4 @@
+#include "development_procedures.h"
 #include "console.h"
 #include "ipc_client_diag.h"
 #include "ipc_abi.h"

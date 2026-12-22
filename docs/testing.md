@@ -10,7 +10,7 @@ make -j4
 make userspace-check
 ```
 
-The default embedded application is `diagnostic`, an ordinary C example using
+The default firmware is production. The embedded application is `diagnostic`, an ordinary C example using
 NOP, caller identification, echo IPC and normal EXIT. It is linked
 independently from the kernel and does not start automatically at boot.
 `APP=diagnostic` selects it explicitly. `APP=console` selects the
@@ -26,6 +26,29 @@ make APP=console userspace-check
 Paths below use `diagnostic`; console products use `obj/console/` instead.
 Switching back to a cached selection republishes the selected bytes, even if
 that image is older. Each selection embeds exactly one independent application.
+
+## Development isolation checks
+
+`FIRMWARE=development` uses `obj/development/APP/` and supports a trusted
+`DIAG` selection. Production rejects diagnostic parameters. Neither image
+has an interactive diagnostic command interpreter. The temporary recovery
+editor remains. See the catalogue for all parameters, contexts, ownership
+and phased physical procedures.
+
+```sh
+python3 tools/development_test.py
+make APP=diagnostic FIRMWARE=production profile
+make APP=console FIRMWARE=production profile
+make APP=diagnostic FIRMWARE=development DIAG=ipc profile
+make APP=console FIRMWARE=development DIAG=none profile
+python3 tools/development_isolation_test.py
+```
+
+Model checks cannot establish physical results or preserve a measured MIDI
+rate by assertion. Repeat production MIDI acceptance on the Pi. The fixed
+`foreground-profile` procedure permits comparison without restoring an EL1
+runtime profiling command. Retired invocation forms and replacements are
+listed in the catalogue.
 
 ## Build products
 
@@ -59,21 +82,14 @@ higher-half kernel and USB startup, `Embedded application: diagnostic` and
 `Console ready.`. Use 115200 baud, eight data bits, no parity, one stop bit
 and no flow control on the UART terminal.
 
-The [console reference](console.md) describes diagnostic commands and their
-ownership requirements. Useful initial observations are:
-
-```text
-terminal recovery
-usb devices
-usb resources
-```
-
-`svc`, `el0`, `kmap test`, `usermem test`, `syscall test`,
-`ipc test` and `ipc integration` inspect execution, mappings and ABI behavior
-on the target. Respect each command's EMPTY-slot requirement and preserve
-unrelated retained evidence. USB/MIDI synthetic self-tests are described in
-[the MIDI diagnostic guide](midi-testing.md); physical MIDI delivery needs
-an external peer.
+The [console reference](console.md) describes the temporary EL1 recovery
+operations and ordinary EL0 commands. Development tests use the
+[fixed procedure catalogue](development-diagnostics.md). Build one selected
+procedure on the host, copy its image and cold boot; it runs without a UART
+test command. Every `DIAG=...` invocation below denotes a separate trusted
+build and boot, never an EL0/EL1 command or an automatic test suite. Return
+to production firmware for ordinary application acceptance. Preserve each
+procedure's output and ownership/cleanup evidence before another boot.
 
 In diagnostic firmware, inspect the ordinary application one bounded entry at a time:
 
@@ -206,7 +222,7 @@ For address/undefined-behavior sanitizers, prefix either Python command with
 
 Cold boot each selection on the physical Pi 4B. Save boot board revision,
 installed estimate, ARM allocation, UART fallback notice and mapped/accounting
-evidence. At EL1, with both contexts EMPTY, run `ipc test`: require memory
+evidence. At EL1, with both contexts EMPTY, run the fixed `ipc` procedure: require memory
 wire/source comparisons, authorized records, ungranted aggregates, denied
 peer/stale observations, controlled allocator accounting and reply/backing
 guards to PASS. Its source comparisons use genuine APPLICATION claims and
@@ -243,7 +259,7 @@ malformed application command arguments must perform no requested operation.
 
 At EL1 verify `memory`, `physmem` and `fdt memory` are no longer observation
 paths, and bare `page` prints usage. FDT metadata/DMA observations are also
-EL0 operations. Retained `page test`, `page runtest`, `kmap test` and other
+EL0 operations. Retained `page test`, `page runtest`, the fixed `mapping` procedure and other
 architecture diagnostics must retain
 their documented results and execution contracts. Continue ordinary UART,
 USB and MIDI activity while traversing inventories; require foreground
@@ -267,7 +283,7 @@ python3 -B tools/application_capacity_test.py
 The system fixture links the real handler, boot caches, instance grants,
 deferred control, public decoder, formatter and EL0 command handlers. It
 also runs the actual system, USB policy and USB/MIDI observation sections
-of `ipc test` with production controlled copies and staged transport,
+of the fixed `ipc` procedure with production controlled copies and staged transport,
 modeling context entry/claim edges. The policy handler and grants are real;
 the sequencing fixture supplies fixed USB/MIDI observation replies. The
 separate observation fixture exercises their production handlers. The
@@ -293,9 +309,9 @@ Run each Python fixture with
 IRQ timing, EL0 execution, peripheral progress or real exception integrity.
 
 Cold boot each selection on the physical Pi 4B. With both slots EMPTY and
-terminal KERNEL, run `ipc test`, `ipc integration`, `syscall test`,
-`usermem test` and `kmap test`: require PASS and idle mapping/claim
-restoration. The system cases in `ipc test` use genuine APPLICATION claims
+terminal KERNEL, run the fixed `ipc` procedure, the fixed `ipc-integration` procedure, the fixed `syscall` procedure,
+the fixed `user-copy` procedure and the fixed `mapping` procedure: require PASS and idle mapping/claim
+restoration. The system cases in the fixed `ipc` procedure use genuine APPLICATION claims
 and production staging, compare FDT/cache/context sources, test
 restrictions and capacity rejection, and cancel an accepted IRQ request
 after trusted termination. They do not enter a permanent artificial
@@ -373,8 +389,9 @@ from the other console slot using instance-qualified getters. An EMPTY slot
 has no instance; replacement must never reuse an old grant or detail identity.
 The host fixture separately forces replacement between public and detail calls.
 
-At EL1, run `watchdog test 0` and `watchdog test 1` under their existing EMPTY
-slot, quiescence and IRQ-enabled contracts; inspect their retained evidence
+Select the development `watchdog` procedure with trusted slot 0 and 1
+in separate boots, under its EMPTY, quiescence and IRQ-enabled contracts;
+inspect retained evidence
 before reset. Use a subsequent authorized EL0 observer for `irq` and context
 timeout detail. Timer capture must preserve original interrupted state and
 identify a separately authorized continuation. UART/MSI capture must retain
@@ -384,7 +401,7 @@ do not deliberately generate unowned exceptions in a working session.
 Verify migrated EL1 paths now reject or print usage: fdt/cache/irq, context
 status, terminal ownership status, bare kmap/audit and PCIe observations.
 Retained `svc`, `el0`, context start/resume/reset, `page test`, `page runtest`,
-`kmap test`, mapping/backing diagnostics, `pci dma test`, `pci msi test`,
+the fixed `mapping` procedure, mapping/backing diagnostics, `pci dma test`, `pci msi test`,
 `pci msi repeat-test`, `pci msi mode on/off`, USB/MIDI diagnostics and
 `terminal recovery` must retain their documented contracts. In particular,
 `pci dma msi mode on` and other malformed paths must not enable MSI.
@@ -405,8 +422,7 @@ On the physical Pi 4B, cold boot each selection. Require no timer-unavailable
 warning. With both slots EMPTY and terminal KERNEL, run:
 
 ```text
-watchdog status
-watchdog test 0
+make FIRMWARE=development DIAG=watchdog DIAG_CONTEXT=0
 ```
 
 Require EL1 physical-timer delivery PASS, then involuntary interruption PASS.
@@ -417,12 +433,11 @@ deadline lateness and IRQ-to-foreground-C ticks. Convert with the reported
 frequency; preserve the numerical output as acceptance evidence. A host
 PASS, readable counter or configured PPI is insufficient evidence.
 
-Allow normal terminal reclamation, then press Enter at the recovery guard:
+Allow normal terminal reclamation and retain timeout evidence. Rebuild
+and cold boot the other trusted slot selection:
 
 ```text
-watchdog status
-el0ctx reset 0
-watchdog test 1
+make FIRMWARE=development DIAG=watchdog DIAG_CONTEXT=1
 ```
 
 Require EXITED/TERMINATED, EXECUTION TIMEOUT, COMPLETE after reclamation,
@@ -435,7 +450,7 @@ continuation. If UART/MSI was the first EL0 IRQ, its record instead requires
 ordinary preservation PASS; the timeout evidence still establishes expiry.
 Repeat in both slots, resetting only after inspecting retained evidence.
 
-Run `syscall test`, `ipc test`, `ipc integration`, `usermem test`, `kmap test`,
+Run the fixed `syscall` procedure, the fixed `ipc` procedure, the fixed `ipc-integration` procedure, the fixed `user-copy` procedure, the fixed `mapping` procedure,
 the existing cooperative/serial EL0 diagnostics and contained-fault tests.
 Require their usual PASS outcomes. Use authorized EL0 `irq arm` with UART input
 and existing MSI checks to retain EL1/EL0 ordinary-interrupt preservation.
@@ -450,7 +465,7 @@ USB/MIDI activity. Require continued operation without spurious timeout,
 no inherited grants/deadlines and normal receive-epoch recovery.
 
 Record normal-entry maximum, programming/disarming samples, budget and
-expiry/continuation intervals from `watchdog status` and the fixed procedure.
+expiry/continuation intervals from the fixed watchdog report (or authorized EL0 `irq`) and the fixed procedure.
 Ten milliseconds is provisional: confirm comfortable normal-entry margin
 and record UART overruns/MIDI loss and foreground behavior under the tested
 load. No numerical target durations have been established by host checks.
@@ -489,15 +504,15 @@ On each physical Pi 4B image, begin with both contexts EMPTY and KERNEL
 terminal ownership. Run:
 
 ```text
-ipc test
-syscall test
-usermem test
-kmap test
+make FIRMWARE=development DIAG=ipc
+make FIRMWARE=development DIAG=syscall
+make FIRMWARE=development DIAG=user-copy
+make FIRMWARE=development DIAG=mapping
 terminal recovery
 ```
 
 Require every diagnostic PASS, idle mapping restoration, no service claim,
-both contexts EMPTY and unchanged terminal ownership. `ipc test` includes
+both contexts EMPTY and unchanged terminal ownership. the fixed `ipc` procedure includes
 trusted termination, immediate grant denial and direct replacement without
 inherited authority; policy changes made by its existing SET cases remain
 intentional. Test-owned contexts only may be reset by these procedures.
@@ -506,7 +521,7 @@ For the diagnostic selection, admit the application and perform its four
 explicit resumes through status-zero EXIT. Require EXITED, TERMINATED and
 COMPLETE before direct `el0ctx application start 0`; require a larger fresh
 instance and no inherited grants. Inspect then reset. Run the existing
-`el0ctx start 0 fault` and resume procedure, which prints its fixed evidence:
+fixed `context-fault` development procedure, which prints its fixed evidence:
 require FAULTED,
 TERMINATED, COMPLETE and retained fault evidence, followed by explicit
 reset. These fixed diagnostics cannot acquire application USB authority.
@@ -561,8 +576,8 @@ reservation includes all backing and must end below `0x01000000`.
 At the physical Pi 4B EL1 diagnostic prompt, with both slots EMPTY, run:
 
 ```text
-kmap test
-usermem test
+make FIRMWARE=development DIAG=mapping
+make FIRMWARE=development DIAG=user-copy
 ```
 
 Require valid high/idle mappings, high-C result 42, both application mapping
@@ -604,14 +619,14 @@ Optional native sanitizers use `OBSERVATION_TEST_FLAGS`, for example
 Under a ptrace-based runner, use `ASAN_OPTIONS=detect_leaks=0`; leak
 detection cannot run there. These fixed procedures allocate no heap.
 
-On the physical Raspberry Pi 4B, first run `ipc test` with both contexts
+On the physical Raspberry Pi 4B, first run the fixed `ipc` procedure with both contexts
 EMPTY and normal USB/MIDI foreground servicing. Require zero failures and
 successful policy restoration. New cases compare capacity/loss values
 against authoritative getters and exercise restricted versus public
 requests under genuine APPLICATION claims. The printed single-sample USB
 resource/MIDI loss handler times exclude UART, formatting and EL0 runtime.
 They are observations, not worst-case or hard real-time bounds. Retain
-`ipc integration`, memory/system command and watchdog acceptance checks.
+the fixed `ipc-integration` procedure, memory/system command and watchdog acceptance checks.
 
 Boot the console profile. Use `terminal console 0` for public controller,
 topology, devices, history metadata and basic capacity; restricted portions
@@ -691,7 +706,7 @@ Use `ASAN_OPTIONS=detect_leaks=0` under a ptrace-based runner.
 
 Use `make APP=console` to select the console firmware before installing it.
 Record serial output and physical receiver evidence. At EL1, with both
-contexts EMPTY, run `ipc test` and `ipc integration`; require zero failures
+contexts EMPTY, run the fixed `ipc` procedure and the fixed `ipc-integration` procedure; require zero failures
 and the existing USB-policy restoration. Launch `terminal console 0`.
 Run `usb auto status`, `midi auto status` and `pci msi mode`: public policy
 and mode fields must print; restricted observation portions may deny.
@@ -836,8 +851,8 @@ MIDI owner. Existing diagnostic execution contracts still apply.
    `memory-observe`. It may inspect old context-0 records; it cannot ACK or
    submit. A fresh hardware-only replacement cannot impersonate the old
    requester. Reset/relaunch still obey EMPTY and terminal cleanup rules.
-   Check retained watchdog/fault evidence and the existing `ipc test`,
-   `ipc integration`, `syscall test`, `usermem test` and `kmap test` at EL1
+   Check retained watchdog/fault evidence and the existing the fixed `ipc` procedure,
+   the fixed `ipc-integration` procedure, the fixed `syscall` procedure, the fixed `user-copy` procedure and the fixed `mapping` procedure at EL1
    under their documented quiescent/EMPTY preconditions. These existing
    diagnostics are regressions; the native request fixture covers new
    protocol/execution-boundary combinations.
@@ -959,7 +974,7 @@ verification and its exclusive ownership preconditions.
    Stale expected-serial and copied-peer tests use the fixed procedure,
    since normal commands obtain fresh identities automatically. For native
    I/O regression, use public EL0 read/write/SysEx and verifier/generator
-   commands. Native setup remains diagnostic-selection-only for direct I/O
+   commands. Native setup frontends are retired; fixed procedures own direct I/O
    procedures; public IDs are not native handles. Preserve independent
    physical bidirectional MIDI capture.
 8. Verify automatic MIDI attachment after `midi auto on`, ordinary USB
@@ -1018,14 +1033,15 @@ retain the boot log and identify the boot source and firmware version.
    A fatal error now distinguishes invalid RAM geometry, table capacity,
    registration/bootstrap state, construction/coverage or structural
    validation. Do not treat a build as proof of successful activation.
-2. With both contexts EMPTY, run `kmap test`, `usermem test`, `syscall test`,
-   `ipc test`, `ipc integration`, `svc` and `watchdog test 0`. Require PASS
-   and zero unexpected faults. `kmap test` must show PA `0x3b2ff000` as
+2. With both contexts EMPTY, run the fixed `mapping` procedure, the fixed `user-copy` procedure, the fixed `syscall` procedure,
+   the fixed `ipc` procedure, the fixed `ipc-integration` procedure, the fixed `el1-svc` and `watchdog` procedures. Require PASS
+   and zero unexpected faults. the fixed `mapping` procedure must show PA `0x3b2ff000` as
    RAM/PASS and PA `0x3b300000` as absent/PASS, plus the other bank
    boundaries. For the four-bank map and an image ending below 4 MiB,
    expect 13 active upper tables: 10 base, 2 protected, 1 RAM boundary.
    It probes translation, not the contents of inaccessible addresses.
-3. Run `page test`, `page runtest`, `dma owner`, `dma cache` and `dma edge`.
+3. Select development `page`, `page-run`, `dma-owner`, `dma-cache` and
+   `dma-edge` procedures in separate boots.
    Require successful allocation/free and unchanged accounting after each
    bounded test; reservations, including early table storage, remain
    excluded. These DMA self-tests do not prove physical USB DMA completion.
@@ -1067,8 +1083,8 @@ and trusted native cleanup, independently of application policy.
 
 Build/image-check diagnostic and console selections. Confirm console
 kernel inputs and ELF contain no native verifier/generator, native port
-handle/session array or duplicate open/close frontend. Diagnostic setup is
-retained only for existing native transport procedures. The application
+handle/session array or duplicate open/close frontend. Native setup frontends are removed; fixed development procedures supply
+their own trusted transport admission and teardown. The application
 ELF must contain the policy and use only approved public dependencies.
 Follow the exact [physical sequence](midi-testing.md) under "EL0 verifier
 and generator physical acceptance", including long observations during

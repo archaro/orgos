@@ -6,7 +6,7 @@ import shlex
 import subprocess
 import tempfile
 
-flags = ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
+flags = ["-std=gnu17", "-DORGOS_DEVELOPMENT=1", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
          "-Wno-misleading-indentation", "-ffunction-sections", "-fdata-sections",
          "-Wl,--gc-sections", "-idirafter", "src", "-idirafter", "userspace/include"]
 flags += shlex.split(os.environ.get("MIDI_IO_TEST_FLAGS", ""))

@@ -1,5 +1,10 @@
 # Controlled user-memory access
 
+Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
+Privileged UART diagnostic commands are retired. Build and cold boot the
+named procedure; retain its original preconditions and outcome distinctions.
+Ordinary EL0 service clients and temporary application recovery are separate.
+
 Trusted EL1 foreground callers use `user_memory.h` to validate and copy
 buffers belonging to one of the two static execution contexts. The public
 interface takes a trusted context ID and numeric `vaddr_t`, never a user
@@ -121,7 +126,7 @@ observations, not durable user-memory handles.
 
 ## Console diagnostic
 
-`usermem test` requires both slots EMPTY and valid idle mappings. It
+the fixed `user-copy` procedure requires both slots EMPTY and valid idle mappings. It
 inspects stack transfer bounds and rejection behavior using fixed diagnostic
 contexts, and private data/BSS/constants in READY application instances.
 It compares caller and peer backing around transfers and never resumes an

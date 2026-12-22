@@ -1,6 +1,5 @@
+#include "development_procedures.h"
 #include "console.h"
-#include "console_args.h"
-#include "console_commands.h"
 #include "usb_dma_diag.h"
 #include "xhci_dma_diag.h"
 
@@ -22,7 +21,7 @@ static void dma_diag_address(const char *label, uint64_t value) {
   console_puts("\n");
 }
 
-static void dma_diag_status(void) {
+void development_dma_status(void) {
   xhci_dma_diag_info_t info = {0};
   if (!xhci_dma_diag_get(&info)) {
     console_puts("No DMA USB diagnostic session.\n");
@@ -70,63 +69,4 @@ static void dma_diag_status(void) {
   }
 }
 
-void cmd_dma_usb(const char *args) {
-  if (console_arg_command(&args, "test")) {
-    console_printf("Synthetic DMA USB completion checks: %s\n",
-        xhci_dma_diag_selftest() ? "PASS" : "FAILED");
-    return;
-  }
-  if (console_arg_command(&args, "status")) {
-    dma_diag_status();
-    return;
-  }
-  if (console_arg_word(&args, "retire")) {
-    uint32_t generation;
-    if (!console_arg_generation(args, &generation))
-      goto usage;
-    console_puts(usb_dma_diag_retire(generation) ?
-        "Retirement armed; inspect status and USB lifecycle.\n" :
-        "Retirement rejected; retain resources and inspect lifecycle.\n");
-    return;
-  }
 
-  bool input = console_arg_word(&args, "in");
-  if (!input && !console_arg_word(&args, "out"))
-    goto usage;
-  unsigned int generation;
-  uint64_t physical;
-  uint8_t data[64];
-  unsigned int length = 0U;
-  if (!console_arg_uint(&args, &generation) || !generation ||
-      !console_arg_hex64(&args, &physical))
-    goto usage;
-  if (input) {
-    if (!console_arg_uint(&args, &length) || !console_arg_end(args))
-      goto usage;
-  } else {
-    while (!console_arg_end(args)) {
-      uint64_t byte;
-      if (length == sizeof(data) ||
-          !console_arg_hex64(&args, &byte) || byte > 255U)
-        goto usage;
-      data[length++] = (uint8_t)byte;
-    }
-  }
-  if (!length || length > 64U)
-    goto usage;
-  dma_diag_address("Requested CPU PA: ", physical);
-  if (!usb_dma_diag_start(generation, physical, input, data, length)) {
-    console_puts("Rejected: device/service ownership, controller state, or "
-        "exact allocation unavailable. No substitute allocation.\n");
-    return;
-  }
-  dma_diag_status();
-  return;
-
-usage:
-  console_puts("Usage: dma usb in <generation> <hex-PA> <1..64>\n"
-      "       dma usb out <generation> <hex-PA> <hex-byte>... (1..64)\n"
-      "       dma usb status\n"
-      "       dma usb test\n"
-      "       dma usb retire <generation>\n");
-}

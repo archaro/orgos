@@ -1,5 +1,10 @@
 # Application execution interruption and watchdog
 
+Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
+Privileged UART diagnostic commands are retired. Build and cold boot the
+named procedure; retain its original preconditions and outcome distinctions.
+Ordinary EL0 service clients and temporary application recovery are separate.
+
 Every APPLICATION execution entry has a trusted 10,000 microsecond budget.
 An owned timer expiry saves the interrupted state and returns control to
 the kernel. Foreground policy then terminates that application through the
@@ -166,7 +171,7 @@ and include entry-tail, IRQ and initial exception-handler work. Programming
 and disarming samples cover their hardware operations; they are not a full
 syscall/entry overhead benchmark. Counts are observations, not authorization.
 
-`watchdog test <0|1>` requires both slots EMPTY, idle mappings, no execution
+the fixed `watchdog` procedure with trusted slot selection requires both slots EMPTY, idle mappings, no execution
 or service claim, enabled IRQs, configured timer and KERNEL terminal state.
 It first programs a fixed one-millisecond EL1 delivery probe with a 100 ms
 polling failure bound. The actual PPI handler must report an enabled expired

@@ -1,5 +1,13 @@
 # Protected physical image capacity
 
+Production retains the reserved low diagnostic-code page for stable physical
+layout, but it contains no test payload and has no EL0 executable leaf.
+Development firmware supplies and maps the fixed payloads. Both expected
+leaf policies are checked on every full audit; no validation call or
+permission boundary is bypassed. The shared EL0 return-integrity checker
+belongs to the production context-switch assembly. See the
+[development catalogue](development-diagnostics.md) for source isolation.
+
 The maximum exclusive physical image end is `0x01000000` (16 MiB).
 Firmware entry remains PA `0x80000`. The complete linked image includes
 all NOLOAD storage and statically reserved translation-table capacity.

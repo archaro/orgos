@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "exceptions.h"
+#include "development_config.h"
 
 typedef enum {
   EL0_TEST_KERNEL_READ,
@@ -47,7 +48,11 @@ typedef struct {
 // Serial foreground diagnostic only; not a program loader or syscall ABI.
 bool el0_test_run(el0_test_result_t *result);
 // Shared stack admission checks for the two serial EL0 diagnostics.
+#if ORGOS_DEVELOPMENT
 bool el0_test_active(void);
+#else
+static inline bool el0_test_active(void) { return false; }
+#endif
 // Internal exception-dispatch hook. False means this trap is not owned.
 bool el0_test_handle_exception(exception_frame_t *frame);
 #endif

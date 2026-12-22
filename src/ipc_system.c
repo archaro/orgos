@@ -12,6 +12,7 @@
 #include "kernel_image_layout.h"
 #include "application_image.h"
 #include "el0_context_diag.h"
+#include "development_config.h"
 #include "cache.h"
 #include "irq.h"
 #include "uart.h"
@@ -458,6 +459,7 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_CONTEXT_DIAGNOSTIC: {
+#if ORGOS_DEVELOPMENT
       el0_context_diag_info_t d;
       if (!el0_context_diag_get_info(index, &d)) return IPC_SYSTEM_UNAVAILABLE;
       v[0] = index; // id
@@ -471,6 +473,14 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
       v[8] = d.cross_stack_test; // cross_test
       v[9] = d.own_alias_test; // alias_test
       return IPC_SYSTEM_AVAILABLE;
+#else
+      if (context->workload != EL0_WORKLOAD_APPLICATION)
+        return IPC_SYSTEM_UNAVAILABLE;
+      v[0] = index;
+      v[1] = context->instance;
+      for (unsigned int i = 2; i < 10; i++) v[i] = 0;
+      return IPC_SYSTEM_AVAILABLE; // Ordinary applications: not applicable.
+#endif
     }
     case IPC_SYSTEM_TERMINAL: {
       terminal_info_t t = terminal_get_info();

@@ -284,7 +284,7 @@ The [application work contract](midi-work.md) defines editor/presentation
 checkpoints, exact resource pins, non-consuming restricted readiness and
 unchanged start preconditions. Native policy and foreground calls are
 removed; console production inputs exclude native port setup/formatting.
-Diagnostic-only setup remains for existing transport procedures.
+Native setup frontends are retired by the diagnostic isolation below.
 
 ### H2.10.14 — Complete diagnostic isolation
 
@@ -297,9 +297,18 @@ terminal and exclusive hardware requirements. Reuse one development image
 for compatible procedures; introduce a distinct image only where required
 by its execution environment. No general privileged command parser or
 generic execute-test IPC. Preserve underlying ownership/protection tests.
-Verification: relevant named procedures, refused unsafe environments,
-accounting and retained results. Remove diagnostic command frontends from
-production inputs. Stop with documented useful development access.
+Implementation: [fixed procedure catalogue](development-diagnostics.md)
+with trusted build selection, a separate development source directory and
+compile-time fixture gates in shared drivers. Both existing application
+selections remain usable in production and development environments. No
+runtime diagnostic command parser or generic diagnostic IPC operation
+remains. The temporary recovery editor exposes only help/uptime, console
+launch/recovery and application-only admission/resume/reset.
+
+Verification: named procedure contracts, malformed build selection,
+modeled refusal/progress/uncertain retirement, existing host mechanisms and
+final source/object/ELF isolation. Physical execution and accepted MIDI
+performance require target acceptance. Stop before automatic supervision.
 
 ### H2.10.15 — Trusted startup and console supervision
 

@@ -1,7 +1,7 @@
 # Two static EL0 contexts
 
-OrgOS provides exactly two contexts, IDs 0 and 1. A foreground console
-command explicitly resumes one bounded diagnostic slice. The normal
+OrgOS provides exactly two contexts, IDs 0 and 1. A fixed development
+procedure explicitly resumes bounded diagnostic slices. The normal
 calculation program yields five times and exits on resumption six with
 result 42. There is no scheduler, resumable preemption, dynamic loading or
 allocation of contexts. The
@@ -38,7 +38,9 @@ duplicated. Read-only frame/info snapshots keep private execution storage
 out of the diagnostic interface. `el0_stack.c` supplies trusted static
 backing aliases and mapping probes, never aliases derived from user SP.
 
-The console calls the diagnostic interface. `el0_context_policy.h` is a
+Fixed development procedures call the diagnostic interface. Production
+firmware excludes diagnostic payloads, oracles and admission entries.
+Its temporary recovery frontend admits/resumes only APPLICATION work. `el0_context_policy.h` is a
 single direct, statically linked diagnostic SVC-classification interface
 implemented by that diagnostic; there is no callback registry. General
 `svc #0` admission belongs to the execution mechanism, with
@@ -89,7 +91,8 @@ restores idle TTBR0 and returns through that trusted high frame. Transient
 transition pointers expire before the switch returns. USB/MIDI continue in the
 foreground between resume commands; they are not serviced inside EL0.
 
-`el0ctx start ID fault`, `cross` and `alias` select contained negative
+The fixed `context-fault`, `context-cross` and `context-alias` procedures
+select contained negative
 variants. They yield once with result 7, then fault on their second
 resume. The respective targets are kernel data, the peer physical stack
 and the context's own physical stack alias. All are absent lower L3
@@ -99,38 +102,18 @@ linked diagnostic block: ESR `0x92000007` inside that block or
 exact test PC and FAR verification. Faults terminate the context rather
 than skipping an arbitrary instruction. The peer remains usable.
 
-## Command interface
+## Invocation and recovery
 
-```text
-el0ctx start <0|1> [fault|cross|alias]
-el0ctx application start <0|1>
-el0ctx resume <0|1>
-el0ctx reset <0|1>
-```
+Select `contexts`, `context-fault`, `context-cross` or `context-alias` in
+trusted development firmware. The coordinator checks Idle/EMPTY admission,
+exercises both owner choices and independent peer progress, prints exact
+fault evidence, and resets only its test-owned contexts. The catalogue
+specifies build/boot selection; no UART diagnostic start/resume exists.
 
-Trusted EL1 mutations require an explicit ID. EL0 `el0ctx status` reports
-both slots, or one explicit ID, through the system service. Trusted start/
-resume procedures retain their own fixed diagnostic result output. `start`
-prepares the fixed diagnostic program without entering it; an optional
-variant selects an owned fault. `application start` admits the embedded
-image through its own trusted admission operation.
-
-`resume` performs one bounded entry. Diagnostic workloads use their
-instruction/register oracle; application workloads use foreground syscall
-dispatch. EXITED and FAULTED contexts cannot resume. Reset discards the
-selected slot's retained state. FAULTED requires reset before admission.
-Normal application EXIT records a signed status and separate completion
-reason. Saved frames and completion evidence survive until reset or
-successful admission, even if released backing is subsequently reused.
-
-Fully reclaimed EXITED releases its stack; the serial `el0` test can reuse
-context 0's backing while its EXITED execution record is retained.
-
-Execution state is separate from [instance lifetime and resource
-reclamation](instance-lifetime.md). Termination revokes authority
-immediately. Reset and direct replacement reject outstanding resources
-without changing identity, backing or evidence. Context status reports
-lifetime and reclamation independently of completion/fault state.
+Temporary recovery retains application-only `el0ctx application start ID`,
+`el0ctx resume ID` and `el0ctx reset ID`. These require explicit 0/1 IDs and
+preserve cleanup-gated reuse. EL0 `el0ctx status` uses public observations;
+no client can select a diagnostic frame or execute a privileged procedure.
 
 ## Mapping and stack validation
 
@@ -191,8 +174,8 @@ See [console diagnostics](testing.md),
 [exception ownership](exceptions.md). The implementation is in
 [`el0_context.c`](../src/el0_context.c),
 [`el0_context.S`](../src/el0_context.S),
-[`el0_context_diag.c`](../src/el0_context_diag.c),
-[`el0_context_diag.S`](../src/el0_context_diag.S) and
+[`el0_context_diag.c`](../src/development/el0_context_diag.c),
+[`el0_context_diag.S`](../src/development/el0_context_diag.S) and
 [`el0_stack.c`](../src/el0_stack.c).
 
 ## Reusing the interfaces

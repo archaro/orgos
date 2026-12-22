@@ -154,3 +154,6 @@ bool usb_enumeration_rearm_rejected(uint8_t port);
 
 // Storage index is not identity. Incarnation covers pre-generation attempts.
 bool usb_managed_record_identity(unsigned int index, uint64_t *incarnation);
+
+// Trusted development-only retirement of a pinned raw endpoint owner.
+bool usb_device_quiesce_development(uint32_t generation, uint8_t slot);

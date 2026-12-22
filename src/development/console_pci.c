@@ -3,9 +3,7 @@
 #include <stdbool.h>
 
 #include "console.h"
-#include "application.identity.h"
-#include "console_args.h"
-#include "console_commands.h"
+#include "development_procedures.h"
 #include "timer.h"
 #include "gic.h"
 #include "irq.h"
@@ -13,7 +11,7 @@
 #include "xhci.h"
 #include "usb.h"
 
-static void cmd_pci_dma_test(void) {
+void development_pcie_dma(void) {
   static const struct {
     uint64_t physical;
     uint64_t length;
@@ -85,7 +83,7 @@ static bool prepare_msi_receiver(void) {
   return false;
 }
 
-static void cmd_pci_msi_test(void) {
+void development_msi_software(void) {
   pcie_xhci_interrupt_info_t endpoint = {0};
   if (!pcie_xhci_get_interrupt_info(&endpoint) ||
       endpoint.msi_enabled || endpoint.msix_enabled) {
@@ -132,7 +130,7 @@ static void cmd_pci_msi_test(void) {
   console_printf("  Result           : %s\n", passed ? "PASS" : "FAILED");
 }
 
-static void cmd_pci_msi_repeat_test(void) {
+void development_msi_physical(void) {
   const unsigned int cycles = 2U;
   uint32_t start = irq_pcie_msi_hardware_count();
   unsigned int completed = 0U;
@@ -234,52 +232,4 @@ cleanup:
 }
 
 
-void cmd_pci(const char *args) {
-  const char *dma_args = args;
-  if (console_arg_word(&dma_args, "dma") &&
-      console_arg_command(&dma_args, "test")) {
-    cmd_pci_dma_test();
-    return;
-  }
-  if (console_arg_word(&args, "msi")) {
-    if (console_arg_word(&args, "mode")) {
-#if !EMBEDDED_APPLICATION_IS_CONSOLE
-      if (console_arg_command(&args, "on")) {
-        console_puts(usb_msi_mode_set(true) ? "Continuous MSI enabled.\n" :
-            "Unable to enable continuous MSI.\n");
-        return;
-      }
-      if (console_arg_command(&args, "off")) {
-        usb_msi_mode_info_t before = {0}, after = {0};
-        usb_msi_mode_get_info(&before);
-        bool accepted = usb_msi_mode_set(false);
-        if (!usb_msi_mode_get_info(&after) || !accepted || after.disarm_failed)
-          console_puts("MSI disable unverified; retain failure evidence.\n");
-        else
-          console_puts(before.enabled ? "Continuous MSI disarming verified.\n" :
-              "Continuous MSI already disabled; no new verification.\n");
-        return;
-      }
-#else
-      console_puts("MSI configuration: use EL0 pci msi mode on|off.\n");
-#endif
-    } else {
-      const char *probe = args;
-      bool software = console_arg_command(&probe, "test");
-      probe = args;
-      bool repeated = console_arg_command(&probe, "repeat-test");
-      if (software || repeated) {
-        usb_msi_mode_info_t mode = {0};
-        if (!usb_msi_mode_get_info(&mode) || mode.enabled) {
-          console_puts("Require available, disabled continuous MSI mode.\n");
-          return;
-        }
-        if (software) cmd_pci_msi_test();
-        else cmd_pci_msi_repeat_test();
-        return;
-      }
-    }
-  }
-  console_puts("Usage: pci dma test | msi mode on|off | msi test|repeat-test\n"
-      "PCIe observations: EL0 pci.\n");
-}
+

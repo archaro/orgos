@@ -1,6 +1,5 @@
 #include "console.h"
-#include "console_args.h"
-#include "console_commands.h"
+#include "development_procedures.h"
 #include "el0_context_diag.h"
 #include "el0_diag_support.h"
 #include "kernel_address.h"
@@ -579,11 +578,7 @@ cleanup:
       failures ? "FAIL" : "PASS", checks, failures);
 }
 
-void cmd_usermem(const char *args) {
-  if (!console_arg_command(&args, "test")) {
-    console_puts("Usage: usermem test\n");
-    return;
-  }
+void development_usermem(void) {
   if (!el0_diag_idle_ready()) {
     console_puts("User-memory test refused: require idle kernel mappings.\n");
     return;

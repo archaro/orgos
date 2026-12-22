@@ -1,9 +1,7 @@
 #include <stddef.h>
 #include "console.h"
 #include "console_args.h"
-#include "console_midi.h"
 #include "console_commands.h"
-#include "execution_watchdog_diag.h"
 #include "timer.h"
 #include "uart.h"
 #include "terminal.h"
@@ -59,21 +57,8 @@ typedef struct {
 static const console_command_t commands[] = {
   { "uptime", cmd_uptime, "Show time since OrgOS started" },
   { "help",   cmd_help,   "List available commands" },
-  { "watchdog", cmd_watchdog, "Inspect execution timer; test <0|1> runs fixed nontrapping workload" },
-  { "svc", cmd_svc, "Test EL1 SVC context, high vectors and handler" },
-  { "el0", cmd_el0, "Test unprivileged execution and an expected fault" },
-  { "el0ctx", cmd_el0ctx, "EL0 context admission, execution and reset diagnostics" },
-  { "usermem", cmd_usermem, "Test controlled EL0 stack-buffer copies" },
-  { "syscall", cmd_syscall, "Test EL0 ABI and foreground dispatch" },
-  { "ipc", cmd_ipc, "IPC diagnostics: test | integration" },
-  { "terminal", cmd_terminal,
-      "EL1 recovery policy or explicit console launch with grants" },
-  { "kmap", cmd_kmap, "Mapping and application protection diagnostics: test" },
-  { "pci", cmd_pci, "DMA/MSI tests and mode on|off; observations in EL0" },
-  { "page", cmd_page, "Allocator development diagnostics: test | runtest" },
-  { "dma", cmd_dma, "DMA tests and direct USB transfers" },
-  { "usb", cmd_usb, "USB controls, live queries and fixed transport tests" },
-  { "midi", console_midi_command, "MIDI controls, resources and fixed diagnostics" },
+  { "el0ctx", cmd_el0ctx, "Temporary application admission, resume and reset" },
+  { "terminal", cmd_terminal, "Temporary console launch and recovery" },
   { NULL, NULL, NULL }
 };
 
@@ -183,7 +168,7 @@ static void console_terminal_sync(void) {
   console_recovery_guard = info.state == TERMINAL_KERNEL;
   if (console_recovery_guard)
     console_puts("\nTerminal returned to EL1.\n"
-        "Press Enter to resume diagnostics.\n");
+        "Press Enter for recovery.\n");
 }
 
 bool console_recovery_active(void) {

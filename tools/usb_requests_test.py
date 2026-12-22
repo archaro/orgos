@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 cc = shlex.split(os.environ.get("CC", "cc"))
-flags = ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
+flags = ["-std=gnu17", "-DORGOS_DEVELOPMENT=1", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
          "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
          "-idirafter", "src", "-idirafter", "userspace/include"]
 flags += shlex.split(os.environ.get("USB_REQUEST_TEST_FLAGS", ""))

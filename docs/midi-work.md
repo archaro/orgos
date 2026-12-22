@@ -191,21 +191,9 @@ IPC costs remain latency debt. No hard real-time guarantee follows.
 
 ## Privileged retirement
 
-Native verifier/generator code, policy state and foreground service calls
-are removed. Normal console firmware excludes `console_midi_port.c` and
-its sole formatting helper `console_midi_format.c` from kernel inputs.
-Thus its native console handle/session arrays and open/close frontends are
-absent. Diagnostic firmware temporarily retains those setup/I/O paths for
-existing native input/transport development procedures, with no privileged
-verifier or generator fallback. Direct USB/receiver/DMA diagnostics and
-authoritative native MIDI APIs remain. See [physical tests](midi-testing.md).
-
-Full MMU validation remains on the established application/IPC boundaries.
-Its implementation rebuilds expected permissions and coverage on each call,
-using a temporary normalized RAM union and small descriptor chunks. All
-active words, including holes, still undergo exact comparison; validation
-results and descriptor snapshots are not cached across calls. This reduces
-repeated bank/attribute calculation without removing a protection check.
-Presentation checkpoints can change when a due write is attempted, but never
-create transmission credit or bypass the interval after acceptance. External
-USB batching and acceptance timing remain separate observations.
+Native verifier/generator code, policy state and foreground calls are
+removed. Native console port setup, copied-event formatting and handle/
+SysEx arrays are also removed. Direct USB/receiver/DMA development fixtures
+are selected explicitly in development firmware; authoritative native MIDI
+services and normal USB servicing remain production mechanisms. See the
+[development catalogue](development-diagnostics.md).

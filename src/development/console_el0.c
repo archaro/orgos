@@ -1,6 +1,5 @@
 #include "console.h"
-#include "console_args.h"
-#include "console_commands.h"
+#include "development_procedures.h"
 #include "el0_context.h"
 #include "el0_test.h"
 
@@ -16,12 +15,7 @@ static void print_el0_memory_fault(const char *name,
   console_putc('\n');
 }
 
-void cmd_el0(const char *args) {
-  if (!console_arg_end(args)) {
-    console_puts("Usage: el0\n");
-    return;
-  }
-
+void development_el0(void) {
   if (el0_context_owns_stack(0)) {
     console_puts("EL0 stack is owned by el0ctx; exit or reset it first.\n");
     return;

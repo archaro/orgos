@@ -486,12 +486,12 @@ retry of stale identities. Redundant EL1 controller/state/events/topology,
 discovery/enumstate, change status/destructive dump, hubirq,
 resources/transfers, recovery and lifecycle status, raw IN status and MIDI
 receiver/input/output status/loss formatters are removed. Authoritative
-mechanisms and fixed development diagnostics remain. EL1 retains live
-hubports/auto ports/lifecycle port, enumeration/recovery requests, policy
-controls, direct MIDI transport, wrap/submission/reap/stress/DMA/fault
-tests and diagnostic-selection-only native MIDI port setup/I/O. Verifier
-and generator policy is [application-owned](midi-work.md), without a
-privileged fallback.
+mechanisms remain production inputs. Live hub, enumeration/recovery and
+policy requests use EL0 services. Direct transport, wrap/submission/reap,
+stress, DMA and synthetic fault tests use trusted development procedures;
+obsolete native port setup/I/O frontends are removed. Verifier/generator
+policy is [application-owned](midi-work.md), without a privileged fallback.
+See the [development catalogue](development-diagnostics.md).
 MIDI input selftest remains a named fixed procedure; ordinary last-event
 payload presentation is retired. Run python3 -B
 tools/usb_midi_observation_test.py after staging console headers. The fixed

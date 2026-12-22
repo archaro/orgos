@@ -3,8 +3,7 @@
 #include <stdbool.h>
 #include "console.h"
 #include "kernel_address.h"
-#include "console_args.h"
-#include "console_commands.h"
+#include "development_procedures.h"
 #include "fdt.h"
 #include "physmem.h"
 #include "mmu.h"
@@ -24,7 +23,7 @@ static uint8_t page_test_pattern(unsigned int page, unsigned int offset) {
       0xA5U);
 }
 
-static void cmd_page_test(void) {
+void development_page(void) {
   // Static storage avoids unnecessarily enlarging
   // the kernel stack.
   static paddr_t addresses[PAGE_TEST_COUNT];
@@ -133,7 +132,7 @@ cleanup:
   console_puts(passed ? "ALL TESTS PASSED\n" : "TEST FAILED\n");
 }
 
-static void cmd_page_run_test(void) {
+void development_page_run(void) {
   const unsigned int count = 4;
   const unsigned int alignment = 16;
 
@@ -225,15 +224,5 @@ static void cmd_page_run_test(void) {
   console_puts(passed ? "ALL TESTS PASSED\n" : "TEST FAILED\n");
 }
 
-void cmd_page(const char *args) {
-  if (console_arg_command(&args, "runtest")) {
-    cmd_page_run_test();
-    return;
-  }
-  if (console_arg_command(&args, "test")) {
-    cmd_page_test();
-    return;
-  }
-  console_puts("Usage: page test | runtest (statistics: EL0 page)\n");
-}
+
 

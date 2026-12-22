@@ -2,8 +2,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "console.h"
-#include "console_args.h"
-#include "console_commands.h"
+#include "development_procedures.h"
 #include "page.h"
 #include "cache.h"
 #include "dma.h"
@@ -28,7 +27,7 @@ static bool dma_page_accounting_matches(const page_stats_t *before) {
       before->free_pages == after.free_pages;
 }
 
-static void cmd_dma_owner_test(void) {
+void development_dma_owner(void) {
   dma_buffer_t buffer;
   page_stats_t before;
   unsigned int failed = 0;
@@ -132,7 +131,7 @@ static void cmd_dma_owner_test(void) {
       "ALL TESTS PASSED\n" : "TEST FAILED\n");
 }
 
-static void cmd_dma_cache_test(void) {
+void development_dma_cache(void) {
   dma_buffer_t buffer;
   page_stats_t before;
   unsigned int failed = 0;
@@ -205,7 +204,7 @@ static void cmd_dma_cache_test(void) {
       "ALL TESTS PASSED\n" : "TEST FAILED\n");
 }
 
-static void cmd_dma_edge_test(void) {
+void development_dma_edge(void) {
   static const uint64_t sizes[] = {100, 4097};
   page_stats_t before;
   unsigned int failed = 0;
@@ -314,23 +313,5 @@ static void cmd_dma_edge_test(void) {
       "ALL TESTS PASSED\n" : "TEST FAILED\n");
 }
 
-void cmd_dma(const char *args) {
-  if (console_arg_word(&args, "usb")) {
-    cmd_dma_usb(args);
-    return;
-  }
-  if (console_arg_command(&args, "cache")) {
-    cmd_dma_cache_test();
-    return;
-  }
-  if (console_arg_command(&args, "owner")) {
-    cmd_dma_owner_test();
-    return;
-  }
-  if (console_arg_command(&args, "edge")) {
-    cmd_dma_edge_test();
-    return;
-  }
-  console_puts("Usage: dma [owner | cache | edge | usb ...]\n");
-}
+
 

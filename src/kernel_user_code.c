@@ -1,4 +1,5 @@
 #include "kernel_user_code.h"
+#include "development_config.h"
 #include "application_image.h"
 #include "kernel_address.h"
 
@@ -10,6 +11,7 @@ bool kernel_user_instruction_valid(const mmu_address_space_t *space,
     return false;
   paddr_t expected;
   if (pc >= (uintptr_t)__el0_text_start && pc < (uintptr_t)__el0_text_end) {
+    if (!ORGOS_DEVELOPMENT) return false;
     expected = pc; // Established low diagnostic VMA == PA contract.
   } else {
     const application_immutable_t *text = &application_image.text;

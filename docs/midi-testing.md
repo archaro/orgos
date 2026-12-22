@@ -5,13 +5,12 @@ paced generation through public MIDI/time clients. Trusted EL1 transport
 and DMA diagnostics retain their ownership and execution prerequisites.
 Local acceptance, USB completion and independent reception remain distinct.
 
-Launch `terminal console 0 midi-provision memory-observe` on console
-firmware for application policy tests. Start requires the observation grant
-for whole-definition/device readiness; routine owner I/O needs no admin.
-See [application work](midi-work.md) for the exact checkpoint and readiness
-contracts and the physical command sequence below. Diagnostic firmware
-retains native port/session setup only for existing direct I/O procedures;
-it has no privileged verifier/generator fallback.
+Launch `terminal console 0 midi-provision memory-observe` on production
+console firmware for application policy tests. Start uses the observation
+grant for whole-definition/device readiness; ordinary owner I/O needs no
+admin grant. See [application work](midi-work.md) for checkpoint contracts.
+Native transport development uses [fixed procedures](development-diagnostics.md).
+There is no privileged port setup, verifier or generator fallback.
 
 ## Paced production output generator
 
@@ -109,19 +108,12 @@ its queues. Stop likewise does not close the port.
 
 ## USB transport diagnostics
 
-The existing `usb test` commands inspect controller/transfer behaviour
-and include synthetic fault paths and direct MIDI transfers. Their syntax
-is in the [console reference](console.md#usb-transport-and-synthetic-tests).
-A synthetic result does not establish physical transfer or external delivery.
-Direct transfer diagnostics may be refused while ordinary MIDI services own
-the endpoint; they must not displace an active claim or release uncertain DMA.
-
-The receive verifier and output generator run in bounded EL0 application
-cycles while ordinary kernel USB/MIDI servicing continues between calls.
-Changing USB enumeration policy does not close existing generation or
-logical-port ownership.
-The generation, logical port ID and cable must come from the current system,
-not from an earlier device incarnation.
+Use trusted build selection in the [development catalogue](development-diagnostics.md)
+for direct MIDI output, transfer-ring wrap, asynchronous OUT, exclusive raw
+IN, IN stress, backpressure and exact-address DMA procedures. The old
+`usb test` and `midi input selftest` UART forms are retired. Physical target
+identity and exclusive ownership are checked by native mechanisms; no test
+takes over a production receiver or releases uncertain DMA.
 
 ## Public event, short-message and SysEx acceptance
 
@@ -209,29 +201,14 @@ operational timing evidence. Hard real-time guarantees are not established.
 
 ### Foreground latency diagnosis
 
-The fixed EL1 procedure `terminal timing start | status | stop` measures
-foreground stages without changing their execution policy. Start clears
-counters; stop freezes them before printing. Timing is off at boot. The
-inactive path does not read the timer. Counters survive console exit and
-context reset. No public IPC operation controls this development facility.
-
-For a slow paced generator, start timing at EL1 before launching the
-console. Open the bound OUT resource, run `midi port generate start 2 6000
-100`, leave input idle for about 30 seconds, then print generator status,
-stop generation and exit. At EL1 run `terminal timing stop` and retain all
-rows. An input sender is unnecessary for this latency measurement. Do not
-leave a failed receive test sending while measuring output alone.
-
-The USB/MIDI, reclamation, control, console-session, EL1-poll and idle-delay
-rows measure separate foreground stages. Resume/trap and IPC-dispatch are
-nested within the console session. Full-MMU-audit includes every full
-topology check, including root transitions omitted by `kmap audit` timing.
-Nested rows overlap and must not be added together. Resume includes the
-application computation until its next trap; dispatch excludes claim and
-completion checks. Count, total, maximum and integer mean use microseconds.
-Measurements include interrupts and nested instrumentation overhead.
-Command presentation and time spent at EL1 also contribute; this procedure
-does not establish external delivery or instrument individual USB drivers.
+Build `make APP=console FIRMWARE=development DIAG=foreground-profile`.
+Launch the console manually, open a bound OUT resource and run the paced
+generator. Profiling starts on first application terminal ownership and
+freezes after 30 seconds (or trusted `DIAG_DURATION` milliseconds). Exit to
+EL1 to print retained rows. The old `terminal timing` commands are removed.
+Nested MMU/resume/dispatch rows overlap; do not sum them. The catalogue
+states measurement boundaries and limitations. This is an observation
+procedure, not automatic application supervision.
 
 ### Functional acceptance
 
@@ -244,8 +221,10 @@ the BF verifier unless intentionally testing mismatches. Use a peer capable
 of controlled finite counts/rates and logging exact raw bytes and timestamps.
 No bundled external-sender implementation or extra firmware is required.
 
-At EL1, with contexts EMPTY, run `kmap test`, `usermem test`, `syscall test`,
-`ipc test`, `ipc integration` and `watchdog test 0`; require PASS. Then:
+Run the fixed development `mapping`, `user-copy`, `syscall`, `ipc`,
+`ipc-integration` and `watchdog` procedures in separate boots; retain their
+actual outcomes. Then boot production console firmware for application
+acceptance:
 
 ```text
 el0ctx reset 0

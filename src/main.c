@@ -24,12 +24,12 @@
 #include "console.h"
 #include "el0_context.h"
 #include "console_session.h"
-#include "console_midi.h"
 #include "application_image.h"
 #include "application.identity.h"
 #include "kernel_map.h"
 #include "foreground_timing.h"
 #include "terminal.h"
+#include "development.h"
 
 #define UART_BAUD 115200U
 
@@ -376,7 +376,9 @@ static bool boot_usb_start(void) {
   // Interrupt setup failure is not a controller
   // failure: retain polling as the safe alternative.
   console_puts("Enabling USB MSI interrupts... ");
-  if (usb_msi_mode_set(true))
+  if (!development_msi_boot_enabled())
+    console_puts("Disabled by trusted development procedure.\n");
+  else if (usb_msi_mode_set(true))
     console_puts("OK.\n");
   else
     console_puts("Unavailable (using polling).\n");
@@ -507,6 +509,7 @@ void main(void) {
 
   // USB failure is non-fatal. The console remains
   // available even if the controller cannot start.
+  development_prepare();
   bool usb_ready = boot_usb_start();
   if (!usb_ready)
     console_puts("USB startup incomplete; console remains available.\n");
@@ -525,12 +528,13 @@ void main(void) {
     foreground_timing_end(FOREGROUND_RECLAIM, sample);
     sample = foreground_timing_begin();
     system_control_step();
+    development_step();
     foreground_timing_end(FOREGROUND_CONTROL, sample);
     sample = foreground_timing_begin();
     console_session_step();
     foreground_timing_end(FOREGROUND_SESSION, sample);
     sample = foreground_timing_begin();
-    bool polled = console_poll();
+    bool polled = !development_blocks_recovery() && console_poll();
     foreground_timing_end(FOREGROUND_POLL, sample);
     // A console application still has bounded foreground work to perform
     // after its trap. Keep USB/MIDI progress between every resume, without

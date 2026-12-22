@@ -3,7 +3,7 @@
 // copying, staged transport, system/policy handlers and grants are real.
 #include <assert.h>
 #include <stdio.h>
-#include "../src/console_ipc.c"
+#include "../src/development/console_ipc.c"
 #include "../src/ipc_application.h"
 #include "../src/observation_wire.h"
 

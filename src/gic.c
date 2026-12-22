@@ -1,3 +1,4 @@
+#include "development_config.h"
 #include <stdint.h>
 
 #include "mmio.h"
@@ -180,6 +181,7 @@ void gic_end_irq(uint32_t token) {
   mmio_write(GICC_EOIR, token);
 }
 
+#if ORGOS_DEVELOPMENT
 bool gic_pcie_msi_test_trigger(void) {
   const uint32_t id = GIC_IRQ_PCIE_MSI;
 
@@ -200,6 +202,7 @@ bool gic_pcie_msi_test_trigger(void) {
 
   return true;
 }
+#endif
 
 void gic_pcie_msi_test_finish(void) {
   const uint32_t id = GIC_IRQ_PCIE_MSI;

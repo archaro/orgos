@@ -103,7 +103,7 @@ Reclamation arranges one trusted notice outside `terminal_step()`:
 
 ```text
 Terminal returned to EL1.
-Press Enter to resume diagnostics.
+Press Enter for recovery.
 ```
 
 The editor's recovery guard consumes at most one byte per poll, without

@@ -77,7 +77,7 @@ SECTIONS {
     __el0_text_start = .;
     KEEP(*(.el0.text))
     __el0_content_end = .;
-    . = ALIGN(4096);
+    . = __el0_text_start + 4096;
     __el0_text_end = .;
   } :user
   /* Resume high VMAs after that one user page. Constants, initialized
@@ -168,7 +168,9 @@ SECTIONS {
   __boot_ram_l2_phys = boot_ram_l2;
   __boot_protected_l3_phys = boot_protected_l3;
   __idle_root_phys = kernel_idle_root - KERNEL_BASE;
+#if ORGOS_DEVELOPMENT
   __kernel_canary_phys = el0_test_kernel_canary - KERNEL_BASE;
+#endif
   __image_capacity = KERNEL_IMAGE_LIMIT;
   __image_l3_capacity = KERNEL_IMAGE_L3_CAPACITY;
   __ram_l3_capacity = KERNEL_RAM_L3_CAPACITY;

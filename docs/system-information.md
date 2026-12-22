@@ -1,5 +1,16 @@
 # System information and narrow control
 
+Production context diagnostic observations report ordinary APPLICATION
+instances as not applicable, without linking diagnostic oracle state.
+Development firmware can supply retained diagnostic verdicts through the
+same read-only observation contract. No observation operation executes a
+diagnostic or accepts an application-selected test.
+
+Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
+Privileged UART diagnostic commands are retired. Build and cold boot the
+named procedure; retain its original preconditions and outcome distinctions.
+Ordinary EL0 service clients and temporary application recovery are separate.
+
 Endpoint 6 is a fixed set of named system observations and two narrow
 control domains. Clients include `orgos/system.h`; commands parse and
 format in EL0. It offers no arbitrary register/address access, translation,

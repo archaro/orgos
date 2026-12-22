@@ -1,3 +1,4 @@
+#include "development_config.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -217,8 +218,10 @@ typedef struct {
   unsigned int bulk_in_cycle;
   bool bulk_in_ready;
   bool bulk_in_wrap_pending;
+#if ORGOS_DEVELOPMENT
   uint32_t diagnostic_generation;
   uint32_t diagnostic_length;
+#endif
   dma_buffer_t interrupt_ring;
   dma_buffer_t interrupt_buffer;
   uint8_t interrupt_dci;
@@ -232,6 +235,16 @@ typedef struct {
   xhci_stop_event_state_t stop_in;
   xhci_stop_event_state_t stop_out;
 } xhci_device_t;
+
+static bool xhci_device_diagnostic_owned(const xhci_device_t *device) {
+#if ORGOS_DEVELOPMENT
+  return device && device->diagnostic_generation != 0U;
+#else
+  (void)device;
+  return false;
+#endif
+}
+
 
 typedef enum {
   XHCI_EVENT_NONE,
@@ -1747,6 +1760,7 @@ static bool xhci_ep0_late_reconcile(xhci_ep0_completion_t *owner,
   return true;
 }
 
+#if ORGOS_DEVELOPMENT
 bool xhci_ep0_late_selftest(void) {
   // Test both a late success and a late error.
   for (unsigned int scenario = 0U; scenario < 2U; scenario++) {
@@ -1815,7 +1829,9 @@ bool xhci_ep0_late_selftest(void) {
 
   return true;
 }
+#endif
 
+#if ORGOS_DEVELOPMENT
 bool xhci_ep0_match_selftest(void) {
   const uint64_t first = 0x1000ULL;
   const uint64_t data = first + sizeof(xhci_trb_t);
@@ -1897,6 +1913,7 @@ bool xhci_ep0_match_selftest(void) {
 
   return true;
 }
+#endif
 
 static xhci_event_waiter_t *xhci_waiter_register(uint8_t type,
     uint8_t slot_id, uint8_t endpoint_id, uint64_t trb_address) {
@@ -3104,6 +3121,7 @@ xhci_bulk_config_result_t xhci_downstream_bulk_configure(
   return XHCI_BULK_CONFIG_OK;
 }
 
+#if ORGOS_DEVELOPMENT
 static xhci_dma_diag_info_t dma_diagnostic;
 static uint64_t dma_diagnostic_started;
 #define XHCI_DMA_DIAG_IN_TIMEOUT_US 10000000ULL
@@ -3112,6 +3130,10 @@ bool xhci_dma_diag_owned(uint8_t slot_id) {
   xhci_device_t *device = xhci_downstream_by_slot(slot_id);
   return device && device->diagnostic_generation != 0U;
 }
+
+#else
+bool xhci_dma_diag_owned(uint8_t slot_id) { (void)slot_id; return false; }
+#endif
 
 static bool xhci_bulk_out_publish(xhci_device_t *device,
     unsigned int index, size_t line) {
@@ -3182,7 +3204,7 @@ static xhci_bulk_out_result_t xhci_bulk_out_start(
 
   xhci_device_t *device = xhci_downstream_by_slot(slot_id);
   if (!device || !data ||
-      (device->diagnostic_generation != 0U && !diagnostic) ||
+      (xhci_device_diagnostic_owned(device) && !diagnostic) ||
       device->lifecycle.quiesced ||
       !device->bulk_out_ready || device->bulk_out_active ||
       device->bulk_out_failed ||
@@ -3504,7 +3526,7 @@ bool xhci_bulk_out_async_reap(uint8_t slot_id,
   *info = (xhci_bulk_out_async_info_t){0};
 
   xhci_device_t *device = xhci_downstream_by_slot(slot_id);
-  if (!device || device->diagnostic_generation != 0U)
+  if (!device || xhci_device_diagnostic_owned(device))
     return false;
 
   xhci_bulk_out_async_state_t state = device->bulk_out_async.state;
@@ -3598,8 +3620,12 @@ static xhci_bulk_in_arm_result_t xhci_bulk_in_arm_one(
   xhci_trb_t *ring = device->bulk_in_ring.virtual;
   xhci_trb_t *trb = &ring[index];
   trb->parameter = buffer->bus;
+#if ORGOS_DEVELOPMENT
   trb->status = device->diagnostic_generation ?
       device->diagnostic_length : XHCI_BULK_IN_MAX_DATA;
+#else
+  trb->status = XHCI_BULK_IN_MAX_DATA;
+#endif
   trb->control = (1U << XHCI_TRB_TYPE_SHIFT) | XHCI_TRB_IOC | cycle;
 
   uint64_t trb_address = device->bulk_in_ring.bus +
@@ -3647,6 +3673,7 @@ static bool xhci_bulk_in_completion_valid(const xhci_event_t *event,
 }
 
 // Pure completion checks: no dispatcher, cache or device ownership changes.
+#if ORGOS_DEVELOPMENT
 bool xhci_dma_diag_selftest(void) {
   const uint64_t trb = 0x12345678000ULL;
   const struct {
@@ -3679,6 +3706,7 @@ bool xhci_dma_diag_selftest(void) {
   }
   return true;
 }
+#endif
 
 static xhci_bulk_in_state_t xhci_downstream_bulk_in_status(
     xhci_device_t *device, xhci_bulk_in_info_t *result) {
@@ -3782,7 +3810,7 @@ xhci_bulk_in_quiesced_reconcile_device(xhci_device_t *device) {
 
 static xhci_bulk_in_arm_result_t xhci_bulk_in_stream_start_device(
     xhci_device_t *device) {
-  if (!device || device->diagnostic_generation != 0U)
+  if (!device || xhci_device_diagnostic_owned(device))
     return XHCI_BULK_IN_ARM_NOT_READY;
 
   xhci_bulk_in_receiver_t *receiver = &device->receiver;
@@ -3802,7 +3830,7 @@ static xhci_bulk_in_arm_result_t xhci_bulk_in_stream_start_device(
 }
 
 static void xhci_bulk_in_stream_service_device(xhci_device_t *device) {
-  if (!device || device->diagnostic_generation != 0U)
+  if (!device || xhci_device_diagnostic_owned(device))
     return;
 
   xhci_bulk_in_receiver_t *receiver = &device->receiver;
@@ -3890,7 +3918,7 @@ static bool xhci_bulk_in_stream_get_stats_device( xhci_device_t *device,
 
 static bool xhci_bulk_in_stream_read_device(xhci_device_t *device,
     xhci_bulk_in_info_t *result) {
-  if (!device || !result || device->diagnostic_generation != 0U)
+  if (!device || !result || xhci_device_diagnostic_owned(device))
     return false;
 
   xhci_bulk_in_receiver_t *receiver = &device->receiver;
@@ -3959,6 +3987,7 @@ static xhci_bulk_in_retire_result_t xhci_bulk_in_stream_retire_device(
 
 // One bounded direct transfer. No endpoint restart is offered: the USB
 // lifecycle must retire this generation before ordinary service resumes.
+#if ORGOS_DEVELOPMENT
 bool xhci_dma_diag_start(uint8_t slot_id, uint32_t generation,
     paddr_t physical, bool input, const uint8_t *data, uint32_t length) {
   xhci_device_t *device = xhci_downstream_by_slot(slot_id);
@@ -4047,7 +4076,9 @@ bool xhci_dma_diag_start(uint8_t slot_id, uint32_t generation,
   // Allocation/session established; inspect submission separately.
   return true;
 }
+#endif
 
+#if ORGOS_DEVELOPMENT
 void xhci_dma_diag_service(void) {
   if (!dma_diagnostic.generation || dma_diagnostic.reclaimed)
     return;
@@ -4115,14 +4146,19 @@ void xhci_dma_diag_service(void) {
     dma_diagnostic.sentinel_checked = true;
   }
 }
+#endif
 
+#if ORGOS_DEVELOPMENT
 bool xhci_dma_diag_get(xhci_dma_diag_info_t *info) {
   if (!info || !dma_diagnostic.generation)
     return false;
+#if ORGOS_DEVELOPMENT
   xhci_dma_diag_service();
+#endif
   *info = dma_diagnostic;
   return true;
 }
+#endif
 
 // Public Bulk IN operations resolve downstream
 // device contexts by hardware slot ID.
@@ -4926,6 +4962,7 @@ xhci_control_result_t xhci_downstream_control_no_data(uint8_t slot_id,
   return xhci_control_transfer(device, setup, result);
 }
 
+#if ORGOS_DEVELOPMENT
 xhci_noop_result_t xhci_noop(xhci_noop_info_t *result) {
   if (!result)
     return XHCI_NOOP_UNAVAILABLE;
@@ -4972,6 +5009,7 @@ xhci_noop_result_t xhci_noop(xhci_noop_info_t *result) {
 
   return XHCI_NOOP_UNAVAILABLE;
 }
+#endif
 
 xhci_interrupt_config_result_t xhci_hub_interrupt_configure(uint8_t address,
     uint16_t mps, uint8_t interval, xhci_interrupt_config_info_t *info) {
@@ -5368,6 +5406,7 @@ static xhci_ep0_recovery_t xhci_ep0_recovery_classify(
   return XHCI_EP0_RECOVERY_BLOCKED;
 }
 
+#if ORGOS_DEVELOPMENT
 bool xhci_ep0_recovery_selftest(void) {
   xhci_ep0_completion_t owner = {
     .submitted = true,
@@ -5424,6 +5463,7 @@ bool xhci_ep0_recovery_selftest(void) {
 
   return true;
 }
+#endif
 
 xhci_ep0_recovery_t xhci_downstream_ep0_recovery(uint8_t slot_id) {
   xhci_device_t *device = xhci_downstream_by_slot(slot_id);
@@ -5611,6 +5651,7 @@ static xhci_dma_release_gate_t xhci_dma_release_gate(
   return XHCI_DMA_RELEASE_READY;
 }
 
+#if ORGOS_DEVELOPMENT
 bool xhci_disable_fault_selftest(void) {
   // No real device, DMA allocation or controller
   // state is modified by this test.
@@ -5735,6 +5776,7 @@ bool xhci_disable_fault_selftest(void) {
   return sample.bulk_out_buffer.pages == 1U &&
       sample.bulk_out_buffer.owner == DMA_OWNER_DEVICE;
 }
+#endif
 
 bool xhci_downstream_is_cleaned(uint8_t slot_id) {
   xhci_device_t *device = xhci_downstream_by_slot(slot_id);
@@ -5775,24 +5817,30 @@ xhci_cleanup_result_t xhci_downstream_cleanup(
 
   info->slot_id = device->slot_id;
 
+#if ORGOS_DEVELOPMENT
   xhci_dma_diag_service();
+#endif
 
   // Keep the DMA descriptors intact until each allocation is released.
   if (!xhci_release_buffer(&device->bulk_in_buffer, info))
     return XHCI_CLEANUP_DMA_FAILED;
+#if ORGOS_DEVELOPMENT
   if (device->diagnostic_generation == dma_diagnostic.generation &&
       device->diagnostic_generation && dma_diagnostic.input) {
     dma_diagnostic.reclaimed = true;
     dma_diagnostic.cpu_owned = true;
   }
+#endif
 
   if (!xhci_release_buffer(&device->bulk_out_buffer, info))
     return XHCI_CLEANUP_DMA_FAILED;
+#if ORGOS_DEVELOPMENT
   if (device->diagnostic_generation == dma_diagnostic.generation &&
       device->diagnostic_generation && !dma_diagnostic.input) {
     dma_diagnostic.reclaimed = true;
     dma_diagnostic.cpu_owned = true;
   }
+#endif
 
   if (!xhci_release_buffer(&device->control_buffer, info))
     return XHCI_CLEANUP_DMA_FAILED;
@@ -5874,6 +5922,7 @@ static bool xhci_bulk_out_stop_reconcile(xhci_device_t *device,
   return true;
 }
 
+#if ORGOS_DEVELOPMENT
 static bool xhci_bulk_out_completion_selftest(void) {
   // Share the async service's validation and terminal-state decisions.
   // Neither helper performs hardware access, DMA work or ring scheduling.
@@ -5948,7 +5997,9 @@ static bool xhci_bulk_out_completion_selftest(void) {
   }
   return true;
 }
+#endif
 
+#if ORGOS_DEVELOPMENT
 bool xhci_bulk_out_stop_selftest(void) {
   if (!xhci_bulk_out_completion_selftest())
     return false;
@@ -6061,7 +6112,9 @@ bool xhci_bulk_out_stop_selftest(void) {
 
   return true;
 }
+#endif
 
+#if ORGOS_DEVELOPMENT
 static bool xhci_stop_verification_selftest(void) {
   xhci_command_completion_t completion = {
     .slot_id = 2U
@@ -6138,7 +6191,9 @@ static bool xhci_stop_verification_selftest(void) {
 
   return true;
 }
+#endif
 
+#if ORGOS_DEVELOPMENT
 bool xhci_cancellation_fault_selftest(void) {
   if (!xhci_stop_verification_selftest())
     return false;
@@ -6265,7 +6320,9 @@ bool xhci_cancellation_fault_selftest(void) {
 
   return true;
 }
+#endif
 
+#if ORGOS_DEVELOPMENT
 bool xhci_route_fault_selftest(void) {
   // Synthetic records only. No device-table entry,
   // live waiter or hardware ring is modified.
@@ -6486,6 +6543,7 @@ bool xhci_route_fault_selftest(void) {
 
   return true;
 }
+#endif
 
 xhci_stop_result_t xhci_downstream_stop_bulk_out(
     uint8_t slot_id, xhci_stop_info_t *info) {

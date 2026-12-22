@@ -1,5 +1,10 @@
 # Deferred USB hardware requests
 
+Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
+Privileged UART diagnostic commands are retired. Build and cold boot the
+named procedure; retain its original preconditions and outcome distinctions.
+Ordinary EL0 service clients and temporary application recovery are separate.
+
 Endpoint 4 separates bounded request adoption from USB hardware execution.
 There are four static retained records, one for each managed downstream
 port of the supported internal USB 2.0 hub. Each port admits at most one

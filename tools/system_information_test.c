@@ -259,18 +259,7 @@ bool xhci_msi_test_set_enabled(bool enabled) {(void)enabled;abort();}
 xhci_noop_result_t xhci_noop(xhci_noop_info_t *i) {(void)i;abort();}
 uint64_t timer_now_us(void) {static uint64_t ticks;return ++ticks;}
 void timer_delay_ms(uint32_t n) {(void)n;abort();}
-static void retained_arguments(void) {
-  trusted_print=true;
-  const char *invalid[]={"", "dma", "interrupts", "msi", "msi irq", "msi mode",
-    "dma msi mode on", "dma test x", "msi mode on x", "msi mode off x",
-    "msi test x", "msi repeat-test x"};
-  for(size_t i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++) {
-    cmd_pci(invalid[i]);assert(!mode_writes);
-  }
-  cmd_pci("msi mode on");assert(!mode_writes);
-  cmd_pci("msi mode off");assert(!mode_writes);
-  trusted_print=false;
-}
+
 // Narrow architecture model for the actual system IPC diagnostic sequence.
 static exception_frame_t diagnostic_frames[2];
 static unsigned char diagnostic_stacks[2][EL0_STACK_BYTES];
@@ -635,7 +624,11 @@ static void client_shapes(void) {
   corrupt=4;corruption=1;assert(orgos_system_get_context_timeout(0, 5).call.bad_reply);corrupt=-1;
   corrupt=15;corruption=0xff;assert(orgos_system_get_context_timeout(0, 5).call.bad_reply);corrupt=-1;
   { orgos_system_context_diagnostic_result_t r=orgos_system_get_context_diagnostic(0, 5);
-    assert(!r.call.status && !r.call.bad_reply); }
+    assert(!r.call.status && !r.call.bad_reply);
+#if !ORGOS_DEVELOPMENT
+    assert(!r.info.applicable && !r.info.passed);
+#endif
+  }
   forced_length=87;assert(orgos_system_get_context_diagnostic(0, 5).call.bad_reply);forced_length=0;
   corrupt=4;corruption=1;assert(orgos_system_get_context_diagnostic(0, 5).call.bad_reply);corrupt=-1;
   corrupt=15;corruption=0xff;assert(orgos_system_get_context_diagnostic(0, 5).call.bad_reply);corrupt=-1;
@@ -868,7 +861,7 @@ int main(int argc,char **argv) {
     .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,
     .reclamation=INSTANCE_RECLAIM_PENDING};
   system_information_init();system_information_init();assert(parses==1);
-  retained_arguments();independent();grants();wire_shapes();
+  independent();grants();wire_shapes();
   if(argc>1 && !strcmp(argv[1],"unsupported")) {
     begin(0);assert(!orgos_system_get_fdt_dma().info.decoded);
     assert(orgos_system_get_fdt_dma_decoded().result==1);

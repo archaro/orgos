@@ -1,5 +1,12 @@
 # Independent userspace images
 
+`FIRMWARE=production|development` is independent of the ordinary application
+selection. Production is the default and excludes privileged development
+procedures even when `APP=diagnostic`. Development products use
+`obj/development/APP/`; trusted `DIAG` selection is described in the
+[procedure catalogue](development-diagnostics.md). Application source,
+capacities and approved public dependencies are shared by both environments.
+
 The kernel embeds one independently linked AArch64 ELF64 application.
 The supported selections are `APP=diagnostic` (default) and `APP=console`,
 configured by `userspace/applications/<APP>/application.mk`. Both use `_start`.

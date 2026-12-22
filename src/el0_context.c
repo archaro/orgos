@@ -1,4 +1,5 @@
 #include "el0_context.h"
+#include "development_config.h"
 #include "el0_context_policy.h"
 #include "el0_test.h"
 #include "mmu.h"
@@ -190,7 +191,9 @@ static bool initial_state_valid(const exception_frame_t *frame) {
 
 static bool start(unsigned int id, const exception_frame_t *initial,
     el0_workload_t workload, bool watchdog_fixture) {
-  if (id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing ||
+  if ((!ORGOS_DEVELOPMENT &&
+       (workload != EL0_WORKLOAD_APPLICATION || watchdog_fixture)) ||
+      id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing ||
       last_instance == UINT64_MAX ||
       (contexts[id].info.state != EL0_CONTEXT_EMPTY &&
        contexts[id].info.state != EL0_CONTEXT_EXITED) ||
@@ -238,6 +241,7 @@ static bool start(unsigned int id, const exception_frame_t *initial,
     offset = (size_t)(image->data_start - image->writable.start);
     prepared = (exception_frame_t){.elr = image->entry,
         .sp = image->stack.end, .sp_el0 = image->stack.end};
+#if ORGOS_DEVELOPMENT
     if (watchdog_fixture) {
       extern const char execution_watchdog_spin[];
       if (!execution_watchdog_ready() ||
@@ -246,6 +250,7 @@ static bool start(unsigned int id, const exception_frame_t *initial,
         return false;
       prepared.elr = (uintptr_t)execution_watchdog_spin;
     }
+#endif
   } else {
     // Copy first: a trusted diagnostic caller may supply a frame through
     // its old backing alias. Scrubbing must not erase the input frame.
@@ -273,18 +278,22 @@ static bool start(unsigned int id, const exception_frame_t *initial,
   return true;
 }
 
+#if ORGOS_DEVELOPMENT
 bool el0_context_start(unsigned int id, const exception_frame_t *initial) {
   return start(id, initial, EL0_WORKLOAD_DIAGNOSTIC, false);
 }
+#endif
 
 bool el0_context_start_application(unsigned int id) {
   return start(id, NULL, EL0_WORKLOAD_APPLICATION, false);
 }
 
 // Named development fixture only; no arbitrary entry/image/frame API.
+#if ORGOS_DEVELOPMENT
 bool el0_context_start_watchdog_fixture(unsigned int id) {
   return start(id, NULL, EL0_WORKLOAD_APPLICATION, true);
 }
+#endif
 
 bool el0_context_reset(unsigned int id) {
   if (id >= EL0_CONTEXT_COUNT || !el0_context_foreground_quiescent() ||
@@ -398,8 +407,10 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
   // checks precede it. Exact EC + IL + immediate; no operation runs here.
   bool syscall = frame->esr == ((0x15ULL << 26) | (1ULL << 25) |
       SYSCALL_SVC);
-  el0_context_trap_t action = syscall ? EL0_CONTEXT_TRAP_FAULT :
-      el0_context_classify_svc(ctx->info.workload, frame);
+  el0_context_trap_t action = EL0_CONTEXT_TRAP_FAULT;
+#if ORGOS_DEVELOPMENT
+  if (!syscall) action = el0_context_classify_svc(ctx->info.workload, frame);
+#endif
   bool yield = action == EL0_CONTEXT_TRAP_YIELD;
   bool exit = action == EL0_CONTEXT_TRAP_EXIT;
   ctx->info.trapped_root = mmu_current_root();

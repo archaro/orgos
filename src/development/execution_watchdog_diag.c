@@ -5,7 +5,6 @@
 #include "el0_diag_support.h"
 #include "application_image.h"
 #include "console.h"
-#include "console_args.h"
 #include "kernel_status.h"
 #include "string.h"
 #include "terminal.h"
@@ -66,18 +65,9 @@ static bool delivery_probe(void) {
   return pass;
 }
 
-void cmd_watchdog(const char *args) {
-  if (console_arg_end(args) || console_arg_command(&args, "status")) {
-    report();
-    return;
-  }
-  unsigned int id;
-  if (!console_arg_word(&args, "test") || !console_arg_uint(&args, &id) ||
-      id >= EL0_CONTEXT_COUNT || !console_arg_end(args)) {
-    console_puts("Usage: watchdog [status | test <0|1>]\n");
-    return;
-  }
-  if (!execution_watchdog_ready() || !execution_timer_irqs_enabled() ||
+void development_watchdog(unsigned int id) {
+  if (id >= EL0_CONTEXT_COUNT ||
+      !execution_watchdog_ready() || !execution_timer_irqs_enabled() ||
       !el0_context_foreground_quiescent() || !el0_diag_idle_ready() ||
       !el0_diag_contexts_empty() || terminal_get_info().state != TERMINAL_KERNEL) {
     console_puts("Watchdog test refused: requires timer, idle, EMPTY slots and KERNEL terminal.\n");

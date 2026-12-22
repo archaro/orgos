@@ -296,14 +296,17 @@ OrgOS provides the following working infrastructure:
 Kernel code, data, drivers and service implementations execute at EL1 in
 the higher half. The idle lower root is empty. User contexts run fixed
 assembly diagnostics or an independently linked ordinary C application
-(diagnostic or console) through trusted admission. Console commands expose explicit
+(diagnostic or console) through trusted admission. Fixed assembly procedures
+are development-only. Temporary recovery commands expose explicit
 entry, syscall service and retained status/fault inspection. These contexts
 do not execute the MIDI API or isolated services.
 There is no scheduler, preemption, general executable loader or protected
 driver/service process. IPC endpoints execute at EL1. C modules and MIDI
 handle checks are interfaces within that privileged environment.
 
-The [console guide](console.md) describes current diagnostics. The
+The [console guide](console.md) describes recovery and application commands.
+The [development catalogue](development-diagnostics.md) describes isolated
+fixed diagnostic procedures. The
 [build guide](testing.md) separates image validation from physical device
 operation.
 
@@ -368,8 +371,8 @@ pinned; public IDs never repeat in a boot. Cleanup participates in reset and
 replacement barriers, while accepted output stays subsystem-owned. Public event, short-message and SysEx calls retain exact native ownership
 and partial-acceptance semantics. A fixed session table cancels original
 claims before permissions close on application death. Verifier and generator
-policy run in bounded EL0 application cycles; native diagnostic setup is
-excluded from normal console inputs. See [MIDI resources](midi-resources.md),
+policy run in bounded EL0 application cycles. Native setup frontends are
+removed; fixed transport procedures are isolated in development firmware. See [MIDI resources](midi-resources.md),
 [MIDI I/O](midi-io.md) and [application work](midi-work.md).
 Application-independent instance lifetime management revokes permission at
 EXIT, contained fault or trusted cancellation. Resource reclamation is
@@ -435,7 +438,8 @@ and their ordering remain provisional.
 H2.9 establishes application interpretation/presentation, reusable public
 clients, structured IPC, authoritative subsystem mechanisms and explicit
 resource authority. The current cooperative implementation retains trusted
-EL1 recovery and diagnostic command handling.
+temporary EL1 bootstrap/recovery editing. Development diagnostics use
+trusted fixed build selections and are excluded from production firmware.
 
 H2.10 is one coherent milestone covering operational command migration and
 retirement of the ordinary privileged interpreter. The accepted audit and

@@ -1,4 +1,5 @@
 #include "kernel_map.h"
+#include "development_config.h"
 #include "application_image.h"
 #include "kernel_address.h"
 
@@ -306,8 +307,10 @@ bool kernel_user_build(mmu_address_space_t *space,
           ~(MMU_BLOCK_SIZE - 1U), 2, tables[2].physical) &&
       mmu_space_link_table(space, EL0_STACK_VA, 1, tables[3].physical) &&
       mmu_space_link_table(space, EL0_STACK_VA, 2, tables[4].physical) &&
+#if ORGOS_DEVELOPMENT
       mmu_space_map(space, layout->el0_text.start, layout->el0_text.start,
                     MMU_PAGE_SIZE, MMU_DESC_PAGE, code) &&
+#endif
       mmu_space_map(space, EL0_STACK_VA, layout->el0_stack[id].start,
                     MMU_PAGE_SIZE, MMU_DESC_PAGE, stack)))
     return false;
@@ -378,7 +381,7 @@ bool kernel_user_valid(const mmu_address_space_t *s,
       !single_entry(s->tables[3].entries,0,s->tables[4].physical|3) ||
       !single_entry(s->tables[2].entries,
         layout->el0_text.start/MMU_PAGE_SIZE%MMU_TABLE_ENTRIES,
-        layout->el0_text.start|code_page)) return false;
+        ORGOS_DEVELOPMENT ? layout->el0_text.start|code_page : 0)) return false;
   const uint64_t *page=s->tables[4].entries;
   unsigned int text_first=(EL0_APP_TEXT_VA-EL0_STACK_VA)/MMU_PAGE_SIZE;
   unsigned int text_end=(application_image.text.mapping_end-EL0_STACK_VA)/MMU_PAGE_SIZE;

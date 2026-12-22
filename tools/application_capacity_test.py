@@ -27,6 +27,7 @@ def rejected(elf, layout):
 def main(ram_only=False):
   cross = os.environ.get("CROSS", "aarch64-linux-gnu-")
   cc = shlex.split(os.environ.get("CC", "cc"))
+  cc += ["-DORGOS_DEVELOPMENT=1"]
   if ram_only:
     cc += shlex.split(os.environ.get("RAM_TEST_FLAGS", ""))
   with tempfile.TemporaryDirectory(prefix="orgos-capacity-") as directory:
@@ -142,7 +143,7 @@ def main(ram_only=False):
         "src/user_memory.c", "src/instance_resources.c", "src/midi_resources.c",
         "src/midi_provision_authority.c",
         "src/instance_authority.c", "src/terminal.c",
-        "src/usb_policy_authority.c", "src/usb_hardware_authority.c", "src/usb_requests.c", "src/midi_policy_authority.c", "src/ipc_usb.c", "src/syscall.c", "src/foreground_timing.c",
+        "src/usb_policy_authority.c", "src/usb_hardware_authority.c", "src/usb_requests.c", "src/midi_policy_authority.c", "src/ipc_usb.c", "src/syscall.c", "src/development/foreground_timing.c",
         "src/ipc_midi_policy.c", "src/ipc_system_msi_policy.c",
         "src/memory_observation_authority.c", "src/system_authority.c",
         "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
@@ -158,7 +159,7 @@ def main(ram_only=False):
         "src/user_memory.c", "src/instance_resources.c", "src/midi_resources.c",
         "src/midi_provision_authority.c",
         "src/instance_authority.c", "src/terminal.c",
-        "src/usb_policy_authority.c", "src/usb_hardware_authority.c", "src/usb_requests.c", "src/midi_policy_authority.c", "src/ipc_usb.c", "src/syscall.c", "src/foreground_timing.c",
+        "src/usb_policy_authority.c", "src/usb_hardware_authority.c", "src/usb_requests.c", "src/midi_policy_authority.c", "src/ipc_usb.c", "src/syscall.c", "src/development/foreground_timing.c",
         "src/ipc_midi_policy.c", "src/ipc_system_msi_policy.c",
         "src/memory_observation_authority.c", "src/system_authority.c",
         "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",

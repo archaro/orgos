@@ -1,5 +1,6 @@
 #include "exceptions.h"
 #include "el0_test.h"
+#include "development_config.h"
 #include "el0_context.h"
 
 // The EL1 diagnostic remains restricted to this exact test site.
@@ -10,6 +11,7 @@ void exception_dispatch(exception_frame_t *frame) {
   if (el0_context_handle_exception(frame))
     return;
 
+#if ORGOS_DEVELOPMENT
   if (el0_test_handle_exception(frame))
     return;
 
@@ -22,6 +24,8 @@ void exception_dispatch(exception_frame_t *frame) {
     // Leave ELR and all interrupted registers unchanged.
     return;
   }
+
+#endif
 
   exception_panic(frame->vector, frame->esr, frame->elr,
                   frame->far, frame->spsr);

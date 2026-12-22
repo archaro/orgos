@@ -1,9 +1,8 @@
 #include "console.h"
-#include "console_args.h"
-#include "console_commands.h"
+#include "development_procedures.h"
 #include "el0_diag_support.h"
 #include "string.h"
-#include "syscall.h"
+#include "../syscall.h"
 #include "syscall_abi.h"
 #include "syscall_diag.h"
 #include "user_memory.h"
@@ -354,11 +353,7 @@ static bool faults(void) {
   return true;
 }
 
-void cmd_syscall(const char *args) {
-  if (!console_arg_command(&args, "test")) {
-    console_puts("Usage: syscall test\n");
-    return;
-  }
+void development_syscall(void) {
   const mmu_address_space_t *kernel = mmu_kernel_address_space();
   if (!el0_diag_idle_ready()) {
     console_puts("System-call test refused: require idle kernel mappings.\n");

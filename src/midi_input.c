@@ -1,3 +1,4 @@
+#include "development_config.h"
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -442,6 +443,7 @@ void midi_input_service(void) {
   }
 }
 
+#if ORGOS_DEVELOPMENT
 bool midi_input_backpressure_selftest(void) {
   static midi_input_record_t test;
   test = (midi_input_record_t){0};
@@ -471,3 +473,4 @@ bool midi_input_backpressure_selftest(void) {
       test.info.cable[0].overflow_packets == 1U &&
       test.info.cable[0].dropped_packets == 2U && test.info.cable[1].dropped_packets == 0U;
 }
+#endif

@@ -1,5 +1,10 @@
 # Bounded synchronous IPC
 
+Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
+Privileged UART diagnostic commands are retired. Build and cold boot the
+named procedure; retain its original preconditions and outcome distinctions.
+Ordinary EL0 service clients and temporary application recovery are separate.
+
 OrgOS copies byte messages between the two static EL0 clients and trusted
 kernel-owned endpoints executing at EL1. The transport is synchronous and
 bounded. It does not communicate between independently scheduled user
@@ -359,12 +364,12 @@ and a synchronous claim; a handler cannot be assumed safe to retry.
 
 ## Operational diagnostics
 
-`ipc test` and `ipc integration` require both contexts EMPTY and healthy
+the fixed `ipc` procedure and the fixed `ipc-integration` procedure require both contexts EMPTY and healthy
 idle mappings. They own their admitted contexts and release claims before
 resetting those slots. Failures remain recorded across cleanup; production
 kernel invariant failures remain fatal.
 
-`ipc test` exercises transport and service operations using real syscall
+the fixed `ipc` procedure exercises transport and service operations using real syscall
 claims. It briefly changes the global USB automatic-enumeration policy and
 restores the initial enabled setting through the normal setter. Enabling
 requests reconsideration; pending flags and deadlines are not restored.
@@ -373,7 +378,7 @@ requests issued through the public runtime. An application whose real
 syscall received a substituted result is reset before another test phase;
 the diagnostic does not resume that altered application continuation.
 
-`ipc integration` uses resumed EL0 clients and the production echo endpoint.
+the fixed `ipc-integration` procedure uses resumed EL0 clients and the production echo endpoint.
 See its [command description](ipc-integration.md). Neither command changes
 endpoint registration or exposes its private fixtures through IPC.
 

@@ -1,6 +1,5 @@
 #include "console.h"
-#include "console_args.h"
-#include "console_commands.h"
+#include "development_procedures.h"
 #include "kernel_status.h"
 #include "kernel_address.h"
 #include "irq.h"
@@ -96,11 +95,7 @@ static void ram_test(void) {
       (unsigned long long)upper->table_count);
 }
 
-void cmd_svc(const char *args) {
-  if (!console_arg_end(args)) {
-    console_puts("Usage: svc\n");
-    return;
-  }
+void development_svc(void) {
   uint64_t failures = exception_test();
   kernel_observation_t vector, handler;
   bool verified = kernel_sync_read(&vector, &handler);
@@ -120,11 +115,7 @@ void cmd_svc(const char *args) {
   }
 }
 
-void cmd_kmap(const char *args) {
-  if (!console_arg_command(&args, "test")) {
-    console_puts("Usage: kmap test (observations and audit: EL0 kmap)\n");
-    return;
-  }
+void development_mapping(void) {
   execution_test();
   ram_test();
   application_mapping_test();

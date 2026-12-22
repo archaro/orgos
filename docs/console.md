@@ -1,53 +1,34 @@
-# Console diagnostics
+# Console and recovery interfaces
 
-The UART console runs in the high EL1 foreground loop. `help` lists the
-command families. Invalid syntax prints usage without performing the
-requested operation. Diagnostic programs are fixed and bounded; these
-commands are not a shell, process loader or general fault-recovery API.
+Ordinary commands run in the EL0 console through structured public clients.
+The EL1 editor is temporarily retained for bootstrap and recovery. Its
+complete command inventory is `help`, `uptime`, `terminal console`,
+`terminal recovery`, and application-only `el0ctx application start`,
+`el0ctx resume`, `el0ctx reset`. `help` describes these actual entries.
+Development test commands are absent from both firmware environments.
 
-## Implementation boundaries
-
-`console.c` owns UART line editing and top-level command registration.
-`console_output.c` and `console_output.h` supply trusted blocking UART
-output independently of that editor and dispatcher. Boot, panic and
-subsystem failure output can use them without command interpretation.
-Memory/firmware, serial EL0, cooperative contexts, kernel
-state, PCIe and DMA handlers live in their respective console modules.
-`console_terminal.c` provides the EL1 terminal command front end;
-`console_session.c` owns trusted console launch and foreground coordination.
-
-`console_args.h` distinguishes word-prefix parsing for commands with
-arguments from complete-subcommand matching. Complete matches commit the
-input cursor only after validating the end. A malformed suffix cannot
-fall through to another diagnostic or mode change.
-
-MIDI diagnostic dispatch remains in `console_midi.c`. Verification and
-paced generation run in the EL0 application through public clients, with
-32 automatic reads and one due write per explicit work cycle. Native port
-setup and its copied-event formatter are diagnostic-selection-only inputs.
-See [application MIDI work](midi-work.md) for checkpoints and pinned IDs.
-
-USB family/test routing is in `console_usb.c`, controller/hub inspection
-in `console_usb_diag.c`, and generation-specific enumeration, recovery,
-transfer and lifecycle views in `console_usb_devices.c`. Direct transport
-tests remain in `console_usb_midi.c`. Private USB helper declarations do
-not change subsystem ownership or make recovery unconditional.
+`console_output.c` supplies trusted boot, exception, invariant and panic
+output independently of the editor. `console.c` retains temporary editing
+and recovery dispatch; `console_session.c` remains a consumer of independent
+application lifetime/authority mechanisms. Development procedures use
+trusted build selection, not a UART command parser; see the complete
+[procedure catalogue](development-diagnostics.md).
 
 `terminal console [0|1] [usb-policy] [memory-observe] [irq-control]
 [audit-control] [midi-policy] [msi-control] [usb-hardware]
-[midi-provision]` launches the console;
-see [terminal ownership and recovery](terminal.md#explicit-cooperative-console).
-The EL0 editor accepts 255 ASCII characters, converts Tab to a space, and
-supports Backspace/DEL, CR/LF and split CRLF. At overflow, further ordinary
-characters are rejected. Backspace/DEL deletes one visible character and clears
-overflow so editing can continue; Enter without correction discards the line.
-Ctrl-D returns to EL1 even during overflow. Input is read
-in batches of up to 32 bytes and output is coalesced locally. Cursor keys,
-escape sequences and Unicode are unsupported; printable escape suffixes remain
-ordinary input. Complete lines are dispatched synchronously by the application.
-EL1 remains the privileged diagnostic command interface. Its overflow policy
-remains sticky until Enter; the EL0 editor's explicit deletion recovery does
-not change EL1 editing.
+[midi-provision]` retains the accepted launch/grant interface. Reset refuses
+unreclaimed resources. Resume admits only an APPLICATION workload. No
+recovery command selects a diagnostic frame or invokes a test. The default
+application remains `diagnostic`; `APP=console` selects the interactive app.
+Automatic startup and supervision are not implemented here.
+
+EL0 accepts 255 ASCII characters, converts Tab to space and supports
+Backspace/DEL, CR/LF and split CRLF. Reads process at most 32 input bytes;
+output is locally coalesced and uses bounded application work checkpoints.
+Ctrl-D or `exit` returns through application EXIT and terminal reclamation.
+EL1 overflow remains sticky until Enter. The recovery delimiter guard
+prevents application-tail input from becoming an EL1 command. Cursor keys,
+escape sequences and Unicode are unsupported.
 
 ## EL0 local commands
 
@@ -221,358 +202,18 @@ health. The existing RX IRQ still drains until hardware RXFE without an
 iteration limit. Native simulation cannot establish physical UART timing,
 interrupt delivery or AArch64 memory-ordering correctness.
 
-## Kernel execution and interrupts
+## Privileged mechanisms and development verification
 
-Trusted EL1 diagnostics and controls:
+Memory, IRQ, mapping, PCIe, USB, MIDI and lifecycle observations/controls
+remain available through the documented EL0 clients and live grants. Native
+service implementations, synchronous quirk initialization and typed hardware
+primitives remain authoritative. Native ordinary USB/MIDI command routing,
+console handles/SysEx arrays, copied-event formatting and all diagnostic
+command dispatch have been removed.
 
-```text
-kmap test
-svc
-uptime
-el0
-el0ctx start <0|1> [fault|cross|alias]
-el0ctx application start <0|1>
-el0ctx resume <0|1>
-el0ctx reset <0|1>
-usermem test
-syscall test
-ipc test
-ipc integration
-terminal recovery
-terminal console [0|1] [options...]
-watchdog [status | test <0|1>]
-```
-
-EL0 `kmap`, `kmap audit`, `irq`, `el0ctx status` and `terminal status` use
-[system information](system-information.md). Observation permission and
-IRQ/audit control permissions are independent. IRQ arming reports acceptance
-then completion; no operation silently runs during a service claim.
-
-Context status reports execution state separately from instance lifetime
-and reclamation. Termination revokes grants immediately; reset and direct
-replacement reject PENDING/BLOCKED cleanup without changing identity,
-evidence or backing. See [instance lifetime](instance-lifetime.md).
-
-`watchdog status` reports trusted timer configuration and counter samples.
-The fixed `watchdog test <id>` requires both slots EMPTY, idle/quiescent
-execution, IRQs enabled and KERNEL terminal ownership. It probes real timer
-delivery, enters a nontrapping APPLICATION fixture, verifies timeout and
-pending reclamation gates, then retains timeout evidence. Normal terminal
-reclamation and the recovery guard follow. This exposes no general test
-execution service. See
-[watchdog acceptance](testing.md#execution-watchdog-checks).
-
-- `kmap test` runs the nested high C/stack probe once, prints decimal
-  result 42 and the three observed PCs/SPs with hardware translations.
-  It audits RAM geometry and probes the first/last page of every bank and
-  adjacent pages using hardware translation instructions, without target
-  loads. Expected RAM, Device or absent coverage comes from the inventory.
-  It also inspects application mappings on every occupied immutable and
-  private writable page, unmapped capacities/guards, and high/physical
-  aliases. Descriptor-copy rejection and full writable-backing scrub/reuse
-  checks retain the production descriptor unchanged. Backing/admission
-  checks require both contexts EMPTY; they never reset unrelated workloads.
-- `svc` performs the exact EL1 trap/context test once and reports both
-  register preservation and verified high vector/C-handler/stack evidence.
-  A zero register mismatch mask alone does not establish the latter.
-- `uptime` reads elapsed system time.
-- `el0` is the serial calculation, privilege and memory-isolation test;
-  `el0ctx` controls two independently owned cooperative contexts. See
-  [EL0 isolation](el0-testing.md) and [contexts](el0-contexts.md).
-- `usermem test` runs fixed context-aware buffer-copy checks. Both slots
-  must be EMPTY; existing results and workloads are never reset implicitly.
-  Test-owned slots are reset on completion or failure, with idle TTBR0
-  restored. Overwritten payload stacks are never resumed. See
-  [the user-memory contract and coverage](user-memory.md).
-- `syscall test` runs finite real-EL0 calls through the production ABI and
-  foreground dispatcher, independently and interleaved across both slots.
-  Both slots must be EMPTY. It checks register/status preservation, request
-  ownership, invalid operations/arguments and contained faults, then resets
-  only its test-owned slots. See [system calls](syscalls.md).
-- `ipc test` checks bounded copied transport, echo, private admission/error
-  fixtures and claim rejection. It requires both contexts EMPTY and leaves
-  its owned slots reset with no service claim. A minimal real EL0 trap sets
-  up each request; assertions run in EL1, without client reply observation.
-  See [IPC contracts and coverage](ipc.md).
-- `ipc integration` runs complete EL0 request generation, IPC and resumed
-  client-side verification, independently/interleaved/asymmetrically across
-  both slots. Both must be EMPTY. It checks whole-peer isolation, owned
-  fault containment/reuse and a calibrated client verifier, then resets its
-  owned contexts. See [client integration](ipc-integration.md).
-
-The [build guide](testing.md) describes boot and application inspection.
-The command set does not provide temporary low/high execution or stack
-switches. SVC/mapping tests retain fixed trusted output; system observations
-and their ordinary presentation run in EL0.
-
-## Memory and address provenance
-
-```text
-page test | runtest
-dma [owner | cache | edge | usb ...]
-```
-
-Ordinary `memory`, `fdt memory`, `physmem` and `page` observations run in the
-EL0 console through the [memory service](memory-information.md). Firmware
-values are cached startup observations. Public aggregates require no grant;
-physical addresses and detailed records require explicit `memory-observe`
-launch authority. Unavailable and restricted information is labelled rather
-than replaced by zero-sized memory. Installed estimates, ARM allocation,
-mapped RAM, inventories and live allocator counts retain distinct meanings.
-
-EL1 no longer registers `memory`, `physmem`, `fdt` or `cache`, or
-provides bare `page` statistics. EL0 `fdt`/`fdt dma` report metadata and raw/
-decoded firmware DMA observations through endpoint 6, with raw addresses
-restricted. `page test` and `page runtest` remain trusted allocator tests;
-both restore their allocations. Cache geometry is public through EL0.
-
-The `dma` commands inspect ownership/cache behaviour and support bounded
-exact-address USB transfers with status and generation retirement.
-Ordinary MIDI clients never receive DMA allocations.
-
-```text
-dma owner
-dma cache
-dma edge
-dma usb test
-dma usb out <generation> <hex-PA> <hex-byte>... (1..64 bytes)
-dma usb in <generation> <hex-PA> <1..64>
-dma usb status
-dma usb retire <generation>
-```
-
-The first four are synthetic checks. Exact-address transfers require a
-fresh eligible generation, no production endpoint owner and an available
-page-aligned PA below 3 GiB. OUT payloads for the MIDI fixture must contain
-valid complete event packets. The selected allocation is submitted
-directly; status reports requested/actual PA, CPU VA, full-width bus/TRB
-addresses, correlation, lengths, ownership and resources. IN additionally
-checks the deterministic sentinel outside the actual received extent.
-
-One session owns both bulk endpoints and retains its allocation after
-completion; no rearming or endpoint restart is offered. IN has a
-ten-second deadline. Timeout keeps ownership uncertain and its history
-sticky, even after a late completion. It never authorises release.
-`retire` arms asynchronous generation teardown. RECLAIMED reports the
-selected buffer; also require completed lifecycle and equivalent-state
-resource accounting before another session. A replacement generation may
-supersede the old lifecycle record.
-
-## PCIe and MSI
-
-```text
-pci dma test
-pci msi mode on | off
-pci msi test
-pci msi repeat-test
-```
-
-The EL0 `pci` command shows bridge/link/endpoint/BAR state. `pci dma` reads
-the programmed inbound aperture; `pci dma test` checks physical-to-bus
-translation and bounds against the configured software state, without a DMA
-transfer. EL0 `pci interrupts` inspects endpoint capabilities, `pci msi`
-the receiver, `pci msi irq` its counters/notifications, and `pci msi mode`
-the live USB MSI service and latency/rearm statistics. These views retain
-different provenance: endpoint, receiver, delivered IRQ and foreground
-consumption. Raw configuration/address observations require `memory-
-observe`. MSI mode configuration runs in EL0 with `msi-control`; the fixed tests remain EL1
-operations.
-
-Normal service uses continuous MSI. Its mode can be explicitly disabled
-for a controlled test; verified disarming permits polling. Unverified
-disarming retains fault evidence and stops USB service. Both MSI tests
-refuse to alter configuration while continuous mode is enabled or its
-state is unavailable. Unsupported commands also cannot prepare hardware.
-
-`pci msi test` prepares its receiver and GIC route, then tests software
-pending delivery of IRQ 180 with the endpoint disabled. It does not prove
-physical VL805 MSI delivery. `pci msi repeat-test` performs complete
-receiver/route/message setup and two No Op-driven hardware delivery/rearm
-cycles, then verifies disarming. It subsumes a single hardware delivery
-probe and does not require manual preparation commands.
-
-For console firmware, launch an EL0 session with `msi-control`, disable
-MSI with `pci msi mode off`, require verified disarming, exit and reset its
-slot. Run the retained diagnostics at EL1:
-
-```text
-pci msi test
-pci msi repeat-test
-```
-
-Relaunch an authorized EL0 console to enable MSI and inspect `pci msi irq`.
-Diagnostic firmware retains EL1 `pci msi mode off/on` because it has no
-interactive EL0 console for establishing these test preconditions.
-
-Require the reported PASS and disarmed state before returning to normal
-MSI service. Failed disarming requires investigation; do not treat a
-failure as successful cleanup or automatically re-enable uncertain state.
-
-## USB inspection and lifecycle
-
-The observational commands below run in EL0. EL1 retains `auto on/off`,
-live `auto ports`, live `hubports`, `enumerate`, mutating `recover` and
-live `lifecycle port`, plus the fixed transport diagnostics. EL0 hubports
-and auto ports show cached evidence with timestamps/epochs; they do not
-issue GET_STATUS or replace a live refresh.
-
-
-```text
-usb
-usb state
-usb events
-usb topology [detail]
-usb devices
-usb hubports [cached]
-usb requests
-usb request status|timing|ack <port> <ID>
-usb hubirq
-usb changes [status | dump]
-usb resources
-usb transfers <generation>
-usb auto [on | off | status | ports]
-usb enumerate port <1-4>
-usb enumstate record <0-3>
-usb recover [status] <generation>
-usb lifecycle status <generation>
-usb lifecycle port <generation>
-```
-
-The bare command inspects controller capabilities; `state` inspects live
-register/DMA state. `topology` describes root protocol/port layout;
-`devices` reports managed incarnations, generations and state. Qualified
-`enumstate` retains failed-attempt evidence, including generation zero.
-`hubports cached` in EL0 shows cached notification status. Bare `hubports`
-adopts four independent deferred hardware refresh requests. Inspect their
-retained outcomes with `usb requests`; the reads are not an atomic snapshot. `events`, `hubirq` and `changes` expose
-controller dispatch, hub notifications and retained change history.
-`resources`/`transfers` expose allocation and transfer ownership.
-
-Automatic enumeration is the normal path. `auto` observes scheduler policy
-and cached admission evidence; manual `enumerate` and `enumstate` retain
-targeted
-failure diagnosis. `recover` requests the existing gated recovery path,
-not unconditional retry. Lifecycle `status` inspects retained executor
-state, while `port` obtains physical connection/status/ownership evidence.
-The latter performs deferred USB control I/O, separately from passive
-status. Submission reports acceptance and an ID, not hardware success.
-`usb request status|timing|ack PORT ID` inspects or acknowledges evidence.
-Recovery completion can mean lifecycle armed and still continuing; gate
-closure is not DMA quiescence. Generation, slot and physical connection
-are not aliases. See the [request contract](usb-hardware-requests.md).
-Console firmware excludes these duplicate EL1 hardware frontends.
-Diagnostic firmware retains them for exclusive transport-test setup pending
-diagnostic isolation; direct transport/fault/MSI tests remain privileged.
-
-## USB transport and synthetic tests
-
-```text
-usb test ep0match
-usb test ep0late
-usb test ep0recovery
-usb test stopout
-usb test faultpaths
-usb test routefault
-usb test disablefault
-usb test noops
-usb test midiout <generation> [cable N]
-usb test midiwrap <generation> [cable N]
-usb test midiasync start <generation> [cable N]
-usb test midiasync [status | reap] <generation>
-usb test midiin [stream | read | status] <generation>
-usb test midiin stress [start <generation> | status | reset]
-```
-
-The EP0/stop/routing/disable/fault-path tests are target synthetic checks;
-PASS does not establish physical transfer. `noops` exercises 600 actual
-command completions/ring progress. Direct MIDI OUT, asynchronous result
-reaping, OUT-ring wrap and IN-ring stress remain transport-level probes;
-a logical MIDI verifier does not establish those ring/ownership checks.
-Physical sends require an external receiver to verify delivery.
-
-These direct tests respect existing generation and queue ownership.
-They may be refused while normal MIDI services own the endpoint. Run
-only as isolated diagnostics using the established ownership lifecycle;
-do not discard an active claim, drain another consumer or release
-uncertain DMA to make a test start. Status remains available where the
-underlying interface permits passive inspection.
-
-## MIDI service and application boundary
-
-`rx status`, `input status` and `output status/losses` below run in EL0
-with memory-observe authority and expose counts, not queued MIDI payload.
-The remaining controls, input selftest and logical-port operations run in
-EL1. `usb test midiin status G` also runs in EL0; stream/read/stress remain
-exclusive EL1 development operations.
-
-
-```text
-midi auto [on | off | status]
-midi rx status <generation>
-midi input [status <generation> | selftest]
-midi output [status <generation> | losses]
-midi port list
-midi port bind <id> in|out <generation> <cable>
-midi port [status | clear | open | close | read | change] <id>
-midi port write <id> <status-hex> [data-hex ...]
-midi port sysex ...
-midi port verify ...
-midi port generate start <id> <count> <rate>
-midi port generate [status | stop | reset]
-```
-
-The native read/write/SysEx spellings above are development-only in the
-diagnostic selection. Console firmware uses the [EL0 I/O](midi-io.md)
-commands. Native open/close/I/O setup remains only in the diagnostic
-selection; verifier and generator policy are application-owned.
-
-`rx` inspects transport FIFO/staging, `input` the parsed per-cable queues,
-`output` batching/completion/loss accounting, and `port` the logical
-capability visible to an application. They answer different ownership
-and loss questions. `write` accepts one short message locally; it is not
-external delivery confirmation. The API and console use `write` for short
-messages and SysEx payloads.
-
-Bare `midi auto`, `usb auto` and `el0ctx` are status defaults. Explicit
-status spellings also support interactive inspection.
-Manual and automatic receive verification remain distinct: a bounded
-manual drain versus continuous foreground consumption. See the
-[MIDI diagnostic guide](midi-testing.md) for verifier syntax and outcomes,
-and the [MIDI API](midi-api.md) for claims, backpressure and loss recovery.
-
-## Authorized policy commands
-
-Launch explicit instance-bound control grants independently:
-
-```text
-terminal console 0 usb-policy midi-policy msi-control
-```
-
-Add `memory-observe` only when restricted observation detail is needed.
-Neither it nor `irq-control` grants MSI configuration permission. Public
-`midi auto` and `midi auto status` report aggregate admission progress;
-`midi auto detail` restricts last-generation information. `midi auto on/off`
-changes future automatic attachment without releasing existing owners or
-preventing explicit logical opens. Existing USB on/off behaviour is
-unchanged. Policy acceptance does not establish attachment/enumeration.
-
-`pci msi mode on/off` reports the authoritative transition outcome and
-owner-operation microseconds, separately from configured/effective flags.
-Repeated enable rejects; already-disabled success performs no new hardware
-verification. Failed disarming remains uncertain and cannot be reported
-as safe polling. Output failure does not roll back accepted policy.
-
-Console firmware retires these EL1 mutation branches. Diagnostic firmware
-retains them temporarily because it has no EL0 console for establishing
-exclusive-test preconditions. Live USB queries and existing physical MSI,
-transport/DMA/fault and logical MIDI diagnostics remain available. See
-[policy contracts](subsystem-policy.md) for exact results and persistence.
-
-Public MIDI resources are separate from diagnostic-selection-only native
-open/close/session arrays. Normal console firmware excludes those inputs;
-verifier/generator commands use public resources in EL0.
-See [the complete ownership and wire contract](midi-resources.md). Public
-close by logical ID rejects multiple retained incarnations; select an exact
-resource ID. Definition creation can succeed without a usable binding.
-Acquisition and output presentation are separate: use owner discovery after
-a missing reply or failed printing, rather than opening speculatively.
+[Fixed development procedures](development-diagnostics.md) reconcile the
+previous command inventory, document each retained test's real execution
+and ownership requirements, and give build/boot invocation and teardown.
+Synthetic and physical tests remain distinct. Temporary EL1 recovery and
+editing are deliberately retained for the next supervision and retirement
+steps; their presence is not evidence of complete interpreter removal.

@@ -1,3 +1,4 @@
+#include "development_config.h"
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -1374,6 +1375,7 @@ static void usb_lifecycle_service_run(usb_lifecycle_run_info_t *run) {
   }
 }
 
+#if ORGOS_DEVELOPMENT
 bool usb_lifecycle_disable_fault_selftest(void) {
   usb_lifecycle_run_info_t run = {
     .state = USB_LIFECYCLE_RUN_ARMED,
@@ -1418,6 +1420,7 @@ bool usb_lifecycle_disable_fault_selftest(void) {
   return complete.state == USB_LIFECYCLE_RUN_COMPLETE &&
       complete.generation == 6U && complete.fault == USB_LIFECYCLE_FAULT_NONE;
 }
+#endif
 
 static void usb_lifecycle_service(void) {
   // Visit armed executors in round-robin order.
@@ -1821,7 +1824,9 @@ static bool usb_service_housekeeping(void) {
   // completion events have reached their waiters.
   xhci_bulk_out_async_service();
 
+#if ORGOS_DEVELOPMENT
   xhci_dma_diag_service();
+#endif
 
   // Reconcile completed MIDI transmissions and
   // submit the next eligible output batch.
@@ -1829,7 +1834,9 @@ static bool usb_service_housekeeping(void) {
   midi_output_service();
 
   // Service the diagnostic MIDI receiver, if active.
+#if ORGOS_DEVELOPMENT
   usb_midi_in_stress_service();
+#endif
 
   // Decode completed Bulk IN transfers belonging
   // to persistent USB-MIDI receivers.
@@ -2270,6 +2277,7 @@ static bool usb_auto_enum_select_inspect_live(usb_auto_enum_select_info_t *info)
   return true;
 }
 
+#if ORGOS_DEVELOPMENT
 bool usb_lifecycle_fault_selftest(void) {
   xhci_downstream_transfer_state_t state = {0};
 
@@ -2358,6 +2366,7 @@ bool usb_lifecycle_fault_selftest(void) {
 
   return true;
 }
+#endif
 
 // Owner-only live queries retain evidence at their existing execution sites.
 bool usb_enum_port_inspect(uint8_t port, usb_enum_port_info_t *info) {
