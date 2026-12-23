@@ -4,7 +4,7 @@ Production firmware excludes development procedure dispatch, fixtures and
 native diagnostic frontends. `APP=console` and `APP=diagnostic` select the
 embedded ordinary C application independently of the firmware environment.
 The default firmware environment is `FIRMWARE=production`; the default
-application remains `APP=diagnostic`. The example application is not a
+application is `APP=console`. The example application is not a
 privileged diagnostic execution facility.
 
 ## Selection and invocation
@@ -68,9 +68,10 @@ checks remain in the native mechanisms.
 
 All entries require development firmware. Both application selections are
 compatible unless stated. Fixed procedures run after normal boot; no
-application console launch is needed. `foreground-profile` instead permits
-manual console launch and measures that application. No test executes
-inside an application IPC claim.
+application console launch is needed. `foreground-profile` automatically
+starts and measures the normal console; fixed supervisor probes start their
+declared EL0 workload instead. No test executes inside an application IPC
+claim.
 
 `Idle` below means no active transition or service claim and the established
 idle kernel root. `EMPTY` means both static contexts, unless a narrower
@@ -208,9 +209,22 @@ checks; an unavailable device, interrupt route or allocator is not PASS.
 - **`exact-dma-out`**: Same exact-address contract; Four-byte 0B BF 66 20
   transfer, retained programmed-bus/completion evidence; retire
 
-- **`foreground-profile`**: `APP=console`; manually launch console; Start
+- **`foreground-profile`**: `APP=console`; automatically start console; Start
   on first APPLICATION terminal ownership, freeze after configured window,
-  print after return to EL1; nested timing rows overlap
+  print during safe KERNEL ownership on exit/restart; nested rows overlap
+
+- **`console-fault`**: `APP=console`; normal supervisor with fixed EL0 BRK;
+  retain original fault and stop at the third unexpected termination
+
+- **`console-watchdog`**: `APP=console`; normal supervisor with fixed
+  nontrapping spin; retain watchdog evidence and stop at the third timeout
+
+- **`console-completion`**: `APP=console`; normal supervisor with fixed
+  EXIT-zero; stop the third short run without counting unexpected failure
+
+All three probes use normal instance lifetime, grants and terminal epochs.
+They have no additional parameters and enable no recovery editor. See
+[supervision](console-supervisor.md) for build and acceptance contracts.
 
 
 MSI procedures deliberately boot with continuous MSI disabled; other
@@ -305,7 +319,8 @@ lifecycle may continue after the coordinator reports blocked retirement.
 - **`help`, `uptime`, `terminal console/recovery`, application-only `el0ctx
   application start/resume/reset` and EL1 editor**: Temporary
   bootstrap/recovery before supervision and final interpreter retirement;
-  deliberately retained in both firmware environments
+  still linked in both environments, reachable only through explicit
+  `FIRMWARE=development DIAG=none RECOVERY=on`
 
 
 `gic_pcie_msi_test_finish` and `xhci_msi_test_set_enabled` retain historical

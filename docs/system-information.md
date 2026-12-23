@@ -304,6 +304,10 @@ snapshots.
 | 35 | EVENT_DISPATCH | Empty | 64 | Public | Live |
 | 36 | EVENT_LATENCY | Empty | 112 | Public | Live |
 | 37 | MSI_REARM | Empty | 80 | Public | Live |
+| 39 | SUPERVISOR | Empty | 216 | Public | Live/retained |
+| 40 | SUPERVISOR_PREVIOUS | Instance64 | 160 | Public | Retained |
+| 41 | SUPERVISOR_FAULT | Instance64 | 80 | Observe | Retained |
+| 42 | SUPERVISOR_TIMEOUT | Instance64 | 96 | Observe | Retained |
 
 ## Complete reply field order
 
@@ -637,3 +641,46 @@ The independent MSI service control is operation 38, specified in
 [subsystem policy](subsystem-policy.md). Its synchronous bounded owner
 transition is separate from the existing IRQ test request/deferred control
 contract and preserves the mode observation operations above.
+
+
+## Retained console supervisor observations
+
+The existing endpoint 6 also implements four read-only operations. All
+use the existing eight-byte result header, followed by little-endian
+64-bit slots. Completion status is canonical sign-extended signed 32-bit.
+No request supplies authority, mutates policy or initiates recovery.
+
+| Operation | Request | Exact reply | Authority |
+| --- | --- | --- | --- |
+| SUPERVISOR (39) | Empty | 216 bytes | Eligible APPLICATION |
+| SUPERVISOR_PREVIOUS (40) | Expected full-width instance, 8 bytes | 160 bytes | Eligible APPLICATION |
+| SUPERVISOR_FAULT (41) | Expected nonzero instance, 8 bytes | 80 bytes | Memory observation |
+| SUPERVISOR_TIMEOUT (42) | Expected nonzero instance, 8 bytes | 96 bytes | Memory observation |
+
+SUPERVISOR fields: `automatic, recovery, phase, degraded, context, instance,
+required_grants, assigned_grants, attempts, replacements, terminations,
+unexpected_total, unexpected_window, short_chain, previous_instance,
+previous_outcome, previous_exit_valid, previous_exit_status, last_launch,
+stage_since, admitted_at, running_at, next_start, now, reclamation,
+terminal`.
+
+SUPERVISOR_PREVIOUS fields: `context, instance, outcome, termination,
+completion, exit_valid, exit_status, admitted_at, running_at, ended_at,
+reclamation, terminal, launch_result, required_grants, assigned_grants,
+fault_valid, timeout_valid, context_state, kernel_failures`.
+
+SUPERVISOR_FAULT fields: `context, instance, vector, pc, sp_el0, esr,
+spsr, far_valid, far`. Invalid FAR is zero. SUPERVISOR_TIMEOUT fields:
+`context, instance, vector, pc, sp_el0, spsr, entry, started, deadline,
+irq_at, continued_at`. Watchdog IRQ observations do not fabricate ESR/FAR.
+
+Absent or stale evidence returns the corresponding result with a zero body.
+An expected identity mismatch never substitutes a new record. Zero identity
+is valid only when asking for bootstrap metadata with no admitted instance;
+it is invalid for architectural details. Application clients validate exact
+reply sizes, enum/boolean/mask bounds and signed encoding.
+`orgos_system_get_supervisor*` provides typed observations; the local
+`supervisor` command owns formatting. The [supervisor
+contract](console-supervisor.md) defines phase/outcome encodings,
+independent grants, retained-record limits and recovery policy. Public
+metadata contains no architectural addresses.

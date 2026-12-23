@@ -320,13 +320,17 @@ Depends on .4, .5 and .10 through .14.
 Contract: retain termination evidence before reset. Distinguish intentional
 completion/restart, unexpected fault or watchdog termination, deterministic
 admission failure, temporarily blocked cleanup, and pending terminal
-handover. Select retry/backoff/escalation policy here, from operational
-evidence; no fixed three-failures/ten-seconds rule is assumed. Replacement
-must re-evaluate trusted grants and preserve input-epoch boundaries.
+handover. The [supervisor contract](console-supervisor.md) selects a third
+unexpected termination cutoff within ten seconds, a separate third short
+run cutoff, 250 ms restart pacing and five-second blocked-stage deadlines.
+Replacement re-evaluates all eight independent grants and preserves input
+epochs. No production fallback opens the EL1 editor; explicit development
+recovery remains linked pending removal.
 Verification: cold boot and each outcome, continuous input, failed grants,
-blocked cleanup and repeated failure. Retire manual launch/stepping from
-normal operation only after recovery acceptance. Stop with usable automatic
-console lifecycle while the fallback remains available for acceptance.
+blocked cleanup and repeated failure. Ordinary launch/stepping is absent
+from production operation. Host actual-path failure fixtures and final
+image isolation supplement physical startup, MIDI and profile acceptance.
+Stop with usable automatic lifecycle before interpreter source removal.
 
 ### H2.10.16 — Remove the ordinary EL1 interpreter and editor
 

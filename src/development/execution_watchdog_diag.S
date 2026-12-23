@@ -10,3 +10,17 @@ execution_watchdog_spin:
   cmp x0, x0
 execution_watchdog_spin_loop:
   b execution_watchdog_spin_loop
+
+#include "syscall_abi.h"
+.balign 4
+.global console_completion_fixture
+console_completion_fixture:
+  mov x0, #0
+  mov x1, #0
+  mov x2, #0
+  mov x3, #0
+  mov x4, #0
+  mov x5, #0
+  mov x8, #SYSCALL_EXIT
+  svc #SYSCALL_SVC
+  brk #0

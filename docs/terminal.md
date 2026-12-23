@@ -11,7 +11,7 @@ The UART driver remains a mechanism without application authority policy.
 
 | State | Input authority |
 | --- | --- |
-| KERNEL | Ordinary EL1 editor, or its recovery delimiter guard |
+| KERNEL | No application; explicitly enabled development editor only |
 | GRANT_PENDING | Neither ordinary consumer; proposed instance recorded |
 | APPLICATION | Only the recorded live APPLICATION instance |
 | RECLAIM_PENDING | Neither ordinary consumer; former association retained |
@@ -91,7 +91,11 @@ owner does not terminate it or revoke its authority. Trusted termination
 first revokes operations; the receive boundary then completes resource
 reclamation. See [instance lifetime](instance-lifetime.md).
 
-## Editor recovery and output
+## Explicit development editor and output
+
+The editor is initialized/polled only with trusted
+`FIRMWARE=development DIAG=none RECOVERY=on`. Production uses automatic
+[console supervision](console-supervisor.md), even after degradation.
 
 `console_poll()` observes transitions before input and after command
 dispatch. It resets logical length, overflow and CRLF state, leaving the
@@ -136,15 +140,14 @@ alters input; editor policy is absent from the permanent service ABI.
 The kernel-private ownership API remains available to trusted foreground
 callers. The diagnostic application does not request terminal access.
 
-## Explicit cooperative console
+## Application console execution
 
-Build with `APP=console`, then use
-`terminal console [0|1] [usb-policy] [memory-observe] [irq-control]
-[audit-control] [midi-policy] [msi-control] [usb-hardware] [midi-provision]`
-(default context 0, no administrative grants).
-Diagnostic firmware reports this operation unavailable. A generated trusted
-build identity selects this policy; no executable inspection or application
-metadata authorizes launch. Each firmware embeds exactly one application.
+Normal production starts context 0 automatically. Deliberate development
+recovery permits `terminal console [0|1]` with the independent grant words
+listed in the [console reference](console.md); the default manual launch
+has no administrative grants. The ordinary diagnostic application cannot
+be launched as an interactive console. Build identity selects boot policy,
+never service authorization.
 
 `console_terminal.c` parses the EL1 terminal command and reports launch errors
 returned by the kernel-private `console_session.h` interface. `console_session.c`
@@ -225,9 +228,10 @@ applicable syscall service. Entry requires matching context/instance and
 APPLICATION ownership, READY/YIELDED state and the existing eligible execution
 environment. Console IPC still independently checks the terminal authorization
 predicate. Reconciliation follows entry/service; there is no handler re-entry.
-The existing 1 ms idle delay remains even for zero-progress console calls.
+The 1 ms idle delay applies outside APPLICATION ownership only.
 
-The client prints an EL0 banner and `OrgOS> `, using public READ/WRITE calls.
+The client prints an EL0 banner and immediately prints `OrgOS> ` using
+public READ/WRITE calls.
 Its application-local editor accepts up to 255 printable ASCII characters in
 one 256-byte line buffer. Tab becomes one space. Backspace and DEL delete the
 last character with `\b \b`; deletion from an empty line produces no output.
@@ -266,17 +270,20 @@ zero progress retries through another IPC suspension. An unsuccessful WRITE
 stops retries and returns status 1; unsuccessful READ returns 2. All individual
 requests remain within the 256-byte IPC limit.
 
-Ctrl-D (0x04), retained as an alternative to `exit`, returns zero through reusable
-startup and EXIT, regardless of current line length or overflow. It does not deliver incomplete
-input. Pending earlier presentation is flushed first (WRITE failure still
-returns 1), and later bytes from the same READ are intentionally abandoned.
-This application-side abandonment concerns already-consumed bytes only. Other
-bytes can remain in the UART path or arrive later: normal handover discards
-queued ring bytes, then the EL1 guard consumes input through a delimiter.
-Driver discard counters, guard-consumed bytes and actual ring overruns describe
-different events. Input arriving after the guard delimiter can become an EL1
-command; neither handover nor the guard authenticates its intended recipient.
-An externally submitted multiline sequence does not prove a single READ batch.
+Ctrl-D (0x04), retained as an alternative to `exit`, returns zero through
+reusable startup and EXIT, regardless of current line length or overflow.
+It does not deliver incomplete input. Pending earlier presentation is
+flushed first (WRITE failure still returns 1), and later bytes from the
+same READ are intentionally abandoned. This application-side abandonment
+concerns already-consumed bytes only. Other bytes can remain in the UART
+path or arrive later: normal handover discards queued ring bytes. The
+replacement application starts at its prompt immediately; only an
+explicit development editor applies an additional delimiter guard. Input
+arriving after the kernel receive-epoch boundary is new input and cannot
+be authenticated as belonging to a previous sender. Driver discard
+counters, development guard discards and actual ring overruns describe
+different events. An externally submitted multiline sequence does not
+prove a single READ batch.
 
 Unsupported controls and high-bit bytes are ignored. There is no cursor
 navigation, insertion, history, Unicode/multibyte editing or escape-sequence
@@ -288,21 +295,20 @@ the [console guide](console.md#el0-local-commands). Time and USB status use
 public services independently of terminal authority. Commands do not expose EL1
 handlers or forward unknown lines to EL1.
 
-Normal EXIT immediately revokes permission and initiates terminal reclamation.
-The coordinator retains EXITED/APPLICATION_EXIT and signed status, or actual
-contained fault evidence, without reset/restart. Execution failure or loss
-of identity stops entry and cancels only the matching instance. The outcome is
-printed once after KERNEL ownership and complete instance reclamation,
-followed by the existing recovery notice and delimiter guard. Press Enter
-before EL1 commands resume.
-The operator can inspect the context, reset it and explicitly launch again.
+Normal EXIT immediately revokes permission and initiates terminal
+reclamation. Automatic supervision preserves original signed completion,
+fault or watchdog evidence before normal reset. Fresh admission occurs
+only after complete native cleanup and KERNEL ownership. `exit`/Ctrl-D use
+status 0; `restart` uses status 64. No production path returns to the EL1
+editor. The separate explicit development session retains manual reset and
+relaunch semantics.
 
-Continuous UART input can postpone grant/reclamation indefinitely; neither
-handover consumes ordinary input. No overall session timeout is imposed.
-Batching reduces IPC overhead, but the existing 1 ms delay and finite UART
-ring still limit paste throughput; lossless arbitrary-speed input is not
-guaranteed. The [execution watchdog](execution-watchdog.md) terminates an
-over-budget APPLICATION entry; it performs no automatic restart. Trusted
-exceptional output may still interleave. Selection is static
-at build time and launch is explicit. The raw terminal endpoint remains an EL1
-service, not a separately protected terminal-service process.
+Continuous input may leave terminal transitions pending indefinitely in
+the ownership mechanism. The automatic supervisor stops recovery after a
+five-second blocked stage without bypassing ownership. A fresh application starts directly at its prompt without an additional
+delimiter guard. Input arriving after the kernel receive-epoch boundary is
+new input; delayed old partial-line tails cannot be authenticated. See
+[recovery policy](console-supervisor.md).
+
+Trusted exceptional output can interleave. Selection remains static; the
+raw terminal endpoint is an EL1 service, not an independent process.

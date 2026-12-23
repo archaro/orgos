@@ -241,6 +241,9 @@ int main(void) {
   formatting();
   parsing();
   commands();
+  reset_output(sizeof(bytes));assert(dispatch("restart")==COMMAND_RESTART);
+  reset_output(sizeof(bytes));assert(dispatch("restart x")==COMMAND_CONTINUE);
+  reset_output(sizeof(bytes));assert(dispatch("exit")==COMMAND_EXIT);
   puts("Console formatting, arguments and dispatch: PASS");
   return 0;
 }

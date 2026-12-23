@@ -90,3 +90,8 @@ ipc_result_t ipc_midi_ports(unsigned int sender, uint64_t operation,
 
 ipc_result_t ipc_midi_io(unsigned int sender,uint64_t operation,
     const unsigned char *request,size_t length,unsigned char *reply,size_t capacity);
+
+// Read-only supervisor observations, dispatched within endpoint 6.
+ipc_result_t ipc_console_supervisor(unsigned int sender, uint64_t operation,
+    const unsigned char *request, size_t length, unsigned char *reply,
+    size_t capacity);

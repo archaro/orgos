@@ -25,6 +25,7 @@
 #include "irq.h"
 #include "uart.h"
 #include "console_commands.h"
+#include "console_session.h"
 #include "timer.h"
 #include "syscall.h"
 #include "usb.h"
@@ -840,6 +841,7 @@ static void msi_policy_route(void) {
   system_authority_revoke(0,contexts[0].instance);
 }
 
+static void supervisor_protocol(void);
 int main(int argc,char **argv) {
   if(argc>1 && !strcmp(argv[1],"unavailable"))available=false;
   if(argc>1 && !strcmp(argv[1],"unsupported"))dma.dma_cell_count=6;
@@ -877,7 +879,11 @@ int main(int argc,char **argv) {
     assert(orgos_system_get_fdt_info().result==IPC_SYSTEM_AVAILABLE);
     assert(orgos_system_get_fdt_dma_cell(40).result==IPC_SYSTEM_UNAVAILABLE);end();
   } else focused();
-  client_shapes();controls();presentation();msi_policy_route();assert(parses==1);
+  client_shapes();controls();presentation();msi_policy_route();
+  if (argc==1) supervisor_protocol();
+  assert(parses==1);
   printf("System information: protocol/client/grants/deferred/profiling/commands PASS\n");
   return 0;
 }
+
+#include "supervisor_protocol_test.inc"

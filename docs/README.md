@@ -23,14 +23,16 @@ need no terminal grant; USB policy changes require independent authority
 bound to a live application instance. Normal EXIT retains completion status
 and ends usable authority without restoring global USB policy. Drivers and
 endpoints execute at EL1; there are no protected service processes or
-general EL0-to-EL0 IPC. The independently linked interactive EL0 console has
-application-owned ASCII editing and local help, echo, context, uptime,
-USB status/policy and exit commands.
-Explicit trusted launch and instance-bound terminal authority preserve the EL1
-diagnostic console for recovery. There is no scheduler, preemption, general
-executable loader, dynamic endpoint registration, capability system, driver
-isolation or multicore execution. Touchscreen graphics, USB touch
-input and SD configuration loading remain planned.
+general EL0-to-EL0 IPC. The independently linked interactive EL0 console
+has application-owned ASCII editing and local help, echo, context, uptime,
+USB status/policy and exit commands. The default console starts
+automatically with explicit instance-bound grants. Fresh-instance recovery
+consumes native cleanup and terminal epochs; failure never exposes an EL1
+editor. Deliberate development recovery remains compiled pending
+interpreter removal. There is no scheduler, preemption, general executable
+loader, dynamic endpoint registration, capability system, driver isolation
+or multicore execution. Touchscreen graphics, USB touch input and SD
+configuration loading remain planned.
 
 ## Architecture and interfaces
 
@@ -60,6 +62,7 @@ execution](higher-half-kernel.md)
 
 - [Console commands and diagnostic boundaries](console.md)
 - [Trusted terminal ownership and input recovery](terminal.md)
+- [Automatic console startup and recovery](console-supervisor.md)
 
 The [console migration plan](console-migration-plan.md) describes the
 approved remaining packages, architectural constraints and acceptance
@@ -77,14 +80,12 @@ The target build uses GNU Make and the AArch64 GNU toolchain; `CROSS`
 overrides the default `aarch64-linux-gnu-` prefix. `Makefile` defines the
 compilation/linkage. The image is statically linked, with no PIC/PIE or
 runtime relocation. `make userspace` separately builds a checked application
-image; the normal kernel build embeds it and seals its mappings without
-automatically starting it. Explicit commands admit and step the diagnostic
-application. `APP=console` instead embeds the interactive console,
-launched with `terminal console [0|1] [usb-policy] [memory-observe]`
-(and independent `midi-policy`, `msi-control`, IRQ and audit options).
-Only `usb-policy`
-grants USB enumeration-policy control; `memory-observe` grants restricted
-low-level observations. See the
+image. The normal `APP=console` build embeds it and automatically starts
+context 0 after trusted initialization. `exit`, Ctrl-D and `restart` lead
+to a fresh instance after authoritative cleanup. `APP=diagnostic` embeds
+the ordinary example without automatic admission. Fixed development
+procedures retain their own execution contracts. See
+[console supervision](console-supervisor.md) and
 [console operation](testing.md#interactive-console).
 On-device diagnostics exercise the current execution, IPC, memory and
 lifecycle interfaces.

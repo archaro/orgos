@@ -706,3 +706,102 @@ typedef struct {
   orgos_system_msi_set_t info;
 } orgos_system_msi_set_result_t;
 orgos_system_msi_set_result_t orgos_system_set_msi_mode(bool enabled);
+
+// Instance-qualified, read-only supervisor evidence. No restart/control IPC.
+typedef struct {
+  uint64_t automatic;
+  uint64_t recovery;
+  uint64_t phase;
+  uint64_t degraded;
+  uint64_t context;
+  uint64_t instance;
+  uint64_t required_grants;
+  uint64_t assigned_grants;
+  uint64_t attempts;
+  uint64_t replacements;
+  uint64_t terminations;
+  uint64_t unexpected_total;
+  uint64_t unexpected_window;
+  uint64_t short_chain;
+  uint64_t previous_instance;
+  uint64_t previous_outcome;
+  uint64_t previous_exit_valid;
+  int32_t previous_exit_status;
+  uint64_t last_launch;
+  uint64_t stage_since;
+  uint64_t admitted_at;
+  uint64_t running_at;
+  uint64_t next_start;
+  uint64_t now;
+  uint64_t reclamation;
+  uint64_t terminal;
+} orgos_system_supervisor_t;
+typedef struct {
+  orgos_system_call_t call;
+  uint32_t result;
+  orgos_system_supervisor_t info;
+} orgos_system_supervisor_result_t;
+orgos_system_supervisor_result_t orgos_system_get_supervisor(void);
+typedef struct {
+  uint64_t context;
+  uint64_t instance;
+  uint64_t outcome;
+  uint64_t termination;
+  uint64_t completion;
+  uint64_t exit_valid;
+  int32_t exit_status;
+  uint64_t admitted_at;
+  uint64_t running_at;
+  uint64_t ended_at;
+  uint64_t reclamation;
+  uint64_t terminal;
+  uint64_t launch_result;
+  uint64_t required_grants;
+  uint64_t assigned_grants;
+  uint64_t fault_valid;
+  uint64_t timeout_valid;
+  uint64_t context_state;
+  uint64_t kernel_failures;
+} orgos_system_supervisor_previous_t;
+typedef struct {
+  orgos_system_call_t call;
+  uint32_t result;
+  orgos_system_supervisor_previous_t info;
+} orgos_system_supervisor_previous_result_t;
+orgos_system_supervisor_previous_result_t orgos_system_get_supervisor_previous(uint64_t instance);
+typedef struct {
+  uint64_t context;
+  uint64_t instance;
+  uint64_t vector;
+  uint64_t pc;
+  uint64_t sp;
+  uint64_t esr;
+  uint64_t spsr;
+  uint64_t far_valid;
+  uint64_t far;
+} orgos_system_supervisor_fault_t;
+typedef struct {
+  orgos_system_call_t call;
+  uint32_t result;
+  orgos_system_supervisor_fault_t info;
+} orgos_system_supervisor_fault_result_t;
+orgos_system_supervisor_fault_result_t orgos_system_get_supervisor_fault(uint64_t instance);
+typedef struct {
+  uint64_t context;
+  uint64_t instance;
+  uint64_t vector;
+  uint64_t pc;
+  uint64_t sp;
+  uint64_t spsr;
+  uint64_t entry;
+  uint64_t started;
+  uint64_t deadline;
+  uint64_t irq_at;
+  uint64_t continued_at;
+} orgos_system_supervisor_timeout_t;
+typedef struct {
+  orgos_system_call_t call;
+  uint32_t result;
+  orgos_system_supervisor_timeout_t info;
+} orgos_system_supervisor_timeout_result_t;
+orgos_system_supervisor_timeout_result_t orgos_system_get_supervisor_timeout(uint64_t instance);

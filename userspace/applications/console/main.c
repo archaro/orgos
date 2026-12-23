@@ -54,7 +54,7 @@ int main(void) {
       "OrgOS EL0 console\r\n"
       "Line editing: Backspace/DEL, Tab as space; 255 characters maximum.\r\n"
       "Type help to list local commands.\r\n"
-      "exit or Ctrl-D returns to EL1.\r\n"
+      "exit, Ctrl-D or restart completes this instance.\r\n"
       "OrgOS> ";
   if (!output(banner, sizeof(banner) - 1))
     return 1; // WRITE or reply protocol error.
@@ -90,6 +90,8 @@ int main(void) {
                 console_command_dispatch(editor.line, present);
             if (result == COMMAND_OUTPUT_ERROR)
               return 1; // Never retry staged output after failure.
+            if (result == COMMAND_RESTART)
+              return flush() ? CONSOLE_EXIT_RESTART : 1;
             if (result == COMMAND_EXIT)
               return flush() ? 0 : 1; // No prompt or further batch processing.
             if (!flush()) // Finish command output before reusing the line.

@@ -9,7 +9,7 @@ NAMES = ('none page page-run el1-svc el0-serial contexts context-fault '
          'dma-completion ep0-match ep0-late ep0-recovery out-stop cancellation '
          'route-fault disable-fault noops midi-out midi-wrap raw-out raw-in '
          'midi-in-stress midi-backpressure exact-dma-in exact-dma-out '
-         'foreground-profile').split()
+         'foreground-profile console-fault console-watchdog console-completion').split()
 PHYSICAL = {'midi-out', 'midi-wrap', 'raw-out', 'raw-in', 'midi-in-stress',
             'exact-dma-in', 'exact-dma-out'}
 
@@ -32,8 +32,9 @@ def configuration(name, app, context, port, cable, physical, duration):
   if duration != 30000 and name not in {'raw-in','raw-out','midi-in-stress',
       'exact-dma-in','exact-dma-out','foreground-profile'}:
     raise ValueError('duration is not configurable for this fixed procedure')
-  if name == 'foreground-profile' and app != 'console':
-    raise ValueError('foreground profile requires APP=console')
+  if name in {'foreground-profile','console-fault','console-watchdog',
+      'console-completion'} and app != 'console':
+    raise ValueError('selected console procedure requires APP=console')
   return '\n'.join([
       '// Generated fixed trusted development selection.', '#pragma once',
       'typedef enum { ' + ', '.join('DEV_'+n.upper().replace('-','_') for n in NAMES) + ' } development_procedure_t;',

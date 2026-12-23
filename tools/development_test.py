@@ -28,6 +28,22 @@ for args in invalid:
   try: configuration(*args)
   except ValueError: pass
   else: raise AssertionError(args)
+# Recovery is a closed trusted build selection, never a failure fallback.
+for firmware, diag, recovery, valid in [
+    ('production','none','on',False),
+    ('development','ipc','on',False),
+    ('development','foreground-profile','on',False),
+    ('development','none','on',True),
+    ('production','none','off',True),
+    ('development','none','invalid',False)]:
+  selected=subprocess.run(['make','-n','profile','APP=console',
+      'FIRMWARE='+firmware,'DIAG='+diag,'RECOVERY='+recovery],
+      stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+  assert (selected.returncode==0)==valid,(firmware,diag,recovery)
+for name in ('console-fault','console-watchdog','console-completion'):
+  try: configuration(name,'diagnostic',0,0,0,0,30000)
+  except ValueError: pass
+  else: raise AssertionError(name)
 with tempfile.TemporaryDirectory(prefix='orgos-development-') as directory:
   work=Path(directory)
   for name in ['none','raw-in','raw-out','exact-dma-in','exact-dma-out']:

@@ -10,11 +10,9 @@ make -j4
 make userspace-check
 ```
 
-The default firmware is production. The embedded application is `diagnostic`, an ordinary C example using
-NOP, caller identification, echo IPC and normal EXIT. It is linked
-independently from the kernel and does not start automatically at boot.
-`APP=diagnostic` selects it explicitly. `APP=console` selects the
-interactive EL0 console; all other application names reject. Validate both:
+The default is `APP=console FIRMWARE=production`: boot automatically starts
+context 0 with explicit trusted grants. `APP=diagnostic` selects the ordinary
+C example without automatic admission. Validate both:
 
 ```sh
 make APP=diagnostic
@@ -32,8 +30,9 @@ that image is older. Each selection embeds exactly one independent application.
 `FIRMWARE=development` uses `obj/development/APP/` and supports a trusted
 `DIAG` selection. Production rejects diagnostic parameters. Neither image
 has an interactive diagnostic command interpreter. The temporary recovery
-editor remains. See the catalogue for all parameters, contexts, ownership
-and phased physical procedures.
+editor is linked but enabled only by deliberate `FIRMWARE=development
+DIAG=none RECOVERY=on`. See the catalogue for all parameters, contexts,
+ownership and phased physical procedures.
 
 ```sh
 python3 tools/development_test.py
@@ -78,9 +77,9 @@ firmware. Build and image checks do not establish physical device behavior.
 ## Raspberry Pi operation
 
 Copy `kernel8.img` to the Pi boot partition and cold boot. Require normal
-higher-half kernel and USB startup, `Embedded application: diagnostic` and
-`Console ready.`. Use 115200 baud, eight data bits, no parity, one stop bit
-and no flow control on the UART terminal.
+higher-half kernel and USB startup, `Embedded application: console` and the
+protected `OrgOS EL0 console` banner and immediate prompt; no extra Enter or EL1 launch is needed. Use 115200 baud, eight data bits, no
+parity, one stop bit and no flow control on the UART terminal.
 
 The [console reference](console.md) describes the temporary EL1 recovery
 operations and ordinary EL0 commands. Development tests use the
@@ -91,7 +90,9 @@ build and boot, never an EL0/EL1 command or an automatic test suite. Return
 to production firmware for ordinary application acceptance. Preserve each
 procedure's output and ownership/cleanup evidence before another boot.
 
-In diagnostic firmware, inspect the ordinary application one bounded entry at a time:
+For explicit manual inspection only, build
+`make APP=diagnostic FIRMWARE=development DIAG=none RECOVERY=on`, then
+inspect the ordinary application one bounded entry at a time:
 
 ```text
 el0ctx application start 0
@@ -109,31 +110,22 @@ or preemption of application code that never traps.
 
 ## Interactive console
 
-Build `make APP=console` and copy the published `kernel8.img` to the Pi.
-The boot banner identifies the embedded application. The console does not
-start automatically. Disable local echo in the host serial terminal and use:
+Build `make` and copy `kernel8.img` to the Pi. Disable local echo. The EL0
+banner and prompt appear automatically; use the local commands directly.
+`exit`, Ctrl-D and `restart` complete the current instance. After native
+cleanup and terminal reclamation, a fresh instance starts automatically.
+Each new banner leads directly to the prompt. `supervisor status` and
+`supervisor previous` report current policy and retained signed outcomes.
+No normal operation or failure opens the EL1 editor.
 
-```text
-terminal console [0|1] [options...]
-```
-
-The context defaults to zero and must be EMPTY. The optional `usb-policy`
-word grants that live instance permission to change automatic-enumeration
-policy; ordinary launch provides read-only time and USB status access.
-The same application image serves both forms of launch.
-
-`exit` or Ctrl-D completes the application normally. Terminal reclamation
-returns control to EL1 and requires Enter to clear the recovery guard. Keep
-the session completion notice before explicitly resetting that context.
-Detailed retained state can be inspected from an EL0 console in the other
-EMPTY slot, with `memory-observe` for raw evidence. Completion and
-revocation do not restore USB policy. The execution watchdog can regain
-control from a nontrapping APPLICATION entry; it does not bound EL1 work or
-restart the application.
-
-See the [console command reference](console.md),
-[terminal ownership](terminal.md) and [public runtime](application-runtime.md)
-for current syntax, authority and error behaviour.
+Manual launch/stepping examples elsewhere in this guide require explicit
+`FIRMWARE=development DIAG=none RECOVERY=on`. They are development
+mechanism tests, not normal production operation. Named `DIAG` selections
+run in their own declared environments without a manual launch. The
+[automatic acceptance sequence](#automatic-console-acceptance) covers the
+production operating environment; the [supervisor
+contract](console-supervisor.md) defines authority, timeout and replacement
+semantics.
 
 ## Shared presentation and argument checks
 
@@ -1098,3 +1090,115 @@ Each mutation must fail the complete audit. Valid map/permission changes
 with unchanged descriptors must also fail, establishing fresh derivation
 rather than cached validation. This covers the chunked audit implementation
 without changing the existing application/IPC validation boundaries.
+
+
+## Automatic console acceptance
+
+Host checks exercise real kernel lifecycle, resource, grant, terminal and
+supervisor implementations, with CPU/timer/UART/hardware edges modeled:
+
+```sh
+python3 tools/application_capacity_test.py
+python3 tools/console_restart_test.py
+python3 tools/system_information_test.py
+python3 tools/policy_test.py
+python3 tools/development_test.py
+python3 tools/midi_work_test.py
+```
+
+The capacity fixture includes admission rejection, each required grant
+failure with a live peer, native cleanup pressure, uncertain SysEx abort,
+accepted-output preservation, unsafe reset rejection, terminal timeout,
+exact-instance cancellation, signed completion, watchdog IRQ and fault
+retention, pacing and both recovery cutoffs. Input checks run actual EL0
+main/editor and dispatcher with modeled transport. Protocol checks cover
+full-width expected identity, restricted raw evidence, malformed lengths,
+reply guards, signed status and stale/absent results. These are not target
+execution or hardware failure-injection results.
+
+On the physical Raspberry Pi 4B, retain UART logs and run:
+
+1. Build `make APP=console FIRMWARE=production`, install `kernel8.img`,
+   cold boot, then warm reboot. Require ordinary boot messages and the EL0
+   banner and prompt without a launch command or extra Enter. `context`
+   must report 0. `supervisor status` must show automatic
+   RUNNING (phase EXECUTE), required/assigned 0xff/0xff, no degradation and a nonzero instance.
+   `supervisor previous` initially reports no previous outcome.
+2. Test `usb auto status`, `midi auto status`, `pci msi mode`, `memory`,
+   `irq status`, `kmap audit status`, `usb requests` and `midi port list`.
+   Verify authorized control using `usb auto off`, `usb auto on`,
+   `kmap audit start`, `uptime`, `kmap audit stop`. Check success and policy
+   observation separately; enabling USB is not enumeration completion.
+   Do not alter MSI on active hardware solely to prove the grant.
+3. Wait at least one second, then `exit`. Require a new EL0 banner after
+   safe cleanup, with no EL1 recovery prompt. Inspect
+   `supervisor status`/`supervisor previous`: new current instance, old
+   retained instance, COMPLETED, signed status 0, one replacement and zero
+   unexpected events. Repeat after a second with Ctrl-D and then `restart`:
+   the latter must retain RESTART and signed 64. Policies persist; grants
+   refer to the new instance. Rapid short-lived instances intentionally
+   trigger the separate short-run cutoff.
+4. Send an old partial line followed by a delimiter around restart.
+   Queued old-epoch bytes must be discarded by terminal handover. Bytes
+   arriving after the new epoch are new input, including delayed old tails.
+   There is no additional application delimiter guard. Test split CRLF.
+   Send continuous
+   UART input around exit/handover for over five seconds. If no hardware
+   empty observation is possible, require one retained degraded notice,
+   no further admission and no EL1 prompt; stop input and confirm that late
+   cleanup does not restart automation. An input stream with gaps may
+   legitimately complete the handover. Record elapsed times and RX
+   discards/overruns rather than assuming the terminal imposed continuity.
+5. With the supported adapter attached, `midi port list`, open the listed
+   IN and OUT IDs, then restart while they are open. Old public resources
+   and SysEx sessions must not appear in the new instance; definitions and
+   global automatic attachment policy can remain. Reopen explicitly.
+   For OUT ID 2, repeat with `midi port sysex begin 2`,
+   `midi port sysex write 2 00 01 02`, then `restart` while the session is
+   open. Use the actual listed OUT ID if different. See
+   [MIDI I/O](midi-io.md). Confirm cancellation/cleanup evidence, no unsafe
+   reuse and preserved accepted output. Physical pending ownership is not
+   guaranteed to occur on demand; synthetic pressure coverage is separate.
+6. Run the full sustained receive, paced output and concurrent sequence in
+   [MIDI testing](midi-testing.md), from this automatically started console.
+   Require receive PASS with exact counts/no loss and record generator
+   local acceptance, external capture and timing separately. Never infer
+   physical delivery from an accepted count. The accepted comparison was
+   600/600 receive PASS, approximately 72.273/s generator-only and 53.8/s
+   during mixed traffic at a requested 100/s; these are observations,
+   not a promised rate or new results for this image.
+7. Build and boot `APP=console FIRMWARE=development
+   DIAG=foreground-profile`. No manual console launch is needed. Repeat
+   generator-only and bidirectional work in separate boots. After the
+   default 30-second window, use `restart` to obtain the frozen trusted
+   rows during KERNEL ownership. Compare nested rows with the accepted
+   means: full audit 33 us, resume/trap 174 us, USB/MIDI 131--137 us,
+   reclamation 103 us and console session 389 us. APPLICATION idle-delay
+   calls must remain zero. Retain counts/maxima, workload results and
+   capture timing. Investigate a material regression; do not disable audits
+   or enlarge queues to obtain a pass.
+8. Build/boot the three separate fixed development selections
+   `console-fault`, `console-watchdog`, `console-completion`, all with
+   `APP=console`. Require three attempts, retained fault or watchdog
+   evidence where applicable, one cutoff notice and no editor prompt.
+   Completion has signed 0, unexpected count 0 and short-run cutoff.
+   The fault/watchdog selections stop on the third unexpected event.
+   These prove their fixed paths only; they do not execute ordinary
+   console commands or simulate every possible device failure.
+9. Boot `APP=diagnostic FIRMWARE=development DIAG=ipc`: the selected
+   procedure must run with its EMPTY-slot preconditions and no conflicting
+   automatic console. Preserve procedure-specific PASS/FAIL output.
+   For ungranted ordinary application controls, separately boot
+   `APP=console FIRMWARE=development DIAG=none RECOVERY=on`, issue
+   `terminal console 0`. `usb auto off`, `midi auto off`,
+   `irq clear`, `kmap audit start` and raw restricted observations must
+   deny authority. Manual exit returns only to this explicitly enabled
+   recovery environment. Do not substitute this boot for production
+   startup/recovery acceptance.
+
+Deterministic admission/grant/reset failures and held native cleanup are
+covered by host actual-path fixtures. They have no production crash or
+failure-injection command. Hardware boot, DMA safety, continuous UART
+behavior and comparative performance remain target acceptance obligations.
+Existing fatal kernel invariant handling is preserved; host return-check
+and mapping mutation tests cannot establish every physical fatal path.

@@ -7,13 +7,20 @@ OBJCOPY := $(CROSS)objcopy
 PYTHON  ?= python3
 
 # Check the exact allowlist before expanding APP into any path or recipe.
-APP ?= diagnostic
+APP ?= console
 SUPPORTED_APPS := diagnostic console
 ifneq ($(words $(value APP)),1)
 $(error APP must select exactly one supported application)
 endif
 ifneq ($(filter $(value APP),$(SUPPORTED_APPS)),$(value APP))
 $(error Unsupported APP selection; supported: $(SUPPORTED_APPS))
+endif
+RECOVERY ?= off
+ifneq ($(filter $(value RECOVERY),on off),$(value RECOVERY))
+$(error RECOVERY must be on or off)
+endif
+ifneq ($(words $(value RECOVERY)),1)
+$(error RECOVERY must select exactly one value)
 endif
 DIAG ?= none
 DIAG_CONTEXT ?= 0
@@ -34,7 +41,8 @@ SUPPORTED_DIAGNOSTICS := none page page-run el1-svc el0-serial contexts \
   dma-owner dma-cache dma-edge dma-completion ep0-match ep0-late \
   ep0-recovery out-stop cancellation route-fault disable-fault noops \
   midi-out midi-wrap raw-out raw-in midi-in-stress midi-backpressure \
-  exact-dma-in exact-dma-out foreground-profile
+  exact-dma-in exact-dma-out foreground-profile console-fault \
+  console-watchdog console-completion
 ifneq ($(words $(value DIAG)),1)
 $(error DIAG must select exactly one named procedure)
 endif
@@ -57,6 +65,12 @@ BUILD_DIR := obj/development/$(APP)
 else
 BUILD_DIR := obj/$(APP)
 endif
+ifeq ($(RECOVERY),on)
+ifneq ($(FIRMWARE):$(DIAG),development:none)
+$(error RECOVERY=on requires FIRMWARE=development DIAG=none)
+endif
+endif
+RECOVERY_ENABLED := $(if $(filter on,$(RECOVERY)),1,0)
 OBJ_DIR := $(BUILD_DIR)/kernel
 DEVELOPMENT := $(if $(filter development,$(FIRMWARE)),1,0)
 ifeq ($(FIRMWARE),production)
@@ -90,7 +104,8 @@ ARCHFLAGS := -mcpu=cortex-a72
 
 CFLAGS := \
   -std=gnu17 \
-  -DORGOS_DEVELOPMENT=$(DEVELOPMENT) -Isrc \
+  -DORGOS_DEVELOPMENT=$(DEVELOPMENT) \
+  -DORGOS_RECOVERY=$(RECOVERY_ENABLED) -Isrc \
   $(ARCHFLAGS) \
   -ffreestanding \
   -fno-builtin \

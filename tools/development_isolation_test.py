@@ -35,7 +35,8 @@ for environment in ('production','development'):
       assert symbols['__el0_content_end']==symbols['__el0_text_start']
       forbidden=[n for n in symbols if re.search(
         r'(^development_|_selftest$|^el0_test_|^el0_context_diag_|'
-        r'^el0_context_start_watchdog_fixture$|^el0_context_start$|'
+        r'^el0_context_start_(watchdog|console_fault|console_completion)_fixture$|'
+        r'^console_completion_fixture$|^el0_context_start$|'
         r'^ipc_client_|^syscall_diag_|^ipc_diag_|^dma_diagnostic|'
         r'^in_stress|^foreground_timing_|^usb_midi_in_stress_|'
         r'^usb_dma_diag_|^usb_device_quiesce_(development|dma_diagnostic)$|'

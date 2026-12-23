@@ -32,6 +32,8 @@
 #include "system_abi.h"
 
 static uint64_t counter, compare;
+static int32_t application_status=-7;
+static void supervisor_tests(void);
 static bool masked, timer_enabled;
 uint64_t execution_timer_frequency(void) { return 1000000; }
 uint64_t execution_timer_now(void) { return counter; }
@@ -154,7 +156,7 @@ uint64_t el0_context_switch(void) {
   for (unsigned int n = 0; n < 6; n++)
     frame.x[n] = 0;
   if (trap == EXIT)
-    frame.x[0] = (uint64_t)(int64_t)-7;
+    frame.x[0] = (uint64_t)(int64_t)application_status;
   trapped = frame;
   if (trap == LATE_SYNC)
     counter = compare; // Synchronous selection/disarm wins a pending expiry.
@@ -694,6 +696,9 @@ void instance_lifetime_test(void) {
   assert(el0_context_reset(0));
   puts("Instance lifetime: exit/fault/authority/pending barriers/reuse PASS");
   puts("Execution watchdog: modeled IRQ races/timeout/continuation/lifetime PASS");
+  supervisor_tests();
 }
 
 uint64_t timer_now_us(void) {return counter;}
+
+#include "console_supervisor_test.inc"

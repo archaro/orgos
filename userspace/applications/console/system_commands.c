@@ -1259,3 +1259,87 @@ console_command_result_t console_system_pci(const char *args,
   NEXT(show_pci(output));
   return finish(show_pci_registers(output));
 }
+
+static const char *supervisor_phase(uint64_t n) {
+  static const char *const names[]={"DISABLED","ADMISSION","HANDOVER",
+    "RUNNING","RECLAMATION","PACING","DEGRADED","MANUAL FINISHED"};
+  return n<8 ? names[n] : "UNKNOWN";
+}
+static const char *supervisor_outcome(uint64_t n) {
+  static const char *const names[]={"NONE","COMPLETED","RESTART","NONZERO",
+    "FAULT","WATCHDOG","TRUSTED TERMINATION","EXECUTION FAILED",
+    "IDENTITY LOST","BOOTSTRAP FAILED"};
+  return n<10 ? names[n] : "UNKNOWN";
+}
+static console_command_result_t supervisor_status(console_command_output_t out) {
+  orgos_system_supervisor_result_t r = orgos_system_get_supervisor();
+  if (r.call.status || r.call.bad_reply || r.result != IPC_SYSTEM_AVAILABLE)
+    return message(out,"Supervisor unavailable.\r\n");
+  const orgos_system_supervisor_t *s=&r.info;
+  return formatted(out,"Console supervisor: %s; degraded reason %llu; auto %llu recovery %llu\r\n"
+      "  Context %llu instance %llu; grants required/assigned 0x%llx/0x%llx\r\n"
+      "  Attempts %llu replacements %llu terminations %llu; unexpected %llu (window %llu), short chain %llu\r\n"
+      "  Reclamation %llu terminal %llu; previous instance %llu outcome %s exit valid %llu status %d\r\n",
+      supervisor_phase(s->phase),(unsigned long long)s->degraded,
+      (unsigned long long)s->automatic,(unsigned long long)s->recovery,
+      (unsigned long long)s->context,(unsigned long long)s->instance,
+      (unsigned long long)s->required_grants,(unsigned long long)s->assigned_grants,
+      (unsigned long long)s->attempts,(unsigned long long)s->replacements,
+      (unsigned long long)s->terminations,(unsigned long long)s->unexpected_total,
+      (unsigned long long)s->unexpected_window,(unsigned long long)s->short_chain,
+      (unsigned long long)s->reclamation,(unsigned long long)s->terminal,
+      (unsigned long long)s->previous_instance,supervisor_outcome(s->previous_outcome),
+      (unsigned long long)s->previous_exit_valid,(int)s->previous_exit_status) ?
+      COMMAND_CONTINUE : COMMAND_OUTPUT_ERROR;
+}
+static console_command_result_t supervisor_previous(console_command_output_t out) {
+  orgos_system_supervisor_result_t status=orgos_system_get_supervisor();
+  if (status.call.status || status.call.bad_reply ||
+      status.result != IPC_SYSTEM_AVAILABLE || !status.info.previous_outcome)
+    return message(out,"No previous supervisor outcome.\r\n");
+  uint64_t instance=status.info.previous_instance;
+  orgos_system_supervisor_previous_result_t r=
+      orgos_system_get_supervisor_previous(instance);
+  if (r.call.status || r.call.bad_reply || r.result != IPC_SYSTEM_AVAILABLE)
+    return message(out,"Previous supervisor outcome changed or unavailable.\r\n");
+  if (!formatted(out,"Previous console %llu instance %llu: %s, termination %llu, completion %llu\r\n"
+      "  Exit valid %llu status %d; reclamation %llu terminal %llu; launch %llu\r\n"
+      "  Admitted/run/ended us %llu/%llu/%llu; fault %llu watchdog %llu\r\n",
+      (unsigned long long)r.info.context,(unsigned long long)instance,
+      supervisor_outcome(r.info.outcome),(unsigned long long)r.info.termination,
+      (unsigned long long)r.info.completion,(unsigned long long)r.info.exit_valid,
+      (int)r.info.exit_status,(unsigned long long)r.info.reclamation,
+      (unsigned long long)r.info.terminal,(unsigned long long)r.info.launch_result,
+      (unsigned long long)r.info.admitted_at,(unsigned long long)r.info.running_at,
+      (unsigned long long)r.info.ended_at,(unsigned long long)r.info.fault_valid,
+      (unsigned long long)r.info.timeout_valid)) return COMMAND_OUTPUT_ERROR;
+  if (r.info.fault_valid) {
+    orgos_system_supervisor_fault_result_t f=orgos_system_get_supervisor_fault(instance);
+    if (f.call.status || f.call.bad_reply || f.result != IPC_SYSTEM_AVAILABLE)
+      return message(out,"Retained fault detail unavailable or restricted.\r\n");
+    if (!formatted(out,"  Fault vector %llu PC 0x%llx SP 0x%llx ESR 0x%llx PSTATE 0x%llx FAR valid %llu value 0x%llx\r\n",
+        (unsigned long long)f.info.vector,(unsigned long long)f.info.pc,
+        (unsigned long long)f.info.sp,(unsigned long long)f.info.esr,
+        (unsigned long long)f.info.spsr,(unsigned long long)f.info.far_valid,
+        (unsigned long long)f.info.far)) return COMMAND_OUTPUT_ERROR;
+  }
+  if (r.info.timeout_valid) {
+    orgos_system_supervisor_timeout_result_t t=orgos_system_get_supervisor_timeout(instance);
+    if (t.call.status || t.call.bad_reply || t.result != IPC_SYSTEM_AVAILABLE)
+      return message(out,"Retained watchdog detail unavailable or restricted.\r\n");
+    if (!formatted(out,"  Watchdog PC 0x%llx SP 0x%llx PSTATE 0x%llx; entry %llu ticks start/deadline/IRQ/return %llu/%llu/%llu/%llu\r\n",
+        (unsigned long long)t.info.pc,(unsigned long long)t.info.sp,
+        (unsigned long long)t.info.spsr,(unsigned long long)t.info.entry,
+        (unsigned long long)t.info.started,(unsigned long long)t.info.deadline,
+        (unsigned long long)t.info.irq_at,(unsigned long long)t.info.continued_at))
+      return COMMAND_OUTPUT_ERROR;
+  }
+  return COMMAND_CONTINUE;
+}
+console_command_result_t console_system_supervisor(const char *args,
+    console_command_output_t out) {
+  if (console_arg_end(args) || console_arg_command(&args,"status"))
+    return supervisor_status(out);
+  if (console_arg_command(&args,"previous")) return supervisor_previous(out);
+  return message(out,"Usage: supervisor [status|previous]\r\n");
+}

@@ -1,0 +1,202 @@
+# Automatic console startup and recovery
+
+The default `make` selects `APP=console FIRMWARE=production`. After memory,
+MMU, allocator, watchdog, IRQ and USB initialization, the foreground
+coordinator admits the protected console in context 0. USB startup failure
+is nonfatal; missing application execution prerequisites fail closed.
+Neither startup nor recovery calls the EL1 editor. The EL0 banner leads
+directly to the command prompt; no extra Enter is
+required on boot or replacement. Disable local echo in the serial terminal.
+
+`APP=diagnostic` embeds the ordinary example without automatic admission
+or an interactive editor. Development procedures retain their declared
+EMPTY-context and hardware preconditions: no normal console starts except
+for `foreground-profile` and the three fixed supervisor probes below.
+
+## Trusted boot policy
+
+`src/console_boot_policy.h` requires all eight independent grants on each
+new console instance. Observation bits describe policy, not authority:
+
+| Bit | Required authority | Existing trusted grant mechanism |
+| --- | --- | --- |
+| 1 | USB enumeration policy | `usb_policy_authority_grant` |
+| 2 | Low-level memory/hardware observation | `memory_observation_authority_grant` |
+| 4 | IRQ observation control | `system_irq_authority_grant` |
+| 8 | Mapping audit instrumentation control | `system_audit_authority_grant` |
+| 16 | MIDI automatic attachment policy | `midi_policy_authority_grant` |
+| 32 | MSI servicing configuration | `system_msi_authority_grant` |
+| 64 | Deferred USB hardware administration | `usb_hardware_authority_grant` |
+| 128 | MIDI definition provisioning | `midi_provision_authority_grant` |
+
+Required and successfully assigned masks are both 255 in normal operation.
+Admission, each independent grant and terminal assignment occur before the
+first application entry. A required failure cancels only the exact
+candidate instance, revokes partial grants through normal lifetime
+termination and retains degraded state. There is no degraded read-only
+boot policy. Existing ordinary admission still supplies no administrative
+grants. Services check live instance authority independently of the image,
+terminal and supervisor mask. USB/MIDI/MSI policy remains subsystem state
+across console termination; grants and application resources do not.
+
+## Bounded foreground progression
+
+`console_session.c` consumes existing context, lifetime, authority,
+resource and terminal mechanisms. It does not implement them. Phases are:
+
+| Value | Phase | Next action |
+| --- | --- | --- |
+| 0 | IDLE | No automatic console selected |
+| 1 | START | Wait for quiescent KERNEL ownership, then one admission |
+| 2 | GRANT | Wait for the existing receive-epoch handover |
+| 3 | EXECUTE | At most one resume and applicable syscall per outer pass |
+| 4 | RECLAIM | Wait for terminated lifetime, complete cleanup and KERNEL |
+| 5 | PACE | Wait at least 250 ms after safe reset |
+| 6 | DEGRADED | Retain evidence; continue normal subsystem servicing |
+| 7 | FINISHED | Explicit development session completed |
+
+USB/MIDI service, lifetime reclamation and system control still precede
+console progression. There is no recursive entry, scheduler or polling
+wait inside the supervisor. Healthy execution adds copied identity/state
+checks, with no extra timer read after the first entry. The original
+mapping audits remain enabled. The outer 1 ms idle delay applies only
+outside APPLICATION terminal ownership.
+
+Termination immediately uses the existing owner to revoke authority.
+Before reset, the supervisor copies the original signed completion,
+context/instance, native termination reason, timestamps and applicable
+fault or watchdog records. Normal reset must still accept the context.
+Backing initialization, fresh identity and new grants are then established
+through normal admission. No logical MIDI opens, verifier/generator state
+or SysEx sessions are recreated. Accepted subsystem output is preserved;
+application death proves neither transfer completion nor DMA quiescence.
+
+Cleanup is authoritative even after a timeout. Pending native close,
+SysEx cancellation or receive-epoch transition prevents reset. Late
+completion in DEGRADED does not resume automatic admission. Exact-instance
+cancellation deferred by a competing claim is retried only after the
+claim releases; a numeric slot alone never identifies a cancellation.
+
+## Outcomes and recovery limits
+
+`exit` and Ctrl-D return signed status 0. `restart` returns signed status
+64 through the same startup EXIT path. Neither is unexpected. All other
+nonzero signed statuses, contained faults, watchdog termination and other
+trusted termination are unexpected. Execution/identity checks that fail
+before an ordinary outcome stop recovery immediately. Kernel invariant
+failures retain their existing fatal handling.
+
+Three unexpected terminations within a rolling ten-second interval stop
+replacement on the third event, before a fourth admission. Event time is
+trusted termination observation, in microseconds. Age exactly ten seconds
+is included. Normal completion/restart does not increment or erase this
+window. Older events expire; total counters saturate rather than wrap.
+
+Independently, three consecutive runs shorter than one second stop
+replacement, including normal completion and restart. Runtime starts at
+first application entry, excluding terminal acquisition. A run lasting at
+least one second clears this short-run chain. Replacement has a minimum
+250 ms delay after complete reclamation and successful reset. Deterministic
+admission/grant failure stops immediately and is never blindly retried.
+Blocked handover/cleanup does not count as another admission attempt.
+
+Each initial ownership wait, proposed terminal grant and post-termination
+cleanup stage has a five-second deadline. This is a conservative recovery
+policy above the ordinary millisecond receive-discard/foreground cycle,
+not a measured hardware maximum or a promise of cleanup success. Continuous
+input or uncertain native ownership may legitimately exceed it. Timeout
+stops replacement without weakening the barrier. Target acceptance must
+measure ordinary handover latency and test continuous traffic. A regressing
+clock also stops recovery. There is no in-place supervisor reset operation.
+
+Degradation stages one concise trusted notice in a fixed 384-byte buffer.
+Later passes attempt at most 16 nonblocking UART bytes each; a full FIFO
+retains the remaining suffix. No repeated notice or editor fallback is
+produced. Other boot, exception and development output still uses the
+existing blocking trusted UART facility and may interleave. Synchronous
+EL1 hardware execution remains outside the application watchdog's bound.
+
+## Input epochs
+
+The existing terminal owner discards queued input and requires a hardware
+empty observation before publishing APPLICATION or KERNEL. Continuous
+input leaves handover pending. It never bypasses the boundary on timeout.
+The replacement starts at its prompt immediately. Split CRLF is suppressed
+normally. Exit/restart abandons the rest of its already consumed READ
+batch. There is no additional application-side delimiter guard. Bytes
+arriving after the kernel's new receive-epoch boundary are new input;
+arbitrarily delayed old partial-line suffixes cannot be distinguished from
+new commands. The kernel still discards queued old-epoch input and refuses
+to complete handover without its existing empty observation.
+
+## Retained observations
+
+EL0 `supervisor [status|previous]` uses existing system endpoint 6.
+`supervisor status` renders EXECUTE as RUNNING, GRANT as HANDOVER and
+PACE as PACING. Required/assigned grants appear as `0xff/0xff` normally.
+It reports mode, phase, degraded reason, exact current and
+previous instances, grant masks, attempts, replacements, termination and
+failure accounting, timestamps and current ownership/reclamation.
+`supervisor previous` first discovers the retained identity, then requests
+that exact full-width instance. It reports the signed completion and
+applicable architectural evidence. Raw addresses/registers require the
+independent memory-observation grant; metadata does not. Queries never
+consume evidence or initiate cleanup, reset or admission.
+
+Only one previous outcome is retained. A failed replacement's setup is
+identified separately by current candidate, last launch result, grant
+masks and degraded reason, preserving the prior executed fault/watchdog
+record. There is no persistent storage across reboot. A stale expected
+identity is rejected rather than silently returning another instance.
+
+## Explicit development environments
+
+```sh
+make APP=console FIRMWARE=development DIAG=foreground-profile
+make APP=console FIRMWARE=development DIAG=console-fault
+make APP=console FIRMWARE=development DIAG=console-watchdog
+make APP=console FIRMWARE=development DIAG=console-completion
+make APP=console FIRMWARE=development DIAG=none RECOVERY=on
+```
+
+Each line builds a separate trusted selection; install and boot it before
+trying another. The profile automatically starts the normal console,
+freezes after its configured window, and prints at the first safe KERNEL
+interval on exit/restart. The three supervisor probes instead admit named,
+fixed EL0 BRK, nontrapping spin or EXIT-zero workloads through normal
+instance/grant/terminal paths. They reach the appropriate three-event
+cutoff and print retained evidence. They accept no runtime program, test
+address or crash command. Production excludes their payloads and helpers.
+
+Only `FIRMWARE=development DIAG=none RECOVERY=on` enables the temporary
+EL1 editor. This deliberately selected environment does not automatically
+start the console. Its existing `terminal console` options grant only
+explicitly selected independent authorities; ordinary launch grants none.
+Manual completion returns to that environment's delimiter guard. Other
+selections reject `RECOVERY=on` at build time. No production failure opens
+this environment implicitly.
+
+## Interpreter removal prerequisites
+
+The EL1 interpreter remains compiled and linked for explicit development
+recovery. Production neither initializes nor polls it. Removal must:
+
+- Delete `console.c` registration, parsing, editing, guard state and API.
+- Delete `console_el0_context.c` and `console_terminal.c` command adapters,
+  plus `console_args.h`, `console_commands.h` and the editor-only API.
+- Remove `console_start`/`console_poll` and recovery configuration/callers.
+- Remove the supervisor's manual launch/FINISHED reporting dependency,
+  preserving automatic startup and native lifecycle mechanisms.
+- Change output-only `console.h` includes in development procedures to
+  `console_output.h`; remove parser/editor declarations rather than
+  disguising the old interface behind a compatibility header.
+- Update recovery host fixtures and isolation assertions which deliberately
+  require the temporary `cmd_terminal`/`cmd_el0ctx` symbols in this image.
+- Retain `console_output.c`, UART mechanisms, boot/fatal reporting, fixed
+  development procedure selection and structured system observations.
+- Verify source, linked objects, symbols and strings for actual absence
+  of command tables, argument parsers and EL1 editor state in all images.
+- Re-run automatic startup/recovery, diagnostic contracts and physical
+  MIDI/profile acceptance after removal.
+
+See [physical acceptance](testing.md#automatic-console-acceptance).

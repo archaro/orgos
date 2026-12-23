@@ -222,6 +222,9 @@ int main(void) {
 uint64_t timer_now_us(void) {static uint64_t tick;return ++tick;}
 
 // Actual trusted launch path: transactional grant setup and exact cleanup.
+bool development_console_start(unsigned int id) {
+  return el0_context_start_application(id);
+}
 #include "../src/console_session.c"
 static bool terminal_denied;
 static terminal_info_t terminal_owner;

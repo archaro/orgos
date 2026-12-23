@@ -6,6 +6,7 @@
 typedef enum {
   COMMAND_CONTINUE,
   COMMAND_EXIT,
+  COMMAND_RESTART,
   COMMAND_OUTPUT_ERROR
 } console_command_result_t;
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <console_abi.h>
 #include <orgos/runtime.h>
 
 typedef struct {

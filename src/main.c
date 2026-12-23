@@ -517,7 +517,9 @@ void main(void) {
   // Snapshot kernel-owned RAM after boot allocations. Downstream USB
   // enumeration and further allocations occur in the foreground loop.
   kernel_memory_report();
-  console_start();
+  console_session_boot(EMBEDDED_APPLICATION_IS_CONSOLE &&
+      (!ORGOS_DEVELOPMENT || development_console_autostart()), ORGOS_RECOVERY);
+  if (console_session_recovery_allowed()) console_start();
   for (;;) {
     kernel_observe(&kernel_foreground_observation);
     foreground_timing_token_t sample = foreground_timing_begin();
@@ -534,7 +536,8 @@ void main(void) {
     console_session_step();
     foreground_timing_end(FOREGROUND_SESSION, sample);
     sample = foreground_timing_begin();
-    bool polled = !development_blocks_recovery() && console_poll();
+    bool polled = console_session_recovery_allowed() &&
+        !development_blocks_recovery() && console_poll();
     foreground_timing_end(FOREGROUND_POLL, sample);
     // A console application still has bounded foreground work to perform
     // after its trap. Keep USB/MIDI progress between every resume, without

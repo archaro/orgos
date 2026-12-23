@@ -1400,3 +1400,185 @@ orgos_system_msi_set_result_t orgos_system_set_msi_mode(bool enabled) {
     return (orgos_system_msi_set_result_t){.call=bad()};
   return r;
 }
+
+static bool signed32(uint64_t value) {
+  return value <= INT32_MAX || value >= UINT64_C(0xffffffff80000000);
+}
+static int32_t decode_signed32(uint64_t value) {
+  return value <= INT32_MAX ? (int32_t)value :
+      INT32_MIN + (int32_t)(value-UINT64_C(0xffffffff80000000));
+}
+
+orgos_system_supervisor_result_t orgos_system_get_supervisor(void) {
+  unsigned char reply[IPC_SYSTEM_SUPERVISOR_SIZE];
+  orgos_system_call_t call = checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,
+      IPC_SYSTEM_SUPERVISOR, NULL,0,reply,sizeof(reply)),sizeof(reply));
+  orgos_system_supervisor_result_t r = {.call=call};
+  if (call.status) return r;
+  uint64_t header=get64(reply);
+  if (header > IPC_SYSTEM_UNAVAILABLE ||
+      (header != IPC_SYSTEM_AVAILABLE && !zero(reply+8,sizeof(reply)-8)))
+    return (orgos_system_supervisor_result_t){.call=bad()};
+  r.result=(uint32_t)header;
+  if (header != IPC_SYSTEM_AVAILABLE) return r;
+  if (get64(reply+8)>1 ||
+      get64(reply+16)>1 ||
+      get64(reply+24)>7 ||
+      get64(reply+32)>12 ||
+      get64(reply+40)>1 ||
+      get64(reply+56)>255 ||
+      get64(reply+64)>255 ||
+      get64(reply+104)>3 ||
+      get64(reply+112)>3 ||
+      get64(reply+128)>9 ||
+      get64(reply+136)>1 ||
+      !signed32(get64(reply+144)) ||
+      get64(reply+152)>11 ||
+      get64(reply+200)>3 ||
+      get64(reply+208)>3)
+    return (orgos_system_supervisor_result_t){.call=bad()};
+  r.info.automatic=get64(reply+8);
+  r.info.recovery=get64(reply+16);
+  r.info.phase=get64(reply+24);
+  r.info.degraded=get64(reply+32);
+  r.info.context=get64(reply+40);
+  r.info.instance=get64(reply+48);
+  r.info.required_grants=get64(reply+56);
+  r.info.assigned_grants=get64(reply+64);
+  r.info.attempts=get64(reply+72);
+  r.info.replacements=get64(reply+80);
+  r.info.terminations=get64(reply+88);
+  r.info.unexpected_total=get64(reply+96);
+  r.info.unexpected_window=get64(reply+104);
+  r.info.short_chain=get64(reply+112);
+  r.info.previous_instance=get64(reply+120);
+  r.info.previous_outcome=get64(reply+128);
+  r.info.previous_exit_valid=get64(reply+136);
+  r.info.previous_exit_status=decode_signed32(get64(reply+144));
+  r.info.last_launch=get64(reply+152);
+  r.info.stage_since=get64(reply+160);
+  r.info.admitted_at=get64(reply+168);
+  r.info.running_at=get64(reply+176);
+  r.info.next_start=get64(reply+184);
+  r.info.now=get64(reply+192);
+  r.info.reclamation=get64(reply+200);
+  r.info.terminal=get64(reply+208);
+  return r;
+}
+
+orgos_system_supervisor_previous_result_t orgos_system_get_supervisor_previous(uint64_t instance) {
+  unsigned char reply[IPC_SYSTEM_SUPERVISOR_PREVIOUS_SIZE];
+  unsigned char request[8];
+  put64(request,instance);
+  orgos_system_call_t call = checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,
+      IPC_SYSTEM_SUPERVISOR_PREVIOUS, request,sizeof(request),reply,sizeof(reply)),sizeof(reply));
+  orgos_system_supervisor_previous_result_t r = {.call=call};
+  if (call.status) return r;
+  uint64_t header=get64(reply);
+  if (header > IPC_SYSTEM_ABSENT || header == IPC_SYSTEM_END ||
+      (header != IPC_SYSTEM_AVAILABLE && !zero(reply+8,sizeof(reply)-8)))
+    return (orgos_system_supervisor_previous_result_t){.call=bad()};
+  r.result=(uint32_t)header;
+  if (header != IPC_SYSTEM_AVAILABLE) return r;
+  if (get64(reply+8)>1 ||
+      get64(reply+24)>9 ||
+      get64(reply+32)>4 ||
+      get64(reply+40)>2 ||
+      get64(reply+48)>1 ||
+      !signed32(get64(reply+56)) ||
+      get64(reply+88)>3 ||
+      get64(reply+96)>3 ||
+      get64(reply+104)>11 ||
+      get64(reply+112)>255 ||
+      get64(reply+120)>255 ||
+      get64(reply+128)>1 ||
+      get64(reply+136)>1 ||
+      get64(reply+144)>7 ||
+      get64(reply+16)!=instance)
+    return (orgos_system_supervisor_previous_result_t){.call=bad()};
+  r.info.context=get64(reply+8);
+  r.info.instance=get64(reply+16);
+  r.info.outcome=get64(reply+24);
+  r.info.termination=get64(reply+32);
+  r.info.completion=get64(reply+40);
+  r.info.exit_valid=get64(reply+48);
+  r.info.exit_status=decode_signed32(get64(reply+56));
+  r.info.admitted_at=get64(reply+64);
+  r.info.running_at=get64(reply+72);
+  r.info.ended_at=get64(reply+80);
+  r.info.reclamation=get64(reply+88);
+  r.info.terminal=get64(reply+96);
+  r.info.launch_result=get64(reply+104);
+  r.info.required_grants=get64(reply+112);
+  r.info.assigned_grants=get64(reply+120);
+  r.info.fault_valid=get64(reply+128);
+  r.info.timeout_valid=get64(reply+136);
+  r.info.context_state=get64(reply+144);
+  r.info.kernel_failures=get64(reply+152);
+  return r;
+}
+
+orgos_system_supervisor_fault_result_t orgos_system_get_supervisor_fault(uint64_t instance) {
+  unsigned char reply[IPC_SYSTEM_SUPERVISOR_FAULT_SIZE];
+  unsigned char request[8];
+  put64(request,instance);
+  orgos_system_call_t call = checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,
+      IPC_SYSTEM_SUPERVISOR_FAULT, request,sizeof(request),reply,sizeof(reply)),sizeof(reply));
+  orgos_system_supervisor_fault_result_t r = {.call=call};
+  if (call.status) return r;
+  uint64_t header=get64(reply);
+  if (header > IPC_SYSTEM_ABSENT || header == IPC_SYSTEM_END ||
+      (header != IPC_SYSTEM_AVAILABLE && !zero(reply+8,sizeof(reply)-8)))
+    return (orgos_system_supervisor_fault_result_t){.call=bad()};
+  r.result=(uint32_t)header;
+  if (header != IPC_SYSTEM_AVAILABLE) return r;
+  if (get64(reply+8)>1 ||
+      get64(reply+24)>15 ||
+      get64(reply+64)>1 ||
+      get64(reply+16)!=instance)
+    return (orgos_system_supervisor_fault_result_t){.call=bad()};
+  r.info.context=get64(reply+8);
+  r.info.instance=get64(reply+16);
+  r.info.vector=get64(reply+24);
+  r.info.pc=get64(reply+32);
+  r.info.sp=get64(reply+40);
+  r.info.esr=get64(reply+48);
+  r.info.spsr=get64(reply+56);
+  r.info.far_valid=get64(reply+64);
+  r.info.far=get64(reply+72);
+  if (!r.info.far_valid && r.info.far)
+    return (orgos_system_supervisor_fault_result_t){.call=bad()};
+  return r;
+}
+
+orgos_system_supervisor_timeout_result_t orgos_system_get_supervisor_timeout(uint64_t instance) {
+  unsigned char reply[IPC_SYSTEM_SUPERVISOR_TIMEOUT_SIZE];
+  unsigned char request[8];
+  put64(request,instance);
+  orgos_system_call_t call = checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,
+      IPC_SYSTEM_SUPERVISOR_TIMEOUT, request,sizeof(request),reply,sizeof(reply)),sizeof(reply));
+  orgos_system_supervisor_timeout_result_t r = {.call=call};
+  if (call.status) return r;
+  uint64_t header=get64(reply);
+  if (header > IPC_SYSTEM_ABSENT || header == IPC_SYSTEM_END ||
+      (header != IPC_SYSTEM_AVAILABLE && !zero(reply+8,sizeof(reply)-8)))
+    return (orgos_system_supervisor_timeout_result_t){.call=bad()};
+  r.result=(uint32_t)header;
+  if (header != IPC_SYSTEM_AVAILABLE) return r;
+  if (get64(reply+8)>1 ||
+      get64(reply+24)>15 ||
+      get64(reply+16)!=instance)
+    return (orgos_system_supervisor_timeout_result_t){.call=bad()};
+  r.info.context=get64(reply+8);
+  r.info.instance=get64(reply+16);
+  r.info.vector=get64(reply+24);
+  r.info.pc=get64(reply+32);
+  r.info.sp=get64(reply+40);
+  r.info.spsr=get64(reply+48);
+  r.info.entry=get64(reply+56);
+  r.info.started=get64(reply+64);
+  r.info.deadline=get64(reply+72);
+  r.info.irq_at=get64(reply+80);
+  r.info.continued_at=get64(reply+88);
+  return r;
+}

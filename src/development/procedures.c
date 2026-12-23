@@ -19,6 +19,8 @@
 #include "xhci_transfer.h"
 #include "xhci_dma_diag.h"
 #include "foreground_timing.h"
+#include "console_session.h"
+#include "execution_watchdog_diag.h"
 
 // One selected fixed procedure, one boot, no dynamic dispatch or arguments.
 static enum { INITIAL, DISCOVERY, EXECUTING, RETIRING, FINISHED } phase;
@@ -41,6 +43,53 @@ bool development_blocks_recovery(void) {
 bool development_msi_boot_enabled(void) {
   return DEVELOPMENT_PROCEDURE != DEV_MSI_SOFTWARE &&
       DEVELOPMENT_PROCEDURE != DEV_MSI_PHYSICAL;
+}
+bool development_console_autostart(void) {
+  return DEVELOPMENT_PROCEDURE == DEV_FOREGROUND_PROFILE ||
+      DEVELOPMENT_PROCEDURE == DEV_CONSOLE_FAULT ||
+      DEVELOPMENT_PROCEDURE == DEV_CONSOLE_WATCHDOG ||
+      DEVELOPMENT_PROCEDURE == DEV_CONSOLE_COMPLETION;
+}
+bool development_console_start(unsigned int id) {
+  if (DEVELOPMENT_PROCEDURE == DEV_CONSOLE_FAULT)
+    return el0_context_start_console_fault_fixture(id);
+  if (DEVELOPMENT_PROCEDURE == DEV_CONSOLE_WATCHDOG)
+    return el0_context_start_watchdog_fixture(id);
+  if (DEVELOPMENT_PROCEDURE == DEV_CONSOLE_COMPLETION)
+    return el0_context_start_console_completion_fixture(id);
+  return el0_context_start_application(id);
+}
+static bool supervisor_probe(void) {
+  if (DEVELOPMENT_PROCEDURE != DEV_CONSOLE_FAULT &&
+      DEVELOPMENT_PROCEDURE != DEV_CONSOLE_WATCHDOG &&
+      DEVELOPMENT_PROCEDURE != DEV_CONSOLE_COMPLETION) return false;
+  console_supervisor_status_t status;
+  console_session_status(&status);
+  if (status.phase != IPC_SYSTEM_SUPERVISOR_PHASE_DEGRADED) return true;
+  console_supervisor_previous_t previous;
+  if (console_session_previous(&previous)) {
+    console_printf("Supervisor cutoff: attempts %llu outcome %llu status %d "
+        "unexpected %llu short %llu; retained instance %llu\n",
+        (unsigned long long)status.attempts,
+        (unsigned long long)previous.outcome, (int)previous.exit_status,
+        (unsigned long long)status.unexpected_total,
+        (unsigned long long)status.short_chain,
+        (unsigned long long)previous.instance);
+    el0_context_fault_t f;
+    if (console_session_fault(previous.instance,&f))
+      console_printf("Retained sync fault PC %016llx ESR %016llx PSTATE %016llx\n",
+          (unsigned long long)f.frame.elr, (unsigned long long)f.frame.esr,
+          (unsigned long long)f.frame.spsr);
+    el0_context_timeout_t t;
+    if (console_session_timeout(previous.instance,&t))
+      console_printf("Retained watchdog PC %016llx entry %llu deadline/IRQ %llu/%llu\n",
+          (unsigned long long)t.interrupted.elr,
+          (unsigned long long)t.execution.entry,
+          (unsigned long long)t.execution.deadline,
+          (unsigned long long)t.execution.irq_at);
+  }
+  finish("FINISHED; inspect retained supervisor evidence");
+  return true;
 }
 void development_prepare(void) {
   if (DEVELOPMENT_PROCEDURE == DEV_NONE) return;
@@ -285,6 +334,7 @@ void development_step(void) {
   if (DEVELOPMENT_PROCEDURE == DEV_NONE || phase == FINISHED || !prepared)
     return;
   if (DEVELOPMENT_PROCEDURE == DEV_FOREGROUND_PROFILE) { profile(); return; }
+  if (supervisor_probe()) return;
   if (!el0_context_foreground_quiescent() ||
       terminal_get_info().state != TERMINAL_KERNEL) {
     finish("REFUSED: active execution, service claim or terminal ownership");

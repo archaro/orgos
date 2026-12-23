@@ -173,3 +173,14 @@ Provisioning authority is revoked independently. The
 retirement and native claim guards. The [MIDI I/O contract](midi-io.md)
 defines cancellation ordering, retained blocked reasons and the boundary
 between application permissions and continuing subsystem-owned output.
+
+
+## Automatic console consumer
+
+The [console supervisor](console-supervisor.md) consumes these mechanisms.
+It preserves signed completion and architectural evidence before reset,
+waits for native and terminal reclamation, then uses ordinary admission for
+a fresh identity and independent grants. Its recovery deadlines stop
+automation without modifying cleanup results or allowing unsafe reuse.
+Subsystem policies and accepted output survive; application opens and
+SysEx sessions are never automatically reconstructed.

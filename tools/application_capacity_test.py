@@ -112,7 +112,10 @@ def main(ram_only=False):
                 for i in range(2)) +
         '.global __el0_text_start, __el0_text_end\n'
         '.set __el0_text_start, 0x90000\n.set __el0_text_end, 0x91000\n'
-        '.global execution_watchdog_spin\n.set execution_watchdog_spin, 0x90000\n'
+        '.global execution_watchdog_spin, syscall_diag_bad_fault, console_completion_fixture\n'
+        '.set execution_watchdog_spin, 0x90000\n'
+        '.set syscall_diag_bad_fault, 0x90004\n'
+        '.set console_completion_fixture, 0x90008\n'
         '.section .note.GNU-stack,"",@progbits\n')
     executable = work / "capacity-check"
     run(cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
@@ -133,6 +136,8 @@ def main(ram_only=False):
       return
     # Same checked payload and mapping setup, with modeled transitions/RX
     # boundaries to exercise actual lifetime and resource-owner code.
+    (work / "application.identity.h").write_text(
+        "#define EMBEDDED_APPLICATION_IS_CONSOLE 1\n")
     lifetime = work / "lifetime-check"
     run(cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
         "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
@@ -146,7 +151,7 @@ def main(ram_only=False):
         "src/usb_policy_authority.c", "src/usb_hardware_authority.c", "src/usb_requests.c", "src/midi_policy_authority.c", "src/ipc_usb.c", "src/syscall.c", "src/development/foreground_timing.c",
         "src/ipc_midi_policy.c", "src/ipc_system_msi_policy.c",
         "src/memory_observation_authority.c", "src/system_authority.c",
-        "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
+        "common/format.c", "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
         str(backing), "-o", str(lifetime)])
     run([str(lifetime)])
     native_lifetime = work / "midi-session-lifetime-check"
@@ -162,7 +167,7 @@ def main(ram_only=False):
         "src/usb_policy_authority.c", "src/usb_hardware_authority.c", "src/usb_requests.c", "src/midi_policy_authority.c", "src/ipc_usb.c", "src/syscall.c", "src/development/foreground_timing.c",
         "src/ipc_midi_policy.c", "src/ipc_system_msi_policy.c",
         "src/memory_observation_authority.c", "src/system_authority.c",
-        "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
+        "common/format.c", "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
         "tools/midi_native_lifetime.c", "src/midi_ports.c", "src/midi_port_io.c",
         "src/midi_input.c", "src/midi_usb_bridge.c", "src/midi_stream.c", "src/usb_midi.c",
         str(backing), "-o", str(native_lifetime)])

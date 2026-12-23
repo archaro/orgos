@@ -1,11 +1,14 @@
 # Console and recovery interfaces
 
 Ordinary commands run in the EL0 console through structured public clients.
-The EL1 editor is temporarily retained for bootstrap and recovery. Its
-complete command inventory is `help`, `uptime`, `terminal console`,
-`terminal recovery`, and application-only `el0ctx application start`,
-`el0ctx resume`, `el0ctx reset`. `help` describes these actual entries.
-Development test commands are absent from both firmware environments.
+The default console starts automatically; see
+[supervision](console-supervisor.md). The EL1 editor is retained only for
+deliberately selected development recovery (`FIRMWARE=development DIAG=none
+RECOVERY=on`). Its complete command inventory is `help`, `uptime`,
+`terminal console`, `terminal recovery`, and application-only `el0ctx
+application start`, `el0ctx resume`, `el0ctx reset`. `help` describes these
+actual entries. Development test commands are absent from both firmware
+environments.
 
 `console_output.c` supplies trusted boot, exception, invariant and panic
 output independently of the editor. `console.c` retains temporary editing
@@ -19,8 +22,7 @@ trusted build selection, not a UART command parser; see the complete
 [midi-provision]` retains the accepted launch/grant interface. Reset refuses
 unreclaimed resources. Resume admits only an APPLICATION workload. No
 recovery command selects a diagnostic frame or invokes a test. The default
-application remains `diagnostic`; `APP=console` selects the interactive app.
-Automatic startup and supervision are not implemented here.
+application is `console`; `APP=diagnostic` selects the ordinary example.
 
 EL0 accepts 255 ASCII characters, converts Tab to space and supports
 Backspace/DEL, CR/LF and split CRLF. Reads process at most 32 input bytes;
@@ -73,7 +75,9 @@ escape sequences and Unicode are unsupported.
 | `terminal [status]` | Handover/RX evidence and authorized owner identity |
 | `kmap [audit [status|start|stop]]` | Mapping geometry and global audits |
 | `pci [dma|interrupts|msi [irq|mode [on|off]]]` | PCIe/MSI observations and authorized MSI mode |
-| `exit` | Return zero from main through normal EXIT and EL1 recovery |
+| `supervisor [status|previous]` | Read current supervision and retained exact-instance evidence |
+| `exit` | Return zero through normal EXIT; automatically replace when safe |
+| `restart` | Return signed status 64; automatically replace when safe |
 
 Command names match exactly and case-sensitively: `HELP`, `hel` and `helpful`
 produce `No such command.`. Leading whitespace and all whitespace separating
@@ -95,10 +99,11 @@ this identity.
 
 A valid `exit` flushes output, prints no further EL0 prompt and stops
 processing later bytes in the same input batch. Ctrl-D remains an
-independent completion control, including during overflow. Reclamation and
-the Enter recovery guard are unchanged; retain the completion notice before
-reset. Detailed context inspection is available from another explicitly
-launched EL0 observer instance.
+independent completion control, including during overflow. Reclamation preserves the kernel receive-epoch boundary. Replacement
+instances start directly at the prompt without an extra Enter. Delayed
+input after that boundary cannot be distinguished from new input.
+Previous-instance evidence remains available through `supervisor previous`;
+raw fault/watchdog addresses require memory-observation authority.
 
 `uptime` uses `orgos_get_uptime()` and formats whole seconds locally, for
 example `OrgOS uptime: 2h 14m 36s` or `OrgOS uptime: 1 day, 2h 14m 36s`.
@@ -130,26 +135,27 @@ messages and leave the session running when presentation succeeds.
 EL0 command inventory, disclosure boundaries and cached versus live views.
 
 `usb auto on` and `usb auto off` use the public setter. They require the
-entire exact subcommand: `on extra`, `off status`, `onward` and `ON` produce
-usage without a mutation call. Ordinary launches receive `USB policy
-permission denied.`; an explicit `usb-policy` launch may change the policy.
-Both launch forms use the same application image. No local permission flag
-substitutes for kernel authorization. Success prints
-`USB auto enumeration: ON` or `OFF`, without claiming enumeration completion.
-Unavailable operations and other failures have distinct messages and leave
-the interpreter running when output succeeds. Failure does not promise that
-policy is unchanged; use an explicit status query if needed. No retry or
-compensating mutation is automatic. Successful policy persists after exit.
+entire exact subcommand: `on extra`, `off status`, `onward` and `ON`
+produce usage without a mutation call. An ungranted development launch
+receives `USB policy permission denied.`; the automatically started console
+has an explicit required policy grant. Both launch forms use the same
+application image. No local permission flag substitutes for kernel
+authorization. Success prints `USB auto enumeration: ON` or `OFF`, without
+claiming enumeration completion. Unavailable operations and other failures
+have distinct messages and leave the interpreter running when output
+succeeds. Failure does not promise that policy is unchanged; use an
+explicit status query if needed. No retry or compensating mutation is
+automatic. Successful policy persists after exit.
 
 ## UART interfaces and receive accounting
 
 `src/uart.h` supplies trusted kernel interfaces; applications do not link
 against the driver. Core 0 runs one foreground receive consumer and
-serialised output producers. The EL1 console is the only foreground
-receive consumer when KERNEL owns the terminal. Authorized console IPC is
-the receive consumer during application ownership. IRQ handling alone reads
-the hardware receive data register and publishes bytes into the existing
-256-byte ring, with 255
+serialised output producers. The deliberately enabled EL1 recovery editor
+may consume input when KERNEL owns the terminal. Production never polls
+that editor. Authorized console IPC is the receive consumer during
+application ownership. IRQ handling alone reads the hardware receive data
+register and publishes bytes into the existing 256-byte ring, with 255
 usable entries. A full ring drops incoming bytes, retaining queued order.
 
 `uart_try_getc(uint8_t *value)` returns false for NULL or an observed empty
@@ -215,5 +221,5 @@ command dispatch have been removed.
 previous command inventory, document each retained test's real execution
 and ownership requirements, and give build/boot invocation and teardown.
 Synthetic and physical tests remain distinct. Temporary EL1 recovery and
-editing are deliberately retained for the next supervision and retirement
-steps; their presence is not evidence of complete interpreter removal.
+editing are deliberately retained for explicit development recovery; their
+presence is not evidence of complete interpreter removal.

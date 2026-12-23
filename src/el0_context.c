@@ -190,10 +190,10 @@ static bool initial_state_valid(const exception_frame_t *frame) {
 }
 
 static bool start(unsigned int id, const exception_frame_t *initial,
-    el0_workload_t workload, bool watchdog_fixture) {
+    el0_workload_t workload, unsigned int fixture) {
   if ((!ORGOS_DEVELOPMENT &&
-       (workload != EL0_WORKLOAD_APPLICATION || watchdog_fixture)) ||
-      id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing ||
+       (workload != EL0_WORKLOAD_APPLICATION || fixture)) ||
+      fixture > 3 || id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing ||
       last_instance == UINT64_MAX ||
       (contexts[id].info.state != EL0_CONTEXT_EMPTY &&
        contexts[id].info.state != EL0_CONTEXT_EXITED) ||
@@ -242,13 +242,16 @@ static bool start(unsigned int id, const exception_frame_t *initial,
     prepared = (exception_frame_t){.elr = image->entry,
         .sp = image->stack.end, .sp_el0 = image->stack.end};
 #if ORGOS_DEVELOPMENT
-    if (watchdog_fixture) {
-      extern const char execution_watchdog_spin[];
+    if (fixture) {
+      extern const char execution_watchdog_spin[], syscall_diag_bad_fault[];
+      extern const char console_completion_fixture[];
+      const char *entry = fixture == 1 ? execution_watchdog_spin :
+          fixture == 2 ? syscall_diag_bad_fault : console_completion_fixture;
       if (!execution_watchdog_ready() ||
           !kernel_user_instruction_valid(space,
-              (uintptr_t)execution_watchdog_spin, &checked))
+              (uintptr_t)entry, &checked))
         return false;
-      prepared.elr = (uintptr_t)execution_watchdog_spin;
+      prepared.elr = (uintptr_t)entry;
     }
 #endif
   } else {
@@ -292,6 +295,12 @@ bool el0_context_start_application(unsigned int id) {
 #if ORGOS_DEVELOPMENT
 bool el0_context_start_watchdog_fixture(unsigned int id) {
   return start(id, NULL, EL0_WORKLOAD_APPLICATION, true);
+}
+bool el0_context_start_console_fault_fixture(unsigned int id) {
+  return start(id, NULL, EL0_WORKLOAD_APPLICATION, 2);
+}
+bool el0_context_start_console_completion_fixture(unsigned int id) {
+  return start(id, NULL, EL0_WORKLOAD_APPLICATION, 3);
 }
 #endif
 

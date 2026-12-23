@@ -14,13 +14,14 @@ and logical IN/OUT ports with application capability handles.
 Two static, isolated EL0 contexts share read-only code and have separate
 private writable pages. They support foreground system calls and bounded
 copied messages to kernel-owned echo, raw console, time and USB endpoints.
-Applications interpret commands and format structured results through public
-clients. Time and USB status need no terminal or USB policy grant; USB policy
-changes require explicit live instance-bound authority and persist after EXIT.
-Drivers and service handlers execute at EL1. An independently linked EL0
-console can be explicitly launched for bounded ASCII editing and local
-`help`, `echo`, `context`, `uptime`, `usb auto [status|on|off]` and `exit`
-commands.
+Applications interpret commands and format structured results through
+public clients. Time and USB status need no terminal or USB policy grant;
+USB policy changes require explicit live instance-bound authority and
+persist after EXIT. Drivers and service handlers execute at EL1. An
+independently linked EL0 console starts automatically with bounded ASCII
+editing and local `help`, `echo`, `context`, `uptime`, `usb auto
+[status|on|off]` and `exit`/`restart` commands. Fresh instances replace
+completed consoles after authoritative resource and terminal reclamation.
 Scheduling and dynamic executable loading remain unimplemented. See the
 [context interface](docs/el0-contexts.md).
 
@@ -63,18 +64,15 @@ make userspace-check       # Validate the independently linked application
 
 The default toolchain prefix is `aarch64-linux-gnu-`; override `CROSS`
 when needed. The build compiles `src/*.c` and `src/*.S`, links
-`obj/diagnostic/kernel8.elf` using `link.ld`, and atomically publishes
-`obj/diagnostic/kernel8.img` as `kernel8.img`. The embedded `diagnostic`
-application is a small ordinary C example of syscall suspension, echo IPC
-and normal EXIT. It does not start automatically at boot. Use
-`el0ctx application start <0|1>` and explicit `el0ctx resume <0|1>` commands
-to inspect it one entry at a time.
-Use `make APP=console` and `make APP=console userspace-check` for the interactive
-EL0 console. Launch with `terminal console [0|1] [usb-policy]`; the option
-explicitly grants USB enumeration-policy control. `exit` or Ctrl-D returns
-to the EL1 recovery guard. Press Enter, inspect retained evidence, then
-explicitly reset before relaunch. See the
-[console operation](docs/testing.md#interactive-console).
+`obj/console/kernel8.elf` using `link.ld`, and atomically publishes
+`obj/console/kernel8.img` as `kernel8.img`. The default protected console
+starts in context 0 with explicit independent administrative grants and
+presents its command prompt immediately. `exit`, Ctrl-D and `restart`
+complete the instance and trigger bounded fresh-instance recovery.
+See [startup and supervision](docs/console-supervisor.md).
+`APP=diagnostic` selects the ordinary syscall/echo example without automatic
+admission. Fixed development procedures and deliberate temporary recovery
+selection are described in the [build guide](docs/testing.md).
 The kernel uses a static large code model, with no PIC/PIE or runtime
 relocation. Compiler warnings, exception-frame layout assertions and
 linker bounds remain enabled. See the [build guide](docs/testing.md).

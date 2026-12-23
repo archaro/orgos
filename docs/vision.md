@@ -331,10 +331,12 @@ The embedded diagnostic application uses ordinary C startup and the public
 runtime. It is selected at build time and admitted explicitly; there is no
 general executable loader or application manager. Normal APPLICATION
 termination uses EXIT and retains a signed completion status. The console
-selection adds explicit trusted launch, bounded ASCII line editing with batched
-public console I/O, and normal completion by exit or Ctrl-D with recovery to
-the EL1 editor. Completed lines are tokenised and dispatched synchronously
-within EL0 for local help, literal echo, context identification, structured
+selection is the default and starts automatically with explicit trusted
+grants, bounded ASCII line editing and batched public console I/O. Exit,
+Ctrl-D and restart complete an instance; the trusted supervisor waits for
+authoritative cleanup before admitting a fresh one. Completed lines are
+tokenised and dispatched synchronously within EL0 for local help, literal
+echo, context identification, structured
 uptime and USB automatic-enumeration status observations, and normal exit.
 Time and USB endpoints return structured results through reusable
 clients; presentation remains in EL0 and trusted EL1 frontends remain
@@ -385,7 +387,8 @@ bytes; a 256-byte line buffer accepts 255 ASCII characters and a 128-byte
 presentation buffer coalesces output. Explicit Backspace/DEL correction can
 recover from overflow; uncorrected overflow is discarded. Execution performs
 at most one entry and applicable syscall service per foreground iteration,
-after USB/MIDI service, retaining the existing idle delay. A timer watchdog
+after USB/MIDI service; idle delay applies outside APPLICATION ownership.
+A timer watchdog
 interrupts and terminates a nontrapping APPLICATION entry, with retained
 evidence and normal cleanup barriers. There is no resumable preemption.
 Static build selection, finite buffering,
@@ -477,7 +480,9 @@ supervision consumes application-independent lifetime and cleanup
 mechanisms. Trusted boot
 policy supplies independent live instance-bound administrative grants;
 terminal ownership and image identity confer no administration authority.
-Restart/backoff policy is selected with automatic-startup recovery work.
+[Console supervision](console-supervisor.md) defines bounded restart pacing,
+failure cutoffs, retained evidence and blocked-cleanup deadlines. Production
+does not enter the retained EL1 development editor on failure.
 
 H2.11 onward, particularly the dependencies among processes, scheduling
 and protected service execution, remains provisional. The three horizons

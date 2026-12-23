@@ -17,6 +17,8 @@ static console_command_result_t echo(const char *, console_command_output_t);
 static console_command_result_t context(const char *, console_command_output_t);
 static console_command_result_t uptime(const char *, console_command_output_t);
 console_command_result_t console_usb_auto(const char *, console_command_output_t);
+static console_command_result_t restart_command(const char *,
+    console_command_output_t);
 static console_command_result_t exit_command(const char *,
     console_command_output_t);
 
@@ -42,7 +44,9 @@ static const struct {
   {"terminal", console_system_terminal, "Terminal ownership and handover status"},
   {"kmap", console_system_kmap, "Mapping layout; audit [status|start|stop]"},
   {"pci", console_system_pci, "PCIe/MSI observations; msi mode [on|off]"},
-  {"exit", exit_command, "Return to the EL1 diagnostic console"}
+  {"supervisor", console_system_supervisor, "Console recovery status or previous outcome"},
+  {"restart", restart_command, "Request a fresh console instance"},
+  {"exit", exit_command, "Complete this console instance"}
 };
 
 static bool equal(const char *left, const char *right) {
@@ -162,6 +166,13 @@ console_command_result_t console_usb_auto(const char *args,
       !text(output, "none"))
     return COMMAND_OUTPUT_ERROR;
   return message(output, "\r\n");
+}
+
+static console_command_result_t restart_command(const char *args,
+    console_command_output_t output) {
+  if (!console_arg_end(args))
+    return message(output, "Usage: restart\r\n");
+  return COMMAND_RESTART;
 }
 
 static console_command_result_t exit_command(const char *args,
