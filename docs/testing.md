@@ -105,6 +105,11 @@ Completion fixtures execute the actual waiter pool, command reserve,
 duplicate/capacity rejection, slot/endpoint matching, stopped ring bounds
 and retained late EP0 ownership. These tests perform no MMIO, cache or DMA
 operations; hardware event acquisition remains a target test.
+The same suite runs the existing endpoint/device fault procedures against
+synthetic records. A separate fixture drives actual IN/OUT ring wrap, FIFO
+pause/rearm, timeout/late completion, EP0 and hub-notification owners against
+modeled MMIO/cache/DMA edges. Neither fixture establishes hardware ordering
+or physical delivery.
 
 The absence checker verifies deleted source/header paths, scans privileged
 sources, inspects actual linker object inputs and unstripped ELF symbols,

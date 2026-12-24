@@ -28,6 +28,8 @@ for environment in ('production','development'):
     assert objects
     assert str(build/'kernel/usb_lifecycle.o') in objects
     assert str(build/'kernel/xhci_completion.o') in objects
+    for owner in ('device','control','bulk_in','bulk_out','hub'):
+      assert str(build/('kernel/xhci_'+owner+'.o')) in objects
     completion_dependencies=subprocess.check_output(
         [cross+'nm','-u',str(build/'kernel/xhci_completion.o')],text=True)
     assert not re.search(r'\b(cache_|dma_|mmio_|kernel_device_pointer|'
@@ -46,7 +48,7 @@ for environment in ('production','development'):
         r'^in_stress|^foreground_timing_|^usb_midi_in_stress_|'
         r'^usb_dma_diag_|^usb_device_quiesce_(development|dma_diagnostic)$|'
         r'^usb_midi_rx_owns_generation$|'
-        r'^xhci_dma_diag_(start|service|get)$|'
+        r'^xhci_dma_diag_(start|service|get|released)$|'
         r'^gic_pcie_msi_test_trigger$)',n)]
       assert not forbidden,forbidden
       image=(build/'kernel8.img').read_bytes()

@@ -99,21 +99,38 @@ application I/O. See [`usb_midi_quirks.c`](../src/usb_midi_quirks.c).
 
 ## xHCI Bulk IN and OUT
 
-[`xhci.c`](../src/xhci.c) owns transfer rings, completion waiters, DMA ownership and
-controller resources. Its controller/device lifecycle declarations are in
-[`xhci.h`](../src/xhci.h); Bulk/control clients use the independent
-[`xhci_transfer.h`](../src/xhci_transfer.h). Controller DMA allocation layouts and
-helpers remain private to the implementation.
+Controller/device lifecycle declarations are in [`xhci.h`](../src/xhci.h);
+Bulk/control clients use [`xhci_transfer.h`](../src/xhci_transfer.h).
+The implementation separates these owners:
+
+| Module | Ownership |
+| --- | --- |
+| [Controller](../src/xhci.c) | MMIO, events, commands, MSI and DMA |
+| [Device](../src/xhci_device.c) | Slots, configuration and retirement |
+| [EP0](../src/xhci_control.c) | Control transfers and recovery |
+| [Bulk IN](../src/xhci_bulk_in.c) | Receive ring and completion FIFO |
+| [Bulk OUT](../src/xhci_bulk_out.c) | Submission, completion and reap |
+| [Hub](../src/xhci_hub.c) | Interrupt notifications and rearm |
+
+Device records group EP0, IN, OUT and interrupt state by endpoint. Internal
+headers expose typed owner operations and read-only live controller health,
+without mutable controller globals. Controller DMA allocation layouts remain
+private; device-context publication uses only the DCBAA descriptor view.
+Barrier calls retain the original DSB SY publication points. These are EL1
+module boundaries, without new execution contexts or public service calls.
+Exact-address diagnostic session state lives in the development source set;
+its cleanup notification reports only a matching original generation.
 [`xhci_completion.c`](../src/xhci_completion.c) owns the static waiter pool,
 command reserve, matching, duplicate classification, stopped-event capture
 and late EP0 reconciliation. It receives resolved slot/endpoint views and
 performs no MMIO, cache maintenance or DMA transitions. The hardware driver
 validates unique slot ownership before registering a transfer. Inventory
 access is read-only; each live operation retains its original waiter.
-Persistent Bulk IN uses 64-byte
-requests and a queue of completed transfers (currently 16 records), with
-completion validation and rearm
-in foreground service. The MIDI receiver obtains completed-transfer records,
+Persistent Bulk IN uses 64-byte requests and a queue of completed transfers
+(currently 16 records), with completion validation and rearm in foreground
+service. Successful synchronous dispatch invokes the IN owner's bounded
+completed-receiver hook without recursively entering the event dispatcher.
+The MIDI receiver obtains completed-transfer records,
 not raw DMA ownership. A full hardware/completion queue and actual transport
 failures retain their transport-level behaviour; cable-local application
 saturation does not weaken these checks.
