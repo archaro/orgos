@@ -179,7 +179,7 @@ USER_INVALID := $(USER_PRODUCTS) $(USER_EMBED) \
 USER_OPT ?= -O2
 USER_CFLAGS := -std=gnu17 $(ARCHFLAGS) -ffreestanding -fno-builtin \
   -fno-stack-protector -fno-pic -fno-pie -mgeneral-regs-only \
-  -mstrict-align -mcmodel=small -Wall -Wextra $(USER_OPT) -nostdinc \
+  -mstrict-align -mcmodel=small -Wall -Wextra $(USER_OPT) $(USER_SECTION_FLAGS) -nostdinc \
   -fno-unwind-tables -fno-asynchronous-unwind-tables -fstack-usage -MD -MP
 USER_ASFLAGS := $(ARCHFLAGS) -ffreestanding -fno-pic -fno-pie \
   -mgeneral-regs-only -mstrict-align -nostdinc -MD -MP
@@ -304,7 +304,7 @@ USER_AS_COMMAND := $(CC) $(USER_ASFLAGS) \
   -Iuserspace/include -I$(USER_DIR)/include
 KERNEL_LINK_COMMAND := $(LD) $(LDFLAGS) $(OBJS) $(OBJ_DIR)/application.embed.o
 USER_LINK_COMMAND := $(LD) -T $(USER_SCRIPT) --orphan-handling=error \
-  --build-id=none -z max-page-size=4096 $(USER_OBJS) \
+  --build-id=none -z max-page-size=4096 $(USER_LINK_FLAGS) $(USER_OBJS) \
   -Map=$(USER_DIR)/application.map
 
 KERNEL_CPP_COMMAND := $(CC) -E -P -x c -DKERNEL_LINKER_SCRIPT -DORGOS_DEVELOPMENT=$(DEVELOPMENT) -Isrc

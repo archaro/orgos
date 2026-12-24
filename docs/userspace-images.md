@@ -134,3 +134,11 @@ publish a replacement. `make clean` removes generated products.
 There is no runtime ELF parsing, dynamic loading, relocation or general
 application manager. [Startup](application-startup.md) and
 [termination](application-termination.md) define ordinary C lifetime.
+
+The console compiles separate function/data sections and discards
+unreferenced sections at its static application link. Entry and immutable
+backing sections remain explicitly retained by the application linker.
+Reusable runtime APIs remain implemented for other applications; an unused
+routine need not occupy this console image. Image/dependency validation,
+permissions, capacities and controlled-copy padding rules still apply to
+the resulting ELF and embedded payload.

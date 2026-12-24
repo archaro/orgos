@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='orgos-console-restart-') as directory:
   sources=['common/format.c','tools/console_support_test.c']
   sources += ['userspace/applications/console/'+name+'.c' for name in [
       'commands','memory_commands','system_commands','usb_midi_commands',
-      'usb_request_commands','midi_port_commands','midi_io_commands','midi_work']]
+      'usb_request_commands','midi_commands','midi_common','midi_port_commands','midi_io_commands','midi_work']]
   sources += ['userspace/runtime/'+name+'.c' for name in [
       'memory','system','observation','usb_observation','midi_observation',
       'midi_ports','midi_io']]

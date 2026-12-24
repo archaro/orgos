@@ -1,5 +1,4 @@
 #include "usb_midi_commands.h"
-#include "midi_port_commands.h"
 #include "usb_request_commands.h"
 #include "presentation.h"
 #include "args.h"
@@ -976,10 +975,57 @@ static console_command_result_t enumeration(const char *args, console_command_ou
   if (device.info.generation)SHOW(usb, transfers, (uint32_t)device.info.generation);
   return COMMAND_CONTINUE;
 }
+static console_command_result_t usb_auto(const char *args,
+    console_command_output_t output) {
+  if (!console_arg_word(&args, "auto"))
+    return message(output, "Usage: usb auto [status|on|off]\r\n");
+  bool change = false, enabled = false;
+  if (!console_arg_end(args)) {
+    if (console_arg_command(&args, "on")) {
+      change = true;
+      enabled = true;
+    } else if (console_arg_command(&args, "off")) {
+      change = true;
+    } else if (!console_arg_command(&args, "status")) {
+      return message(output, "Usage: usb auto [status|on|off]\r\n");
+    }
+  }
+  if (change) {
+    orgos_status_t status = orgos_usb_set_auto_enabled(enabled);
+    if (status == SYSCALL_EACCES)
+      return message(output, "USB policy permission denied.\r\n");
+    if (status == SYSCALL_ENOENT || status == SYSCALL_ENOSYS)
+      return message(output, "USB policy service/operation unavailable.\r\n");
+    if (status != SYSCALL_OK)
+      return message(output, "USB policy change failed.\r\n");
+    return message(output, enabled ? "USB auto enumeration: ON\r\n" :
+        "USB auto enumeration: OFF\r\n");
+  }
+  orgos_usb_auto_result_t result = orgos_usb_get_auto_status();
+  if (result.status == SYSCALL_EACCES)
+    return message(output, "USB status: permission denied.\r\n");
+  if (result.status == SYSCALL_ENOENT || result.status == SYSCALL_ENOSYS)
+    return message(output, "USB status service unavailable.\r\n");
+  if (result.status != SYSCALL_OK)
+    return message(output, "USB status query failed.\r\n");
+  const orgos_usb_auto_info_t *info = &result.info;
+  if (!formatted(output, "USB automatic enumeration:\r\n  Enabled    : %s"
+          "\r\n  Pending    : %s\r\n  Attempts   : %u"
+          "\r\n  Successful : %u\r\n  Failed     : %u"
+          "\r\n  Last result: ", info->enabled ? "Yes" : "No",
+          info->pending ? "Yes" : "No", (unsigned int)info->attempts,
+          (unsigned int)info->successes, (unsigned int)info->failures))
+    return COMMAND_OUTPUT_ERROR;
+  if (info->last_result_valid ?
+      !formatted(output, "%u", (unsigned int)info->last_result) :
+      !text(output, "none"))
+    return COMMAND_OUTPUT_ERROR;
+  return message(output, "\r\n");
+}
+
 console_command_result_t console_usb_observe(const char *args, console_command_output_t out) {
-  bool handled;
-  console_command_result_t hardware = console_usb_hardware(args, out, &handled);
-  if (handled) return hardware;
+  console_command_result_t hardware = console_usb_hardware(args, out);
+  if (hardware != COMMAND_UNHANDLED) return hardware;
   const char *original = args;
   if (console_arg_word(&args,"auto")) {
     if (console_arg_command(&args,"ports")) {
@@ -987,7 +1033,7 @@ console_command_result_t console_usb_observe(const char *args, console_command_o
       for (uint32_t i = 0;i<4;i++)SHOW(usb, auto_port, i);
       return COMMAND_CONTINUE;
     }
-    return console_usb_auto(original, out);
+    return usb_auto(original, out);
   }
   args = original;
   if (console_arg_command(&args,"state")) {
@@ -1169,7 +1215,7 @@ static console_command_result_t midi_auto(const char *args,
   return COMMAND_CONTINUE;
 }
 
-static console_command_result_t midi_observations(const char *args, console_command_output_t out) {
+console_command_result_t console_midi_observations(const char *args, console_command_output_t out) {
   if (console_arg_word(&args, "auto")) return midi_auto(args, out);
   if (console_arg_word(&args,"rx")) {
     uint32_t g;if (!console_arg_word(&args,"status") || !generation(args, &g))
@@ -1191,12 +1237,4 @@ static console_command_result_t midi_observations(const char *args, console_comm
     SHOW(midi, output, g);return COMMAND_CONTINUE;
   }
   return message(out,"Usage: midi rx status g | input status g | output status g | output losses\r\n");
-}
-
-// Keep large observation temporaries off the port-command presentation stack.
-console_command_result_t console_midi_observe(const char *args,
-    console_command_output_t out) {
-  bool handled;
-  console_command_result_t result=console_midi_ports(args,out,&handled);
-  return handled ? result : midi_observations(args,out);
 }

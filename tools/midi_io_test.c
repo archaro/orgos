@@ -231,6 +231,12 @@ int main(void) {
   uint64_t before_ui=outputs[0].info.accepted;char line[160];
   snprintf(line,sizeof(line),"port write resource %llu 90 01 02 garbage",(unsigned long long)out);
   command(line,COMMAND_CONTINUE);assert(outputs[0].info.accepted==before_ui);
+  const char *invalid_bytes[]={"9", "900", "0x90", "gg", "90 0g", "90 01 02 03"};
+  for (unsigned int n=0;n<sizeof(invalid_bytes)/sizeof(invalid_bytes[0]);n++) {
+    snprintf(line,sizeof(line),"port write resource %llu %s",
+        (unsigned long long)out,invalid_bytes[n]);
+    command(line,COMMAND_CONTINUE);assert(outputs[0].info.accepted==before_ui);
+  }
   s=begin_session(out);assert(orgos_midi_sysex_cancel(s).result==IPC_MIDI_OK);
   replacement=begin_session(out);
   command("port sysex cancel 2",COMMAND_CONTINUE);

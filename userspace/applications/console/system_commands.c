@@ -1295,7 +1295,9 @@ static console_command_result_t supervisor_status(console_command_output_t out) 
 static console_command_result_t supervisor_previous(console_command_output_t out) {
   orgos_system_supervisor_result_t status=orgos_system_get_supervisor();
   if (status.call.status || status.call.bad_reply ||
-      status.result != IPC_SYSTEM_AVAILABLE || !status.info.previous_outcome)
+      status.result != IPC_SYSTEM_AVAILABLE)
+    return finish(unavailable(out,status.call,status.result));
+  if (!status.info.previous_outcome)
     return message(out,"No previous supervisor outcome.\r\n");
   uint64_t instance=status.info.previous_instance;
   orgos_system_supervisor_previous_result_t r=

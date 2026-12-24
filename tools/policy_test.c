@@ -18,6 +18,7 @@
 #include "system_authority.h"
 #include "memory_observation_authority.h"
 #include "../userspace/applications/console/usb_midi_commands.h"
+#include "../userspace/applications/console/midi_commands.h"
 #include "../userspace/applications/console/system_commands.h"
 
 static el0_context_info_t contexts[2];
@@ -127,9 +128,7 @@ static bool emit(const char *s,size_t n) {
   if(fail_output)return false;
   assert(used+n<sizeof(output));memcpy(output+used,s,n);used+=n;output[used]=0;return true;
 }
-console_command_result_t console_usb_auto(const char *s,console_command_output_t out) {
-  (void)s;(void)out;return COMMAND_CONTINUE;
-}
+
 int main(void) {
   for(unsigned int id=0;id<2;id++)contexts[id]=(el0_context_info_t){
     .state=EL0_CONTEXT_READY,.workload=EL0_WORKLOAD_APPLICATION,

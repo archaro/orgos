@@ -214,8 +214,8 @@ static bool output(const char *bytes, size_t n) {
   output_length += n; output_text[output_length] = 0; return true;
 }
 static void command(const char *args, console_command_result_t expected) {
-  bool handled; output_length = 0; output_text[0] = 0;
-  assert(console_usb_hardware(args, output, &handled) == expected && handled);
+  output_length = 0; output_text[0] = 0;
+  assert(console_usb_hardware(args, output) == expected);
 }
 static void presentation(void) {
   uint64_t before = serial;

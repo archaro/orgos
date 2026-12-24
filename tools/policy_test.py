@@ -23,6 +23,8 @@ with tempfile.TemporaryDirectory(prefix="orgos-policy-") as directory:
         "userspace/runtime/usb_observation.c", "userspace/runtime/midi_observation.c",
         "userspace/runtime/observation.c", "common/format.c",
         "userspace/applications/console/usb_midi_commands.c",
+        "userspace/applications/console/midi_commands.c",
+        "userspace/applications/console/midi_common.c",
         "userspace/applications/console/midi_port_commands.c",
         "userspace/applications/console/midi_io_commands.c",
         "userspace/applications/console/midi_work.c", "userspace/runtime/time.c",

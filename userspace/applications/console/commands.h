@@ -7,7 +7,8 @@ typedef enum {
   COMMAND_CONTINUE,
   COMMAND_EXIT,
   COMMAND_RESTART,
-  COMMAND_OUTPUT_ERROR
+  COMMAND_OUTPUT_ERROR,
+  COMMAND_UNHANDLED // Internal subcommand routing; never an output failure.
 } console_command_result_t;
 
 // Application-private presentation callback: copy/consume bytes before return.

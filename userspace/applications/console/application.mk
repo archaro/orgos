@@ -1,7 +1,9 @@
 # Independently linked ordinary C console application.
 override USER_NAME := console
-# Keep the fixed static text budget as application policy moves to EL0.
+# Keep only routines reachable from this statically linked application.
 override USER_OPT := -Os
+override USER_SECTION_FLAGS := -ffunction-sections -fdata-sections
+override USER_LINK_FLAGS := --gc-sections
 override USER_SOURCES := userspace/applications/console/main.c \
   userspace/applications/console/editor.c \
   userspace/applications/console/commands.c \
@@ -9,6 +11,8 @@ override USER_SOURCES := userspace/applications/console/main.c \
   userspace/applications/console/system_commands.c \
   userspace/applications/console/usb_midi_commands.c \
   userspace/applications/console/usb_request_commands.c \
+  userspace/applications/console/midi_commands.c \
+  userspace/applications/console/midi_common.c \
   userspace/applications/console/midi_port_commands.c \
   userspace/applications/console/midi_io_commands.c \
   userspace/applications/console/midi_work.c

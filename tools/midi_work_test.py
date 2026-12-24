@@ -22,6 +22,8 @@ with tempfile.TemporaryDirectory(prefix="orgos-midi-work-") as directory:
         "src/usb_hardware_authority.c", "src/usb_policy_authority.c",
         "src/usb_requests.c", "src/system_authority.c",
         "userspace/runtime/midi_ports.c", "userspace/runtime/observation.c",
+        "userspace/applications/console/midi_commands.c",
+        "userspace/applications/console/midi_common.c",
         "userspace/applications/console/midi_port_commands.c",
         "userspace/applications/console/midi_io_commands.c",
         "userspace/runtime/time.c", "userspace/runtime/console.c",

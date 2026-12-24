@@ -1,6 +1,5 @@
 #include "midi_work.h"
-#include "midi_io_commands.h"
-#include "midi_port_commands.h"
+#include "midi_common.h"
 #include "presentation.h"
 #include "args.h"
 #include <orgos/midi.h>
@@ -11,13 +10,17 @@ typedef struct { uint64_t id, port, serial, generation, cable, direction; } pin_
 typedef struct { orgos_observation_call_t call; uint32_t result; } fault_t;
 typedef enum { NO_FAILURE, DISCONNECTED, STALE, READ_FAILED, TRANSPORT,
   TIME_FAILED, COUNTER_FULL } failure_t;
+// Only the event provenance/payload displayed for the first mismatch.
+typedef struct {
+  uint64_t resource, port, serial, generation, cable, type;
+  uint64_t status, length, data0, data1, byte, retired;
+} mismatch_event_t;
 typedef struct {
   pin_t pin;
-  bool active, automatic, running;
+  bool automatic, running;
   uint32_t expected;
   uint64_t observed, mismatches, first_position;
-  uint8_t first_expected;
-  orgos_midi_event_t first;
+  mismatch_event_t first;
   failure_t failure;
   fault_t fault;
 } verifier_t;
@@ -26,7 +29,7 @@ typedef struct {
   pin_t pin;
   generate_state_t state;
   uint32_t requested, rate, accepted;
-  uint64_t period, started, ended, due, last, backpressure;
+  uint64_t period, started, due, last, backpressure;
   bool timing_valid;
   failure_t failure;
   fault_t fault;
@@ -37,7 +40,6 @@ static struct {
   uint64_t cycles, last, max_gap, max_duration;
   bool have_last, timing_valid;
 } work;
-static bool working;
 
 static bool failed(fault_t f) { return f.call.status || f.call.bad_reply; }
 static bool permission(pin_t pin, fault_t *fault, failure_t *failure) {
@@ -95,7 +97,11 @@ static unsigned int verify_drain(unsigned int limit) {
         i->status!=0xbf || i->data0!=0x66 || i->data1!=expected) {
       if (!verifier.mismatches) {
         verifier.first_position=verifier.observed+1;
-        verifier.first_expected=expected;verifier.first=*i;
+        verifier.first=(mismatch_event_t){
+          .resource=i->resource,.port=i->port,.serial=i->serial,
+          .generation=i->generation,.cable=i->cable,.type=i->type,
+          .status=i->status,.length=i->length,.data0=i->data0,
+          .data1=i->data1,.byte=i->byte,.retired=i->retired};
       }
       verifier.mismatches++;
     }
@@ -110,7 +116,6 @@ static void generate_failure(fault_t fault, failure_t failure) {
     else generator.timing_valid=false;
   }
   generator.state=FAILED;generator.fault=fault;generator.failure=failure;
-  generator.ended=generator.last;
 }
 static bool generate_time(uint64_t *now) {
   orgos_uptime_result_t r=orgos_get_uptime();
@@ -147,7 +152,7 @@ static void __attribute__((noinline)) generate_step(void) {
   generator.accepted++; // Definite local acceptance, even if later time fails.
   if (!generate_time(&now)) return;
   if (generator.accepted==generator.requested) {
-    generator.state=COMPLETE;generator.ended=now;return;
+    generator.state=COMPLETE;return;
   }
   if (generator.period>UINT64_MAX-now) {
     generate_failure((fault_t){0},TIME_FAILED);generator.timing_valid=false;return;
@@ -155,8 +160,6 @@ static void __attribute__((noinline)) generate_step(void) {
   generator.due=now+generator.period; // No historic deadline/catch-up credit.
 }
 void console_midi_work(void) {
-  if (working) return;
-  working=true;
   bool active=(verifier.running && verifier.automatic) || generator.state==RUNNING;
   if (active) {
     orgos_uptime_result_t before=orgos_get_uptime();
@@ -174,7 +177,6 @@ void console_midi_work(void) {
       if (duration>work.max_duration) work.max_duration=duration;
     } else work.timing_valid=false;
   }
-  working=false;
 }
 bool console_midi_work_conflict(uint64_t resource, bool input) {
   return input ? verifier.running && verifier.pin.id==resource :
@@ -205,7 +207,7 @@ static bool show_work(console_command_output_t out) {
       (unsigned long long)duration,(unsigned int)valid);
 }
 static console_command_result_t verify_status(console_command_output_t out) {
-  if (!verifier.active) return message(out,"No receive verification armed.\r\n");
+  if (!verifier.pin.id) return message(out,"No receive verification armed.\r\n");
   if (verifier.running) (void)verify_permission();
   shown_verifier=verifier; // Stable presentation across bounded checkpoints.
   const verifier_t *v=&shown_verifier;
@@ -220,10 +222,10 @@ static console_command_result_t verify_status(console_command_output_t out) {
       (unsigned long long)v->observed,v->expected,(unsigned long long)v->mismatches) ||
       !show_fault(out,v->failure,v->fault)) return COMMAND_OUTPUT_ERROR;
   if (v->first_position) {
-    const orgos_midi_event_t *i=&v->first;
+    const mismatch_event_t *i=&v->first;
     if (!formatted(out,"  First mismatch %llu (1-based), expected %u; resource %llu port %llu serial %llu G%llu C%llu retired %llu\r\n"
         "  Actual type %llu length %llu: %02llx %02llx %02llx byte %02llx\r\n",
-        (unsigned long long)v->first_position,(unsigned int)v->first_expected,
+        (unsigned long long)v->first_position,(unsigned int)((v->first_position-1)&127U),
         (unsigned long long)i->resource,(unsigned long long)i->port,
         (unsigned long long)i->serial,(unsigned long long)i->generation,
         (unsigned long long)i->cable,(unsigned long long)i->retired,
@@ -235,11 +237,13 @@ static console_command_result_t verify_status(console_command_output_t out) {
 }
 static console_command_result_t generate_status(console_command_output_t out) {
   if (generator.state==RUNNING) (void)generate_permission();
-  uint64_t ended=generator.ended;
-  if (generator.state==RUNNING && !generate_time(&ended)) ended=generator.ended;
+  if (generator.state==RUNNING) {
+    uint64_t now;
+    (void)generate_time(&now);
+  }
   shown_generator=generator;
   const generator_t *g=&shown_generator;
-  uint64_t elapsed=g->state==IDLE ? 0 : ended-g->started;
+  uint64_t elapsed=g->state==IDLE ? 0 : g->last-g->started;
   uint64_t rate=elapsed && g->timing_valid ? (uint64_t)g->accepted*1000000000ULL/elapsed : 0;
   static const char *const states[]={"IDLE","RUNNING","COMPLETE","CANCELLED","FAILED"};
   if (!formatted(out,"MIDI transmit generation: %s\r\n",states[g->state]) ||
@@ -257,7 +261,7 @@ static console_command_result_t start(const char *args,bool input,
     console_command_output_t out) {
   bool exact=console_arg_word(&args,"resource");
   uint64_t id;uint32_t count,rate=0;
-  if (!console_arg_u64(&args,&id) || !id || (!exact && id>32) ||
+  if (!console_arg_u64(&args,&id) || !id || (!exact && id>CONSOLE_MIDI_PORT_LIMIT) ||
       !console_arg_u32(&args,&count) || !count ||
       (!input && (!console_arg_u32(&args,&rate) || !rate || rate>1000)))
     return message(out,"Invalid start arguments.\r\n");
@@ -276,7 +280,7 @@ static console_command_result_t start(const char *args,bool input,
   pin_t pin={id,r.info.port,r.info.serial,r.info.generation,r.info.cable,r.info.direction};
   bool new_epoch=!(verifier.running && verifier.automatic) && generator.state!=RUNNING;
   if (input) {
-    verifier=(verifier_t){.pin=pin,.active=true,.automatic=automatic,
+    verifier=(verifier_t){.pin=pin,.automatic=automatic,
       .running=true,.expected=count};
   } else {
     orgos_uptime_result_t time=orgos_get_uptime();
@@ -292,12 +296,9 @@ static console_command_result_t start(const char *args,bool input,
       "MIDI transmit generator: STARTED (BE 67 VV); first due after one interval.\r\n");
 }
 console_command_result_t console_midi_work_command(const char *args,
-    console_command_output_t out,bool *handled) {
-  *handled=false;
-  if (!console_arg_word(&args,"port")) return COMMAND_CONTINUE;
+    console_command_output_t out) {
   bool input=console_arg_word(&args,"verify");
-  if (!input && !console_arg_word(&args,"generate")) return COMMAND_CONTINUE;
-  *handled=true;
+  if (!input && !console_arg_word(&args,"generate")) return COMMAND_UNHANDLED;
   if (console_arg_word(&args,"start")) return start(args,input,out);
   if (console_arg_command(&args,"reset")) {
     if (input) verifier=(verifier_t){0};else generator=(generator_t){0};
@@ -312,7 +313,7 @@ console_command_result_t console_midi_work_command(const char *args,
     }
     if (generator.state==RUNNING && generate_permission()) {
       uint64_t now;
-      if (generate_time(&now)) {generator.state=CANCELLED;generator.ended=now;}
+      if (generate_time(&now)) {generator.state=CANCELLED;}
     }
     return generate_status(out);
   }

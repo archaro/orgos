@@ -19,6 +19,7 @@
 #include "xhci.h"
 #include "pcie.h"
 #include "../userspace/applications/console/usb_midi_commands.h"
+#include "../userspace/applications/console/midi_commands.h"
 bool usb_get_init_info(usb_init_info_t *i) {
   *i=(usb_init_info_t){.root_port=1,.slot_id=1,.address=1,.speed=3};
   return true;
@@ -182,10 +183,7 @@ static bool emit(const char *p, size_t n) {
   assert(used+n<sizeof(output));memcpy(output+used, p, n);used+=n;
   output[used] = 0;return true;
 }
-console_command_result_t console_usb_auto(const char *args,
-    console_command_output_t out) {
-  (void)args;(void)out;return COMMAND_CONTINUE;
-}
+
 int main(void) {
   for (unsigned int i = 0;i<2;i++)contexts[i] = (el0_context_info_t){
     .instance = 10+i, .lifetime = EL0_INSTANCE_LIVE,

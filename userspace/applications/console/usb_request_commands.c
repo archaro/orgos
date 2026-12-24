@@ -98,8 +98,7 @@ static console_command_result_t generation_request(const char *args,
   return message(out, "Generation is stale or absent.\r\n");
 }
 console_command_result_t console_usb_hardware(const char *args,
-    console_command_output_t out, bool *handled) {
-  *handled = true;
+    console_command_output_t out) {
   const char *original = args;
   if (console_arg_word(&args, "enumerate")) {
     uint32_t port;
@@ -121,8 +120,7 @@ console_command_result_t console_usb_hardware(const char *args,
     }
     if (!console_arg_command(&args, "cached"))
       return message(out, "Usage: usb hubports [cached]\r\n");
-    *handled = false;
-    return COMMAND_CONTINUE;
+    return COMMAND_UNHANDLED;
   }
   args = original;
   if (console_arg_word(&args, "recover")) {
@@ -171,6 +169,5 @@ console_command_result_t console_usb_hardware(const char *args,
     orgos_usb_request_info_result_t r=orgos_usb_inspect_request(port, id);
     return show(out, &r);
   }
-  *handled = false;
-  return COMMAND_CONTINUE;
+  return COMMAND_UNHANDLED;
 }

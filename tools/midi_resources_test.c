@@ -20,7 +20,7 @@
 #include "system_authority.h"
 #include "usb.h"
 #include "xhci_transfer.h"
-#include "../userspace/applications/console/midi_port_commands.h"
+#include "../userspace/applications/console/midi_commands.h"
 
 static el0_context_info_t contexts[2];
 static int claim=-1;
@@ -200,9 +200,12 @@ static bool output(const char *s,size_t n) {
   if (output_failure) return false;
   assert(used+n<sizeof(output_text));memcpy(output_text+used,s,n);used+=n;output_text[used]=0;return true;
 }
+// This fixture exercises port/resource/work grammar, not observation queries.
+console_command_result_t console_midi_observations(const char *args,
+    console_command_output_t out) { (void)args;(void)out;assert(false);return COMMAND_UNHANDLED; }
 static void command(const char *args,console_command_result_t expected) {
-  bool handled;used=0;output_text[0]=0;
-  assert(console_midi_ports(args,output,&handled)==expected && handled);
+  used=0;output_text[0]=0;
+  assert(console_midi_observe(args,output)==expected);
 }
 int main(void) {
   for (unsigned int i=0;i<2;i++) contexts[i]=(el0_context_info_t){.instance=10+i,

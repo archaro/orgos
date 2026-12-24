@@ -1,30 +1,12 @@
 #include "midi_port_commands.h"
-#include "midi_io_commands.h"
-#include "midi_work.h"
+#include "midi_common.h"
 #include "presentation.h"
 #include "args.h"
 #include <orgos/midi.h>
 
-const char *console_midi_result_name(uint32_t code) {
-  static const char *const names[]={"OK","EMPTY","NOT_OPEN","DISCONNECTED",
-    "BUSY","QUEUE_FULL","FAILED","INVALID_ARGUMENT","NOT_DEFINED",
-    "AMBIGUOUS","DATA_LOST","STALE","TABLE_FULL","INSTANCE_FULL",
-    "ID_EXHAUSTED","CLEANUP_PENDING","CLEANUP_BLOCKED","UNBOUND"};
-  return code<=IPC_MIDI_UNBOUND ? names[code] : "INVALID_RESULT";
-}
 static const char *binding_name(uint64_t state) {
   return state==IPC_MIDI_BINDING_BOUND ? "BOUND" :
       state==IPC_MIDI_BINDING_AMBIGUOUS ? "AMBIGUOUS" : "UNBOUND";
-}
-console_command_result_t console_midi_error(console_command_output_t out,
-    orgos_observation_call_t call, uint32_t result) {
-  if (call.bad_reply) return message(out,"Malformed MIDI reply; reconcile resources.\r\n");
-  if (call.status==SYSCALL_EACCES) return message(out,"MIDI authority denied.\r\n");
-  if (call.status) return formatted(out,
-      "MIDI transport %lld; accepted resources may remain.\r\n",
-      (long long)call.status) ? COMMAND_CONTINUE : COMMAND_OUTPUT_ERROR;
-  return formatted(out,"MIDI result %s (%u).\r\n",console_midi_result_name(result),result) ?
-      COMMAND_CONTINUE : COMMAND_OUTPUT_ERROR;
 }
 static console_command_result_t show_definition(console_command_output_t out,
     const orgos_midi_definition_result_t *r) {
@@ -91,15 +73,12 @@ static console_command_result_t resources(console_command_output_t out,
   }
   return COMMAND_CONTINUE;
 }
-static console_command_result_t port_management(const char *args,
-    console_command_output_t out, bool *handled) {
-  *handled=false;
-  if (!console_arg_word(&args,"port")) return COMMAND_CONTINUE;
-  *handled=true;
+console_command_result_t console_midi_ports(const char *args,
+    console_command_output_t out) {
   const char *original=args;
   if (console_arg_command(&args,"list")) {
     uint32_t after=0;
-    for (unsigned int n=0;n<32;n++) {
+    for (unsigned int n=0;n<CONSOLE_MIDI_PORT_LIMIT;n++) {
       orgos_midi_definition_result_t r=orgos_midi_definition_next(after);
       if (r.call.status) return console_midi_error(out,r.call,r.result);
       if (r.result == IPC_MIDI_EMPTY) break;
@@ -120,12 +99,12 @@ static console_command_result_t port_management(const char *args,
   args=original;
   if (console_arg_word(&args,"bind")) {
     uint32_t id,generation,cable,direction;
-    if (!console_arg_u32(&args,&id) || !id || id>32) goto usage;
+    if (!console_arg_u32(&args,&id) || !id || id>CONSOLE_MIDI_PORT_LIMIT) goto usage;
     if (console_arg_word(&args,"in")) direction=IPC_MIDI_DIRECTION_IN;
     else if (console_arg_word(&args,"out")) direction=IPC_MIDI_DIRECTION_OUT;
     else goto usage;
     if (!console_arg_u32(&args,&generation) || !generation ||
-        !console_arg_u32(&args,&cable) || cable>=16 || !console_arg_end(args)) goto usage;
+        !console_arg_u32(&args,&cable) || cable>=CONSOLE_MIDI_CABLE_LIMIT || !console_arg_end(args)) goto usage;
     orgos_midi_definition_result_t r=orgos_midi_bind(id,0,generation,cable,direction);
     return show_definition(out,&r);
   }
@@ -147,7 +126,7 @@ static console_command_result_t port_management(const char *args,
   bool status=!close && !open && !clear && !change && !dequeue && console_arg_word(&args,"status");
   uint32_t id;
   if ((!close && !open && !clear && !change && !dequeue && !status) ||
-      !console_arg_u32(&args,&id) || !id || id>32 || !console_arg_end(args)) goto usage;
+      !console_arg_u32(&args,&id) || !id || id>CONSOLE_MIDI_PORT_LIMIT || !console_arg_end(args)) goto usage;
   if (close) return resources(out,id,true);
   orgos_midi_definition_result_t d=orgos_midi_definition_get(id,0);
   if (d.call.status || !d.valid) return console_midi_error(out,d.call,d.result);
@@ -173,13 +152,4 @@ static console_command_result_t port_management(const char *args,
   return status ? resources(out,id,false) : COMMAND_CONTINUE;
 usage:
   return message(out,"Usage: midi port list|bind ID in|out G C|status ID|clear ID|open ID|close ID|close resource R|resources|resource R|change ID|dequeue ID\r\n");
-}
-
-// Keep management snapshots off background work nested in I/O presentation.
-console_command_result_t console_midi_ports(const char *args,
-    console_command_output_t out, bool *handled) {
-  console_command_result_t result=console_midi_work_command(args,out,handled);
-  if (*handled) return result;
-  result=console_midi_io(args,out,handled);
-  return *handled ? result : port_management(args,out,handled);
 }

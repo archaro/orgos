@@ -81,7 +81,7 @@ int main(void) {
   uint64_t in=open_port(1),out=open_port(2),other=open_port(3);
   // Restricted observation never grants ownership or consumes input.
   assert(orgos_midi_resource_readiness(in).call.status==SYSCALL_EACCES);
-  policy("port verify start 1 10 auto");assert(!verifier.active);
+  policy("port verify start 1 10 auto");assert(!verifier.pin.id);
   assert(memory_observation_authority_grant(0));
   assert(orgos_midi_resource_readiness(in).info.ready);
   memory_observation_authority_revoke(0,10);
@@ -125,7 +125,8 @@ int main(void) {
   pattern(64);steps(1);assert(!verifier.mismatches && verifier.observed==65);
   policy("port verify status");assert(strstr(output_text,"FAIL"));policy("port verify stop");freeze_checks();
   verify_begin(2,true);pattern(0);pattern(7);steps(1);policy("port verify stop");
-  assert(verifier.mismatches==1 && verifier.first_position==2 && verifier.first_expected==1 && verifier.first.data1==7);
+  assert(verifier.mismatches==1 && verifier.first_position==2 && verifier.first.data1==7);
+  assert(strstr(output_text,"First mismatch 2 (1-based), expected 1"));
   verify_begin(1,false);
   usb_midi_event_t realtime={.cable=0,.cin=0xf,.length=1,.data={0xf8}};
   assert(input_accept(generation,&realtime,&inputs[0]));policy("port verify drain");
@@ -138,7 +139,7 @@ int main(void) {
   sysex=(usb_midi_event_t){.cable=0,.cin=5,.length=1,.data={0xf7}};
   assert(input_accept(generation,&sysex,&inputs[0]));policy("port verify drain");
   assert(verifier.observed==4 && verifier.mismatches==4);
-  policy("port verify reset");assert(!verifier.active);
+  policy("port verify reset");assert(!verifier.pin.id);
   // Reset/stop never flush; restart retains the original native empty checks.
   verify_begin(2,true);pattern(0);policy("port verify reset");assert(orgos_midi_read(in).result==IPC_MIDI_OK);
   verify_begin(2,false);pattern(0);verifier_t saved=verifier;
@@ -156,7 +157,12 @@ int main(void) {
   uint64_t due=generator.due;before=writes;clock_us=due-1;steps(1);assert(writes==before);
   clock_us=due;steps(1);assert(generator.accepted==1 && writes==before+1 && generator.due==clock_us+333334);
   clock_us+=100000000;steps(1);assert(generator.state==COMPLETE && generator.accepted==2);
-  generator_t frozen=generator;steps(3);policy("port generate status");assert(!memcmp(&frozen,&generator,sizeof(frozen)));drain_output();
+  generator_t frozen=generator;
+  clock_us+=5000000;steps(3);policy("port generate status");
+  assert(!memcmp(&frozen,&generator,sizeof(frozen)));
+  char elapsed[80];snprintf(elapsed,sizeof(elapsed),"Elapsed %llu us;",
+      (unsigned long long)(frozen.last-frozen.started));
+  assert(strstr(output_text,elapsed));drain_output();
   // Definite queue pressure keeps the same value; accepted count is all-or-none.
   generate_begin(2,1000);
   for (unsigned int n=0;n<64;n++) assert(orgos_midi_write(out,0xf8,1,0,0).accepted);

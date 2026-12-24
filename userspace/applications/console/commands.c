@@ -4,10 +4,10 @@
 #include "memory_commands.h"
 #include "system_commands.h"
 #include "usb_midi_commands.h"
+#include "midi_commands.h"
 #include <orgos/format.h>
 #include <orgos/syscall.h>
 #include <orgos/time.h>
-#include <orgos/usb.h>
 
 typedef console_command_result_t (*command_handler_t)(const char *args,
     console_command_output_t output);
@@ -16,7 +16,6 @@ static console_command_result_t help(const char *, console_command_output_t);
 static console_command_result_t echo(const char *, console_command_output_t);
 static console_command_result_t context(const char *, console_command_output_t);
 static console_command_result_t uptime(const char *, console_command_output_t);
-console_command_result_t console_usb_auto(const char *, console_command_output_t);
 static console_command_result_t restart_command(const char *,
     console_command_output_t);
 static console_command_result_t exit_command(const char *,
@@ -118,54 +117,6 @@ static console_command_result_t uptime(const char *args,
           (unsigned long long)seconds))
     return COMMAND_OUTPUT_ERROR;
   return COMMAND_CONTINUE;
-}
-
-console_command_result_t console_usb_auto(const char *args,
-    console_command_output_t output) {
-  if (!console_arg_word(&args, "auto"))
-    return message(output, "Usage: usb auto [status|on|off]\r\n");
-  bool change = false, enabled = false;
-  if (!console_arg_end(args)) {
-    if (console_arg_command(&args, "on")) {
-      change = true;
-      enabled = true;
-    } else if (console_arg_command(&args, "off")) {
-      change = true;
-    } else if (!console_arg_command(&args, "status")) {
-      return message(output, "Usage: usb auto [status|on|off]\r\n");
-    }
-  }
-  if (change) {
-    orgos_status_t status = orgos_usb_set_auto_enabled(enabled);
-    if (status == SYSCALL_EACCES)
-      return message(output, "USB policy permission denied.\r\n");
-    if (status == SYSCALL_ENOENT || status == SYSCALL_ENOSYS)
-      return message(output, "USB policy service/operation unavailable.\r\n");
-    if (status != SYSCALL_OK)
-      return message(output, "USB policy change failed.\r\n");
-    return message(output, enabled ? "USB auto enumeration: ON\r\n" :
-        "USB auto enumeration: OFF\r\n");
-  }
-  orgos_usb_auto_result_t result = orgos_usb_get_auto_status();
-  if (result.status == SYSCALL_EACCES)
-    return message(output, "USB status: permission denied.\r\n");
-  if (result.status == SYSCALL_ENOENT || result.status == SYSCALL_ENOSYS)
-    return message(output, "USB status service unavailable.\r\n");
-  if (result.status != SYSCALL_OK)
-    return message(output, "USB status query failed.\r\n");
-  const orgos_usb_auto_info_t *info = &result.info;
-  if (!formatted(output, "USB automatic enumeration:\r\n  Enabled    : %s"
-          "\r\n  Pending    : %s\r\n  Attempts   : %u"
-          "\r\n  Successful : %u\r\n  Failed     : %u"
-          "\r\n  Last result: ", info->enabled ? "Yes" : "No",
-          info->pending ? "Yes" : "No", (unsigned int)info->attempts,
-          (unsigned int)info->successes, (unsigned int)info->failures))
-    return COMMAND_OUTPUT_ERROR;
-  if (info->last_result_valid ?
-      !formatted(output, "%u", (unsigned int)info->last_result) :
-      !text(output, "none"))
-    return COMMAND_OUTPUT_ERROR;
-  return message(output, "\r\n");
 }
 
 static console_command_result_t restart_command(const char *args,

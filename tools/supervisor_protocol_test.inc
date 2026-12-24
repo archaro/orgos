@@ -6,8 +6,9 @@ void console_session_status(console_supervisor_status_t *s) {
   supervisor_reads++;
   *s=(console_supervisor_status_t){.automatic=1,.phase=3,.context=0,.instance=5,
     .required_grants=255,.assigned_grants=255,.attempts=2,.replacements=1,
-    .terminations=1,.previous_instance=old_console,.previous_outcome=3,
-    .previous_exit_valid=1,.previous_exit_status=INT32_MIN,.terminal=2};
+    .terminations=1,.previous_instance=supervisor_present ? old_console : 0,
+    .previous_outcome=supervisor_present ? 3 : 0,
+    .previous_exit_valid=supervisor_present,.previous_exit_status=supervisor_present ? INT32_MIN : 0,.terminal=2};
 }
 bool console_session_previous(console_supervisor_previous_t *p) {
   supervisor_reads++;
@@ -83,6 +84,21 @@ static void supervisor_protocol(void) {
   supervisor_present=true;
   transfer(43,NULL,0,256,SYSCALL_ENOSYS);
   transfer(39+(1ULL<<32),NULL,0,256,SYSCALL_ENOSYS);
+  // Presentation must distinguish proven absence from inability to query.
+  command("supervisor previous",sizeof(rendered)-1);
+  assert(strstr(rendered,"Previous console") && !strstr(rendered,"No previous"));
+  supervisor_present=false;
+  command("supervisor previous",sizeof(rendered)-1);
+  assert(strstr(rendered,"No previous supervisor outcome"));
+  supervisor_present=true;force_transport=true;
+  transport=(orgos_ipc_result_t){SYSCALL_EFAULT,0};
+  command("supervisor previous",sizeof(rendered)-1);
+  assert(strstr(rendered,"service/transport failure") && !strstr(rendered,"No previous"));
+  force_transport=false;corrupt=24;corruption=7;
+  command("supervisor previous",sizeof(rendered)-1);
+  assert(strstr(rendered,"malformed service reply") && !strstr(rendered,"No previous"));
+  corrupt=-1;
+  command("supervisor previous",0);assert(failed);
   end();memory_observation_authority_revoke(0,contexts[0].instance);
   puts("Supervisor observation: full-width identity, grants, wire/codec bounds and retained evidence PASS");
 }

@@ -198,3 +198,19 @@ SysEx arrays are also removed. Direct USB/receiver/DMA development fixtures
 are selected explicitly in development firmware; authoritative native MIDI
 services and normal USB servicing remain production mechanisms. See the
 [development catalogue](development-diagnostics.md).
+
+## Private implementation boundaries
+
+`midi_commands.c` owns MIDI routing and parses the port prefix once.
+Work and I/O handlers return an explicit UNHANDLED result when another
+handler owns the grammar; management supplies the final port-usage fallback. Resource selection and MIDI result
+presentation live in `midi_common.c`, independently of those handlers.
+Logical port/cable bounds are distinct from public resource/session table
+capacities. MIDI byte syntax uses the shared application argument helper.
+
+Live policy and presentation snapshots remain separate. A private mismatch
+record retains only displayed provenance and payload; public event validity
+and timing fields remain available through the MIDI API. Expected mismatch
+values derive from the saved position. Frozen generator elapsed time uses
+its retained last timestamp, which stops changing on completion/failure.
+The nonrecursive work cycle performs no presentation callbacks.
