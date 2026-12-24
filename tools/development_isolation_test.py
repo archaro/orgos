@@ -39,6 +39,7 @@ for environment in ('production','development'):
         r'^ipc_client_|^syscall_diag_|^ipc_diag_|^dma_diagnostic|'
         r'^in_stress|^foreground_timing_|^usb_midi_in_stress_|'
         r'^usb_dma_diag_|^usb_device_quiesce_(development|dma_diagnostic)$|'
+        r'^usb_midi_rx_owns_generation$|'
         r'^xhci_dma_diag_(start|service|get)$|'
         r'^gic_pcie_msi_test_trigger$)',n)]
       assert not forbidden,forbidden
@@ -50,10 +51,14 @@ for environment in ('production','development'):
     else:
       assert any('/development/' in obj for obj in objects)
       for name in ('development_prepare','development_step','xhci_route_fault_selftest',
+                   'usb_midi_rx_owns_generation',
                    'midi_input_backpressure_selftest','usb_midi_in_stress_service',
                    'application_mapping_test','el0_context_start_watchdog_fixture'):
         assert name in symbols,name
       assert symbols['__el0_content_end']>symbols['__el0_text_start']
+    for removed in ('usb_change_read', 'usb_midi_rx_read',
+                    'usb_midi_rx_start_generation', 'device_addressed'):
+      assert removed not in symbols,removed
     print(environment,app,':',len(objects),'objects, image',
           (build/'kernel8.img').stat().st_size,'bytes, reserved end',
           hex(symbols['__image_phys_end']),'margin',

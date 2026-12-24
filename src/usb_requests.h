@@ -3,8 +3,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "usb_abi.h"
+#include "usb_topology.h"
 
-#define USB_REQUEST_CAPACITY 4U
+#define USB_REQUEST_CAPACITY USB_HUB_PORTS
 // Pure cached identity; index 4 means no associated managed record.
 typedef struct {
   uint32_t port, epoch, index, generation;

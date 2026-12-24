@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "xhci_transfer.h"
+#include "usb_topology.h"
 
 typedef enum {
   USB_HUB_OK,

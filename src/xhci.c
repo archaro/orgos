@@ -10,6 +10,7 @@
 #include "pcie.h"
 #include "xhci.h"
 #include "xhci_transfer.h"
+#include "usb_topology.h"
 #include "dma.h"
 #include "xhci_dma_diag.h"
 #include "string.h"
@@ -155,6 +156,13 @@ typedef struct {
 } xhci_ep0_completion_t;
 
 typedef struct {
+  uint32_t queue_peak, pauses, ring_wraps;
+  uint64_t transfers, bytes;
+  uint8_t last_completion_code;
+  xhci_bulk_in_arm_result_t last_arm_result;
+} xhci_bulk_in_counters_t;
+
+typedef struct {
   // Current receive transfer.
   xhci_bulk_in_state_t state;
   xhci_bulk_in_info_t info;
@@ -168,7 +176,7 @@ typedef struct {
   bool failed;
   bool queued;
   // Statistics belong to this receiver's lifetime.
-  xhci_bulk_in_stream_stats_t stats;
+  xhci_bulk_in_counters_t stats;
 } xhci_bulk_in_receiver_t;
 
 typedef struct {
@@ -267,11 +275,10 @@ static bool hub_configured;
 static bool hub_interrupt_attempted;
 // One permanent internal hub and four downstream contexts.
 // This is storage capacity, not enumeration permission.
-#define XHCI_MAX_DEVICES 5U
+#define XHCI_MAX_DEVICES (USB_HUB_PORTS + 1U)
 static xhci_device_t devices[XHCI_MAX_DEVICES];
 #define internal_hub devices[0]
 static bool address_attempted;
-static bool device_addressed;
 static xhci_address_info_t address_info;
 static xhci_dma_t controller_dma;
 static bool controller_configured;
@@ -366,7 +373,7 @@ static xhci_device_t *xhci_downstream_by_slot(uint8_t slot_id) {
       !device->lifecycle.slot_requested || internal_hub.slot_id == 0U ||
       device->root_port != internal_hub.root_port ||
       device->hub_slot != internal_hub.slot_id ||
-      device->hub_port == 0U || device->hub_port > 4U)
+      device->hub_port == 0U || device->hub_port > USB_HUB_PORTS)
     return NULL;
 
   return device;
@@ -433,7 +440,8 @@ bool xhci_downstream_connection_ownership(uint8_t root_port, uint8_t hub_slot,
 
   // This query currently concerns connections
   // beneath the internal four-port USB 2.0 hub.
-  if (root_port == 0U || hub_slot == 0U || hub_port == 0U || hub_port > 4U)
+  if (root_port == 0U || hub_slot == 0U || hub_port == 0U ||
+      hub_port > USB_HUB_PORTS)
     return false;
 
   bool found = false;
@@ -454,7 +462,7 @@ bool xhci_downstream_connection_ownership(uint8_t root_port, uint8_t hub_slot,
     // This includes unexpected residual state
     // following an incomplete allocation.
     if (device->root_port == 0U || device->hub_slot == 0U ||
-        device->hub_port == 0U || device->hub_port > 4U)
+        device->hub_port == 0U || device->hub_port > USB_HUB_PORTS)
       return true;
 
     if (device->root_port != root_port || device->hub_slot != hub_slot ||
@@ -2596,7 +2604,7 @@ xhci_slot_result_t xhci_enable_downstream_slot(uint8_t hub_port,
 
   // Only direct downstream ports of the internal
   // four-port USB 2.0 hub are currently supported.
-  if (hub_port == 0U || hub_port > 4U)
+  if (hub_port == 0U || hub_port > USB_HUB_PORTS)
     return XHCI_SLOT_NOT_READY;
 
   if (!internal_hub.prepared || !internal_hub.addressed ||
@@ -2846,7 +2854,7 @@ xhci_device_result_t xhci_downstream_prepare(
 
   // For now, support the single downstream Full-Speed
   // device attached directly to our four-port hub.
-  if (hub_port == 0U || hub_port > 4U || speed != 1U ||
+  if (hub_port == 0U || hub_port > USB_HUB_PORTS || speed != 1U ||
       !device->lifecycle.slot_requested || device->slot_id == 0U ||
       device->hub_port != hub_port ||
       device->hub_slot != internal_hub.slot_id ||
@@ -3905,13 +3913,20 @@ static bool xhci_bulk_in_stream_get_stats_device( xhci_device_t *device,
 
   xhci_bulk_in_receiver_t *receiver = &device->receiver;
 
-  *result = receiver->stats;
-  result->started = receiver->started;
-  result->failed = receiver->failed;
-  result->queue_depth = receiver->queue_count;
-  result->paused = receiver->started && !receiver->failed &&
-      receiver->queued &&
-      receiver->queue_count == XHCI_BULK_IN_QUEUE_CAPACITY;
+  *result = (xhci_bulk_in_stream_stats_t){
+    .started = receiver->started,
+    .failed = receiver->failed,
+    .paused = receiver->started && !receiver->failed && receiver->queued &&
+        receiver->queue_count == XHCI_BULK_IN_QUEUE_CAPACITY,
+    .queue_depth = receiver->queue_count,
+    .queue_peak = receiver->stats.queue_peak,
+    .pauses = receiver->stats.pauses,
+    .ring_wraps = receiver->stats.ring_wraps,
+    .transfers = receiver->stats.transfers,
+    .bytes = receiver->stats.bytes,
+    .last_completion_code = receiver->stats.last_completion_code,
+    .last_arm_result = receiver->stats.last_arm_result
+  };
 
   return true;
 }
@@ -4309,7 +4324,7 @@ xhci_address_result_t xhci_address_device( xhci_address_info_t *result) {
   *result = (xhci_address_info_t){0};
 
   if (address_attempted) {
-    if (device_addressed)
+    if (internal_hub.addressed)
       *result = address_info;
     return XHCI_ADDRESS_ALREADY_ATTEMPTED;
   }
@@ -4389,7 +4404,6 @@ xhci_address_result_t xhci_address_device( xhci_address_info_t *result) {
 
   internal_hub.addressed = true;
   address_info = *result;
-  device_addressed = true;
   return XHCI_ADDRESS_OK;
 }
 
@@ -4427,7 +4441,7 @@ xhci_address_result_t xhci_address_downstream(
 
   // Ensure the expected downstream topology is present.
   if (device->root_port != 1U || device->hub_port == 0U ||
-      device->hub_port > 4U || device->speed != 1U ||
+      device->hub_port > USB_HUB_PORTS || device->speed != 1U ||
       device->route_string != device->hub_port ||
       device->ep0_max_packet != 8U)
     return XHCI_ADDRESS_NOT_READY;

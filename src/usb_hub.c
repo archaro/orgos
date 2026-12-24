@@ -7,8 +7,6 @@
 #include "usb.h"
 #include "usb_hub.h"
 
-#define USB_HUB_PORTS 4U
-
 #define USB_RT_HUB_PORT_IN 0xA3U
 #define USB_RT_HUB_PORT_OUT 0x23U
 

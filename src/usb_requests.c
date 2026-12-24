@@ -12,7 +12,7 @@
 #include "string.h"
 
 _Static_assert(USB_REQUEST_CAPACITY == USB_MANAGED_DEVICE_CAPACITY &&
-    USB_REQUEST_CAPACITY == 4, "USB request topology");
+    USB_REQUEST_CAPACITY == USB_HUB_PORTS, "USB request topology");
 
 typedef struct {
   usb_request_info_t info;
@@ -40,7 +40,8 @@ static bool target_snapshot(uint32_t port, usb_request_target_t *target,
   if (!port || port > USB_REQUEST_CAPACITY || !usb_get_init_info(root) ||
       root->result != USB_INIT_OK || !root->root_port || !root->slot_id ||
       !root->address || !usb_hub_get_init_info(&hub) ||
-      hub.result != USB_HUB_INIT_OK || !hub.ports || hub.ports > 4 || port > hub.ports)
+      hub.result != USB_HUB_INIT_OK || !hub.ports ||
+      hub.ports > USB_HUB_PORTS || port > hub.ports)
     return false;
   *target = (usb_request_target_t){.port=port,
     .epoch=usb_connection_epoch((uint8_t)port), .index=USB_MANAGED_DEVICE_CAPACITY,
@@ -85,11 +86,16 @@ usb_request_adoption_t usb_requests_submit(unsigned int sender,
   if (!usb_hardware_authority_authorized(sender) ||
       !el0_context_get_info(sender, &caller))
     return result;
-  if (!target || !target->port || target->port > 4 || !operation || operation > 4 ||
-      target->index > 4 || (target->index == 4 && (target->incarnation || target->generation)) ||
-      (target->index < 4 && !target->incarnation) ||
-      ((operation == IPC_USB_REQUEST_RECOVERY || operation == IPC_USB_REQUEST_LIFECYCLE) &&
-       (!target->generation || target->index == 4))) {
+  if (!target || !target->port || target->port > USB_HUB_PORTS ||
+      !operation || operation > 4 ||
+      target->index > USB_MANAGED_DEVICE_CAPACITY ||
+      (target->index == USB_MANAGED_DEVICE_CAPACITY &&
+       (target->incarnation || target->generation)) ||
+      (target->index < USB_MANAGED_DEVICE_CAPACITY && !target->incarnation) ||
+      ((operation == IPC_USB_REQUEST_RECOVERY ||
+        operation == IPC_USB_REQUEST_LIFECYCLE) &&
+       (!target->generation ||
+        target->index == USB_MANAGED_DEVICE_CAPACITY))) {
     result.reason = 5;
     return result;
   }
@@ -119,7 +125,8 @@ usb_request_adoption_t usb_requests_submit(unsigned int sender,
     .requester_context=sender, .requester_instance=caller.instance,
     .expected_epoch=target->epoch, .expected_index=target->index,
     .expected_incarnation=target->incarnation, .expected_generation=target->generation,
-    .observed_index=4, .queued_us=timer_now_us(), .replacements=replacements,
+    .observed_index=USB_MANAGED_DEVICE_CAPACITY,
+    .queued_us=timer_now_us(), .replacements=replacements,
     .unacknowledged_displacements=lost};
   return (usb_request_adoption_t){.admission=IPC_USB_REQUEST_ACCEPTED, .id=r->info.id};
 }
@@ -132,7 +139,7 @@ static bool owner(const usb_request_record_t *r, unsigned int sender) {
 static uint32_t lookup(unsigned int sender, uint32_t port, uint64_t id,
     bool discover, usb_request_record_t **record) {
   *record = NULL;
-  if (!port || port > 4) return OBS_UNAVAILABLE;
+  if (!port || port > USB_REQUEST_CAPACITY) return OBS_UNAVAILABLE;
   usb_request_record_t *r = &records[port - 1];
   if (!r->info.id) return discover ? OBS_ABSENT : id > serial ? OBS_FUTURE : OBS_LOST;
   if (!discover && id != r->info.id) return id > serial ? OBS_FUTURE : OBS_LOST;
@@ -171,7 +178,7 @@ uint32_t usb_requests_timing(unsigned int sender, uint32_t port, uint64_t id,
 uint32_t usb_requests_acknowledge(unsigned int sender, uint32_t port,
     uint64_t id, uint32_t *outcome) {
   *outcome = 0;
-  if (!port || port > 4) return OBS_UNAVAILABLE;
+  if (!port || port > USB_REQUEST_CAPACITY) return OBS_UNAVAILABLE;
   usb_request_record_t *r = &records[port - 1];
   if (!r->info.id || r->info.id != id) return id > serial ? OBS_FUTURE : OBS_LOST;
   if (!owner(r, sender)) return OBS_STALE;
@@ -181,11 +188,11 @@ uint32_t usb_requests_acknowledge(unsigned int sender, uint32_t port,
   return OBS_PRESENT;
 }
 void usb_requests_submission_time(uint32_t port, uint64_t id, uint64_t us) {
-  if (port && port <= 4 && records[port - 1].info.id == id)
+  if (port && port <= USB_REQUEST_CAPACITY && records[port - 1].info.id == id)
     records[port - 1].submission_us = us;
 }
 void usb_requests_revoke(unsigned int id, uint64_t instance) {
-  for (unsigned int i = 0; i < 4; i++) {
+  for (unsigned int i = 0; i < USB_REQUEST_CAPACITY; i++) {
     usb_request_record_t *r = &records[i];
     if (r->info.state == IPC_USB_REQUEST_QUEUED &&
         r->info.requester_context == id && r->info.requester_instance == instance)
@@ -194,7 +201,7 @@ void usb_requests_revoke(unsigned int id, uint64_t instance) {
 }
 void usb_requests_maintenance(bool available) {
   if (!el0_context_foreground_quiescent()) return;
-  for (unsigned int i = 0; i < 4; i++) {
+  for (unsigned int i = 0; i < USB_REQUEST_CAPACITY; i++) {
     usb_request_record_t *r = &records[i];
     if (r->info.state != IPC_USB_REQUEST_QUEUED) continue;
     if (!usb_hardware_authority_live((unsigned int)r->info.requester_context,
@@ -205,7 +212,7 @@ void usb_requests_maintenance(bool available) {
   }
 }
 bool usb_requests_pending(void) {
-  for (unsigned int i = 0; i < 4; i++)
+  for (unsigned int i = 0; i < USB_REQUEST_CAPACITY; i++)
     if (records[i].info.state == IPC_USB_REQUEST_QUEUED) return true;
   return false;
 }
@@ -416,11 +423,11 @@ bool usb_requests_step(void) {
   const mmu_address_space_t *idle = mmu_kernel_address_space();
   if (!idle || mmu_current_root() != idle->root_physical || !mmu_kernel_valid())
     return false;
-  for (unsigned int scanned = 0; scanned < 4; scanned++) {
-    unsigned int index = (cursor + scanned) % 4;
+  for (unsigned int scanned = 0; scanned < USB_REQUEST_CAPACITY; scanned++) {
+    unsigned int index = (cursor + scanned) % USB_REQUEST_CAPACITY;
     usb_request_record_t *r = &records[index];
     if (r->info.state != IPC_USB_REQUEST_QUEUED) continue;
-    cursor = (index + 1) % 4;
+    cursor = (index + 1) % USB_REQUEST_CAPACITY;
     if (!usb_hardware_authority_live((unsigned int)r->info.requester_context,
         r->info.requester_instance)) {
       finish(r, IPC_USB_REQUEST_CANCELLED, IPC_USB_REQUEST_AUTHORITY_LOST);

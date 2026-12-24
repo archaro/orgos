@@ -128,12 +128,12 @@ residual and completion fields, stages decoded packets, then feeds a shared
 head for retry. A true return means **consumed**, including an explicit discard;
 it does not necessarily mean application delivery.
 
-Application/automatic receiver startup selects discard-unclaimed policy. An
+The receiver always discards unclaimed packets. An
 unopened cable does not consume an application's FIFO. After the last logical
 input closes, the receiver continues draining/discarding. New subscriptions clear
-old retained receiver FIFO/staging data under this policy. Existing receivers
-are reused without replacing their ownership. Explicit diagnostic startup instead
-retains unclaimed data and exclusive ownership. An explicitly started all-cable
+old retained receiver FIFO/staging data. Existing receivers
+are reused without replacing their ownership. There is no direct FIFO reader or
+alternate receiver startup policy. An explicitly started all-cable
 input parser keeps that selection policy when logical ports are subsequently
 opened. Applications must not mix low-level diagnostic consumers with their own
 logical reads and expect independent copies.

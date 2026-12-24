@@ -677,7 +677,8 @@ usb_enum_result_t usb_enumerate_port(uint8_t port, usb_enum_info_t *info) {
 
   usb_hub_init_info_t hub = {0};
   if (!usb_hub_get_init_info(&hub) || hub.result != USB_HUB_INIT_OK ||
-      hub.ports == 0U || hub.ports > 4U || port == 0U || port > hub.ports)
+      hub.ports == 0U || hub.ports > USB_HUB_PORTS ||
+      port == 0U || port > hub.ports)
     return USB_ENUM_NOT_READY;
 
   // Select an independently reusable record.

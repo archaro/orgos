@@ -25,7 +25,6 @@
 #define USB_HIGH_SPEED 3U
 #define USB_LINK_U0 0U
 #define USB_ROOT_EVENT_WAIT_MS 100U
-#define USB_CHANGE_QUEUE_CAPACITY USB_CHANGE_HISTORY_CAPACITY
 #define USB_AUTO_ENUM_RECHECK_US 50000ULL
 #define USB_MSI_POLL_FALLBACK_US 5000ULL
 
@@ -34,23 +33,27 @@ static usb_init_info_t usb_state;
 static bool usb_attempted;
 static bool usb_service_failed;
 static usb_port_monitor_info_t port_monitor;
-static usb_change_event_t change_queue[USB_CHANGE_QUEUE_CAPACITY];
-static unsigned int change_head;
-static unsigned int change_count;
-static usb_change_stats_t change_stats;
+typedef struct {
+  uint32_t recorded, dropped, acknowledgements, errors;
+  uint8_t retained, last_error_port;
+  bool failed;
+} usb_change_counters_t;
+static usb_change_counters_t change_stats;
 static uint64_t history_serial, history_displaced;
-static uint64_t history_sequences[USB_CHANGE_HISTORY_CAPACITY];
-static uint64_t history_times[USB_CHANGE_HISTORY_CAPACITY];
-static uint32_t history_epochs[USB_CHANGE_HISTORY_CAPACITY];
+static usb_history_record_t change_history[USB_CHANGE_HISTORY_CAPACITY];
 static unsigned int history_head, history_count;
 static bool history_exhausted;
-static uint64_t cached_hub_serial[16], cached_hub_time[16];
-static uint32_t cached_hub_epoch[16];
-static usb_cached_port_info_t cached_admission[5];
+typedef struct {
+  uint64_t sequence, observed_us;
+  uint32_t epoch, legacy_sequence;
+  uint16_t status, change;
+  bool valid;
+} usb_port_notification_t;
+static usb_port_notification_t last_port_change[USB_HUB_PORTS + 1U];
+static usb_cached_port_info_t cached_admission[USB_HUB_PORTS + 1U];
 static usb_auto_enum_select_info_t cached_selection;
 static uint64_t cached_selection_time;
 static bool cached_selection_valid;
-static usb_change_event_t last_port_change[16];
 static uint32_t msi_last_observed;
 static uint32_t msi_notifications;
 static uint32_t msi_service_passes;
@@ -64,7 +67,7 @@ static usb_event_dispatch_stats_t event_dispatch_stats;
 // internal USB 2.0 hub, with their round-robin cursor.
 // Independent executors may be armed together, but only one
 // hardware operation is dispatched per foreground pass.
-#define USB_LIFECYCLE_RUN_CAPACITY 4U
+#define USB_LIFECYCLE_RUN_CAPACITY USB_HUB_PORTS
 typedef struct {
   usb_lifecycle_run_info_t runs[USB_LIFECYCLE_RUN_CAPACITY];
   unsigned int next_index;
@@ -80,7 +83,7 @@ typedef struct {
   uint64_t next_check_us;
   uint16_t pending_ports;
   uint8_t next_port;
-  uint32_t port_epoch[5];
+  uint32_t port_epoch[USB_HUB_PORTS + 1U];
 } usb_auto_enum_scheduler_t;
 
 static usb_auto_enum_scheduler_t auto_enum_scheduler = {
@@ -526,7 +529,7 @@ bool usb_auto_enum_get_info(usb_auto_enum_info_t *info) {
 }
 
 static void usb_auto_enum_port_observe(uint8_t port, bool connected) {
-  if (port == 0U || port > 4U)
+  if (port == 0U || port > USB_HUB_PORTS)
     return;
 
   uint16_t bit = (uint16_t)(1U << port);
@@ -546,11 +549,12 @@ static void usb_auto_enum_port_observe(uint8_t port, bool connected) {
 }
 
 uint32_t usb_connection_epoch(uint8_t port) {
-  return port && port <= 4U ? auto_enum_scheduler.port_epoch[port] : 0;
+  return port && port <= USB_HUB_PORTS ?
+      auto_enum_scheduler.port_epoch[port] : 0;
 }
 
 uint32_t usb_auto_enum_port_request_epoch(uint8_t port) {
-  if (port == 0U || port > 4U)
+  if (port == 0U || port > USB_HUB_PORTS)
     return 0U;
 
   if (!(auto_enum_scheduler.pending_ports & (1U << port)))
@@ -560,7 +564,7 @@ uint32_t usb_auto_enum_port_request_epoch(uint8_t port) {
 }
 
 bool usb_auto_enum_ports_seed(uint8_t ports, uint16_t connected) {
-  if (!usb_service_available() || ports == 0U || ports > 4U)
+  if (!usb_service_available() || ports == 0U || ports > USB_HUB_PORTS)
     return false;
 
   uint16_t valid = (uint16_t)((1U << ports) - 1U);
@@ -582,7 +586,7 @@ bool usb_auto_enum_ports_seed(uint8_t ports, uint16_t connected) {
 }
 
 void usb_auto_enum_attempt_recorded(uint8_t port, uint32_t epoch) {
-  if (port == 0U || port > 4U)
+  if (port == 0U || port > USB_HUB_PORTS)
     return;
 
   // Consume only the request observed before
@@ -592,7 +596,8 @@ void usb_auto_enum_attempt_recorded(uint8_t port, uint32_t epoch) {
 
   // An actual attempt advances the cursor even
   // when there was no pending request to consume.
-  auto_enum_scheduler.next_port = port == 4U ? 1U : (uint8_t)(port + 1U);
+  auto_enum_scheduler.next_port =
+      port == USB_HUB_PORTS ? 1U : (uint8_t)(port + 1U);
 }
 
 static void usb_auto_enum_request(void) {
@@ -604,12 +609,12 @@ static void usb_auto_enum_reconsider_retired(uint32_t generation) {
   usb_device_t device = {0};
   if (!usb_get_device_by_generation(generation, &device) ||
       device.state != USB_DEVICE_DETACHED || device.slot_id != 0U ||
-      device.parent_port == 0U || device.parent_port > 4U)
+      device.parent_port == 0U || device.parent_port > USB_HUB_PORTS)
     return;
 
   uint8_t port = device.parent_port;
-  const usb_change_event_t *last = &last_port_change[port];
-  if (last->sequence == 0U || (last->status & 0x0001U) == 0U)
+  const usb_port_notification_t *last = &last_port_change[port];
+  if (!last->valid || (last->status & 0x0001U) == 0U)
     return;
 
   // Called only after successful lifecycle rearm: the old generation has
@@ -714,65 +719,28 @@ bool usb_change_get_stats(usb_change_stats_t *stats) {
   if (!stats)
     return false;
 
-  *stats = change_stats;
-  stats->queued = (uint8_t)change_count;
-  return true;
-}
-
-bool usb_change_read(usb_change_event_t *event) {
-  if (!event || change_count == 0U)
-    return false;
-
-  *event = change_queue[change_head];
-  change_head = (change_head + 1U) % USB_CHANGE_QUEUE_CAPACITY;
-  change_count--;
-  change_stats.consumed++;
-
+  *stats = (usb_change_stats_t){
+    .recorded = change_stats.recorded,
+    .dropped = change_stats.dropped,
+    .acknowledgements = change_stats.acknowledgements,
+    .errors = change_stats.errors,
+    .queued = change_stats.retained,
+    .last_error_port = change_stats.last_error_port,
+    .failed = change_stats.failed
+  };
   return true;
 }
 
 static void usb_change_enqueue(uint8_t port, const usb_hub_port_t *status) {
-  // The diagnostic queue must never prevent
-  // hardware notifications from being processed.
-  // Discard the oldest record when full.
-  if (change_count == USB_CHANGE_QUEUE_CAPACITY) {
-    change_head = (change_head + 1U) % USB_CHANGE_QUEUE_CAPACITY;
-    change_count--;
+  // Preserve the published compatibility counters without an unread queue.
+  // Observation never consumes records. History exhaustion must not stop
+  // this accounting or operational processing.
+  if (change_stats.retained == USB_CHANGE_HISTORY_CAPACITY)
     change_stats.dropped++;
-  }
-
-  unsigned int tail = (change_head + change_count) %
-      USB_CHANGE_QUEUE_CAPACITY;
-
+  else
+    change_stats.retained++;
   change_stats.recorded++;
-  change_queue[tail] = (usb_change_event_t){
-    .sequence = change_stats.recorded,
-    .port = port,
-    .status = status->status,
-    .change = status->change
-  };
-
-  // Retain the latest notification independently
-  // of the consumable diagnostic queue.
-  if (port < 16U)
-    last_port_change[port] = change_queue[tail];
-
-  change_count++;
   uint64_t observed = timer_now_us();
-  if (history_serial == UINT64_MAX) {
-    // Retained identities cannot wrap. Legacy/operational processing continues.
-    history_exhausted = true;
-    history_count = 0;
-  } else {
-    history_sequences[tail] = ++history_serial;
-    history_times[tail] = observed;
-    if (history_count == USB_CHANGE_HISTORY_CAPACITY) {
-      history_head = (history_head + 1U) % USB_CHANGE_HISTORY_CAPACITY;
-      history_displaced++;
-    } else {
-      history_count++;
-    }
-  }
 
   // Retain connection requests by physical port.
   // A disconnection cancels an unprocessed request.
@@ -782,16 +750,37 @@ static void usb_change_enqueue(uint8_t port, const usb_hub_port_t *status) {
     usb_auto_enum_port_observe(port, connected);
     usb_auto_enum_request();
   }
+  uint32_t epoch = usb_auto_enum_port_request_epoch(port);
 
-  // Lifecycle notification is operational state,
-  // not a diagnostic queue consumer.
-  usb_device_port_changed(port, status->status, status->change);
-  if (port < 16U) {
-    cached_hub_serial[port] = history_exhausted ? 0 : history_serial;
-    cached_hub_time[port] = observed;
-    cached_hub_epoch[port] = usb_auto_enum_port_request_epoch(port);
-    history_epochs[tail] = cached_hub_epoch[port];
+  if (history_serial == UINT64_MAX) {
+    // Retained identities cannot wrap. Operational processing continues.
+    history_exhausted = true;
+    history_count = 0;
+  } else {
+    unsigned int tail = (history_head + history_count) %
+        USB_CHANGE_HISTORY_CAPACITY;
+    change_history[tail] = (usb_history_record_t){
+      .sequence = ++history_serial, .observed_us = observed, .epoch = epoch,
+      .port = port, .status = status->status, .change = status->change
+    };
+    if (history_count == USB_CHANGE_HISTORY_CAPACITY) {
+      history_head = (history_head + 1U) % USB_CHANGE_HISTORY_CAPACITY;
+      history_displaced++;
+    } else {
+      history_count++;
+    }
   }
+
+  if (port && port <= USB_HUB_PORTS) {
+    last_port_change[port] = (usb_port_notification_t){
+      .sequence = history_exhausted ? 0 : history_serial,
+      .observed_us = observed, .epoch = epoch,
+      .legacy_sequence = change_stats.recorded,
+      .status = status->status, .change = status->change, .valid = true
+    };
+  }
+  // Lifecycle notification is operational state, independent of history.
+  usb_device_port_changed(port, status->status, status->change);
 }
 
 static void usb_change_fail(uint8_t port) {
@@ -1964,7 +1953,7 @@ bool usb_lifecycle_port_inspect_generation(
   usb_device_t device = {0};
   if (!usb_get_device_by_generation(generation, &device) ||
       device.root_port == 0U || device.parent_slot == 0U ||
-      device.parent_port == 0U || device.parent_port >= 16U)
+      device.parent_port == 0U || device.parent_port > USB_HUB_PORTS)
     return false;
 
   // Ensure the physical connection still belongs
@@ -1992,10 +1981,10 @@ bool usb_lifecycle_port_inspect_generation(
   info->connected = (current.status & 0x0001U) != 0U;
   info->powered = (current.status & 0x0100U) != 0U;
 
-  const usb_change_event_t *last = &last_port_change[port];
-  if (last->sequence != 0U) {
+  const usb_port_notification_t *last = &last_port_change[port];
+  if (last->valid) {
     info->notification_seen = true;
-    info->last_sequence = last->sequence;
+    info->last_sequence = last->legacy_sequence;
     info->last_status = last->status;
     info->last_change = last->change;
   }
@@ -2034,7 +2023,7 @@ static bool usb_enum_port_inspect_live(uint8_t port, usb_enum_port_info_t *info)
 
   // Current scope: the four downstream ports
   // of the internal USB 2.0 hub.
-  if (port == 0U || port > hub.ports || port > 4U)
+  if (port == 0U || port > hub.ports || port > USB_HUB_PORTS)
     return true;
 
   usb_hub_port_t current = {0};
@@ -2222,7 +2211,7 @@ static bool usb_auto_enum_select_inspect_live(usb_auto_enum_select_info_t *info)
 
   usb_hub_init_info_t hub = {0};
   if (!usb_hub_get_init_info(&hub) || hub.result != USB_HUB_INIT_OK ||
-      hub.ports == 0U || hub.ports > 4U)
+      hub.ports == 0U || hub.ports > USB_HUB_PORTS)
     return false;
 
   if (info->next_port == 0U || info->next_port > hub.ports)
@@ -2371,7 +2360,7 @@ bool usb_lifecycle_fault_selftest(void) {
 // Owner-only live queries retain evidence at their existing execution sites.
 bool usb_enum_port_inspect(uint8_t port, usb_enum_port_info_t *info) {
   bool ok = usb_enum_port_inspect_live(port, info);
-  if (port && port <= 4 && ok) {
+  if (port && port <= USB_HUB_PORTS && ok) {
     cached_admission[port].admission = *info;
     cached_admission[port].valid = true;
     cached_admission[port].observed_us = timer_now_us();
@@ -2391,7 +2380,7 @@ bool usb_auto_enum_select_inspect(usb_auto_enum_select_info_t *info) {
 }
 
 bool usb_cached_port_get(uint8_t port, usb_cached_port_info_t *info) {
-  if (!info || !port || port > 4)
+  if (!info || !port || port > USB_HUB_PORTS)
     return false;
   *info = cached_admission[port];
   info->pending = (auto_enum_scheduler.pending_ports & (1U << port)) != 0;
@@ -2400,16 +2389,16 @@ bool usb_cached_port_get(uint8_t port, usb_cached_port_info_t *info) {
 }
 
 bool usb_cached_hub_port_get(uint8_t port, usb_history_record_t *info) {
-  if (!info || !port || port >= 16)
+  if (!info || !port || port > USB_HUB_PORTS)
     return false;
   *info = (usb_history_record_t){0};
-  if (!cached_hub_serial[port])
+  const usb_port_notification_t *event = &last_port_change[port];
+  if (!event->sequence)
     return false;
-  const usb_change_event_t *event = &last_port_change[port];
   *info = (usb_history_record_t){
-    .sequence = cached_hub_serial[port],
-    .observed_us = cached_hub_time[port],
-    .epoch = cached_hub_epoch[port],
+    .sequence = event->sequence,
+    .observed_us = event->observed_us,
+    .epoch = event->epoch,
     .port = port, .status = event->status, .change = event->change
   };
   return true;
@@ -2431,7 +2420,7 @@ void usb_auto_observation(uint16_t *pending, uint8_t *next_port) {
 
 void usb_history_get_info(usb_history_info_t *info) {
   *info = (usb_history_info_t){
-    .oldest = history_count ? history_sequences[history_head] : 0,
+    .oldest = history_count ? change_history[history_head].sequence : 0,
     .latest = history_serial, .displaced = history_displaced,
     .retained = history_count, .exhausted = history_exhausted
   };
@@ -2444,13 +2433,9 @@ usb_history_result_t usb_history_inspect(uint64_t sequence,
     return USB_HISTORY_FUTURE;
   for (unsigned int n = 0; n < history_count; n++) {
     unsigned int i = (history_head + n) % USB_CHANGE_HISTORY_CAPACITY;
-    if (history_sequences[i] != sequence)
+    if (change_history[i].sequence != sequence)
       continue;
-    *record = (usb_history_record_t){
-      .sequence = sequence, .observed_us = history_times[i],
-      .epoch = history_epochs[i], .port = change_queue[i].port,
-      .status = change_queue[i].status, .change = change_queue[i].change
-    };
+    *record = change_history[i];
     return USB_HISTORY_PRESENT;
   }
   return USB_HISTORY_LOST;

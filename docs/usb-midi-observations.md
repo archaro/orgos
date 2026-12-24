@@ -285,25 +285,26 @@ after confirming no slot attempt, no controller ownership and an empty
 acknowledged physical connection. Device-wide queries first resolve the
 current nonzero generation. Slot-based transfer inspection also checks the
 slot's managed generation and connection. A previous record index or slot
-cannot silently identify a replacement. History shares the existing 16
-event storage slots. New per-slot u64 sequence/timestamp/epoch metadata and
-an independent retained head/count allow a legacy destructive read to
-reduce unread count without removing retained observation. The legacy
-unread head+count always identifies the next write position. Overwriting a
-retained slot increments displaced; overwriting an unread slot separately
-increments the original dropped counter. Original u32
-recorded/consumed/dropped accounting is unchanged. No application queues or
-subscriptions exist. The destructive console dump is removed; the internal
-destructive API retains its original contract. History serials start at 1
+cannot silently identify a replacement. History retains 16 complete
+sequence/timestamp/epoch/port/status/change records with one head/count.
+Overwriting a retained record increments displaced. No destructive reader,
+application queues or history subscriptions exist. The wire reply preserves
+the original u32 compatibility counters: recorded counts notifications,
+consumed is always zero, queued counts up to 16 retained notifications and
+dropped counts subsequent displacements. These counters retain their
+unsigned wrapping semantics, independently of full-width history identity.
+History serials start at 1
 and never wrap. Latest is the last allocated serial, oldest is zero when no
 records are retained, retained is 0..16. A sequence above latest is FUTURE;
 one no longer retained is LOST. At serial exhaustion, subsequent
-notifications invalidate retained history before shared storage is
-overwritten and set exhausted. Latest remains UINT64_MAX, retained/oldest
-become zero; operational lifecycle notification and legacy unread
-accounting continue. This fail-closed state lasts until reboot. Per- port
+notifications invalidate retained history and set exhausted. Latest remains
+UINT64_MAX, retained/oldest become zero; operational lifecycle notification
+and compatibility accounting continue, including queued/dropped retention
+counts. This fail-closed state lasts until reboot. Per-port
 cached notification copies have their own retained data; a port updated
-after exhaustion has no publishable sequence. EL0 changes dump captures
+after exhaustion has no publishable sequence. Their operational validity is
+explicit and does not depend on the wrapping u32 notification counter.
+EL0 changes dump captures
 oldest, latest and retained once, then performs at most 16 lookups within
 those fixed bounds. New events cannot extend the traversal. Displacement
 stops the dump with DISPLACED/LOST; it never retries indefinitely or
@@ -335,8 +336,8 @@ can race with owner progress. No freshness guarantee is inferred from a
 zero register value or counter, and no event is acknowledged by inspection.
 Cached hub ports copy the existing last per-port notification status and
 change words, together with capture time in timer microseconds, allocated
-history sequence and the request epoch after operational notification. They
-are ABSENT before any retained notification. They describe the read
+history sequence and the request epoch after connection-request processing.
+They are ABSENT before any retained notification. They describe the read
 performed by the notification owner, not a new GET_STATUS. Admission and
 selection wrappers capture the results of existing owner inspections. Auto-
 port replies distinguish the current pending/epoch fields from
@@ -496,7 +497,8 @@ See the [development catalogue](development-diagnostics.md).
 MIDI input selftest remains a named fixed procedure; ordinary last-event
 payload presentation is retired. Run python3 -B
 tools/usb_midi_observation_test.py after staging console headers. The fixed
-native fixtures exercise actual history wrap/destructive read coexistence,
+native fixtures exercise actual history retention, counter wrap/exhaustion,
+receiver FIFO/staging boundaries, callback refusal and subscriber replacement,
 failed enumeration record reuse/exhaustion, real cable 15 overflow/getter
 preservation, handlers, codecs, live grants and modeled hardware
 observations. They are not AArch64 or physical USB acceptance. See

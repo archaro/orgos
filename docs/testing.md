@@ -91,6 +91,12 @@ checks exercise real handlers and typed codecs, including exact lengths,
 canonical zeros, restricted architectural evidence, full-width instance
 identity, signed status and malformed replies. MIDI work checks retain
 pacing, bounded receive, concurrent work, backpressure and frozen results.
+The USB observation suite executes the production MIDI receiver and packet
+codec against modeled device identities and completed transfers. It checks
+FIFO/staging boundaries, callback refusal, subscription replacement,
+unclaimed discard, generation isolation and malformed transfer rejection.
+History fixtures check non-consuming retention, compatibility counter wrap,
+port bounds and full-width sequence exhaustion.
 
 The absence checker verifies deleted source/header paths, scans privileged
 sources, inspects actual linker object inputs and unstripped ELF symbols,

@@ -142,7 +142,7 @@ static void midi_auto_try_input(
       return;
     }
 
-    // A manual receiver or diagnostic owns
+    // An existing receiver or diagnostic owns
     // this stream. Leave it entirely alone.
     if (stream.started) {
       auto_state.skipped++;

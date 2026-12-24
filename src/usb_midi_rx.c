@@ -13,7 +13,16 @@ _Static_assert(USB_MIDI_RX_QUEUE_CAPACITY >= MIDI_EVENTS_PER_TRANSFER,
     "MIDI receive queue must hold one complete transfer");
 
 typedef struct {
-  usb_midi_rx_info_t info;
+  usb_midi_rx_state_t state;
+  uint32_t generation;
+  uint64_t transfers, events, rejected;
+  unsigned int queue_depth, queue_peak;
+  uint8_t slot_id, cables;
+  uint64_t unclaimed_dropped;
+} usb_midi_rx_status_t;
+
+typedef struct {
+  usb_midi_rx_status_t info;
   usb_midi_event_t queue[USB_MIDI_RX_QUEUE_CAPACITY];
   unsigned int head;
   usb_midi_rx_consumer_t consumer;
@@ -82,7 +91,7 @@ static bool rx_owner_matches(unsigned int index,
   return true;
 }
 
-static bool usb_midi_rx_start(uint32_t generation, bool discard_unclaimed) {
+bool usb_midi_rx_start_auto_generation(uint32_t generation) {
   if (!usb_service_available() || generation == 0U)
     return false;
 
@@ -144,7 +153,6 @@ static bool usb_midi_rx_start(uint32_t generation, bool discard_unclaimed) {
     rx->info.generation = generation;
     rx->info.slot_id = device.slot_id;
     rx->info.cables = enumeration.midi.bulk_in_jacks;
-    rx->info.discard_unclaimed = discard_unclaimed;
     rx->root_port = device.root_port;
     rx->parent_slot = device.parent_slot;
     rx->parent_port = device.parent_port;
@@ -155,18 +163,12 @@ static bool usb_midi_rx_start(uint32_t generation, bool discard_unclaimed) {
   return false;
 }
 
-bool usb_midi_rx_start_generation(uint32_t generation) {
-  return usb_midi_rx_start(generation, false);
-}
-
-bool usb_midi_rx_start_auto_generation(uint32_t generation) {
-  return usb_midi_rx_start(generation, true);
-}
-
+#if ORGOS_DEVELOPMENT
 bool usb_midi_rx_owns_generation(uint32_t generation) {
   usb_midi_rx_record_t *rx = rx_find(generation, NULL);
   return rx && rx->info.state != USB_MIDI_RX_IDLE;
 }
+#endif
 
 bool usb_midi_rx_get_info(uint32_t generation, usb_midi_rx_info_t *info) {
   if (!info)
@@ -178,29 +180,16 @@ bool usb_midi_rx_get_info(uint32_t generation, usb_midi_rx_info_t *info) {
   if (!rx)
     return false;
 
-  *info = rx->info;
-  info->staged = rx->staged_count - rx->staged_index;
-  return true;
-}
-
-bool usb_midi_rx_read(uint32_t generation, usb_midi_event_t *event) {
-  if (!event)
-    return false;
-
-  *event = (usb_midi_event_t){0};
-
-  unsigned int index = 0U;
-  usb_midi_rx_record_t *rx = rx_find(generation, &index);
-
-    if (!rx || rx->info.state != USB_MIDI_RX_RUNNING ||
-        !rx_owner_matches(index, rx) || rx->consumer ||
-        rx->info.queue_depth == 0U)
-      return false;
-
-  *event = rx->queue[rx->head];
-  rx->head = (rx->head + 1U) % USB_MIDI_RX_QUEUE_CAPACITY;
-  rx->info.queue_depth--;
-
+  *info = (usb_midi_rx_info_t){
+    .state = rx->info.state, .generation = rx->info.generation,
+    .transfers = rx->info.transfers, .events = rx->info.events,
+    .rejected = rx->info.rejected,
+    .staged = rx->staged_count - rx->staged_index,
+    .queue_depth = rx->info.queue_depth, .queue_peak = rx->info.queue_peak,
+    .slot_id = rx->info.slot_id, .cables = rx->info.cables,
+    .discard_unclaimed = true,
+    .unclaimed_dropped = rx->info.unclaimed_dropped
+  };
   return true;
 }
 
@@ -218,14 +207,12 @@ bool usb_midi_rx_subscribe(uint32_t generation,
 
   // A newly attached application must not inherit
   // packets retained before it subscribed.
-  if (rx->info.discard_unclaimed) {
-    rx->info.unclaimed_dropped += rx->info.queue_depth +
-        rx->staged_count - rx->staged_index;
+  rx->info.unclaimed_dropped += rx->info.queue_depth +
+      rx->staged_count - rx->staged_index;
 
-    rx->info.queue_depth = 0U;
-    rx->head = 0U;
-    rx->staged_index = rx->staged_count;
-  }
+  rx->info.queue_depth = 0U;
+  rx->head = 0U;
+  rx->staged_index = rx->staged_count;
 
   rx->consumer = consumer;
   rx->consumer_context = context;
@@ -273,7 +260,7 @@ void usb_midi_rx_service(void) {
 
     // An OS-owned receiver must keep draining even
     // when no application has subscribed.
-    bool idle_discard = rx->info.discard_unclaimed && rx->consumer == NULL;
+    bool idle_discard = rx->consumer == NULL;
     if (idle_discard && rx->info.queue_depth != 0U) {
       rx->info.unclaimed_dropped += rx->info.queue_depth;
       rx->info.queue_depth = 0U;
@@ -333,7 +320,7 @@ void usb_midi_rx_service(void) {
       }
 
       // No subscriber owns these events. Consume
-      // them without filling the diagnostic FIFO.
+      // them without filling the subscriber FIFO.
       if (idle_discard) {
         rx->staged_index++;
         rx->info.unclaimed_dropped++;

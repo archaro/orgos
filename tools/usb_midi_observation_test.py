@@ -12,6 +12,8 @@ flags = ["-std=gnu17", "-DORGOS_DEVELOPMENT=1", "-O2", "-g", "-Wall", "-Wextra",
 flags += shlex.split(os.environ.get("OBSERVATION_TEST_FLAGS", ""))
 fixtures = {
     "history": ["tools/usb_history_test.c"],
+    "receiver": ["tools/usb_receiver_test.c", "src/usb_midi_rx.c",
+                 "src/usb_midi.c"],
     "records": ["tools/usb_record_test.c"],
     "queues": ["tools/midi_observation_queue_test.c", "src/midi_usb_bridge.c",
                "src/midi_stream.c"],

@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "usb_midi.h"
+#include "development_config.h"
 
 #define USB_MIDI_RX_QUEUE_CAPACITY 64U
 
@@ -29,28 +30,20 @@ typedef struct {
   uint64_t unclaimed_dropped;
 } usb_midi_rx_info_t;
 
-// Start a persistent receiver for one active
-// USB-MIDI device incarnation.
-//
-// An existing Bulk IN owner is never displaced.
-bool usb_midi_rx_start_generation(uint32_t generation);
-
 // Start the normal OS-owned receiver.
 // Without a subscriber, packets are discarded
-// rather than retained in the diagnostic FIFO. This selects the receive
-// policy; it does not depend on the automatic MIDI admission switch.
+// rather than retained. An existing Bulk IN owner is never displaced.
+// This policy does not depend on the automatic MIDI admission switch.
 bool usb_midi_rx_start_auto_generation(uint32_t generation);
 
 // Determine whether this generation belongs to
 // the persistent receiver rather than a diagnostic.
+#if ORGOS_DEVELOPMENT
 bool usb_midi_rx_owns_generation(uint32_t generation);
+#endif
 
 // Inspect receiver state without consuming events.
 bool usb_midi_rx_get_info(uint32_t generation, usb_midi_rx_info_t *info);
-
-// Remove one decoded event from the selected
-// active device's receive queue.
-bool usb_midi_rx_read(uint32_t generation, usb_midi_event_t *event);
 
 // Return true when the event has been consumed, including an explicit
 // application-level discard. Consumption releases receiver FIFO ownership;
