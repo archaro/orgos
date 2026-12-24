@@ -97,6 +97,10 @@ FIFO/staging boundaries, callback refusal, subscription replacement,
 unclaimed discard, generation isolation and malformed transfer rejection.
 History fixtures check non-consuming retention, compatibility counter wrap,
 port bounds and full-width sequence exhaustion.
+Lifecycle fixtures execute the production admission and executor code with
+modeled controller outcomes: four round-robin owners, complete retirement,
+original slot retention after detachment, failure at every operation,
+peer preservation, enumeration barriers and prohibition of unsafe retries.
 
 The absence checker verifies deleted source/header paths, scans privileged
 sources, inspects actual linker object inputs and unstripped ELF symbols,

@@ -58,7 +58,8 @@ host's transfer, not the downstream DIN endpoint or musical effect.
 ## Enumeration, generations and retirement
 
 [`usb_enumerate.c`](../src/usb_enumerate.c),
-[`usb.c`](../src/usb.c) and [`usb_hub.c`](../src/usb_hub.c) own physical discovery,
+[`usb.c`](../src/usb.c), [`usb_lifecycle.c`](../src/usb_lifecycle.c) and
+[`usb_hub.c`](../src/usb_hub.c) own physical discovery,
 admission, enumeration and teardown. The supported path is the Pi's internal hub
 topology and downstream devices. An enumerated incarnation has a nonzero
 generation and an xHCI slot; a socket identity, connection epoch, generation and
@@ -73,6 +74,13 @@ slot disable/recycle and uncertain ownership are fail-closed: an uncertain slot
 is not automatically reusable. A narrowly gated pre-slot `DEVICE_NOT_FOUND`
 attempt can be rearmed only after verified disconnection and absence of ownership;
 it is not an unconditional enumeration retry policy.
+
+The lifecycle module privately owns the four executor records, original
+generation/slot pins, action selection and retained failures. Each foreground
+service call selects at most one operation. Successful rearm returns the
+retired generation to `usb.c`; that foreground owner requests enumeration
+reconsideration before the existing explicit/automatic admission turn.
+Lifecycle does not own enumeration policy or change the service order.
 
 [`usb_midi_parse_config()`](../src/usb_midi.c) checks descriptor boundaries and
 requires both Bulk endpoints with immediately associated class-specific jack

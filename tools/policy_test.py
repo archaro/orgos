@@ -13,7 +13,7 @@ flags = ["-std=gnu17", "-DORGOS_DEVELOPMENT=1", "-O2", "-g", "-Wall", "-Wextra",
 flags += shlex.split(os.environ.get("POLICY_TEST_FLAGS", ""))
 with tempfile.TemporaryDirectory(prefix="orgos-policy-") as directory:
   for name, sources in {
-      "msi-owner": ["tools/msi_policy_owner_test.c"],
+      "msi-owner": ["tools/msi_policy_owner_test.c", "src/usb_lifecycle.c"],
       "automatic-owner": ["tools/automatic_policy_owner_test.c"],
       "policy": ["tools/policy_test.c", "src/ipc_usb.c", "src/ipc_midi_policy.c",
         "src/ipc_system_msi_policy.c", "src/instance_authority.c",
