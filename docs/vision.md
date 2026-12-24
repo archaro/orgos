@@ -297,9 +297,10 @@ Kernel code, data, drivers and service implementations execute at EL1 in
 the higher half. The idle lower root is empty. User contexts run fixed
 assembly diagnostics or an independently linked ordinary C application
 (diagnostic or console) through trusted admission. Fixed assembly procedures
-are development-only. Temporary recovery commands expose explicit
-entry, syscall service and retained status/fault inspection. These contexts
-do not execute the MIDI API or isolated services.
+are development-only. Trusted automatic supervision and fixed procedures
+consume native admission, syscall service, lifetime and evidence APIs.
+EL0 MIDI clients use structured public services; they do not execute native
+driver code or isolated service processes.
 There is no scheduler, preemption, general executable loader or protected
 driver/service process. IPC endpoints execute at EL1. C modules and MIDI
 handle checks are interfaces within that privileged environment.
@@ -339,8 +340,8 @@ tokenised and dispatched synchronously within EL0 for local help, literal
 echo, context identification, structured
 uptime and USB automatic-enumeration status observations, and normal exit.
 Time and USB endpoints return structured results through reusable
-clients; presentation remains in EL0 and trusted EL1 frontends remain
-available. A separate context/instance-bound USB policy grant, requested
+clients; presentation remains in EL0. A separate context/instance-bound USB
+policy grant, requested
 explicitly at trusted launch, permits on/off without granting general
 administrative privilege. Policy persists beyond application lifetime;
 read-only calls need no grant. Public MIDI event and SysEx I/O use owner-scoped endpoint 7 calls.
@@ -395,12 +396,11 @@ Static build selection, finite buffering,
 absence of cursor navigation/history and the minimal literal command syntax
 remain limits; the terminal endpoint is still an EL1 service.
 
-Ordinary command interpretation and presentation will move progressively
-to EL0. Existing EL1 command handlers remain available during incremental
-migration and recovery. The eventual objective is retirement of the ordinary
-privileged command interpreter; essential privileged boot, fault and panic
-output may remain independently. Default application selection, automatic
-EL0 startup and removal of the EL1 interpreter are separate decisions.
+Ordinary interpretation and presentation run in EL0. Both firmware
+selections exclude the former privileged parser, editor, command table and
+manual launch/recovery frontends. Trusted boot, fault and panic output
+remains independently available. Fixed development procedures use explicit
+typed execution contracts and no interactive diagnostic interpreter.
 
 The [raw console endpoint](ipc.md#raw-console-endpoint) supplies bounded
 READ/WRITE operations with instance-bound authority and explicit side
@@ -440,8 +440,9 @@ and their ordering remain provisional.
 
 H2.9 establishes application interpretation/presentation, reusable public
 clients, structured IPC, authoritative subsystem mechanisms and explicit
-resource authority. The current cooperative implementation retains trusted
-temporary EL1 bootstrap/recovery editing. Development diagnostics use
+resource authority. Automatic supervision consumes native lifetime and
+reclamation mechanisms without a privileged interactive recovery path.
+Development diagnostics use
 trusted fixed build selections and are excluded from production firmware.
 
 H2.10 is one coherent milestone covering operational command migration and
@@ -468,8 +469,8 @@ Redundant EL1 handlers should retire progressively after replacement
 acceptance and when recovery needs permit. Interpreter retirement is part
 of H2.10, not a separate major milestone.
 
-The production kernel should ultimately contain neither an ordinary
-command registration table nor an interactive line editor. Essential
+The kernel contains neither an ordinary privileged command registration
+table nor an interactive line editor. Essential
 privileged bootstrap, exception and panic reporting may remain separately.
 Timer-driven application interruption precedes fallback removal. The
 mechanism preserves execution evidence separately from watchdog termination
@@ -482,7 +483,7 @@ policy supplies independent live instance-bound administrative grants;
 terminal ownership and image identity confer no administration authority.
 [Console supervision](console-supervisor.md) defines bounded restart pacing,
 failure cutoffs, retained evidence and blocked-cleanup deadlines. Production
-does not enter the retained EL1 development editor on failure.
+never exposes privileged interactive execution on failure.
 
 H2.11 onward, particularly the dependencies among processes, scheduling
 and protected service execution, remains provisional. The three horizons

@@ -111,7 +111,7 @@ int main(void) {
   reset_fixture();
   if (DEVELOPMENT_PROCEDURE==DEV_NONE) {
     development_prepare();development_step();
-    assert(!starts && !policy_changes && !development_blocks_recovery());
+    assert(!starts && !policy_changes);
     puts("Development none: no diagnostic effects PASS");return 0;
   }
   reset_fixture();claim=true;development_prepare();development_step();

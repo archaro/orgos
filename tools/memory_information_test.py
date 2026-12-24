@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix="orgos-memory-") as directory:
       "src/ipc_memory.c", "src/memory_information.c",
       "src/startup_observations.c", "src/memory_observation_authority.c",
       "src/instance_authority.c", "src/page.c", "userspace/runtime/memory.c",
-      "src/console_terminal.c", "src/development/foreground_timing.c",
+      "src/development/foreground_timing.c",
       "userspace/applications/console/commands.c",
       "userspace/applications/console/memory_commands.c",
       "userspace/applications/console/system_commands.c", "userspace/runtime/system.c", "common/format.c",

@@ -6,18 +6,17 @@ servicing. Terminal ownership, observation permission, IRQ test control and
 mapping audit control do not confer any of these permissions. A numeric
 context slot, application image or old instance cannot authorize a call.
 
-Trusted manual console admission accepts independent `usb-policy`,
-`midi-policy` and `msi-control` options, alongside `memory-observe`,
-`irq-control` and `audit-control`. For example:
-
-```text
-terminal console 0 usb-policy midi-policy msi-control
-```
+Trusted boot policy independently requires USB, MIDI and MSI authorities,
+alongside observation, IRQ, audit, USB hardware and MIDI provisioning
+permissions. The default protected console receives all eight before its
+first entry. Required failure stops admission, without a partially
+authorized console or privileged recovery shell.
 
 Grants bind to the admitted READY/YIELDED APPLICATION instance under the
 existing quiescent grant mechanism. They cannot replace a live peer's
 association. Failed launch cleans up only the new admission's grants;
-terminal handover failure rolls those grants back. No policy setter runs
+terminal handover failure revokes its grants through native termination. No
+policy setter runs
 as part of granting permission or admitting the console.
 
 Termination, reset and replacement revoke authority through the
@@ -230,7 +229,7 @@ The existing lifetime fixture exercises the additional grants through
 real context exit/fault/watchdog/reset/replacement and resource revocation,
 with modeled architecture and policy hardware edges. These results do not
 establish physical interrupt delivery, MIDI continuity or AArch64 clients.
-See [target acceptance](testing.md#authorized-subsystem-policy-acceptance).
+See [target acceptance](testing.md#automatic-console-acceptance).
 
 USB hardware administration is a further independent `usb-hardware` grant.
 It permits [deferred USB requests](usb-hardware-requests.md), without

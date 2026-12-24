@@ -28,18 +28,13 @@ for args in invalid:
   try: configuration(*args)
   except ValueError: pass
   else: raise AssertionError(args)
-# Recovery is a closed trusted build selection, never a failure fallback.
-for firmware, diag, recovery, valid in [
-    ('production','none','on',False),
-    ('development','ipc','on',False),
-    ('development','foreground-profile','on',False),
-    ('development','none','on',True),
-    ('production','none','off',True),
-    ('development','none','invalid',False)]:
-  selected=subprocess.run(['make','-n','profile','APP=console',
-      'FIRMWARE='+firmware,'DIAG='+diag,'RECOVERY='+recovery],
-      stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-  assert (selected.returncode==0)==valid,(firmware,diag,recovery)
+# The old recovery build switch must fail even with its former off value.
+for firmware in ('production','development'):
+  for recovery in ('on','off'):
+    selected=subprocess.run(['make','-n','profile','APP=console',
+        'FIRMWARE='+firmware,'RECOVERY='+recovery],
+        stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    assert selected.returncode != 0,(firmware,recovery)
 for name in ('console-fault','console-watchdog','console-completion'):
   try: configuration(name,'diagnostic',0,0,0,0,30000)
   except ValueError: pass
@@ -62,13 +57,6 @@ with tempfile.TemporaryDirectory(prefix='orgos-development-context-') as directo
       '-std=gnu17','-O2','-Wall','-Wextra','-Werror','-DORGOS_DEVELOPMENT=1',
       '-idirafter','src','tools/development_context_test.c',
       'src/development/contexts.c','-o',executable],check=True)
-  subprocess.run([executable],check=True)
-with tempfile.TemporaryDirectory(prefix='orgos-recovery-') as directory:
-  executable=str(Path(directory)/'recovery')
-  subprocess.run(shlex.split(os.environ.get('CC','cc'))+[
-      '-std=gnu17','-O2','-Wall','-Wextra','-Werror','-DORGOS_DEVELOPMENT=0',
-      '-idirafter','src','tools/development_recovery_test.c',
-      'src/console_el0_context.c','-o',executable],check=True)
   subprocess.run([executable],check=True)
 print('All named configurations and invalid parameter/environment cases PASS')
 print('USB/DMA edges modeled; target transfers, cache and retirement remain unverified.')

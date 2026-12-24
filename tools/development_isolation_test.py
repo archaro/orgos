@@ -22,7 +22,6 @@ for environment in ('production','development'):
     assert symbols['__el0_text_end']-symbols['__el0_text_start']==4096
     assert symbols['__app_data1_end']-symbols['__app_data1_start']==16384
     assert 'el0_kernel_context_return' in symbols
-    assert 'cmd_terminal' in symbols and 'cmd_el0ctx' in symbols
     assert 'syscall_resume' in symbols and 'usb_service' in symbols
     command=json.loads((build/'commands/kernel-link').read_text())['command']
     objects=[x for x in command if x.endswith('.o')]
@@ -62,11 +61,8 @@ for environment in ('production','development'):
 for app in ('diagnostic','console'):
   assert (Path('obj')/app/'userspace/application.bin').read_bytes() == \
       (Path('obj/development')/app/'userspace/application.bin').read_bytes()
-# The temporary recovery table cannot select any privileged diagnostic.
-source=Path('src/console.c').read_text()
-entries=re.findall(r'\{ "([a-z0-9]+)",',source)
-assert entries==['uptime','help','el0ctx','terminal'],entries
 for file in Path('src/development').glob('*.c'):
   assert 'console_arg_' not in file.read_text(),file
+subprocess.run(['python3','tools/interpreter_absence_test.py'],check=True)
 print('Source/frontend/symbol/string isolation and static bounds PASS')
 print('No target execution, DMA integrity or MIDI performance result is inferred.')

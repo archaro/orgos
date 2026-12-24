@@ -64,7 +64,9 @@ static void supervisor_protocol(void) {
   supervisor_watchdog=true;
   assert(orgos_system_get_supervisor_timeout(old_console).info.irq_at==111);
   assert(orgos_system_get_supervisor_fault(old_console).result==IPC_SYSTEM_ABSENT);
-  corrupt=24;corruption=8;
+  corrupt=16;corruption=1;
+  assert(orgos_system_get_supervisor().call.bad_reply);corrupt=-1;
+  corrupt=24;corruption=7;
   assert(orgos_system_get_supervisor().call.bad_reply);corrupt=-1;
   corrupt=24;corruption=10;
   assert(orgos_system_get_supervisor_previous(old_console).call.bad_reply);corrupt=-1;

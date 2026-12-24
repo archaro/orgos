@@ -432,7 +432,7 @@ static void terminated_case(unsigned int mode) {
   assert(info(0).reclamation == INSTANCE_RECLAIM_PENDING);
   assert(discard_attempts == attempts); // Termination performs no UART work.
   assert(terminal_get_info().state == TERMINAL_RECLAIM_PENDING);
-  assert(!terminal_kernel_input_allowed());
+  assert(terminal_get_info().state != TERMINAL_KERNEL);
   assert(!usb_policy_authority_authorized(0));
   assert(!usb_hardware_authority_authorized(0));
   assert(!terminal_syscall_authorized(0));
@@ -471,7 +471,7 @@ static void terminated_case(unsigned int mode) {
   el0_context_reclaim_step();
   // Terminal handover alone is insufficient: a real native release refusal
   // in the production table must gate both authoritative admission paths.
-  assert(terminal_kernel_input_allowed());
+  assert(terminal_get_info().state == TERMINAL_KERNEL);
   assert(info(0).reclamation == INSTANCE_RECLAIM_PENDING);
   assert(midi_resources_status(0,old) == INSTANCE_RECLAIM_PENDING);
 #ifdef MIDI_NATIVE_LIFETIME
@@ -493,7 +493,7 @@ static void terminated_case(unsigned int mode) {
   midi_native_lifetime_check();
 #endif
   assert(info(0).reclamation == INSTANCE_RECLAIM_COMPLETE);
-  assert(terminal_kernel_input_allowed());
+  assert(terminal_get_info().state == TERMINAL_KERNEL);
   snapshot();
   attempts = discard_attempts;
   el0_context_reclaim_step();
@@ -583,7 +583,7 @@ static void pending_grant_case(void) {
   assert(info(0).reclamation == INSTANCE_RECLAIM_PENDING);
   rx_empty = true;
   el0_context_reclaim_step();
-  assert(terminal_kernel_input_allowed());
+  assert(terminal_get_info().state == TERMINAL_KERNEL);
   assert(el0_context_reset(0));
 
   assert(el0_context_start_application(0));

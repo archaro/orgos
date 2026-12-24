@@ -43,7 +43,7 @@ ipc_result_t ipc_console_supervisor(unsigned int sender, uint64_t op,
     console_supervisor_status_t s;
     console_session_status(&s);
     v[0] = s.automatic;
-    v[1] = s.recovery;
+    v[1] = s.reserved;
     v[2] = s.phase;
     v[3] = s.degraded;
     v[4] = s.context;

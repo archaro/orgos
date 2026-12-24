@@ -1422,8 +1422,8 @@ orgos_system_supervisor_result_t orgos_system_get_supervisor(void) {
   r.result=(uint32_t)header;
   if (header != IPC_SYSTEM_AVAILABLE) return r;
   if (get64(reply+8)>1 ||
-      get64(reply+16)>1 ||
-      get64(reply+24)>7 ||
+      get64(reply+16)!=0 ||
+      get64(reply+24)>IPC_SYSTEM_SUPERVISOR_PHASE_DEGRADED ||
       get64(reply+32)>12 ||
       get64(reply+40)>1 ||
       get64(reply+56)>255 ||
@@ -1438,7 +1438,7 @@ orgos_system_supervisor_result_t orgos_system_get_supervisor(void) {
       get64(reply+208)>3)
     return (orgos_system_supervisor_result_t){.call=bad()};
   r.info.automatic=get64(reply+8);
-  r.info.recovery=get64(reply+16);
+  r.info.reserved=get64(reply+16);
   r.info.phase=get64(reply+24);
   r.info.degraded=get64(reply+32);
   r.info.context=get64(reply+40);

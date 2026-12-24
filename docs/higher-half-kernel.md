@@ -44,7 +44,7 @@ GNU's static large code model supports references from high C to the
 intentional low user-code and explicit physical linker symbols. It uses
 link-time-resolved addresses, without PIC, dynamic relocations, GOT,
 PLT or a runtime loader. Ordinary calls and vector-to-C branches target
-high-linked code. Initialized command and subsystem pointers are high
+high-linked code. Initialized subsystem pointers are high
 because their referenced objects and functions are high-linked.
 
 `__image_phys_start/end` reserve the complete physical image. Ordinary

@@ -5,7 +5,7 @@ procedure explicitly resumes bounded diagnostic slices. The normal
 calculation program yields five times and exits on resumption six with
 result 42. There is no scheduler, resumable preemption, dynamic loading or
 allocation of contexts. The
-[explicit console launch](terminal.md#explicit-cooperative-console)
+[automatic console execution](terminal.md#application-input-and-trusted-output)
 coordinates one application entry per foreground iteration after USB/MIDI
 service.
 
@@ -40,7 +40,8 @@ backing aliases and mapping probes, never aliases derived from user SP.
 
 Fixed development procedures call the diagnostic interface. Production
 firmware excludes diagnostic payloads, oracles and admission entries.
-Its temporary recovery frontend admits/resumes only APPLICATION work. `el0_context_policy.h` is a
+Automatic console supervision admits/resumes only APPLICATION work.
+`el0_context_policy.h` is a
 single direct, statically linked diagnostic SVC-classification interface
 implemented by that diagnostic; there is no callback registry. General
 `svc #0` admission belongs to the execution mechanism, with
@@ -110,10 +111,10 @@ exercises both owner choices and independent peer progress, prints exact
 fault evidence, and resets only its test-owned contexts. The catalogue
 specifies build/boot selection; no UART diagnostic start/resume exists.
 
-Temporary recovery retains application-only `el0ctx application start ID`,
-`el0ctx resume ID` and `el0ctx reset ID`. These require explicit 0/1 IDs and
-preserve cleanup-gated reuse. EL0 `el0ctx status` uses public observations;
-no client can select a diagnostic frame or execute a privileged procedure.
+EL0 `el0ctx status` uses public observations. Native admission/resume/reset
+remain trusted mechanisms used by automatic supervision and fixed
+procedures. No privileged interactive command exposes them; no application
+can select a diagnostic frame or invoke a privileged test.
 
 ## Mapping and stack validation
 

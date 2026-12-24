@@ -21,7 +21,7 @@
 #include "usb.h"
 #include "usb_hub.h"
 #include "uart.h"
-#include "console.h"
+#include "console_output.h"
 #include "el0_context.h"
 #include "console_session.h"
 #include "application_image.h"
@@ -518,8 +518,7 @@ void main(void) {
   // enumeration and further allocations occur in the foreground loop.
   kernel_memory_report();
   console_session_boot(EMBEDDED_APPLICATION_IS_CONSOLE &&
-      (!ORGOS_DEVELOPMENT || development_console_autostart()), ORGOS_RECOVERY);
-  if (console_session_recovery_allowed()) console_start();
+      (!ORGOS_DEVELOPMENT || development_console_autostart()));
   for (;;) {
     kernel_observe(&kernel_foreground_observation);
     foreground_timing_token_t sample = foreground_timing_begin();
@@ -535,14 +534,10 @@ void main(void) {
     sample = foreground_timing_begin();
     console_session_step();
     foreground_timing_end(FOREGROUND_SESSION, sample);
-    sample = foreground_timing_begin();
-    bool polled = console_session_recovery_allowed() &&
-        !development_blocks_recovery() && console_poll();
-    foreground_timing_end(FOREGROUND_POLL, sample);
     // A console application still has bounded foreground work to perform
     // after its trap. Keep USB/MIDI progress between every resume, without
-    // imposing the EL1 editor's polling delay on each application IPC.
-    if (!polled && terminal_get_info().state != TERMINAL_APPLICATION) {
+    // imposing an idle polling delay on each application IPC.
+    if (terminal_get_info().state != TERMINAL_APPLICATION) {
       sample = foreground_timing_begin();
       timer_delay_ms(1U);
       foreground_timing_end(FOREGROUND_DELAY, sample);

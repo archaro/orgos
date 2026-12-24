@@ -5,8 +5,9 @@ paced generation through public MIDI/time clients. Trusted EL1 transport
 and DMA diagnostics retain their ownership and execution prerequisites.
 Local acceptance, USB completion and independent reception remain distinct.
 
-Launch `terminal console 0 midi-provision memory-observe` on production
-console firmware for application policy tests. Start uses the observation
+Boot production console firmware for application policy tests; automatic
+context-0 admission supplies independent provisioning/observation grants.
+Start uses the observation
 grant for whole-definition/device readiness; ordinary owner I/O needs no
 admin grant. See [application work](midi-work.md) for checkpoint contracts.
 Native transport development uses [fixed procedures](development-diagnostics.md).
@@ -139,9 +140,9 @@ with known IN/OUT cable counts and an independent MIDI sender/receiver.
 Do not send arbitrary SysEx to an instrument whose commands are unknown.
 Use a capture-only receiver or the existing controlled loopback setup.
 
-1. At EL1 run the established `ipc test`, context/lifetime/watchdog,
-   user-memory and mapping diagnostics. All must pass. Start
-   `terminal console 0 midi-provision memory-observe`.
+1. Run named `ipc`, context/watchdog, `user-copy` and `mapping` development
+   procedures in separate trusted builds/boots; retain their actual
+   outcomes. Boot production console firmware for application operation.
    Use `midi port list` and `midi port status 1` to identify existing
    definitions. If absent, bind an unused logical IN/OUT pair with
    `midi port bind 1 in G 0` and `midi port bind 2 out G 0`, replacing G
@@ -202,13 +203,14 @@ operational timing evidence. Hard real-time guarantees are not established.
 ### Foreground latency diagnosis
 
 Build `make APP=console FIRMWARE=development DIAG=foreground-profile`.
-Launch the console manually, open a bound OUT resource and run the paced
-generator. Profiling starts on first application terminal ownership and
-freezes after 30 seconds (or trusted `DIAG_DURATION` milliseconds). Exit to
-EL1 to print retained rows. The old `terminal timing` commands are removed.
+The console starts automatically. Open a bound OUT resource and run the
+paced generator. Profiling starts on first application terminal ownership and
+freezes after 30 seconds (or trusted `DIAG_DURATION` milliseconds). Use
+`restart` to print retained rows during safe KERNEL ownership. The old
+`terminal timing` commands are removed.
 Nested MMU/resume/dispatch rows overlap; do not sum them. The catalogue
 states measurement boundaries and limitations. This is an observation
-procedure, not automatic application supervision.
+procedure alongside normal automatic application supervision.
 
 ### Functional acceptance
 
@@ -227,8 +229,6 @@ actual outcomes. Then boot production console firmware for application
 acceptance:
 
 ```text
-el0ctx reset 0
-terminal console 0 midi-provision memory-observe
 usb devices
 midi port list
 ```
@@ -357,13 +357,11 @@ disconnect should freeze DISCONNECTED; reconnect must not retarget or resume
 a frozen run. Fresh explicit opens require new readiness checks. Save the
 results before restarting. Do not use another instance's resource IDs.
 
-Finally exit, let trusted resource cleanup complete, reset context 0 and
-launch a fresh terminal instance:
+Finally exit and let trusted reclamation and automatic supervision admit
+a fresh instance before querying its application state:
 
 ```text
 exit
-el0ctx reset 0
-terminal console 0 midi-provision memory-observe
 midi port verify status
 midi port generate status
 ```

@@ -28,8 +28,9 @@ has application-owned ASCII editing and local help, echo, context, uptime,
 USB status/policy and exit commands. The default console starts
 automatically with explicit instance-bound grants. Fresh-instance recovery
 consumes native cleanup and terminal epochs; failure never exposes an EL1
-editor. Deliberate development recovery remains compiled pending
-interpreter removal. There is no scheduler, preemption, general executable
+editor. The privileged interpreter, parser, editor and command adapters
+are removed from both firmware environments. There is no scheduler,
+preemption, general executable
 loader, dynamic endpoint registration, capability system, driver isolation
 or multicore execution. Touchscreen graphics, USB touch input and SD
 configuration loading remain planned.
@@ -86,7 +87,7 @@ to a fresh instance after authoritative cleanup. `APP=diagnostic` embeds
 the ordinary example without automatic admission. Fixed development
 procedures retain their own execution contracts. See
 [console supervision](console-supervisor.md) and
-[console operation](testing.md#interactive-console).
+[console operation](testing.md#automatic-console-acceptance).
 On-device diagnostics exercise the current execution, IPC, memory and
 lifecycle interfaces.
 

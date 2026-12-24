@@ -3,7 +3,7 @@
 Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
 Privileged UART diagnostic commands are retired. Build and cold boot the
 named procedure; retain its original preconditions and outcome distinctions.
-Ordinary EL0 service clients and temporary application recovery are separate.
+Ordinary EL0 service clients do not invoke privileged diagnostic execution.
 
 Endpoint 4 separates bounded request adoption from USB hardware execution.
 There are four static retained records, one for each managed downstream
@@ -82,8 +82,9 @@ These software observations cannot prove that an unobserved physical change
 has not occurred. Refresh also rejects a newly observed connection-change
 bit; enumeration retains the existing owner's live checks.
 
-`terminal console 0 usb-hardware` explicitly grants hardware administration
-to the newly admitted instance. Context 1 is equally supported. The grant
+Trusted automatic console policy explicitly grants hardware administration
+to the newly admitted instance before terminal entry. The native mechanism
+supports either context without a manual launch command. The grant
 is independent of terminal ownership, image identity, USB policy, MIDI
 policy, MSI, IRQ, audit and memory observation permissions. Grant admission
 uses trusted READY/YIELDED APPLICATION identity and existing memory checks.
@@ -313,5 +314,5 @@ DMA-address, cancellation, fault injection, raw MIDI transport and physical
 MSI diagnostics remain EL1 with their existing execution contracts. MIDI
 operational frontends and the recovery interpreter remain available.
 
-See [physical acceptance](testing.md#deferred-usb-hardware-acceptance) for
+See [physical acceptance](testing.md#automatic-console-acceptance) for
 actual EL0 execution, ownership and operational latency checks.

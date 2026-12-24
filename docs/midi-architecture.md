@@ -237,21 +237,21 @@ storage limits observable.
 ## Foreground service and ownership boundaries
 
 The EL0 console owns verification/generation policy and public resource IDs
-in `midi_work.c`. Native diagnostic handles and SysEx setup remain only in
-the diagnostic selection, in `console_midi_port.c` with the private
-`console_midi_format.c` helper. Neither selection has a native verifier or
-generator policy fallback. The private helper is not an application API.
+in `midi_work.c`. Fixed transport diagnostics retain only the native setup
+and ownership their declared procedures require. There is no native
+verifier/generator policy fallback or privileged command handle array.
 
 The main loop calls `kernel_observe()`, `usb_service()`, instance-resource
-reclamation, `system_control_step()`, `console_session_step()` and
-`console_poll()` in that order. USB servicing retains authoritative output,
-receive/parser, attachment and registry work. The application performs
-bounded [editor/presentation work cycles](midi-work.md) through public calls.
-At most one console entry and applicable syscall service occurs per kernel
-iteration; trusted lifetime/terminal ownership remains independent.
-The loop retains its 1 ms idle delay. Application
-calls do not recursively service USB, and cooperative execution alone
-cannot recover a nontrapping application.
+reclamation, `system_control_step()`, fixed `development_step()` and
+`console_session_step()` in that order. USB servicing retains authoritative
+output, receive/parser, attachment and registry work. EL0 performs bounded
+[editor/presentation cycles](midi-work.md) through public calls. At most one
+console entry and applicable syscall service occurs per iteration. Native
+lifetime/terminal ownership remains independent. The 1 ms idle delay applies
+outside APPLICATION terminal ownership only. There is no editor poll.
+Application calls do not recursively service USB. The execution watchdog
+regains control from nontrapping EL0 code but does not bound synchronous
+EL1 driver execution.
 
 The housekeeping path in [`usb.c`](../src/usb.c) processes port/hub changes,
 services xHCI Bulk IN/OUT, reconciles MIDI output, handles diagnostic input,

@@ -71,8 +71,9 @@ presents its command prompt immediately. `exit`, Ctrl-D and `restart`
 complete the instance and trigger bounded fresh-instance recovery.
 See [startup and supervision](docs/console-supervisor.md).
 `APP=diagnostic` selects the ordinary syscall/echo example without automatic
-admission. Fixed development procedures and deliberate temporary recovery
-selection are described in the [build guide](docs/testing.md).
+admission. Fixed development procedures are described in the
+[build guide](docs/testing.md). Neither firmware contains an EL1 editor or
+interactive recovery interpreter.
 The kernel uses a static large code model, with no PIC/PIE or runtime
 relocation. Compiler warnings, exception-frame layout assertions and
 linker bounds remain enabled. See the [build guide](docs/testing.md).

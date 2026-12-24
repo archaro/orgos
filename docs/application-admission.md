@@ -93,10 +93,10 @@ observation. A diagnostic-region IRQ PC grants no diagnostic SVC authority.
 
 ## Console inspection
 
-`el0ctx application start <0|1>` admits the embedded image without entering
-it. `el0ctx resume <0|1>` performs one entry and services its captured
-syscall. EL0 `el0ctx status [0|1]` reports identity, state and
-completion/fault information; raw roots/evidence require the low-level
-observation grant. Reset is explicit. These commands expose the existing
-trusted interfaces for development; they are not a scheduler or executable
-loader.
+EL0 `el0ctx status [0|1]` reports identity, state and completion; raw roots
+and architectural evidence require low-level observation authority.
+Automatic supervision calls native admission/reset only after authoritative
+cleanup and retains previous evidence before reset. Fixed `contexts`,
+`syscall`, `ipc-integration` and watchdog procedures exercise trusted
+execution under their declared preconditions. No UART command admits,
+steps or resets a context; there is no general executable loader.

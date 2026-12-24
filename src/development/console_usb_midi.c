@@ -1,7 +1,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
-#include "console.h"
+#include "console_output.h"
 #include "development_procedures.h"
 #include "timer.h"
 #include "page.h"

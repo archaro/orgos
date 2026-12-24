@@ -62,12 +62,10 @@ Termination, reset and successful replacement revoke the matching grant.
 Stale revocation cannot revoke a replacement or peer. This read-only grant
 has no asynchronous resources and does not alter memory or USB policy.
 
-For explicit development launch, use
-`terminal console [0|1] [usb-policy] [memory-observe]` from EL1. The optional
-ID precedes options; the two distinct grant options can appear in either
-order. Duplicate, unknown or trailing arguments reject before admission.
-A failed requested grant cleans up only that fresh admission. There is no
-application grant operation or automatic startup/boot grant policy.
+Trusted automatic boot policy independently grants low-level observation
+to each fresh console instance before terminal entry. Ordinary admission
+confers no such authority. No application grant or privileged launch
+command exists; see [supervision](console-supervisor.md).
 
 Address observation confers no permission to access it. Existing user-only
 mapping, physical-alias denial, controlled-copy and lifetime barriers remain

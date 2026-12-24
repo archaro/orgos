@@ -36,10 +36,6 @@ static void finish(const char *result) {
 static void verdict(const char *name, bool passed) {
   console_printf("%s: %s\n", name, passed ? "PASS" : "FAIL");
 }
-bool development_blocks_recovery(void) {
-  return DEVELOPMENT_PROCEDURE != DEV_NONE &&
-      DEVELOPMENT_PROCEDURE != DEV_FOREGROUND_PROFILE && phase != FINISHED;
-}
 bool development_msi_boot_enabled(void) {
   return DEVELOPMENT_PROCEDURE != DEV_MSI_SOFTWARE &&
       DEVELOPMENT_PROCEDURE != DEV_MSI_PHYSICAL;
@@ -317,7 +313,7 @@ static void profile(void) {
   // Do not interleave trusted diagnostic output with application UART output.
   if (terminal_get_info().state != TERMINAL_KERNEL) return;
   static const char *const names[] = {"USB/MIDI","reclamation","control",
-    "console session","EL1 poll","idle delay","resume/trap","IPC dispatch",
+    "console session","idle delay","resume/trap","IPC dispatch",
     "full MMU audit"};
   foreground_timing_info_t info; foreground_timing_read(&info);
   console_puts("Foreground timing frozen; nested rows overlap.\n");

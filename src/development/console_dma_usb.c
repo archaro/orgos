@@ -1,5 +1,5 @@
 #include "development_procedures.h"
-#include "console.h"
+#include "console_output.h"
 #include "usb_dma_diag.h"
 #include "xhci_dma_diag.h"
 

@@ -130,7 +130,6 @@ static bool emit(const char *s,size_t n) {
 console_command_result_t console_usb_auto(const char *s,console_command_output_t out) {
   (void)s;(void)out;return COMMAND_CONTINUE;
 }
-static void launch_checks(void);
 int main(void) {
   for(unsigned int id=0;id<2;id++)contexts[id]=(el0_context_info_t){
     .state=EL0_CONTEXT_READY,.workload=EL0_WORKLOAD_APPLICATION,
@@ -215,90 +214,7 @@ int main(void) {
     assert(midi_auto.enabled && mode.enabled);
     mode.enabled=false;
   }
-  launch_checks();
-  puts("Policy: grants/protocol/outcomes/persistence/trusted launch/EL0 rendering PASS");
+  puts("Policy: grants/protocol/outcomes/persistence/EL0 rendering PASS");
 }
 
 uint64_t timer_now_us(void) {static uint64_t tick;return ++tick;}
-
-// Actual trusted launch path: transactional grant setup and exact cleanup.
-bool development_console_start(unsigned int id) {
-  return el0_context_start_application(id);
-}
-#include "../src/console_session.c"
-static bool terminal_denied;
-static terminal_info_t terminal_owner;
-terminal_info_t terminal_get_info(void) {return terminal_owner;}
-bool terminal_request_grant(unsigned int id) {
-  if(terminal_denied)return false;
-  terminal_owner=(terminal_info_t){.state=TERMINAL_GRANT_PENDING,
-    .context_id=id,.instance=contexts[id].instance};return true;
-}
-bool el0_context_start_application(unsigned int id) {
-  static uint64_t instance=1000;
-  if(id>=2 || claim>=0 || contexts[id].state!=EL0_CONTEXT_EMPTY)return false;
-  contexts[id]=(el0_context_info_t){.state=EL0_CONTEXT_READY,
-    .workload=EL0_WORKLOAD_APPLICATION,.instance=++instance,
-    .lifetime=EL0_INSTANCE_LIVE};return true;
-}
-bool el0_context_reset(unsigned int id) {
-  if(id>=2 || claim>=0)return false;
-  usb_policy_authority_revoke(id,contexts[id].instance);
-  usb_hardware_authority_revoke(id,contexts[id].instance);
-  midi_policy_authority_revoke(id,contexts[id].instance);
-  midi_provision_authority_revoke(id,contexts[id].instance);
-  system_authority_revoke(id,contexts[id].instance);
-  memory_observation_authority_revoke(id,contexts[id].instance);
-  contexts[id]=(el0_context_info_t){0};return true;
-}
-static void launch_checks(void) {
-  reset_grants();assert(el0_context_reset(0) && el0_context_reset(1));
-  terminal_owner=(terminal_info_t){.state=TERMINAL_KERNEL};
-  unsigned int a=usb_sets,b=midi_sets,c=msi_sets;
-  assert(el0_context_start_application(1) && midi_provision_authority_grant(1));
-  assert(console_session_launch(0,true,true,true,true,true,true,true,true)==
-      CONSOLE_SESSION_MIDI_PROVISION_GRANT_FAILED);
-  assert(contexts[0].state==EL0_CONTEXT_EMPTY);
-  claim=1;contexts[1].state=EL0_CONTEXT_SYSCALL;
-  assert(midi_provision_authority_authorized(1));
-  claim=-1;assert(el0_context_reset(1));
-  assert(el0_context_start_application(1) && usb_hardware_authority_grant(1));
-  assert(console_session_launch(0,true,true,true,true,true,true,true,false)==
-      CONSOLE_SESSION_USB_HARDWARE_GRANT_FAILED);
-  assert(contexts[0].state==EL0_CONTEXT_EMPTY);
-  claim=1;contexts[1].state=EL0_CONTEXT_SYSCALL;
-  assert(usb_hardware_authority_authorized(1));
-  claim=-1;assert(el0_context_reset(1));
-  assert(el0_context_start_application(1) && system_msi_authority_grant(1));
-  assert(console_session_launch(0,true,true,true,true,true,true,false,false)==
-      CONSOLE_SESSION_MSI_GRANT_FAILED);
-  assert(contexts[0].state==EL0_CONTEXT_EMPTY);
-  claim=1;contexts[1].state=EL0_CONTEXT_SYSCALL;
-  assert(system_msi_authority_authorized(1) && !midi_policy_authority_authorized(1));
-  claim=-1;assert(el0_context_reset(1));
-  terminal_denied=true;
-  assert(console_session_launch(0,true,true,true,true,true,true,true,true)==
-      CONSOLE_SESSION_GRANT_FAILED);
-  assert(contexts[0].state==EL0_CONTEXT_EMPTY);
-  terminal_denied=false;
-  assert(console_session_launch(0,false,false,false,false,false,false,false,false)==CONSOLE_SESSION_STARTED);
-  terminal_owner.state=TERMINAL_APPLICATION;
-  used=0;output[0]=0;
-  assert(console_midi_observe("auto on",emit)==COMMAND_CONTINUE);
-  assert(console_system_pci("msi mode on",emit)==COMMAND_CONTINUE);
-  assert(strstr(output,"MIDI attachment policy permission denied") &&
-      strstr(output,"MSI configuration permission denied"));
-  printf("Native ungranted EL0 output (modeled context):\n%s",output);
-  expect_denied(); // A real terminal grant still confers no policy authority.
-  assert(el0_context_reset(0));
-  terminal_owner=(terminal_info_t){.state=TERMINAL_KERNEL};
-  session.phase=SESSION_FINISHED;
-  assert(console_session_launch(0,true,true,true,true,true,true,true,true)==CONSOLE_SESSION_STARTED);
-  claim=0;contexts[0].state=EL0_CONTEXT_SYSCALL;
-  assert(usb_policy_authority_authorized(0) && midi_policy_authority_authorized(0) &&
-      system_msi_authority_authorized(0) && memory_observation_authority_authorized(0) &&
-      system_irq_authority_authorized(0) && system_audit_authority_authorized(0) &&
-      usb_hardware_authority_authorized(0) && midi_provision_authority_authorized(0));
-  claim=-1;
-  assert(a==usb_sets && b==midi_sets && c==msi_sets);
-}

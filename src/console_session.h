@@ -16,7 +16,7 @@ typedef enum {
 } console_session_launch_result_t;
 
 typedef struct {
-  uint64_t automatic, recovery, phase, degraded, context, instance;
+  uint64_t automatic, reserved, phase, degraded, context, instance;
   uint64_t required_grants, assigned_grants, attempts, replacements;
   uint64_t terminations, unexpected_total, unexpected_window, short_chain;
   uint64_t previous_instance, previous_outcome, previous_exit_valid;
@@ -33,16 +33,9 @@ typedef struct {
 } console_supervisor_previous_t;
 
 // Once after trusted boot initialization, before any application entry.
-// Automatic production policy and explicit development recovery are exclusive.
-void console_session_boot(bool automatic, bool recovery);
-bool console_session_recovery_allowed(void);
+// Disabled selections preserve fixed diagnostic execution preconditions.
+void console_session_boot(bool automatic);
 void console_session_step(void); // At most one resume plus applicable syscall.
-
-// Temporary trusted development launch; ordinary admission still grants none.
-console_session_launch_result_t console_session_launch(unsigned int id,
-    bool usb_policy, bool memory_observation, bool irq_control,
-    bool audit_control, bool midi_policy, bool msi_control, bool usb_hardware,
-    bool midi_provision);
 
 // Copied observations only. No control, cleanup, reset or admission effects.
 void console_session_status(console_supervisor_status_t *status);

@@ -3,7 +3,7 @@
 Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
 Privileged UART diagnostic commands are retired. Build and cold boot the
 named procedure; retain its original preconditions and outcome distinctions.
-Ordinary EL0 service clients and temporary application recovery are separate.
+Ordinary EL0 service clients do not invoke privileged diagnostic execution.
 
 Every APPLICATION execution entry has a trusted 10,000 microsecond budget.
 An owned timer expiry saves the interrupted state and returns control to
@@ -200,7 +200,7 @@ is lateness to the C handler sample, not direct hardware assertion latency.
 IRQ-to-C is the interval from that sample through EOI, root restoration and
 the checked assembly continuation to the first foreground counter read.
 No numerical target measurements are implied by compilation or host tests.
-Run the [target acceptance procedure](testing.md#execution-watchdog-checks)
+Run the [target acceptance procedure](testing.md#fixed-failure-and-diagnostic-acceptance)
 on both selections. Synthetic handler calls cannot establish involuntary
 hardware interruption. Failure of lower-EL delivery can require a manual
 reboot; this is not a whole-system watchdog.

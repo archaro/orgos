@@ -15,12 +15,9 @@ endif
 ifneq ($(filter $(value APP),$(SUPPORTED_APPS)),$(value APP))
 $(error Unsupported APP selection; supported: $(SUPPORTED_APPS))
 endif
-RECOVERY ?= off
-ifneq ($(filter $(value RECOVERY),on off),$(value RECOVERY))
-$(error RECOVERY must be on or off)
-endif
-ifneq ($(words $(value RECOVERY)),1)
-$(error RECOVERY must select exactly one value)
+# The removed interactive recovery environment cannot be selected.
+ifneq ($(origin RECOVERY),undefined)
+$(error RECOVERY is retired; use a fixed FIRMWARE=development DIAG selection)
 endif
 DIAG ?= none
 DIAG_CONTEXT ?= 0
@@ -65,12 +62,6 @@ BUILD_DIR := obj/development/$(APP)
 else
 BUILD_DIR := obj/$(APP)
 endif
-ifeq ($(RECOVERY),on)
-ifneq ($(FIRMWARE):$(DIAG),development:none)
-$(error RECOVERY=on requires FIRMWARE=development DIAG=none)
-endif
-endif
-RECOVERY_ENABLED := $(if $(filter on,$(RECOVERY)),1,0)
 OBJ_DIR := $(BUILD_DIR)/kernel
 DEVELOPMENT := $(if $(filter development,$(FIRMWARE)),1,0)
 ifeq ($(FIRMWARE),production)
@@ -105,7 +96,7 @@ ARCHFLAGS := -mcpu=cortex-a72
 CFLAGS := \
   -std=gnu17 \
   -DORGOS_DEVELOPMENT=$(DEVELOPMENT) \
-  -DORGOS_RECOVERY=$(RECOVERY_ENABLED) -Isrc \
+  -Isrc \
   $(ARCHFLAGS) \
   -ffreestanding \
   -fno-builtin \

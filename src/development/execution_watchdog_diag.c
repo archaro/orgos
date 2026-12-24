@@ -4,7 +4,7 @@
 #include "el0_context.h"
 #include "el0_diag_support.h"
 #include "application_image.h"
-#include "console.h"
+#include "console_output.h"
 #include "kernel_status.h"
 #include "string.h"
 #include "terminal.h"

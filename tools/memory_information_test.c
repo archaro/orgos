@@ -18,9 +18,6 @@
 #include "page.h"
 #include "el0_context.h"
 #include "../userspace/applications/console/commands.h"
-#include "console_session.h"
-#include "console_commands.h"
-#include "terminal.h"
 
 static fdt_memory_map_t firmware;
 static physmem_map_t physical, saved_physical;
@@ -35,77 +32,6 @@ static char output[65536];
 static size_t used, output_limit;
 uint64_t timer_now_us(void) { return 0; }
 static bool output_failed;
-static bool parsing, launched_usb, launched_memory, launched_irq, launched_audit;
-static unsigned int launches, launched_id;
-static bool launched_midi, launched_msi, launched_hardware, launched_provision;
-
-// Trusted launch parser only: malformed options must never reach admission.
-console_session_launch_result_t console_session_launch(unsigned int id,
-    bool usb, bool memory, bool irq_control, bool audit_control,
-    bool midi_policy, bool msi_control, bool usb_hardware, bool midi_provision) {
-  launched_provision=midi_provision;
-  launched_hardware = usb_hardware;
-  launched_midi=midi_policy; launched_msi=msi_control;
-  launched_irq = irq_control; launched_audit = audit_control;
-  assert(parsing);
-  launches++; launched_id = id; launched_usb = usb; launched_memory = memory;
-  return CONSOLE_SESSION_INELIGIBLE;
-}
-terminal_info_t terminal_get_info(void) { return (terminal_info_t){0}; }
-bool console_recovery_active(void) { return false; }
-uint32_t console_recovery_discards(void) { return 0; }
-void console_puts(const char *text) { (void)text; assert(parsing); }
-void console_printf(const char *fmt, ...) { (void)fmt; assert(parsing); }
-
-static void launch_arguments(void) {
-  parsing = true;
-  const struct { const char *args; unsigned int id; bool usb, memory, irq, audit; } valid[] = {
-    {"console", 0, false, false, false, false}, {"console 1", 1, false, false, false, false},
-    {"console usb-policy", 0, true, false, false, false},
-    {"console memory-observe", 0, false, true, false, false},
-    {"console 1 usb-policy memory-observe", 1, true, true, false, false},
-    {"console 0 memory-observe usb-policy", 0, true, true, false, false},
-    {"console 1 irq-control audit-control", 1, false, false, true, true},
-    {"console audit-control memory-observe irq-control usb-policy",
-      0, true, true, true, true}
-  };
-  for (unsigned int i = 0; i < sizeof(valid)/sizeof(valid[0]); i++) {
-    unsigned int before = launches;
-    cmd_terminal(valid[i].args);
-    assert(launches == before + 1 && launched_id == valid[i].id &&
-        launched_usb == valid[i].usb && launched_memory == valid[i].memory &&
-        launched_irq == valid[i].irq && launched_audit == valid[i].audit);
-  }
-  unsigned int before_new = launches;
-  cmd_terminal("console 0 midi-policy msi-control");
-  assert(launches == before_new + 1 && launched_midi && launched_msi &&
-      !launched_usb && !launched_memory && !launched_irq && !launched_audit);
-  cmd_terminal("console midi-provision");
-  assert(launched_provision && !launched_hardware && !launched_midi &&
-      !launched_memory && !launched_usb && !launched_msi);
-  cmd_terminal("console usb-hardware");
-  assert(launched_hardware && !launched_usb && !launched_memory &&
-      !launched_midi && !launched_msi);
-  cmd_terminal("console msi-control");
-  assert(launched_msi && !launched_midi);
-  const char *invalid[] = {"console 2", "console -1", "console 4294967296",
-    "console 0x1", "console usb-policy 1", "console 1 usb-policy usb-policy",
-    "console memory-observe memory-observe", "console memory-observe x",
-    "console 1 memory-observe 0", "console USB-POLICY",
-    "console irq-control irq-control", "console audit-control audit-control",
-    "console irq-control 1", "console audit-control x",
-    "console midi-provision midi-provision", "console midi-provision junk",
-    "console usb-hardware usb-hardware", "console usb-hardware extra",
-    "console midi-policy midi-policy", "console msi-control msi-control",
-    "console midi-policy 1", "console 0 msi-control extra"};
-  for (unsigned int i = 0; i < sizeof(invalid)/sizeof(invalid[0]); i++) {
-    unsigned int before = launches;
-    cmd_terminal(invalid[i]);
-    assert(launches == before);
-  }
-  parsing = false;
-}
-
 bool fdt_get_memory_map(fdt_memory_map_t *map) {
   parses++;
   if (!available) return false;
@@ -375,7 +301,7 @@ int main(int argc, char **argv) {
     assert(s.info.allocated_pages == 1 && s.info.free_pages == 124 && s.info.reserved_pages == 3);
     assert(page_free(page));
   }
-  inventories(); protocol(); presentation(); launch_arguments();
+  inventories(); protocol(); presentation();
   // Malformed decoder fixtures, independent of valid observation availability.
   output_failed = false;
   malformed();

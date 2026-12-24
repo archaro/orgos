@@ -24,7 +24,6 @@
 #include "gic.h"
 #include "irq.h"
 #include "uart.h"
-#include "console_commands.h"
 #include "console_session.h"
 #include "timer.h"
 #include "syscall.h"

@@ -1262,8 +1262,8 @@ console_command_result_t console_system_pci(const char *args,
 
 static const char *supervisor_phase(uint64_t n) {
   static const char *const names[]={"DISABLED","ADMISSION","HANDOVER",
-    "RUNNING","RECLAMATION","PACING","DEGRADED","MANUAL FINISHED"};
-  return n<8 ? names[n] : "UNKNOWN";
+    "RUNNING","RECLAMATION","PACING","DEGRADED"};
+  return n<7 ? names[n] : "UNKNOWN";
 }
 static const char *supervisor_outcome(uint64_t n) {
   static const char *const names[]={"NONE","COMPLETED","RESTART","NONZERO",
@@ -1276,12 +1276,12 @@ static console_command_result_t supervisor_status(console_command_output_t out) 
   if (r.call.status || r.call.bad_reply || r.result != IPC_SYSTEM_AVAILABLE)
     return message(out,"Supervisor unavailable.\r\n");
   const orgos_system_supervisor_t *s=&r.info;
-  return formatted(out,"Console supervisor: %s; degraded reason %llu; auto %llu recovery %llu\r\n"
+  return formatted(out,"Console supervisor: %s; degraded reason %llu; auto %llu\r\n"
       "  Context %llu instance %llu; grants required/assigned 0x%llx/0x%llx\r\n"
       "  Attempts %llu replacements %llu terminations %llu; unexpected %llu (window %llu), short chain %llu\r\n"
       "  Reclamation %llu terminal %llu; previous instance %llu outcome %s exit valid %llu status %d\r\n",
       supervisor_phase(s->phase),(unsigned long long)s->degraded,
-      (unsigned long long)s->automatic,(unsigned long long)s->recovery,
+      (unsigned long long)s->automatic,
       (unsigned long long)s->context,(unsigned long long)s->instance,
       (unsigned long long)s->required_grants,(unsigned long long)s->assigned_grants,
       (unsigned long long)s->attempts,(unsigned long long)s->replacements,

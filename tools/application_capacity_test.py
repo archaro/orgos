@@ -151,7 +151,7 @@ def main(ram_only=False):
         "src/usb_policy_authority.c", "src/usb_hardware_authority.c", "src/usb_requests.c", "src/midi_policy_authority.c", "src/ipc_usb.c", "src/syscall.c", "src/development/foreground_timing.c",
         "src/ipc_midi_policy.c", "src/ipc_system_msi_policy.c",
         "src/memory_observation_authority.c", "src/system_authority.c",
-        "common/format.c", "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
+        "src/ipc_console.c", "common/format.c", "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
         str(backing), "-o", str(lifetime)])
     run([str(lifetime)])
     native_lifetime = work / "midi-session-lifetime-check"
@@ -167,7 +167,7 @@ def main(ram_only=False):
         "src/usb_policy_authority.c", "src/usb_hardware_authority.c", "src/usb_requests.c", "src/midi_policy_authority.c", "src/ipc_usb.c", "src/syscall.c", "src/development/foreground_timing.c",
         "src/ipc_midi_policy.c", "src/ipc_system_msi_policy.c",
         "src/memory_observation_authority.c", "src/system_authority.c",
-        "common/format.c", "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
+        "src/ipc_console.c", "common/format.c", "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
         "tools/midi_native_lifetime.c", "src/midi_ports.c", "src/midi_port_io.c",
         "src/midi_input.c", "src/midi_usb_bridge.c", "src/midi_stream.c", "src/usb_midi.c",
         str(backing), "-o", str(native_lifetime)])

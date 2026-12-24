@@ -51,7 +51,7 @@ creation is not a promise of a usable binding. A bound definition has one
 nonzero current generation. Input and output are separate definitions.
 Identical keys in the same direction cannot alias the same endpoint.
 
-`midi-provision` is an independent trusted manual-launch grant, implemented
+MIDI provisioning is an independent trusted instance-bound grant, implemented
 with the common instance-association mechanism. It authorizes key creation,
 checked generation/cable creation, expected-serial removal and the explicit
 shared transition dequeue. It grants no resource-owner permission or MIDI
@@ -66,7 +66,7 @@ requires a nonzero matching serial and rejects a current native open, any
 trusted resource for that definition (including retired or pending cleanup),
 or a retained native output SysEx claim at its socket/cable. Callers must
 close their own resources before removal. Native `midi_port_undefine` also
-checks trusted resources, so a retained EL1 frontend cannot discard another
+checks trusted resources, so trusted native callers cannot discard another
 application's permission or retired input. Its remaining private diagnostic
 semantics are unchanged; the public removal path is deliberately stricter
 than the old administrative close-and-remove operation.
@@ -263,9 +263,9 @@ The reusable `runtime/midi_ports.c` codec checks lengths, canonical validity,
 bounds, identities, binding/generation consistency and queue validity.
 It includes only approved public/runtime headers and has no console policy.
 
-`terminal console 0 midi-provision` requests explicit provisioning authority;
-context 1 is also supported. `memory-observe` remains separately necessary
-for low-level device/service statistics. EL0 commands are:
+Trusted boot policy grants the automatic console independent provisioning
+and low-level observation authorities. Ordinary applications receive
+neither implicitly. EL0 commands use live instance-bound grants and are:
 
 ```text
 midi port list
@@ -307,4 +307,4 @@ reply time is handler software duration. These are observed execution costs,
 not hard deadlines. Bounded selection does not eliminate existing USB
 hardware or diagnostic/UART foreground stalls. Physical boot, MIDI operation,
 actual EL0 protection and latency require the separate acceptance procedure
-in [testing](testing.md#public-midi-resource-acceptance).
+in [testing](testing.md#automatic-console-acceptance).

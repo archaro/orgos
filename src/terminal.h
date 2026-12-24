@@ -31,7 +31,6 @@ bool terminal_instance_reclaimed(unsigned int id, uint64_t instance);
 // nothing during an execution transition or any foreground service claim.
 void terminal_step(void);
 terminal_info_t terminal_get_info(void);
-bool terminal_kernel_input_allowed(void);
 // Observational endpoint admission: trusted caller, live instance,
 // APPLICATION workload, SYSCALL state and valid owned claim are required.
 // Denial performs no cleanup, input discard or ownership mutation.

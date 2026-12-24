@@ -143,7 +143,7 @@ them alongside observation/IRQ/audit and terminal permissions. Revocation
 has no asynchronous policy resource to reclaim and does not restore
 subsystem configuration. Established policy persists independently of
 exit, fault, watchdog termination, reset and replacement. See
-[subsystem policy](subsystem-policy.md) for manual grants and control
+[subsystem policy](subsystem-policy.md) for independent boot grants and control
 contracts. Terminal handover remains a separate reclamation barrier.
 
 ## USB request responsibility

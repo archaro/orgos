@@ -710,7 +710,7 @@ orgos_system_msi_set_result_t orgos_system_set_msi_mode(bool enabled);
 // Instance-qualified, read-only supervisor evidence. No restart/control IPC.
 typedef struct {
   uint64_t automatic;
-  uint64_t recovery;
+  uint64_t reserved; // Former editor mode; must be zero.
   uint64_t phase;
   uint64_t degraded;
   uint64_t context;

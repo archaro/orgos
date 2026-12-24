@@ -1,35 +1,29 @@
 # Console and recovery interfaces
 
-Ordinary commands run in the EL0 console through structured public clients.
-The default console starts automatically; see
-[supervision](console-supervisor.md). The EL1 editor is retained only for
-deliberately selected development recovery (`FIRMWARE=development DIAG=none
-RECOVERY=on`). Its complete command inventory is `help`, `uptime`,
-`terminal console`, `terminal recovery`, and application-only `el0ctx
-application start`, `el0ctx resume`, `el0ctx reset`. `help` describes these
-actual entries. Development test commands are absent from both firmware
-environments.
+All interactive editing, parsing, command dispatch and presentation run
+in the protected EL0 application. Default production automatically admits
+context 0 with eight independent administrative grants; see
+[supervision](console-supervisor.md). Exit, Ctrl-D and restart complete an
+instance and trigger safe fresh-instance replacement. Every instance
+starts directly at the prompt.
 
-`console_output.c` supplies trusted boot, exception, invariant and panic
-output independently of the editor. `console.c` retains temporary editing
-and recovery dispatch; `console_session.c` remains a consumer of independent
-application lifetime/authority mechanisms. Development procedures use
-trusted build selection, not a UART command parser; see the complete
-[procedure catalogue](development-diagnostics.md).
+There is no EL1 interpreter, editor, command table, launch command or
+interactive recovery environment in either firmware selection. Without an
+authorized terminal application, input has no foreground interpreter.
+Degraded supervision continues safe kernel/subsystem servicing, retains
+its evidence and never exposes privileged interactive execution.
 
-`terminal console [0|1] [usb-policy] [memory-observe] [irq-control]
-[audit-control] [midi-policy] [msi-control] [usb-hardware]
-[midi-provision]` retains the accepted launch/grant interface. Reset refuses
-unreclaimed resources. Resume admits only an APPLICATION workload. No
-recovery command selects a diagnostic frame or invokes a test. The default
-application is `console`; `APP=diagnostic` selects the ordinary example.
+`console_output.c` supplies trusted boot, exception, invariant, panic and
+fixed diagnostic output independently of editing or terminal ownership.
+`console_session.c` coordinates automatic application policy over native
+lifetime/resource/terminal mechanisms. UART, terminal epochs, raw console
+IPC and the public application client retain their existing authority and
+controlled-copy boundaries. Development tests use trusted fixed build
+selection; see the [procedure catalogue](development-diagnostics.md).
 
 EL0 accepts 255 ASCII characters, converts Tab to space and supports
 Backspace/DEL, CR/LF and split CRLF. Reads process at most 32 input bytes;
-output is locally coalesced and uses bounded application work checkpoints.
-Ctrl-D or `exit` returns through application EXIT and terminal reclamation.
-EL1 overflow remains sticky until Enter. The recovery delimiter guard
-prevents application-tail input from becoming an EL1 command. Cursor keys,
+output uses bounded presentation and MIDI work checkpoints. Cursor keys,
 escape sequences and Unicode are unsupported.
 
 ## EL0 local commands
@@ -119,9 +113,7 @@ COMMAND_OUTPUT_ERROR through the existing session exit path. The 128-byte
 application staging buffer still owns batching and final flush. Argument
 helpers in application-private `args.h` match complete tokens/subcommands
 and check decimal/hexadecimal overflow without privileged dependencies.
-The trusted EL1 uptime command
-remains available through the same authoritative timer mechanism. Unknown
-commands are never forwarded to EL1.
+Unknown commands are never forwarded to EL1.
 
 `usb auto` and `usb auto status` use the same public read-only USB status
 client, displaying enabled/pending flags, uint32 counters and the last
@@ -151,9 +143,9 @@ automatic. Successful policy persists after exit.
 
 `src/uart.h` supplies trusted kernel interfaces; applications do not link
 against the driver. Core 0 runs one foreground receive consumer and
-serialised output producers. The deliberately enabled EL1 recovery editor
-may consume input when KERNEL owns the terminal. Production never polls
-that editor. Authorized console IPC is the receive consumer during
+serialised output producers. KERNEL ownership has no foreground input
+consumer or privileged interpreter. Authorized console IPC consumes input
+during
 application ownership. IRQ handling alone reads the hardware receive data
 register and publishes bytes into the existing 256-byte ring, with 255
 usable entries. A full ring drops incoming bytes, retaining queued order.
@@ -220,6 +212,5 @@ command dispatch have been removed.
 [Fixed development procedures](development-diagnostics.md) reconcile the
 previous command inventory, document each retained test's real execution
 and ownership requirements, and give build/boot invocation and teardown.
-Synthetic and physical tests remain distinct. Temporary EL1 recovery and
-editing are deliberately retained for explicit development recovery; their
-presence is not evidence of complete interpreter removal.
+Synthetic and physical tests remain distinct. Trusted output, raw terminal
+mechanisms and fixed diagnostics do not interpret interactive commands.

@@ -8,8 +8,9 @@ Neither startup nor recovery calls the EL1 editor. The EL0 banner leads
 directly to the command prompt; no extra Enter is
 required on boot or replacement. Disable local echo in the serial terminal.
 
-`APP=diagnostic` embeds the ordinary example without automatic admission
-or an interactive editor. Development procedures retain their declared
+`APP=diagnostic` embeds the ordinary example without automatic admission.
+Neither firmware environment contains a privileged interactive editor.
+Development procedures retain their declared
 EMPTY-context and hardware preconditions: no normal console starts except
 for `foreground-profile` and the three fixed supervisor probes below.
 
@@ -53,7 +54,6 @@ resource and terminal mechanisms. It does not implement them. Phases are:
 | 4 | RECLAIM | Wait for terminated lifetime, complete cleanup and KERNEL |
 | 5 | PACE | Wait at least 250 ms after safe reset |
 | 6 | DEGRADED | Retain evidence; continue normal subsystem servicing |
-| 7 | FINISHED | Explicit development session completed |
 
 USB/MIDI service, lifetime reclamation and system control still precede
 console progression. There is no recursive entry, scheduler or polling
@@ -156,7 +156,6 @@ make APP=console FIRMWARE=development DIAG=foreground-profile
 make APP=console FIRMWARE=development DIAG=console-fault
 make APP=console FIRMWARE=development DIAG=console-watchdog
 make APP=console FIRMWARE=development DIAG=console-completion
-make APP=console FIRMWARE=development DIAG=none RECOVERY=on
 ```
 
 Each line builds a separate trusted selection; install and boot it before
@@ -168,35 +167,20 @@ instance/grant/terminal paths. They reach the appropriate three-event
 cutoff and print retained evidence. They accept no runtime program, test
 address or crash command. Production excludes their payloads and helpers.
 
-Only `FIRMWARE=development DIAG=none RECOVERY=on` enables the temporary
-EL1 editor. This deliberately selected environment does not automatically
-start the console. Its existing `terminal console` options grant only
-explicitly selected independent authorities; ordinary launch grants none.
-Manual completion returns to that environment's delimiter guard. Other
-selections reject `RECOVERY=on` at build time. No production failure opens
-this environment implicitly.
+No firmware selection contains a privileged command interpreter or
+interactive recovery environment. `RECOVERY` is a retired build variable;
+setting it, including to `off`, rejects rather than silently selecting an
+obsolete environment. `DIAG=none` runs no procedure and admits no console
+in development firmware. Select `foreground-profile` for the ordinary
+automatically started console in a development image.
 
-## Interpreter removal prerequisites
+Degraded production has no interactive reset/control operation. Reboot is
+the operator recovery. Native admission, reset and resource mechanisms
+remain available to trusted code and named fixed procedures; no UART input
+invokes them. System observation retains its original wire sizes, with the
+former editor-mode slot reserved zero. The old manual-finished phase is
+not emitted or accepted by current clients.
 
-The EL1 interpreter remains compiled and linked for explicit development
-recovery. Production neither initializes nor polls it. Removal must:
-
-- Delete `console.c` registration, parsing, editing, guard state and API.
-- Delete `console_el0_context.c` and `console_terminal.c` command adapters,
-  plus `console_args.h`, `console_commands.h` and the editor-only API.
-- Remove `console_start`/`console_poll` and recovery configuration/callers.
-- Remove the supervisor's manual launch/FINISHED reporting dependency,
-  preserving automatic startup and native lifecycle mechanisms.
-- Change output-only `console.h` includes in development procedures to
-  `console_output.h`; remove parser/editor declarations rather than
-  disguising the old interface behind a compatibility header.
-- Update recovery host fixtures and isolation assertions which deliberately
-  require the temporary `cmd_terminal`/`cmd_el0ctx` symbols in this image.
-- Retain `console_output.c`, UART mechanisms, boot/fatal reporting, fixed
-  development procedure selection and structured system observations.
-- Verify source, linked objects, symbols and strings for actual absence
-  of command tables, argument parsers and EL1 editor state in all images.
-- Re-run automatic startup/recovery, diagnostic contracts and physical
-  MIDI/profile acceptance after removal.
-
-See [physical acceptance](testing.md#automatic-console-acceptance).
+See [physical acceptance](testing.md#automatic-console-acceptance) and
+[frontend dispositions](
+console-migration-plan.md#privileged-frontend-dispositions).

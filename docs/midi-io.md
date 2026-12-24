@@ -124,9 +124,11 @@ Cancellation does not reclaim USB transfer buffers or prove quiescence.
 Memory-observation authority can query aggregate CLEANUP for an exact
 currently retained context/instance. It exposes counts, last native cleanup
 phase/result/duration and saturated attempt count, not peer IDs or payload.
-The fixed EL1 command `midi cleanup CONTEXT` exposes the same trusted
-aggregate while a blocked terminal prevents another console launch. Neither
-observation advances cleanup. Phase 0 is none, 1 cancellation, 2 close.
+The EL0 `midi cleanup CONTEXT INSTANCE` command uses this restricted
+observation. No privileged interactive cleanup command remains. A blocked
+terminal can prevent interactive inspection; trusted retained supervisor
+evidence and fixed procedures remain available. Observation never advances
+cleanup. Phase 0 is none, 1 cancellation, 2 close.
 A failed cancellation reason remains visible while unrelated close succeeds.
 
 ## Wire contract

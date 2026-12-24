@@ -23,8 +23,9 @@ The kernel continues ordinary servicing between synchronous application
 calls. No scheduling, thread, timer callback or general job system exists.
 While the application owns the terminal, the foreground loop immediately
 returns to USB/MIDI servicing after each application trap. The one
-millisecond EL1 editor polling delay applies only when the application does
-not own the terminal. Each pass still performs its reclamation, control and
+millisecond idle delay applies only when the application does not own the
+terminal; no privileged editor is polled. Each pass still performs its
+reclamation, control and
 execution checks; this does not add extra resumes within a pass.
 
 Formatting and command dispatch remain synchronous. Presentation checkpoints

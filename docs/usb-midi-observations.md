@@ -346,9 +346,10 @@ unchanged. Cached selection can outlive the decision it describes and never
 reserves resources. Missing cached decisions are explicitly invalid and all
 associated fields are zero. No periodic polling was added. Bare EL0 hubports and lifecycle port use
 [deferred hardware requests](usb-hardware-requests.md); hubports cached
-retains passive notification evidence. Console firmware excludes duplicate
-EL1 live frontends. Diagnostic firmware retains synchronous setup paths
-until diagnostic isolation. EL0 cached views are not equivalent refreshes. Owner-
+retains passive notification evidence. No firmware contains privileged
+command frontends. Fixed development procedures retain their declared
+synchronous setup contracts. EL0 cached views are not equivalent refreshes.
+Owner-
 side capture adds bounded scalar copies and timer reads only. Managed
 discovery and enumeration use usb_get_device_at,
 usb_managed_record_identity and usb_get_enumeration_at. Failed attempts
@@ -499,6 +500,6 @@ native fixtures exercise actual history wrap/destructive read coexistence,
 failed enumeration record reuse/exhaustion, real cable 15 overflow/getter
 preservation, handlers, codecs, live grants and modeled hardware
 observations. They are not AArch64 or physical USB acceptance. See
-[testing](testing.md#usb-and-lower-midi-observation-acceptance) for
+[testing](testing.md#automatic-console-acceptance) for
 required physical execution, operational latency and regression checks.
 

@@ -100,7 +100,9 @@ foreground cleanup; console reconciliation is not an enforcement boundary.
 
 ## Console inspection
 
-Use EL0 `el0ctx status <0|1>` to inspect retained completion reason and signed
-status before explicit reset or restart. `el0ctx resume <0|1>` rejects an
-EXITED or FAULTED context. The embedded diagnostic application completes
-through normal EXIT; its step sequence is in the [build guide](testing.md).
+EL0 `el0ctx status [0|1]` observes current context lifetime/completion.
+`supervisor previous` observes retained signed completion and restricted
+original fault/watchdog evidence after automatic safe replacement. Native
+resume rejects EXITED/FAULTED contexts. Fixed development procedures and
+host actual-path fixtures exercise normal EXIT and rejection semantics;
+there is no privileged interactive resume/reset command.

@@ -2,7 +2,8 @@
 #include <stdarg.h>
 #include "console_session.h"
 static bool reject_admission, reject_reset;
-static unsigned int degraded_notices;
+static unsigned int degraded_notices, raw_reads;
+bool uart_try_getc(uint8_t *c) { raw_reads++; *c='h'; return true; }
 static bool supervisor_admit(unsigned int id) {
   return !reject_admission && el0_context_start_application(id);
 }
@@ -28,6 +29,16 @@ bool uart_try_putc(uint8_t c) {
 static void supervisor_tick(void) {
   el0_context_reclaim_step();
   console_session_step();
+  if (session.phase==SESSION_DEGRADED || session.phase==SESSION_IDLE) {
+    unsigned char reply[32];memset(reply,0xa5,sizeof(reply));
+    unsigned int before=raw_reads;
+    for (unsigned int id=0;id<2;id++) {
+      ipc_result_t r=ipc_console(id,IPC_CONSOLE_READ,NULL,0,reply,sizeof(reply));
+      assert(r.status==SYSCALL_EACCES && !r.length);
+    }
+    assert(raw_reads==before);
+    for (unsigned int n=0;n<sizeof(reply);n++) assert(reply[n]==0xa5);
+  }
 }
 static void supervisor_fresh(void) {
   rx_empty=true;masked=false;midi_close_blocked=false;
@@ -44,13 +55,12 @@ static void supervisor_fresh(void) {
   counter+=100000;
 }
 static void supervisor_running(void) {
-  console_session_boot(true,false);
+  console_session_boot(true);
   supervisor_tick();
   assert(info(0).state==EL0_CONTEXT_READY && !info(0).resumptions);
   supervisor_tick();
   assert(info(0).state==EL0_CONTEXT_YIELDED && session.phase==SESSION_EXECUTE);
   assert(session.assigned==255 && session.required==255);
-  assert(!console_session_recovery_allowed());
 }
 static void supervisor_replacement(uint64_t old) {
   if (session.phase==SESSION_RECLAIM) supervisor_tick();
@@ -128,7 +138,7 @@ static void supervisor_tests(void) {
     supervisor_fresh();assert(el0_context_start_application(1));
     assert(supervisor_grant(bit,1));
     uint64_t peer=info(1).instance;
-    console_session_boot(true,false);supervisor_tick();
+    console_session_boot(true);supervisor_tick();
     assert(session.phase==SESSION_DEGRADED && session.notice_size>0);
     assert(session.degraded==IPC_SYSTEM_SUPERVISOR_DEGRADED_REQUIRED_GRANT);
     assert(!info(0).resumptions && info(0).lifetime==EL0_INSTANCE_TERMINATED);
@@ -153,7 +163,7 @@ static void supervisor_tests(void) {
       session.launch==CONSOLE_SESSION_OBSERVATION_GRANT_FAILED);
   // Peer service claims prevent startup without counting a failed admission.
   supervisor_fresh();assert(el0_context_start_application(1));claim(1);
-  console_session_boot(true,false);supervisor_tick();
+  console_session_boot(true);supervisor_tick();
   assert(session.attempts==0 && info(0).state==EL0_CONTEXT_EMPTY);
   assert(el0_context_syscall_complete(1,0,0));supervisor_tick();
   assert(session.attempts==1 && info(0).state==EL0_CONTEXT_READY);
@@ -165,11 +175,11 @@ static void supervisor_tests(void) {
   assert(el0_context_syscall_complete(1,0,0));supervisor_tick();
   assert(info(0).lifetime==EL0_INSTANCE_TERMINATED && !session.cancel_pending);
   supervisor_fresh();reject_admission=true;
-  console_session_boot(true,false);supervisor_tick();
+  console_session_boot(true);supervisor_tick();
   assert(session.phase==SESSION_DEGRADED && session.attempts==1 &&
       session.degraded==IPC_SYSTEM_SUPERVISOR_DEGRADED_ADMISSION);
   // Continuous startup RX is a blocked handover, never another admission.
-  supervisor_fresh();rx_empty=false;console_session_boot(true,false);
+  supervisor_fresh();rx_empty=false;console_session_boot(true);
   supervisor_tick();uint64_t old=info(0).instance;
   counter+=CONSOLE_RECOVERY_TIMEOUT_US;supervisor_tick();
   assert(session.phase==SESSION_DEGRADED && session.attempts==1);
@@ -260,8 +270,7 @@ static void supervisor_tests(void) {
   midi_native_lifetime_progress();supervisor_tick();
   midi_native_lifetime_check();supervisor_replacement(old);
 #endif
-  supervisor_fresh();console_session_boot(false,false);supervisor_tick();
-  assert(info(0).state==EL0_CONTEXT_EMPTY && session.phase==SESSION_IDLE &&
-      !console_session_recovery_allowed());
+  supervisor_fresh();console_session_boot(false);supervisor_tick();
+  assert(info(0).state==EL0_CONTEXT_EMPTY && session.phase==SESSION_IDLE);
   puts("Console supervisor: real lifetime/grants/terminal/reuse, policies, retention, pacing and cleanup PASS");
 }

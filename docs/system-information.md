@@ -9,7 +9,7 @@ diagnostic or accepts an application-selected test.
 Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
 Privileged UART diagnostic commands are retired. Build and cold boot the
 named procedure; retain its original preconditions and outcome distinctions.
-Ordinary EL0 service clients and temporary application recovery are separate.
+Ordinary EL0 service clients do not invoke privileged diagnostic execution.
 
 Endpoint 6 is a fixed set of named system observations and two narrow
 control domains. Clients include `orgos/system.h`; commands parse and
@@ -65,10 +65,8 @@ Terminal snapshots use `terminal_get_info()` and the exact owner's context
 reclamation state. Pending grant/reclaim states indicate an unfinished RX
 handover; they are not successful ownership changes. Transition and UART
 intentional-discard/overrun counts are distinct receive-epoch evidence. No
-new epoch mechanism or hardware-empty guarantee is invented. The EL1
-editor's delimiter guard and guard-consumed byte count remain temporary
-policy exposed only by trusted `terminal recovery`, not the application
-ABI.
+new epoch mechanism or hardware-empty guarantee is invented. There is no
+privileged editor delimiter guard or recovery command.
 
 Mapping geometry uses existing MMU getters, registered upper tables, linker
 symbols and the immutable application descriptor. Reserved capacity,
@@ -133,21 +131,12 @@ helper: `irq-control` permits IRQ arm/clear requests and their outcome
 inspection; `audit-control` permits mapping-audit start/stop. Neither
 implies observation, USB policy, terminal authority or the other control
 domain. Terminal ownership and console image identity supply neither grant.
-Trusted launch accepts:
-
-```text
-terminal console [0|1] [options...]
-```
-
-Options are `usb-policy`, `memory-observe`, `irq-control` and `audit-
-control`. The optional ID must precede options; distinct options can be in
-any order. Duplicates, unknown options and malformed arguments reject
-before admission. Grant admission requires healthy, quiescent READY/YIELDED
-APPLICATION state. Each IPC checks its trusted live instance and owned
-claim. EXIT, fault, trusted cancellation, timeout and reset revoke exact-
-instance grants; stale revocation cannot revoke a replacement. Failed
-requested grants clean up only the fresh admission. There is no application
-grant operation or final boot grant policy.
+Trusted boot policy grants each required authority independently before
+application entry. Admission requires healthy, quiescent READY/YIELDED
+APPLICATION state. Every IPC checks its live instance and owned claim.
+EXIT, fault, trusted cancellation, timeout and reset revoke exact-instance
+grants; stale revocation cannot affect a replacement. There is no
+application grant operation or privileged interactive launch command.
 
 ## IRQ request execution
 
@@ -627,15 +616,12 @@ forwards privileged text or invokes a test.
 
 Redundant EL1 FDT/cache/IRQ observations and IRQ arming, context status,
 terminal ownership status, mapping observations/audit controls and PCIe/MSI
-observations are removed. EL1 retains SVC/exception tests, context
-admission/ execution/reset diagnostics (including their own fixed result
-output), kmap test, allocator/protection/backing tests, pci dma test, pci
-msi test/repeat-test. MSI mode on/off uses the independent
-[policy contract](subsystem-policy.md) and MSI grant. `terminal recovery` reports
-only temporary editor recovery policy; `terminal console` remains trusted
-launch. Removal acceptance requires actual Pi verification of replacements
-and retained procedures. See [testing](testing.md#system-information-
-checks) for physical acceptance.
+observations are removed. Named fixed development procedures retain
+SVC/exception, context lifecycle, mapping, allocator/protection/backing,
+DMA and MSI tests with their existing typed execution/cleanup contracts.
+MSI mode on/off uses the independent [policy contract](subsystem-policy.md).
+No privileged editor, manual launch command or command dispatcher remains.
+See [testing](testing.md) for physical acceptance.
 
 The independent MSI service control is operation 38, specified in
 [subsystem policy](subsystem-policy.md). Its synchronous bounded owner
@@ -657,7 +643,8 @@ No request supplies authority, mutates policy or initiates recovery.
 | SUPERVISOR_FAULT (41) | Expected nonzero instance, 8 bytes | 80 bytes | Memory observation |
 | SUPERVISOR_TIMEOUT (42) | Expected nonzero instance, 8 bytes | 96 bytes | Memory observation |
 
-SUPERVISOR fields: `automatic, recovery, phase, degraded, context, instance,
+SUPERVISOR fields: `automatic, reserved_zero, phase, degraded, context,
+instance,
 required_grants, assigned_grants, attempts, replacements, terminations,
 unexpected_total, unexpected_window, short_chain, previous_instance,
 previous_outcome, previous_exit_valid, previous_exit_status, last_launch,
@@ -684,3 +671,7 @@ reply sizes, enum/boolean/mask bounds and signed encoding.
 contract](console-supervisor.md) defines phase/outcome encodings,
 independent grants, retained-record limits and recovery policy. Public
 metadata contains no architectural addresses.
+
+The former editor-mode reply slot is reserved zero. Current clients reject
+nonzero reserved state and the removed manual-finished phase. Wire sizes
+and all remaining operation identifiers retain their established encoding.

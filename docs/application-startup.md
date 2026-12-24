@@ -30,7 +30,8 @@ external CRT, libc or compiler support archive is linked.
 `userspace/applications/diagnostic/main.c` is a small example of ordinary C
 execution. It calls NOP, GET_CONTEXT_ID and the echo endpoint, checks the
 reply, then returns zero. Nonzero statuses identify an unsuccessful call.
-The command sequence is in the [build guide](testing.md).
+The fixed procedure and production startup sequences are in the
+[build guide](testing.md).
 
 ## Build inputs and limits
 

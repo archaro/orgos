@@ -1,4 +1,4 @@
-#include "console.h"
+#include "console_output.h"
 #include "development_procedures.h"
 #include "el0_context.h"
 #include "el0_test.h"

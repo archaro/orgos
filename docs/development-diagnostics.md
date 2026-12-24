@@ -129,7 +129,7 @@ checks; an unavailable device, interrupt route or allocator is not PASS.
 - **`watchdog`**: Idle, EMPTY, KERNEL terminal, timer and IRQ delivery
   ready; Real EL1 timer delivery, nontrapping EL0 interruption,
   lifetime/authority/reuse gates, peer integrity; timeout evidence retained
-  until explicit recovery reset
+  until its fixed procedure performs cleanup/reset
 
 - **`pcie-dma`**: Translation mechanism available; no DMA performed; 3 GiB
   ceiling, overflow, zero length and NULL rejection
@@ -236,9 +236,9 @@ is implied by procedure selection.
 
 ## Ownership, phases and evidence
 
-The coordinator blocks recovery input while a non-profile procedure is in
-progress. It preserves normal USB/MIDI and lifetime servicing on each outer
-pass. Existing synchronous driver operations retain their bounded native
+There is no privileged recovery input consumer. The coordinator preserves
+normal USB/MIDI and lifetime servicing on each outer pass. Existing
+synchronous driver operations retain their bounded native
 waits. `midi-out` and `midi-wrap` also service the foreground in their fixed
 waits. This is a finite set of specific procedures, not a general job system.
 
@@ -316,11 +316,11 @@ lifecycle may continue after the coordinator reports blocked retirement.
 - **`terminal timing start/status/stop`**: Fixed trusted
   `foreground-profile`; no runtime diagnostic command
 
-- **`help`, `uptime`, `terminal console/recovery`, application-only `el0ctx
-  application start/resume/reset` and EL1 editor**: Temporary
-  bootstrap/recovery before supervision and final interpreter retirement;
-  still linked in both environments, reachable only through explicit
-  `FIRMWARE=development DIAG=none RECOVERY=on`
+- **Former EL1 `help`, `uptime`, manual console launch, context stepping
+  and recovery editor**: Removed. EL0 supplies help/uptime and read-only
+  context/terminal observations. Automatic supervision supplies admission,
+  execution and replacement; fixed context/IPC procedures cover native
+  lifecycle diagnostics. No recovery build selection or shell remains.
 
 
 `gic_pcie_msi_test_finish` and `xhci_msi_test_set_enabled` retain historical
@@ -347,7 +347,8 @@ static-limit checks. These checks do not execute AArch64 hardware paths.
 On the Pi, boot each selected procedure and retain all outcome lines, not
 just FINISHED. Require the catalogue's expected outcomes and cleanup. Test
 `DIAG=none`: boot should show no selected procedure or diagnostic effects;
-recovery help must list only the temporary operations. For architecture
+no editor or command registration symbols may survive in privileged code.
+For architecture
 coverage, select each relevant named architecture procedure in separate
 boots. For physical coverage, connect the supported adapter to the selected
 port, start external OUT capture before boot, and send IN data only after
@@ -361,8 +362,8 @@ reports any sentinel mismatch. Retain teardown/ownership evidence for every
 physical run. Safe host fault fixtures do not establish a physical failure
 was induced or recovered on the Pi.
 
-Finally boot production `APP=console`. Manually launch context 0 with
-`midi-provision memory-observe`; run the existing sustained receive, paced
+Finally boot production `APP=console`. It automatically admits context 0
+with independent administrative grants; run sustained receive, paced
 output and concurrent procedures in [MIDI testing](midi-testing.md).
 Compare measured rates/gaps with the accepted application implementation,
 recording local acceptance separately from USB completion and external

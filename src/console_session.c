@@ -1,5 +1,4 @@
 #include "console_session.h"
-#include "console_output.h"
 #include "terminal.h"
 #include "syscall.h"
 #include "usb_policy_authority.h"
@@ -20,16 +19,16 @@
 
 enum {
   SESSION_IDLE, SESSION_START, SESSION_GRANT, SESSION_EXECUTE,
-  SESSION_RECLAIM, SESSION_PACE, SESSION_DEGRADED, SESSION_FINISHED
+  SESSION_RECLAIM, SESSION_PACE, SESSION_DEGRADED
 };
-_Static_assert(SESSION_FINISHED == IPC_SYSTEM_SUPERVISOR_PHASE_FINISHED,
+_Static_assert(SESSION_DEGRADED == IPC_SYSTEM_SUPERVISOR_PHASE_DEGRADED,
     "Supervisor phase encoding");
 _Static_assert(CONSOLE_BOOT_GRANTS == 255U, "All eight independent grants");
 
 // This policy consumes lifetime/terminal ownership; it never owns cleanup.
 static struct {
   unsigned int phase, id, degraded;
-  bool automatic, recovery, started, booted, cancel_pending;
+  bool automatic, started, booted, cancel_pending;
   uint64_t instance, required, assigned, stage_since, admitted, running;
   uint64_t next_start, last_clock, attempts, replacements, terminations;
   uint64_t unexpected_total, short_chain, failures[CONSOLE_FAILURE_LIMIT];
@@ -184,7 +183,6 @@ static void completed(const el0_context_info_t *info) {
   count(&session.terminations);
   session.phase = SESSION_RECLAIM;
   session.stage_since = now;
-  if (!session.automatic) return;
   if (outcome != IPC_SYSTEM_SUPERVISOR_OUTCOME_COMPLETED &&
       outcome != IPC_SYSTEM_SUPERVISOR_OUTCOME_RESTART) unexpected(now);
   if (session.started && now - session.running < CONSOLE_SHORT_RUN_US)
@@ -203,8 +201,7 @@ static void execution_failed(unsigned int outcome, unsigned int reason) {
   if (!session.started && session.automatic)
     remember_bootstrap(now, context(&info) ? &info : NULL);
   else remember(outcome, now, context(&info) ? &info : NULL);
-  if (session.automatic) degrade(reason);
-  else { session.phase = SESSION_RECLAIM; session.stage_since = now; }
+  degrade(reason);
 }
 
 static console_session_launch_result_t admit(unsigned int id, uint64_t required,
@@ -249,48 +246,14 @@ static console_session_launch_result_t admit(unsigned int id, uint64_t required,
       CONSOLE_SESSION_STARTED : CONSOLE_SESSION_GRANT_FAILED;
 #endif
 }
-void console_session_boot(bool automatic, bool recovery) {
+void console_session_boot(bool automatic) {
   if (session.booted) return;
   session.booted = true;
   session.automatic = automatic;
-  session.recovery = recovery && !automatic;
   session.id = 0;
   session.required = automatic ? CONSOLE_BOOT_GRANTS : 0;
   session.stage_since = session.last_clock = timer_now_us();
   session.phase = automatic ? SESSION_START : SESSION_IDLE;
-  if (automatic && recovery) degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_BOOT_ENVIRONMENT);
-}
-bool console_session_recovery_allowed(void) { return session.recovery; }
-
-console_session_launch_result_t console_session_launch(unsigned int id,
-    bool usb_policy, bool memory_observation, bool irq_control,
-    bool audit_control, bool midi_policy, bool msi_control, bool usb_hardware,
-    bool midi_provision) {
-  if (session.automatic ||
-      (session.phase != SESSION_IDLE && session.phase != SESSION_FINISHED))
-    return CONSOLE_SESSION_INELIGIBLE;
-  uint64_t required = (usb_policy ? IPC_SYSTEM_CONSOLE_GRANT_USB_POLICY : 0) |
-      (memory_observation ? IPC_SYSTEM_CONSOLE_GRANT_OBSERVATION : 0) |
-      (irq_control ? IPC_SYSTEM_CONSOLE_GRANT_IRQ_CONTROL : 0) |
-      (audit_control ? IPC_SYSTEM_CONSOLE_GRANT_AUDIT_CONTROL : 0) |
-      (midi_policy ? IPC_SYSTEM_CONSOLE_GRANT_MIDI_POLICY : 0) |
-      (msi_control ? IPC_SYSTEM_CONSOLE_GRANT_MSI_CONTROL : 0) |
-      (usb_hardware ? IPC_SYSTEM_CONSOLE_GRANT_USB_HARDWARE : 0) |
-      (midi_provision ? IPC_SYSTEM_CONSOLE_GRANT_MIDI_PROVISION : 0);
-  uint64_t instance = 0, assigned = 0;
-  console_session_launch_result_t result = admit(id, required, &instance, &assigned);
-  if (result != CONSOLE_SESSION_STARTED) {
-    el0_context_info_t info;
-    if (instance && el0_context_get_info(id, &info) && info.instance == instance)
-      el0_context_reset(id); // Never ran; normal mechanism still gates reset.
-    return result;
-  }
-  session.id = id; session.instance = instance;
-  session.required = required; session.assigned = assigned;
-  session.admitted = session.stage_since = timer_now_us();
-  session.started = false; session.running = 0;
-  session.launch = result; session.phase = SESSION_GRANT;
-  return result;
 }
 static void automatic_start(void) {
   uint64_t now;
@@ -327,8 +290,7 @@ static void reclaim(void) {
   if (!clock_read(&now)) return;
   el0_context_info_t info;
   if (!context(&info)) {
-    if (session.automatic) degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_IDENTITY);
-    else session.phase = SESSION_FINISHED;
+    degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_IDENTITY);
     return;
   }
   session.previous.reclamation = info.reclamation;
@@ -339,12 +301,6 @@ static void reclaim(void) {
     if (session.automatic && expired(now))
       degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_CLEANUP_TIMEOUT);
     return;
-  }
-  if (!session.automatic) {
-    console_printf("Console instance %llu completed, status %d; "
-        "temporary recovery available.\n", (unsigned long long)session.instance,
-        (int)session.previous.exit_status);
-    session.phase = SESSION_FINISHED; return;
   }
   // Capture evidence above before normal reset destroys the slot's record.
   if (!el0_context_reset(session.id)) {
@@ -362,7 +318,7 @@ void console_session_step(void) {
     if (session.cancel_pending) cancel_owned();
     return; // No automatic retry or context reuse, even after late cleanup.
   }
-  if (session.phase == SESSION_IDLE || session.phase == SESSION_FINISHED) return;
+  if (session.phase == SESSION_IDLE) return;
   if (session.phase == SESSION_START) { automatic_start(); return; }
   if (session.phase == SESSION_PACE) {
     uint64_t now;
@@ -419,7 +375,7 @@ void console_session_status(console_supervisor_status_t *s) {
   el0_context_info_t info;
   uint64_t now = timer_now_us();
   *s = (console_supervisor_status_t){
-    .automatic = session.automatic, .recovery = session.recovery,
+    .automatic = session.automatic, .reserved = 0, // Reserved wire slot.
     .phase = session.phase, .degraded = session.degraded,
     .context = session.id, .instance = session.instance,
     .required_grants = session.required, .assigned_grants = session.assigned,

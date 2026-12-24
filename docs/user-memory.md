@@ -3,7 +3,7 @@
 Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
 Privileged UART diagnostic commands are retired. Build and cold boot the
 named procedure; retain its original preconditions and outcome distinctions.
-Ordinary EL0 service clients and temporary application recovery are separate.
+Ordinary EL0 service clients do not invoke privileged diagnostic execution.
 
 Trusted EL1 foreground callers use `user_memory.h` to validate and copy
 buffers belonging to one of the two static execution contexts. The public
@@ -140,7 +140,8 @@ on diagnostic/application reuse; occupied admission rejection preserves
 both contexts, saved frames and backing. Constant buffers cover the full
 32 KiB capacity without large automatic stack allocations.
 
-The command releases only its own claims and resets its own contexts.
+The fixed procedure releases only its own claims and resets its own
+contexts.
 It does not provide arbitrary memory access through the console. Use
 [context inspection](el0-contexts.md) and the [build guide](testing.md) for
 normal application entry and status observations.

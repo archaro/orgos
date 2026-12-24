@@ -3,7 +3,7 @@
 Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
 Privileged UART diagnostic commands are retired. Build and cold boot the
 named procedure; retain its original preconditions and outcome distinctions.
-Ordinary EL0 service clients and temporary application recovery are separate.
+Ordinary EL0 service clients do not invoke privileged diagnostic execution.
 
 OrgOS provides a synchronous AArch64 system-call ABI for owned static EL0
 contexts. NOP, GET_CONTEXT_ID, bounded IPC_CALL to static EL1 endpoints

@@ -5,7 +5,7 @@ These interfaces encapsulate the existing [register-level ABI](syscalls.md)
 and service protocols without scheduling or new lifecycle mechanisms.
 [Reusable startup](application-startup.md) supports ordinary `int main(void)`
 and completion through EXIT. The public console API uses the existing raw
-console IPC service. The [initial console client](terminal.md#explicit-cooperative-console)
+console IPC service. The [initial console client](terminal.md#application-input-and-trusted-output)
 uses it for cooperative input and output. Startup process arguments and a
 complete C runtime remain unimplemented. Shared formatting and local console
 parsing are described in [freestanding support](freestanding-support.md).

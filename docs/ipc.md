@@ -3,7 +3,7 @@
 Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
 Privileged UART diagnostic commands are retired. Build and cold boot the
 named procedure; retain its original preconditions and outcome distinctions.
-Ordinary EL0 service clients and temporary application recovery are separate.
+Ordinary EL0 service clients do not invoke privileged diagnostic execution.
 
 OrgOS copies byte messages between the two static EL0 clients and trusted
 kernel-owned endpoints executing at EL1. The transport is synchronous and
@@ -179,11 +179,12 @@ invariant policy: no rollback or handler retry is promised.
 
 All eight bits are raw data, including NUL, CR, LF, DEL, escape and high-bit
 bytes. There is no echo, CRLF conversion, terminator, filtering, editing,
-buffering by line or command interpretation. The EL1 diagnostic editor
-retains its separate presentation. [Terminal ownership](terminal.md)
+buffering by line or command interpretation. Interactive editing and
+presentation belong exclusively to the authorized EL0 application.
+[Terminal ownership](terminal.md)
 defines grants and safe recovery. The [public console
 API](application-runtime.md#bounded-raw-console-api) encapsulates these
-operations; the [initial EL0 console](terminal.md#explicit-cooperative-console)
+operations; the [EL0 console](terminal.md#application-input-and-trusted-output)
 uses these public calls.
 
 ## Time endpoint
@@ -214,7 +215,7 @@ does not deliberately wait for elapsed time. No fixed iteration count or
 absolute elapsed-time guarantee is imposed. There is no retained endpoint
 state, terminal I/O, recursive service call or new syscall operation.
 The public [time client](application-runtime.md#uptime-api) owns decoding;
-the EL0 and trusted EL1 uptime frontends format independently.
+the EL0 frontend formats locally.
 
 ## USB automatic-enumeration status
 
@@ -288,7 +289,7 @@ snapshot and encodes only scalar fields. It performs no hardware polling,
 enumeration, recovery, allocation, scheduler mutation or extra service
 pass. Hardware availability is not an admission gate. The public
 [USB client](application-runtime.md#usb-status-api) owns wire decoding.
-The trusted EL1 status frontend uses the same authoritative snapshot.
+The EL0 frontend formats this authoritative snapshot locally.
 
 ## USB policy modification
 
@@ -313,8 +314,9 @@ it is independent of terminal ownership and is not general USB or system
 administration authority. Authorization is observational and checks the
 trusted sender, matching current instance and existing APPLICATION syscall
 eligibility. A stale record cannot authorize a replacement before cleanup.
-The [trusted launch contract](terminal.md#explicit-cooperative-console)
-describes grant admission, cleanup and the explicit `usb-policy` option.
+The [trusted boot policy](console-supervisor.md#trusted-boot-policy)
+describes independent grant admission and native cleanup. No privileged
+interactive launch option remains.
 There is no application grant/revoke operation or caller-supplied identity.
 The domain uses a shared trusted instance association, with explicit
 revocation inside termination and successful reset/replacement. Permission

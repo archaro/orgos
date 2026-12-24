@@ -89,10 +89,6 @@ terminal_info_t terminal_get_info(void) {
   return owner;
 }
 
-bool terminal_kernel_input_allowed(void) {
-  return owner.state == TERMINAL_KERNEL;
-}
-
 bool terminal_syscall_authorized(unsigned int caller) {
   el0_context_info_t info;
   return owner.state == TERMINAL_APPLICATION && caller == owner.context_id &&

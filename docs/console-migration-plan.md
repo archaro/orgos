@@ -302,8 +302,8 @@ with trusted build selection, a separate development source directory and
 compile-time fixture gates in shared drivers. Both existing application
 selections remain usable in production and development environments. No
 runtime diagnostic command parser or generic diagnostic IPC operation
-remains. The temporary recovery editor exposes only help/uptime, console
-launch/recovery and application-only admission/resume/reset.
+remains. Former temporary recovery editing and manual admission/stepping
+frontends are now removed from both firmware selections.
 
 Verification: named procedure contracts, malformed build selection,
 modeled refusal/progress/uncertain retirement, existing host mechanisms and
@@ -324,8 +324,7 @@ handover. The [supervisor contract](console-supervisor.md) selects a third
 unexpected termination cutoff within ten seconds, a separate third short
 run cutoff, 250 ms restart pacing and five-second blocked-stage deadlines.
 Replacement re-evaluates all eight independent grants and preserves input
-epochs. No production fallback opens the EL1 editor; explicit development
-recovery remains linked pending removal.
+epochs. No fallback opens an EL1 editor.
 Verification: cold boot and each outcome, continuous input, failed grants,
 blocked cleanup and repeated failure. Ordinary launch/stepping is absent
 from production operation. Host actual-path failure fixtures and final
@@ -368,3 +367,27 @@ Record limitations rather than inferring hardware acceptance from builds,
 host checks or synthetic state. Preserve MIT licensing and existing
 subsystem ownership throughout. Generalized application/process management,
 scheduling and protected service processes remain subsequent work.
+
+## Privileged frontend dispositions
+
+| Former privileged frontend | Authoritative replacement or retirement |
+| --- | --- |
+| Command table, help generation, editor, line buffer and argument parser | Deleted; application-local EL0 command/editor modules |
+| help, uptime and ordinary presentation | EL0 help and time client |
+| Manual console launch and grant options | Automatic context-0 admission and explicit independent boot grants |
+| Application admission/resume/reset commands | Automatic supervisor policy; native APIs retained for fixed procedures |
+| Terminal ownership/status | Existing terminal mechanism and EL0 structured observations |
+| Editor recovery guard and recovery command | Deleted; kernel receive-epoch isolation retained |
+| FDT, memory, allocator, mapping and context observations | Public endpoint-5/6 clients with existing restricted details |
+| IRQ/audit/MSI controls and evidence | Independent live grants and structured endpoint-6 requests |
+| USB/MIDI observations and subsystem policy | Endpoint-4/7 public clients and independent authority |
+| USB enumeration/recovery/live queries | USB deferred foreground owner and retained request observations |
+| MIDI provisioning, opens, events, output and SysEx | Endpoint-7 resources/sessions and native reclamation |
+| Native verifier, paced generator and console handle/session arrays | EL0 bounded work policy; trusted resource/session tables remain native owners |
+| Protection, syscall, IPC, watchdog, DMA/USB and transport tests | Named fixed development procedures; see catalogue |
+| Trusted boot, exception, fatal, subsystem and diagnostic output | console_output, shared formatter and UART; no input interpretation |
+
+Source deletion and source/link/ELF/section/disassembly inspection establish
+interpreter absence in production and development, separately accounting
+for embedded EL0 code and constants. Integrated physical acceptance and
+H2.10 closure remain the subsequent package's responsibility.

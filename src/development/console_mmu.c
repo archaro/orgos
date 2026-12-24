@@ -1,4 +1,4 @@
-#include "console.h"
+#include "console_output.h"
 #include "development_procedures.h"
 #include "kernel_status.h"
 #include "kernel_address.h"
