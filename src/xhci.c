@@ -10,6 +10,7 @@
 #include "pcie.h"
 #include "xhci.h"
 #include "xhci_transfer.h"
+#include "xhci_completion.h"
 #include "usb_topology.h"
 #include "dma.h"
 #include "xhci_dma_diag.h"
@@ -111,8 +112,6 @@ typedef struct {
 #define XHCI_START_TIMEOUT_US 1000000ULL
 #define XHCI_PORT_RESET_TIMEOUT_US 1000000ULL
 
-#define XHCI_BULK_IN_DCI   3U
-#define XHCI_BULK_OUT_DCI  4U
 #define XHCI_EP_TYPE_OUT   2U
 #define XHCI_EP_TYPE_IN    6U
 #define XHCI_EP_TYPE_INTERRUPT_IN 7U
@@ -137,24 +136,6 @@ typedef struct {
   bool cleaned;
 } xhci_device_lifecycle_t;
 
-// The full waiter definition appears below.
-// A receiver retains a pointer to its outstanding
-// completion owner, not a copy of that owner.
-typedef struct xhci_event_waiter xhci_event_waiter_t;
-
-typedef struct {
-  bool submitted;
-  bool completion_seen;
-  uint8_t completion_code;
-  // The synchronous operation has returned,
-  // but the hardware outcome remains unknown.
-  bool uncertain;
-  // Retained until a definitive completion or
-  // a future, verified cancellation procedure.
-  xhci_event_waiter_t *waiter;
-  uint32_t late_completions;
-} xhci_ep0_completion_t;
-
 typedef struct {
   uint32_t queue_peak, pauses, ring_wraps;
   uint64_t transfers, bytes;
@@ -178,15 +159,6 @@ typedef struct {
   // Statistics belong to this receiver's lifetime.
   xhci_bulk_in_counters_t stats;
 } xhci_bulk_in_receiver_t;
-
-typedef struct {
-  bool armed;
-  bool received;
-  uint8_t slot_id;
-  uint8_t endpoint_id;
-  uint8_t completion_code;
-  uint64_t trb_address;
-} xhci_stop_event_state_t;
 
 typedef struct {
   dma_buffer_t input;
@@ -260,16 +232,6 @@ typedef enum {
   XHCI_EVENT_ERROR
 } xhci_event_result_t;
 
-typedef struct {
-  uint64_t parameter;
-  uint32_t status;
-  uint32_t control;
-  uint8_t type;
-  uint8_t completion_code;
-  uint8_t slot_id;
-  uint8_t port_id;
-} xhci_event_t;
-
 static bool hub_configuration_attempted;
 static bool hub_configured;
 static bool hub_interrupt_attempted;
@@ -307,36 +269,6 @@ static uint32_t event_latency_last_irq;
 #define XHCI_PORT_EVENT_QUEUE_CAPACITY 16U
 static xhci_event_t port_event_queue[XHCI_PORT_EVENT_QUEUE_CAPACITY];
 static unsigned int port_event_count;
-
-#define XHCI_EVENT_WAITERS 8U
-
-// Preserve capacity for the single synchronous
-// command currently permitted by the controller.
-//
-// Transfer waiters must never consume this
-// final reserved entry.
-#define XHCI_COMMAND_WAITER_RESERVE 1U
-
-_Static_assert(
-    XHCI_EVENT_WAITERS > XHCI_COMMAND_WAITER_RESERVE,
-    "xHCI waiter pool must accommodate commands");
-
-struct xhci_event_waiter {
-  bool active;
-  bool completed;
-  uint8_t type;
-  uint8_t slot_id;
-  uint8_t endpoint_id;
-  uint64_t trb_address;
-  uint64_t td_start;
-  xhci_event_t event;
-};
-static xhci_event_waiter_t event_waiters[XHCI_EVENT_WAITERS];
-// Lifetime waiter-allocation diagnostics.
-static unsigned int waiter_high_water;
-static uint32_t waiter_capacity_rejections;
-static uint32_t waiter_duplicate_rejections;
-static uint32_t waiter_invalid_rejections;
 
 static xhci_hub_notify_info_t hub_notify_info;
 static xhci_event_waiter_t *hub_notify_waiter;
@@ -853,8 +785,6 @@ xhci_port_reset_result_t xhci_port_reset(
 #define XHCI_TRB_EVALUATE_CONTEXT 13U
 #define XHCI_TRB_STOP_ENDPOINT 15U
 #define XHCI_TRB_NOOP_CMD       23U
-#define XHCI_TRB_TRANSFER_EVENT 32U
-#define XHCI_TRB_COMMAND_EVENT  33U
 #define XHCI_TRB_PORT_STATUS_EVENT 34U
 
 #define XHCI_TRANSFER_TIMEOUT_US 1000000ULL
@@ -1611,6 +1541,36 @@ static xhci_event_result_t xhci_event_poll(xhci_event_t *result) {
   return XHCI_EVENT_READY;
 }
 
+static xhci_event_waiter_t *xhci_waiter_register(uint8_t type,
+    uint8_t slot_id, uint8_t endpoint_id, uint64_t trb_address) {
+  if (type == XHCI_TRB_TRANSFER_EVENT && trb_address && endpoint_id &&
+      !xhci_device_by_slot(slot_id)) {
+    xhci_completion_invalid_registration();
+    return NULL;
+  }
+  return xhci_completion_register(type, slot_id, endpoint_id, trb_address);
+}
+
+static xhci_route_target_t xhci_completion_target(xhci_device_t *device) {
+  return (xhci_route_target_t){
+    .slot_id = device->slot_id, .ep0 = &device->ep0_completion,
+    .stop_in = &device->stop_in, .stop_out = &device->stop_out,
+    .in_ring = {.bus=device->bulk_in_ring.bus,
+      .pages=device->bulk_in_ring.pages},
+    .out_ring = {.bus=device->bulk_out_ring.bus,
+      .pages=device->bulk_out_ring.pages}
+  };
+}
+
+#if ORGOS_DEVELOPMENT
+static xhci_route_result_t xhci_route_completion(const xhci_event_t *event,
+    xhci_device_t *device, xhci_event_waiter_t *waiters, unsigned int count) {
+  xhci_route_target_t target = {0};
+  if (device) target = xhci_completion_target(device);
+  return xhci_completion_route(event, device ? &target : NULL, waiters, count);
+}
+#endif
+
 static bool xhci_event_record(const xhci_event_t *event) {
   if (!event || event->type != XHCI_TRB_PORT_STATUS_EVENT)
     return false;
@@ -1623,11 +1583,7 @@ static bool xhci_event_record(const xhci_event_t *event) {
   return true;
 }
 
-static bool xhci_stopped_code(uint8_t code) {
-  return code == XHCI_COMPLETION_STOPPED ||
-      code == XHCI_COMPLETION_STOPPED_LENGTH_INVALID ||
-      code == XHCI_COMPLETION_STOPPED_SHORT_PACKET;
-}
+
 
 static bool xhci_stop_verified( xhci_command_result_t result,
     const xhci_command_completion_t *completion,
@@ -1706,306 +1662,17 @@ bool xhci_port_event_read(xhci_port_change_t *result) {
   return true;
 }
 
-static void xhci_waiter_release(xhci_event_waiter_t *waiter);
 
-static bool xhci_waiter_matches(const xhci_event_waiter_t *waiter,
-    const xhci_event_t *event, uint8_t endpoint_id) {
-  if (!waiter || !event || !waiter->active || waiter->type != event->type)
-    return false;
 
-  if (event->type == XHCI_TRB_TRANSFER_EVENT) {
-    if (waiter->slot_id != event->slot_id ||
-        waiter->endpoint_id != endpoint_id)
-      return false;
-  }
 
-  // Normal completion: match the registered TRB.
-  if (event->parameter == waiter->trb_address)
-    return true;
 
-  // Only EP0 control transfers may report errors
-  // against an earlier TRB in their registered TD.
-  if (event->type != XHCI_TRB_TRANSFER_EVENT || endpoint_id != 1U ||
-      event->completion_code == XHCI_COMPLETION_SUCCESS ||
-      waiter->td_start == 0U)
-    return false;
 
-  if (event->parameter < waiter->td_start ||
-      event->parameter >= waiter->trb_address)
-    return false;
 
-  uint64_t offset = event->parameter - waiter->td_start;
 
-  // A control TD has either a Setup and Status TRB,
-  // or a Setup, Data and Status TRB.
-  return offset <= sizeof(xhci_trb_t) && (offset % sizeof(xhci_trb_t)) == 0U;
-}
 
-static bool xhci_ep0_late_reconcile(xhci_ep0_completion_t *owner,
-    xhci_event_waiter_t *waiter) {
 
-  if (!owner || !waiter || !owner->uncertain || owner->waiter != waiter ||
-      !waiter->active || !waiter->completed ||
-      waiter->type != XHCI_TRB_TRANSFER_EVENT || waiter->endpoint_id != 1U ||
-      waiter->event.type != XHCI_TRB_TRANSFER_EVENT ||
-      waiter->event.slot_id != waiter->slot_id ||
-      waiter->event.completion_code == 0U)
-    return false;
 
-  // The event dispatcher has already matched
-  // the original slot, endpoint and TD.
-  //
-  // The late completion resolves hardware
-  // ownership, not the failed caller operation.
-  owner->completion_seen = true;
-  owner->completion_code = waiter->event.completion_code;
-  owner->uncertain = false;
-  owner->late_completions++;
 
-  owner->waiter = NULL;
-  xhci_waiter_release(waiter);
-
-  return true;
-}
-
-#if ORGOS_DEVELOPMENT
-bool xhci_ep0_late_selftest(void) {
-  // Test both a late success and a late error.
-  for (unsigned int scenario = 0U; scenario < 2U; scenario++) {
-    uint8_t code = scenario == 0U ?  XHCI_COMPLETION_SUCCESS : 6U;
-
-    xhci_event_waiter_t waiter = {
-      .active = true,
-      .type = XHCI_TRB_TRANSFER_EVENT,
-      .slot_id = 2U,
-      .endpoint_id = 1U,
-      .trb_address = 0x1000ULL
-    };
-
-    xhci_ep0_completion_t owner = {
-      .submitted = true,
-      .uncertain = true,
-      .waiter = &waiter
-    };
-
-    // A timeout alone cannot release ownership.
-    if (xhci_ep0_late_reconcile(&owner, &waiter))
-      return false;
-
-    if (!owner.uncertain || owner.waiter != &waiter || !waiter.active)
-      return false;
-
-    // Another waiter must not inherit this owner.
-    xhci_event_waiter_t wrong = waiter;
-    wrong.completed = true;
-    wrong.event = (xhci_event_t){
-      .type = XHCI_TRB_TRANSFER_EVENT,
-      .slot_id = 2U,
-      .completion_code = code
-    };
-
-    if (xhci_ep0_late_reconcile(&owner, &wrong))
-      return false;
-
-    // Even the correct waiter needs a matching
-    // slot identity in its delivered event.
-    waiter.completed = true;
-    waiter.event = (xhci_event_t){
-      .type = XHCI_TRB_TRANSFER_EVENT,
-      .slot_id = 3U,
-      .completion_code = code
-    };
-
-    if (xhci_ep0_late_reconcile(&owner, &waiter))
-      return false;
-
-    // Deliver the definitive completion.
-    waiter.event.slot_id = 2U;
-
-    if (!xhci_ep0_late_reconcile(&owner, &waiter))
-      return false;
-
-    if (!owner.completion_seen || owner.completion_code != code ||
-        owner.uncertain || owner.waiter || owner.late_completions != 1U ||
-        waiter.active)
-      return false;
-
-    // Reconciliation is exactly once.
-    if (xhci_ep0_late_reconcile(&owner, &waiter))
-      return false;
-  }
-
-  return true;
-}
-#endif
-
-#if ORGOS_DEVELOPMENT
-bool xhci_ep0_match_selftest(void) {
-  const uint64_t first = 0x1000ULL;
-  const uint64_t data = first + sizeof(xhci_trb_t);
-  const uint64_t status = data + sizeof(xhci_trb_t);
-
-  xhci_event_waiter_t waiter = {
-    .active = true,
-    .type = XHCI_TRB_TRANSFER_EVENT,
-    .slot_id = 2U,
-    .endpoint_id = 1U,
-    .trb_address = status,
-    .td_start = first
-  };
-
-  xhci_event_t event = {
-    .type = XHCI_TRB_TRANSFER_EVENT,
-    .slot_id = 2U,
-    .parameter = status,
-    .completion_code = XHCI_COMPLETION_SUCCESS
-  };
-
-  // Successful Status Stage.
-  if (!xhci_waiter_matches(&waiter, &event, 1U))
-    return false;
-
-  // Error against the Setup Stage.
-  event.parameter = first;
-  event.completion_code = 6U;
-  if (!xhci_waiter_matches(&waiter, &event, 1U))
-    return false;
-
-  // Error against the Data Stage.
-  event.parameter = data;
-  if (!xhci_waiter_matches(&waiter, &event, 1U))
-    return false;
-
-  // Success against an earlier TRB is not accepted.
-  event.completion_code = XHCI_COMPLETION_SUCCESS;
-  if (xhci_waiter_matches(&waiter, &event, 1U))
-    return false;
-
-  // An address outside the TD is not accepted.
-  event.parameter = first - sizeof(xhci_trb_t);
-  event.completion_code = 6U;
-  if (xhci_waiter_matches(&waiter, &event, 1U))
-    return false;
-
-  // Nor is an unaligned address.
-  event.parameter = first + 1U;
-  if (xhci_waiter_matches(&waiter, &event, 1U))
-    return false;
-
-  // Slot and endpoint ownership must still match.
-  event.parameter = first;
-  event.slot_id = 3U;
-  if (xhci_waiter_matches(&waiter, &event, 1U))
-    return false;
-
-  event.slot_id = 2U;
-  if (xhci_waiter_matches(&waiter, &event, 2U))
-    return false;
-
-  // No TD extent means exact matching only.
-  waiter.td_start = 0U;
-  if (xhci_waiter_matches(&waiter, &event, 1U))
-    return false;
-
-  // Command completions retain exact matching.
-  waiter.type = XHCI_TRB_COMMAND_EVENT;
-  waiter.trb_address = status;
-  event.type = XHCI_TRB_COMMAND_EVENT;
-
-  if (xhci_waiter_matches(&waiter, &event, 0U))
-    return false;
-
-  event.parameter = status;
-  if (!xhci_waiter_matches(&waiter, &event, 0U))
-    return false;
-
-  return true;
-}
-#endif
-
-static xhci_event_waiter_t *xhci_waiter_register(uint8_t type,
-    uint8_t slot_id, uint8_t endpoint_id, uint64_t trb_address) {
-
-  if (trb_address == 0U) {
-    waiter_invalid_rejections++;
-    return NULL;
-  }
-
-  // Command completions belong to the controller
-  // command ring, not a device endpoint.
-  if (type == XHCI_TRB_COMMAND_EVENT) {
-    if (slot_id != 0U || endpoint_id != 0U) {
-      waiter_invalid_rejections++;
-      return NULL;
-    }
-  } else if (type == XHCI_TRB_TRANSFER_EVENT) {
-    // A transfer completion must be attributable
-    // to exactly one existing hardware slot.
-    if (endpoint_id == 0U || !xhci_device_by_slot(slot_id)) {
-      waiter_invalid_rejections++;
-      return NULL;
-    }
-  } else {
-    waiter_invalid_rejections++;
-    return NULL;
-  }
-
-  unsigned int active = 0U;
-
-  // Never create two completion owners for
-  // the same event identity.
-  for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    const xhci_event_waiter_t *waiter = &event_waiters[i];
-
-    if (!waiter->active)
-      continue;
-
-    active++;
-
-    if (waiter->type == type && waiter->slot_id == slot_id &&
-        waiter->endpoint_id == endpoint_id &&
-        waiter->trb_address == trb_address) {
-      waiter_duplicate_rejections++;
-      return NULL;
-    }
-  }
-
-  // Leave at least one waiter available for
-  // the controller's synchronous command ring.
-  //
-  // This restriction applies to transfers only;
-  // an actual command may consume the reserve.
-  if (type == XHCI_TRB_TRANSFER_EVENT &&
-      active >= XHCI_EVENT_WAITERS - XHCI_COMMAND_WAITER_RESERVE) {
-    waiter_capacity_rejections++;
-    return NULL;
-  }
-
-  for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    xhci_event_waiter_t *waiter = &event_waiters[i];
-
-    if (waiter->active)
-      continue;
-
-    *waiter = (xhci_event_waiter_t){
-      .active = true,
-      .type = type,
-      .slot_id = slot_id,
-      .endpoint_id = endpoint_id,
-      .trb_address = trb_address
-    };
-
-    if (active + 1U > waiter_high_water)
-      waiter_high_water = active + 1U;
-
-    return waiter;
-  }
-
-  // Even a controller command cannot proceed
-  // if no waiter entry remains.
-  waiter_capacity_rejections++;
-  return NULL;
-}
 
 typedef enum {
   XHCI_DISPATCH_NONE,
@@ -2030,110 +1697,9 @@ static xhci_dispatch_result_t xhci_dispatch_unhandled(
   return dispatch_fault;
 }
 
-static bool xhci_stop_event_record(xhci_stop_event_state_t *stop,
-    const xhci_event_t *event, uint8_t endpoint_id) {
 
-  if (!stop || !event || !stop->armed || stop->received ||
-      event->type != XHCI_TRB_TRANSFER_EVENT ||
-      event->slot_id != stop->slot_id || endpoint_id != stop->endpoint_id ||
-      !xhci_stopped_code(event->completion_code))
-    return false;
 
-  stop->received = true;
-  stop->completion_code = event->completion_code;
-  stop->trb_address = event->parameter;
 
-  return true;
-}
-
-typedef enum {
-  XHCI_ROUTE_MATCHED,
-  XHCI_ROUTE_STOPPED,
-  XHCI_ROUTE_DUPLICATE,
-  XHCI_ROUTE_UNMATCHED,
-  XHCI_ROUTE_INVALID
-} xhci_route_result_t;
-
-static xhci_route_result_t xhci_route_completion(const xhci_event_t *event,
-    xhci_device_t *device, xhci_event_waiter_t *waiters, unsigned int count) {
-
-  if (!event || !waiters || (event->type != XHCI_TRB_COMMAND_EVENT &&
-       event->type != XHCI_TRB_TRANSFER_EVENT))
-    return XHCI_ROUTE_INVALID;
-
-  if (device && (event->type != XHCI_TRB_TRANSFER_EVENT ||
-      device->slot_id != event->slot_id))
-    return XHCI_ROUTE_INVALID;
-
-  uint8_t endpoint_id = 0U;
-  xhci_stop_event_state_t *stop = NULL;
-  const dma_buffer_t *ring = NULL;
-
-  if (event->type == XHCI_TRB_TRANSFER_EVENT) {
-    endpoint_id = (uint8_t)((event->control >> 16) & 0x1fU);
-
-    if (device && endpoint_id == XHCI_BULK_IN_DCI) {
-      stop = &device->stop_in;
-      ring = &device->bulk_in_ring;
-
-    } else if (device && endpoint_id == XHCI_BULK_OUT_DCI) {
-
-      stop = &device->stop_out;
-      ring = &device->bulk_out_ring;
-    }
-  }
-
-  // First try to deliver to an existing transfer
-  // or command owner. Matching is independent of
-  // whether the endpoint is being stopped.
-  for (unsigned int i = 0U; i < count; i++) {
-    xhci_event_waiter_t *waiter = &waiters[i];
-
-    if (!xhci_waiter_matches(waiter, event, endpoint_id))
-      continue;
-
-    if (waiter->completed)
-      return XHCI_ROUTE_DUPLICATE;
-
-    waiter->event = *event;
-    waiter->completed = true;
-
-    // A stopped event may match the pending TD.
-    // Record it without yet releasing its waiter.
-    if (stop)
-      xhci_stop_event_record(stop, event, endpoint_id);
-
-    // A timed-out EP0 request retains the waiter.
-    // A matching late event resolves that owner.
-    if (device && endpoint_id == 1U && device->ep0_completion.uncertain &&
-        device->ep0_completion.waiter == waiter &&
-        !xhci_ep0_late_reconcile(&device->ep0_completion, waiter))
-      return XHCI_ROUTE_INVALID;
-
-    return XHCI_ROUTE_MATCHED;
-  }
-
-  // Stop Endpoint may report its dequeue position
-  // rather than the TRB belonging to the pending
-  // transfer. This is a separate, verified path.
-  if (stop && stop->armed && !stop->received &&
-      xhci_stopped_code(event->completion_code)) {
-
-    if (!ring || ring->pages == 0U ||
-        event->parameter < ring->bus) return XHCI_ROUTE_INVALID;
-
-    uint64_t offset = event->parameter - ring->bus;
-    if (offset >= PAGE_SIZE || (offset % sizeof(xhci_trb_t)) != 0U)
-      return XHCI_ROUTE_INVALID;
-
-    if (!xhci_stop_event_record(stop, event, endpoint_id))
-      return XHCI_ROUTE_INVALID;
-
-    return XHCI_ROUTE_STOPPED;
-  }
-
-  return XHCI_ROUTE_UNMATCHED;
-}
 
 bool xhci_event_latency_get_stats(xhci_event_latency_stats_t *stats) {
   if (!stats)
@@ -2278,8 +1844,10 @@ static xhci_dispatch_result_t xhci_dispatch_one(
   if (event.type == XHCI_TRB_TRANSFER_EVENT)
     device = xhci_device_by_slot(event.slot_id);
 
-  xhci_route_result_t routed = xhci_route_completion(
-      &event, device, event_waiters, XHCI_EVENT_WAITERS);
+  xhci_route_target_t target = {0};
+  if (device) target = xhci_completion_target(device);
+  xhci_route_result_t routed = xhci_completion_deliver(
+      &event, device ? &target : NULL);
 
   if (routed == XHCI_ROUTE_MATCHED || routed == XHCI_ROUTE_STOPPED) {
 
@@ -2392,10 +1960,7 @@ xhci_port_event_result_t xhci_port_event_wait(
   }
 }
 
-static void xhci_waiter_release(xhci_event_waiter_t *waiter) {
-  if (waiter)
-    *waiter = (xhci_event_waiter_t){0};
-}
+
 
 xhci_command_result_t xhci_command_submit(const xhci_trb_t *command,
     xhci_command_completion_t *result) {
@@ -3974,7 +3539,7 @@ static xhci_bulk_in_retire_result_t xhci_bulk_in_stream_retire_device(
     return XHCI_BULK_IN_RETIRE_BUSY;
 
   for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    xhci_event_waiter_t *waiter = &event_waiters[i];
+    const xhci_event_waiter_t *waiter = xhci_completion_at(i);
     if (waiter->active && waiter->slot_id == device->slot_id)
       return XHCI_BULK_IN_RETIRE_BUSY;
   }
@@ -4022,7 +3587,8 @@ bool xhci_dma_diag_start(uint8_t slot_id, uint32_t generation,
     return false;
 
   for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    if (event_waiters[i].active && event_waiters[i].slot_id == slot_id)
+    const xhci_event_waiter_t *waiter = xhci_completion_at(i);
+    if (waiter->active && waiter->slot_id == slot_id)
       return false;
   }
 
@@ -5490,7 +5056,7 @@ xhci_ep0_recovery_t xhci_downstream_ep0_recovery(uint8_t slot_id) {
   // A completed transfer must have no outstanding
   // EP0 completion owner.
   for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    const xhci_event_waiter_t *waiter = &event_waiters[i];
+    const xhci_event_waiter_t *waiter = xhci_completion_at(i);
 
     if (waiter->active && waiter->slot_id == device->slot_id &&
         waiter->endpoint_id == 1U)
@@ -5571,7 +5137,7 @@ bool xhci_downstream_transfer_state(
           device, &state->bulk_in_ep_state, &state->bulk_out_ep_state);
 
   for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    const xhci_event_waiter_t *waiter = &event_waiters[i];
+    const xhci_event_waiter_t *waiter = xhci_completion_at(i);
     if (waiter->active && waiter->slot_id == device->slot_id)
       state->active_waiters++;
   }
@@ -5630,10 +5196,9 @@ typedef enum {
 } xhci_dma_release_gate_t;
 
 static xhci_dma_release_gate_t xhci_dma_release_gate(
-    const xhci_device_t *device, const xhci_event_waiter_t *waiters,
-    unsigned int count) {
+    const xhci_device_t *device, bool active_waiters) {
 
-  if (!device || (!waiters && count != 0U))
+  if (!device)
     return XHCI_DMA_RELEASE_NOT_READY;
 
   // Disable Slot must have been attempted and
@@ -5655,12 +5220,9 @@ static xhci_dma_release_gate_t xhci_dma_release_gate(
       device->receiver.state == XHCI_BULK_IN_PENDING)
     return XHCI_DMA_RELEASE_BUSY;
 
-  // No old completion owner may survive cleanup,
-  // even if another device still has active work.
-  for (unsigned int i = 0U; i < count; i++) {
-    if (waiters[i].active && waiters[i].slot_id == device->slot_id)
-      return XHCI_DMA_RELEASE_BUSY;
-  }
+  // No old completion owner may survive cleanup.
+  if (active_waiters)
+    return XHCI_DMA_RELEASE_BUSY;
 
   return XHCI_DMA_RELEASE_READY;
 }
@@ -5712,8 +5274,8 @@ bool xhci_disable_fault_selftest(void) {
         !sample.lifecycle.disable_attempted)
       return false;
 
-    xhci_dma_release_gate_t gate = xhci_dma_release_gate(
-            &sample, waiters, 2U);
+    xhci_dma_release_gate_t gate = xhci_dma_release_gate(&sample,
+          xhci_completion_waiters_busy(waiters, 2U, sample.slot_id));
 
     if (gate != (accepted ?  XHCI_DMA_RELEASE_READY :
             XHCI_DMA_RELEASE_NOT_READY))
@@ -5738,7 +5300,8 @@ bool xhci_disable_fault_selftest(void) {
   // An unresolved EP0 overrides an otherwise
   // confirmed Disable Slot operation.
   sample.ep0_completion.uncertain = true;
-  if (xhci_dma_release_gate(&sample, waiters, 2U) !=
+  if (xhci_dma_release_gate(&sample,
+          xhci_completion_waiters_busy(waiters, 2U, sample.slot_id)) !=
       XHCI_DMA_RELEASE_NOT_READY)
     return false;
 
@@ -5747,19 +5310,21 @@ bool xhci_disable_fault_selftest(void) {
   // Inconsistent outstanding Bulk OUT ownership
   // must also prevent reclamation.
   sample.bulk_out_async.state = XHCI_BULK_OUT_ASYNC_UNCERTAIN;
-  if (xhci_dma_release_gate(
-          &sample, waiters, 2U) != XHCI_DMA_RELEASE_NOT_READY)
+  if (xhci_dma_release_gate(&sample,
+          xhci_completion_waiters_busy(waiters, 2U, sample.slot_id)) != XHCI_DMA_RELEASE_NOT_READY)
     return false;
 
   // A definitively cancelled transfer may be
   // cleaned up once its slot is disabled.
   sample.bulk_out_async.state = XHCI_BULK_OUT_ASYNC_FAILED;
-  if (xhci_dma_release_gate(&sample, waiters, 2U) != XHCI_DMA_RELEASE_READY)
+  if (xhci_dma_release_gate(&sample,
+          xhci_completion_waiters_busy(waiters, 2U, sample.slot_id)) != XHCI_DMA_RELEASE_READY)
     return false;
 
   // An old Bulk IN stream still needs retirement.
   sample.receiver.started = true;
-  if (xhci_dma_release_gate(&sample, waiters, 2U) != XHCI_DMA_RELEASE_BUSY)
+  if (xhci_dma_release_gate(&sample,
+          xhci_completion_waiters_busy(waiters, 2U, sample.slot_id)) != XHCI_DMA_RELEASE_BUSY)
     return false;
 
   sample.receiver.started = false;
@@ -5771,18 +5336,21 @@ bool xhci_disable_fault_selftest(void) {
     .slot_id = 3U,
     .type = XHCI_TRB_TRANSFER_EVENT
   };
-  if (xhci_dma_release_gate(&sample, waiters, 2U) != XHCI_DMA_RELEASE_READY)
+  if (xhci_dma_release_gate(&sample,
+          xhci_completion_waiters_busy(waiters, 2U, sample.slot_id)) != XHCI_DMA_RELEASE_READY)
     return false;
 
   // But a waiter belonging to the original
   // hardware slot must prohibit reclamation.
   waiters[0].slot_id = 2U;
-  if (xhci_dma_release_gate(&sample, waiters, 2U) != XHCI_DMA_RELEASE_BUSY)
+  if (xhci_dma_release_gate(&sample,
+          xhci_completion_waiters_busy(waiters, 2U, sample.slot_id)) != XHCI_DMA_RELEASE_BUSY)
     return false;
 
   // A cleared waiter restores eligibility.
   waiters[0].active = false;
-  if (xhci_dma_release_gate(&sample, waiters, 2U) != XHCI_DMA_RELEASE_READY)
+  if (xhci_dma_release_gate(&sample,
+          xhci_completion_waiters_busy(waiters, 2U, sample.slot_id)) != XHCI_DMA_RELEASE_READY)
     return false;
 
   // None of these decisions may have modified
@@ -5821,7 +5389,7 @@ xhci_cleanup_result_t xhci_downstream_cleanup(
     return XHCI_CLEANUP_NOT_READY;
 
   xhci_dma_release_gate_t gate = xhci_dma_release_gate(
-      device, event_waiters, XHCI_EVENT_WAITERS);
+      device, xhci_completion_slot_busy(device->slot_id));
 
   if (gate == XHCI_DMA_RELEASE_NOT_READY)
     return XHCI_CLEANUP_NOT_READY;
@@ -6606,7 +6174,7 @@ xhci_stop_result_t xhci_downstream_stop_bulk_out(
   // An independent Bulk IN receiver may still be
   // pending. The lifecycle will stop it later.
   for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    xhci_event_waiter_t *waiter = &event_waiters[i];
+    const xhci_event_waiter_t *waiter = xhci_completion_at(i);
 
     if (!waiter->active || waiter->slot_id != device->slot_id ||
         waiter->endpoint_id != XHCI_BULK_OUT_DCI)
@@ -6715,7 +6283,7 @@ xhci_stop_result_t xhci_downstream_stop_bulk_in(
   // Other outstanding operations must not
   // interfere with this cancellation.
   for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    xhci_event_waiter_t *waiter = &event_waiters[i];
+    const xhci_event_waiter_t *waiter = xhci_completion_at(i);
     if (!waiter->active || waiter == device->receiver.waiter)
       continue;
     if (waiter->slot_id == device->slot_id)
@@ -6837,7 +6405,7 @@ xhci_disable_result_t xhci_downstream_disable(uint8_t slot_id,
   // Outstanding completions must retain their owners.
   // Do not disable the slot while a waiter is active.
   for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    xhci_event_waiter_t *waiter = &event_waiters[i];
+    const xhci_event_waiter_t *waiter = xhci_completion_at(i);
 
     if (waiter->active && waiter->slot_id == device->slot_id)
       return XHCI_DISABLE_BUSY;
@@ -6886,7 +6454,7 @@ xhci_recycle_result_t xhci_downstream_recycle(uint8_t slot_id) {
 
   // No completion owner may remain for this slot.
   for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    xhci_event_waiter_t *waiter = &event_waiters[i];
+    const xhci_event_waiter_t *waiter = xhci_completion_at(i);
     if (waiter->active && waiter->slot_id == device->slot_id)
       return XHCI_RECYCLE_BUSY;
   }
@@ -6961,11 +6529,13 @@ bool xhci_resource_get_info(xhci_resource_info_t *info) {
   info->dispatch_failed = dispatch_fault != XHCI_DISPATCH_NONE;
   info->downstream_capacity = XHCI_MAX_DEVICES - 1U;
   info->waiter_capacity = XHCI_EVENT_WAITERS;
-  info->waiter_high_water = waiter_high_water;
+  xhci_completion_stats_t completion_stats;
+  xhci_completion_get_stats(&completion_stats);
+  info->waiter_high_water = completion_stats.high_water;
   info->command_waiter_reserve = XHCI_COMMAND_WAITER_RESERVE;
-  info->waiter_capacity_rejections = waiter_capacity_rejections;
-  info->waiter_duplicate_rejections = waiter_duplicate_rejections;
-  info->waiter_invalid_rejections = waiter_invalid_rejections;
+  info->waiter_capacity_rejections = completion_stats.capacity_rejections;
+  info->waiter_duplicate_rejections = completion_stats.duplicate_rejections;
+  info->waiter_invalid_rejections = completion_stats.invalid_rejections;
   info->controller_dma_pages = xhci_controller_dma_pages();
   info->hub_dma_pages = xhci_device_dma_pages(&internal_hub);
 
@@ -6990,7 +6560,7 @@ bool xhci_resource_get_info(xhci_resource_info_t *info) {
   // Attribute transfer waiters to the context
   // owning their recorded hardware slot.
   for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    const xhci_event_waiter_t *waiter = &event_waiters[i];
+    const xhci_event_waiter_t *waiter = xhci_completion_at(i);
 
     if (!waiter->active)
       continue;

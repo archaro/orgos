@@ -13,6 +13,7 @@ flags += shlex.split(os.environ.get("OBSERVATION_TEST_FLAGS", ""))
 fixtures = {
     "history": ["tools/usb_history_test.c"],
     "lifecycle": ["tools/usb_lifecycle_test.c"],
+    "completion": ["tools/xhci_completion_test.c", "src/xhci_completion.c"],
     "receiver": ["tools/usb_receiver_test.c", "src/usb_midi_rx.c",
                  "src/usb_midi.c"],
     "records": ["tools/usb_record_test.c"],

@@ -103,7 +103,14 @@ application I/O. See [`usb_midi_quirks.c`](../src/usb_midi_quirks.c).
 controller resources. Its controller/device lifecycle declarations are in
 [`xhci.h`](../src/xhci.h); Bulk/control clients use the independent
 [`xhci_transfer.h`](../src/xhci_transfer.h). Controller DMA allocation layouts and
-helpers remain private to the implementation. Persistent Bulk IN uses 64-byte
+helpers remain private to the implementation.
+[`xhci_completion.c`](../src/xhci_completion.c) owns the static waiter pool,
+command reserve, matching, duplicate classification, stopped-event capture
+and late EP0 reconciliation. It receives resolved slot/endpoint views and
+performs no MMIO, cache maintenance or DMA transitions. The hardware driver
+validates unique slot ownership before registering a transfer. Inventory
+access is read-only; each live operation retains its original waiter.
+Persistent Bulk IN uses 64-byte
 requests and a queue of completed transfers (currently 16 records), with
 completion validation and rearm
 in foreground service. The MIDI receiver obtains completed-transfer records,

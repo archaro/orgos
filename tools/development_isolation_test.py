@@ -26,6 +26,12 @@ for environment in ('production','development'):
     command=json.loads((build/'commands/kernel-link').read_text())['command']
     objects=[x for x in command if x.endswith('.o')]
     assert objects
+    assert str(build/'kernel/usb_lifecycle.o') in objects
+    assert str(build/'kernel/xhci_completion.o') in objects
+    completion_dependencies=subprocess.check_output(
+        [cross+'nm','-u',str(build/'kernel/xhci_completion.o')],text=True)
+    assert not re.search(r'\b(cache_|dma_|mmio_|kernel_device_pointer|'
+                         r'xhci_(read|write|probe))',completion_dependencies)
     old_frontends={'cmd_pci','cmd_dma','cmd_usb','cmd_page','cmd_el0','cmd_usermem',
        'cmd_syscall','cmd_ipc','cmd_watchdog','console_midi_command','cmd_midi_port'}
     assert not old_frontends.intersection(symbols)

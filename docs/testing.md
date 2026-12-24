@@ -101,6 +101,10 @@ Lifecycle fixtures execute the production admission and executor code with
 modeled controller outcomes: four round-robin owners, complete retirement,
 original slot retention after detachment, failure at every operation,
 peer preservation, enumeration barriers and prohibition of unsafe retries.
+Completion fixtures execute the actual waiter pool, command reserve,
+duplicate/capacity rejection, slot/endpoint matching, stopped ring bounds
+and retained late EP0 ownership. These tests perform no MMIO, cache or DMA
+operations; hardware event acquisition remains a target test.
 
 The absence checker verifies deleted source/header paths, scans privileged
 sources, inspects actual linker object inputs and unstripped ELF symbols,
