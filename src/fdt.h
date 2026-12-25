@@ -56,6 +56,8 @@ typedef struct {
   uint32_t size_cells;
 } fdt_memory_map_t;
 
+// Requires the relocated blob and a complete checked structure traversal.
+// A valid output pointer is cleared on failure; no partial inventory escapes.
 bool fdt_get_memory_map(fdt_memory_map_t *map);
 
 #define FDT_STORAGE_CAPACITY (128U * 1024U)
@@ -75,4 +77,6 @@ typedef struct {
   uint32_t size_cells;
 } fdt_pcie_dma_t;
 
+// Retains the first matching closed controller node, but validates the whole
+// structure before success. A valid output pointer is cleared on failure.
 bool fdt_get_pcie_dma(fdt_pcie_dma_t *result);

@@ -59,6 +59,7 @@ Run the relevant checks from the repository root:
 ```sh
 python3 tools/console_restart_test.py
 python3 tools/application_capacity_test.py
+python3 tools/fdt_test.py
 python3 tools/kernel_ram_test.py
 python3 tools/memory_information_test.py
 python3 tools/system_information_test.py
@@ -72,6 +73,16 @@ python3 tools/development_test.py
 python3 tools/development_isolation_test.py
 python3 tools/interpreter_absence_test.py
 ```
+
+The FDT fixture executes production header admission, relocation and parsing
+with modeled physical aliases. It checks the bundled DTB and generated trees,
+complete structure termination, bounded names/values, depth and inventory
+capacities, cell decoding, controller selection and cleared failure results.
+Every prefix of representative blobs/structures is tested. It preserves late
+root-cell properties and distinguishes empty properties from absent ones.
+The bundled DTB lacks firmware memory/address fixups; it is not a substitute
+for the boot-time blob on the Pi. Add bounds/undefined-behavior sanitizers with
+`FDT_TEST_FLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all'`.
 
 The capacity/lifetime fixture uses actual mapping, controlled-copy,
 application admission, grant, resource, terminal, watchdog and supervisor
