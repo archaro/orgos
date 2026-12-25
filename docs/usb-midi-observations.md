@@ -249,6 +249,9 @@ closed_events, packets, malformed, short_messages, sysex_begins,
 sysex_bytes, sysex_ends, sysex_aborts, fifo_losses, queue_depth (1024),
 queue_peak (1024), pending_aborts (16).
 
+The published `port_filtered` field is true for every present input record:
+input parsers accept only opened logical cables.
+
 **2 input_cable:** generation (u32), cable (15), data_lost (boolean),
 overflow_packets, dropped_packets, queue_depth (64), queue_peak (64),
 pending_abort (boolean), capacity (64).

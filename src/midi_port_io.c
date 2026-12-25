@@ -153,7 +153,7 @@ static bool port_update(unsigned int id, midi_port_info_t *info) {
       midi_input_info_t input = {0};
 
       if (midi_input_get_info(old_generation, &input) &&
-          input.attached && input.port_filtered) {
+          input.attached) {
 
         // A binding change must not leave an
         // unowned cable consuming queue capacity.
@@ -304,8 +304,7 @@ static midi_status_t input_ready(uint32_t generation, unsigned int cable,
     return MIDI_STATUS_FAILED;
   if (info->lost)
     return MIDI_STATUS_DISCONNECTED;
-  if (!info->attached || (info->port_filtered &&
-      !(info->open_cables & (uint16_t)(1U << cable))))
+  if (!info->attached || !(info->open_cables & (uint16_t)(1U << cable)))
     return MIDI_STATUS_NOT_OPEN;
   if (info->cable[cable].data_lost)
     return MIDI_STATUS_DATA_LOST;
@@ -488,7 +487,7 @@ static midi_status_t port_close_service(unsigned int id) {
   if (current.key.direction == MIDI_PORT_IN) {
     midi_input_info_t input = {0};
     if (midi_input_get_info(generation, &input) &&
-        input.attached && input.port_filtered &&
+        input.attached &&
         (input.open_cables & (uint16_t)(1U << cable)) &&
         !midi_input_close_port_cable(generation, cable))
       return MIDI_STATUS_FAILED;

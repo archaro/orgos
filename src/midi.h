@@ -35,8 +35,7 @@
 // AMBIGUOUS: multiple devices match the logical port.
 // DATA_LOST: cable FIFO overflow; accepted events/ABORT remain readable, then
 // reads return this terminal status. For application-owned input, explicit
-// close/reopen starts a fresh session. Externally owned diagnostic input retains
-// its explicit lifecycle; opening a logical port does not replace that owner.
+// close/reopen starts a fresh receiving session on that cable.
 // Read/query output structures are cleared on errors, except that successful
 // handle/session inspection returns OK with validity in info.status.
 

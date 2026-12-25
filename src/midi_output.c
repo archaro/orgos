@@ -216,18 +216,6 @@ bool midi_output_start_generation(uint32_t generation) {
   return false;
 }
 
-bool midi_output_stop_generation(uint32_t generation) {
-  midi_output_record_t *output = output_find(generation);
-
-  if (!output || output->info.state != MIDI_OUTPUT_RUNNING ||
-      output->info.queue_depth != 0U || output->info.in_flight != 0U ||
-      output->info.sysex_active)
-    return false;
-
-  output->info.state = MIDI_OUTPUT_STOPPED;
-  return true;
-}
-
 bool midi_output_owns_generation(uint32_t generation) {
   midi_output_record_t *output = output_find(generation);
 
@@ -422,26 +410,6 @@ static bool sysex_cancel(midi_output_record_t *output,
   output->info.sysex_cancelled++;
   sysex_release(output);
   return true;
-}
-
-bool midi_output_sysex_begin(uint32_t generation,
-    unsigned int cable) {
-
-  return sysex_begin(output_find(generation), cable, 0U);
-}
-
-bool midi_output_sysex_write(uint32_t generation,
-    uint8_t byte) {
-
-  return sysex_write(output_find(generation), 0U, byte);
-}
-
-bool midi_output_sysex_end(uint32_t generation) {
-  return sysex_end(output_find(generation), 0U);
-}
-
-bool midi_output_sysex_cancel(uint32_t generation) {
-  return sysex_cancel(output_find(generation), 0U);
 }
 
 bool midi_output_sysex_claim(uint32_t generation,

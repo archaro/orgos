@@ -109,7 +109,7 @@ static uint32_t observe(uint64_t operation, uint32_t index, uint64_t identity,
       v[1] = i.cables; // cables
       v[2] = i.attached; // attached
       v[3] = i.lost; // lost
-      v[4] = i.port_filtered; // port_filtered
+      v[4] = 1; // Published port_filtered slot; all input is cable-selected.
       v[5] = i.open_cables; // open_cables
       v[6] = i.unclaimed_packets; // unclaimed_packets
       v[7] = i.closed_events; // closed_events

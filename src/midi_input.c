@@ -110,11 +110,11 @@ static void input_overflow(midi_input_record_t *input, unsigned int cable) {
   input_cancel_cable(input, cable);
 }
 
-static void input_detach(midi_input_record_t *input, bool lost) {
+static void input_detach(midi_input_record_t *input) {
   for (unsigned int cable = 0U; cable < input->bridge.cables; cable++)
     input_cancel_cable(input, cable);
   input->info.attached = false;
-  input->info.lost = lost;
+  input->info.lost = true;
 }
 
 static bool input_accept(uint32_t generation,
@@ -131,7 +131,7 @@ static bool input_accept(uint32_t generation,
   //
   // Do not let traffic on an unopened cable
   // consume another port's application queue.
-  if (input->info.port_filtered && packet->cable < input->info.cables &&
+  if (packet->cable < input->info.cables &&
       !(input->info.open_cables & (uint16_t)(1U << packet->cable))) {
     input->info.unclaimed_packets++;
     return true;
@@ -176,7 +176,7 @@ static bool input_accept(uint32_t generation,
   return true;
 }
 
-bool midi_input_start_generation(uint32_t generation) {
+static bool input_attach(uint32_t generation, unsigned int cable) {
   if (generation == 0U)
     return false;
 
@@ -207,7 +207,8 @@ bool midi_input_start_generation(uint32_t generation) {
          (input->info.queue_depth != 0U || input->info.pending_aborts != 0U)))
       return false;
 
-    if (rx.cables == 0U || rx.cables > MIDI_INPUT_MAX_CABLES)
+    if (rx.cables == 0U || rx.cables > MIDI_INPUT_MAX_CABLES ||
+        cable >= rx.cables)
       return false;
     // Do not put sixteen FIFOs on the kernel stack. Subscribe first; failure
     // must leave the previous record intact. Subscription invokes no callback.
@@ -216,12 +217,10 @@ bool midi_input_start_generation(uint32_t generation) {
       return false;
     *input = (midi_input_record_t){0};
     if (previous.generation == generation) {
-      // A diagnostic restart or last-port reopen keeps cumulative diagnostics,
-      // but starts fresh parser, FIFO and fault state.
+      // Last-port reopen keeps cumulative diagnostics, but starts fresh
+      // parser, FIFO and fault state.
       input->info = previous;
       input->info.lost = false;
-      input->info.port_filtered = false;
-      input->info.open_cables = 0U;
       for (unsigned int cable = 0U; cable < MIDI_INPUT_MAX_CABLES; cable++) {
         input->info.cable[cable].data_lost = false;
         input->info.cable[cable].queue_depth = 0U;
@@ -232,6 +231,7 @@ bool midi_input_start_generation(uint32_t generation) {
     midi_usb_bridge_init(&input->bridge, rx.cables);
     input->info.generation = generation;
     input->info.cables = rx.cables;
+    input->info.open_cables = (uint16_t)(1U << cable);
     input->info.attached = true;
 
     return true;
@@ -243,8 +243,7 @@ bool midi_input_start_generation(uint32_t generation) {
 bool midi_input_close_port_cable(uint32_t generation, unsigned int cable) {
   midi_input_record_t *input = input_find(generation);
 
-  if (!input || !input->info.attached ||
-      !input->info.port_filtered || cable >= input->info.cables)
+  if (!input || !input->info.attached || cable >= input->info.cables)
     return false;
 
   uint16_t bit = (uint16_t)(1U << cable);
@@ -280,17 +279,6 @@ bool midi_input_close_port_cable(uint32_t generation, unsigned int cable) {
   return true;
 }
 
-bool midi_input_stop_generation(uint32_t generation) {
-  midi_input_record_t *input = input_find(generation);
-
-  if (!input || !input->info.attached ||
-      !usb_midi_rx_unsubscribe(generation, input_accept, input))
-    return false;
-
-  input_detach(input, false);
-  return true;
-}
-
 bool midi_input_open_port_cable(uint32_t generation, unsigned int cable) {
   midi_input_record_t *input = input_find(generation);
 
@@ -298,32 +286,14 @@ bool midi_input_open_port_cable(uint32_t generation, unsigned int cable) {
     if (cable >= input->info.cables)
       return false;
 
-    // A parser explicitly started by the caller
-    // retains its original all-cable policy.
-    if (input->info.port_filtered)
-      input->info.open_cables |= (uint16_t)(1U << cable);
+    input->info.open_cables |= (uint16_t)(1U << cable);
 
     return true;
   }
 
-  usb_midi_rx_info_t rx = {0};
-
-  if (!usb_midi_rx_get_info(generation, &rx) ||
-      rx.state != USB_MIDI_RX_RUNNING || cable >= rx.cables)
-    return false;
-
   // Create one parser for this device generation.
   // Additional logical ports share that parser.
-  if (!midi_input_start_generation(generation))
-    return false;
-
-  input = input_find(generation);
-
-  // Start with only the requested cable selected.
-  input->info.port_filtered = true;
-  input->info.open_cables = (uint16_t)(1U << cable);
-
-  return true;
+  return input_attach(generation, cable);
 }
 
 static bool input_read_cable_record(midi_input_record_t *input,
@@ -398,7 +368,7 @@ void midi_input_service(void) {
 
     usb_midi_rx_unsubscribe(generation, input_accept, input);
 
-    input_detach(input, true);
+    input_detach(input);
   }
 }
 
@@ -409,6 +379,7 @@ bool midi_input_backpressure_selftest(void) {
   test.info.generation = 1U;
   test.info.attached = true;
   test.info.cables = 2U;
+  test.info.open_cables = 3U;
   midi_usb_bridge_init(&test.bridge, 2U);
   usb_midi_event_t packet = {.cable = 0U, .cin = 0xbU,
     .length = 3U, .data = {0xbfU, 0x66U, 0U}};

@@ -112,18 +112,3 @@ bool midi_ports_reconcile(const midi_port_device_t *devices, size_t count) {
   return true;
 }
 
-bool midi_ports_resolve(unsigned int id, uint32_t *generation,
-    uint8_t *cable, midi_port_direction_t *direction) {
-  if (!valid_id(id) || !generation || !cable || !direction)
-    return false;
-
-  const midi_port_info_t *port = &ports[id - 1U];
-  if (port->id != id || port->state != MIDI_PORT_BOUND)
-    return false;
-
-  *generation = port->generation;
-  *cable = port->key.cable;
-  *direction = port->key.direction;
-  return true;
-}
-

@@ -11,7 +11,7 @@
 typedef enum {
   MIDI_OUTPUT_IDLE,
   MIDI_OUTPUT_RUNNING,
-  MIDI_OUTPUT_STOPPED,
+  MIDI_OUTPUT_STOPPED, // Reserved legacy observation value.
   MIDI_OUTPUT_DISCONNECTED,
   MIDI_OUTPUT_FAILED
 } midi_output_state_t;
@@ -55,43 +55,26 @@ typedef struct {
 } midi_output_loss_info_t;
 
 bool midi_output_start_generation(uint32_t generation);
-bool midi_output_stop_generation(uint32_t generation);
 bool midi_output_owns_generation(uint32_t generation);
 
 // Nonblocking. True means queued, NOT delivered.
 bool midi_output_enqueue_short(uint32_t generation,
     unsigned int cable, const midi_short_message_t *message);
 
-// Begin a SysEx stream on one virtual cable.
-// F0 is staged; it may not yet be transmitted.
-bool midi_output_sysex_begin(uint32_t generation, unsigned int cable);
-
-// Accept one seven-bit SysEx payload byte.
-// False leaves the byte unconsumed.
-bool midi_output_sysex_write(uint32_t generation, uint8_t byte);
-
-// Enqueue the final fragment, including F7.
-// False leaves the stream active for retry.
-bool midi_output_sysex_end(uint32_t generation);
-
-// Explicitly cancel an unclaimed SysEx stream.
-// Once fragments have been queued, cancellation
-// appends F7 to the original output queue.
-//
-// False may mean queue backpressure; retry without
-// abandoning the caller's session.
-bool midi_output_sysex_cancel(uint32_t generation);
-
 // Claim a SysEx session exclusively. Claim values
-// are unique within a boot and never use zero.
+// are unique within a boot and never use zero. F0 is staged initially.
 bool midi_output_sysex_claim(uint32_t generation,
     unsigned int cable, uint32_t *claim);
 
+// Accept one seven-bit payload byte; false leaves it unconsumed.
 bool midi_output_sysex_write_claim(uint32_t generation,
     uint32_t claim, uint8_t byte);
 
+// Append F7. False leaves the session active for retry.
 bool midi_output_sysex_end_claim(uint32_t generation, uint32_t claim);
 
+// Cancel the original claim, appending F7 if fragments were queued while
+// running. Queue backpressure leaves the claim active for an explicit retry.
 bool midi_output_sysex_cancel_claim(uint32_t generation, uint32_t claim);
 
 bool midi_output_get_info(uint32_t generation, midi_output_info_t *info);

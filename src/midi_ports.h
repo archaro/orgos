@@ -31,11 +31,6 @@ bool midi_ports_get(unsigned int id, midi_port_info_t *info);
 // snapshot of eligible physical devices.
 bool midi_ports_reconcile(const midi_port_device_t *devices, size_t count);
 
-// Resolve only an unambiguous, currently bound port.
-// This does not claim or start the input/output service.
-bool midi_ports_resolve(unsigned int id, uint32_t *generation,
-    uint8_t *cable, midi_port_direction_t *direction);
-
 // Close and remove a logical-port definition.
 //
 // Refuses removal if an active output SysEx

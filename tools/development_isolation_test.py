@@ -65,7 +65,12 @@ for environment in ('production','development'):
         assert name in symbols,name
       assert symbols['__el0_content_end']>symbols['__el0_text_start']
     for removed in ('usb_change_read', 'usb_midi_rx_read',
-                    'usb_midi_rx_start_generation', 'device_addressed'):
+                    'usb_midi_rx_start_generation', 'device_addressed',
+                    'midi_input_read', 'midi_input_start_generation',
+                    'midi_input_stop_generation', 'midi_output_stop_generation',
+                    'midi_output_sysex_begin', 'midi_output_sysex_write',
+                    'midi_output_sysex_end', 'midi_output_sysex_cancel',
+                    'midi_ports_resolve'):
       assert removed not in symbols,removed
     print(environment,app,':',len(objects),'objects, image',
           (build/'kernel8.img').stat().st_size,'bytes, reserved end',

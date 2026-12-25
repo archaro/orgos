@@ -260,7 +260,8 @@ int main(void) {
   for (unsigned int i = 0;i<3;i++) {
     orgos_midi_input_result_t r = orgos_midi_get_input(generation);
     orgos_midi_input_cable_result_t c = orgos_midi_get_input_cable(generation, 15);
-    assert(r.result == OBS_PRESENT && r.info.queue_depth == 3 && r.info.fifo_losses == 9);
+    assert(r.result == OBS_PRESENT && r.info.port_filtered == 1 &&
+        r.info.queue_depth == 3 && r.info.fifo_losses == 9);
     assert(c.result == OBS_PRESENT && c.info.pending_abort && c.info.overflow_packets == 9);
     assert(!memcmp(&input, &original, sizeof(input)));
     orgos_usb_transfers_result_t t = orgos_usb_get_transfers(generation);

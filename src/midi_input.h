@@ -10,7 +10,7 @@
 #define MIDI_INPUT_MAX_CABLES 16U
 
 typedef struct {
-  bool data_lost; // Sticky until explicit cable close/reopen (or diagnostic restart).
+  bool data_lost; // Sticky until explicit cable close/reopen.
   uint64_t overflow_packets; // Packets rejected at the FIFO boundary.
   uint64_t dropped_packets; // Overflow packets plus subsequent unsynchronised packets.
   unsigned int queue_depth;
@@ -29,7 +29,6 @@ typedef struct {
   uint8_t cables;
   bool attached;
   bool lost;
-  bool port_filtered;
   uint16_t open_cables;
   uint64_t unclaimed_packets;
   uint64_t closed_events;
@@ -54,13 +53,7 @@ typedef struct {
   midi_input_cable_info_t cable[MIDI_INPUT_MAX_CABLES];
 } midi_input_info_t;
 
-// Explicit all-cable diagnostic ownership. Recovery of its cable faults
-// requires explicit stop, draining retained events/aborts, then restart.
-bool midi_input_start_generation(uint32_t generation);
-// Attach input for one logical MIDI port.
-// An explicitly started input parser continues
-// accepting all cables; an input opened through
-// logical ports accepts only selected cables.
+// Attach input for one logical MIDI port. Only opened cables accept events.
 bool midi_input_open_port_cable(uint32_t generation, unsigned int cable);
 
 // Release one cable opened through a logical port.
@@ -68,12 +61,10 @@ bool midi_input_open_port_cable(uint32_t generation, unsigned int cable);
 // Closing the last cable releases the subscription.
 bool midi_input_close_port_cable(uint32_t generation, unsigned int cable);
 
-bool midi_input_stop_generation(uint32_t generation);
-
 bool midi_input_get_info(uint32_t generation, midi_input_info_t *info);
 
 // Read accepted events in one cable's FIFO order, then any terminal ABORT.
-// Other cables remain untouched. Draining remains possible after stop or
+// Other cables remain untouched. Draining remains possible after
 // disconnect, until the managed record is reused for a new generation.
 bool midi_input_read_cable(uint32_t generation,
     unsigned int cable, midi_input_event_t *event);

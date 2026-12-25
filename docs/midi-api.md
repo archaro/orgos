@@ -215,9 +215,7 @@ unchanged, though underlying service startup may have been attempted.
 `close` releases the selected application's input cable and discards its unread
 events/ABORT, resetting that cable's parser and active loss state. Other cables
 continue. Closing the last logical input leaves the ordinary shared USB receiver
-running and discarding unclaimed traffic. Externally owned diagnostic input keeps
-its explicit lifecycle; logical close/reopen does not replace its owner or reset
-its retained input state.
+running and discarding unclaimed traffic.
 
 Output close revokes permission to enqueue; already accepted output may still
 transmit. A current OUT cable with a live SysEx claim returns `BUSY`: end/cancel it

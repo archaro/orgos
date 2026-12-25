@@ -10,6 +10,7 @@ static midi_input_record_t *fresh(void) {
   input->info.generation = 7;
   input->info.cables = 16;
   input->info.attached = true;
+  input->info.open_cables = UINT16_MAX;
   assert(midi_usb_bridge_init(&input->bridge, 16));
   return input;
 }
@@ -37,6 +38,19 @@ static void cable_order_and_wrap(void) {
     }
     assert(!input->info.queue_depth && !input->info.pending_aborts);
   }
+}
+
+static void unopened_cable(void) {
+  midi_input_record_t *input = fresh();
+  input->info.open_cables = 1;
+  usb_midi_event_t packet = {.cable=15, .cin=4, .length=3,
+    .data={0xf0, 1, 2}};
+  assert(input_accept(7, &packet, input));
+  assert(input->info.unclaimed_packets == 1 && !input->info.queue_depth &&
+      !input->bridge.parsers[15].in_sysex);
+  packet.cable = 0;
+  assert(input_accept(7, &packet, input));
+  assert(input->info.queue_depth == 3 && input->bridge.parsers[0].in_sysex);
 }
 
 static void overflow_abort_and_peer(void) {
@@ -80,7 +94,7 @@ static void disconnect_abort(void) {
   usb_midi_event_t packet = {.cable=15, .cin=4, .length=3,
     .data={0xf0, 6, 7}};
   assert(input_accept(7, &packet, input));
-  input_detach(input, true);
+  input_detach(input);
   assert(input->info.lost && !input->info.attached &&
       !input_accept(7, &packet, input));
   const midi_stream_event_type_t expected[] = {MIDI_STREAM_SYSEX_BEGIN,
@@ -117,6 +131,7 @@ int main(void) {
   assert(midi_input_read_cable(7,15,&event));
   assert(input->info.queue_depth==MIDI_INPUT_QUEUE_CAPACITY-1);
   cable_order_and_wrap();
+  unopened_cable();
   overflow_abort_and_peer();
   disconnect_abort();
   puts("MIDI input: PASS (cable order/wrap, atomic overflow, peer isolation, retained ABORT, getters)");

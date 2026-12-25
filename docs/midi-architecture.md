@@ -164,11 +164,9 @@ The receiver always discards unclaimed packets. An
 unopened cable does not consume an application's FIFO. After the last logical
 input closes, the receiver continues draining/discarding. New subscriptions clear
 old retained receiver FIFO/staging data. Existing receivers
-are reused without replacing their ownership. There is no direct FIFO reader or
-alternate receiver startup policy. An explicitly started all-cable
-input parser keeps that selection policy when logical ports are subsequently
-opened. Applications must not mix low-level diagnostic consumers with their own
-logical reads and expect independent copies.
+are reused without replacing their ownership. Input parsers subscribe through
+logical cable opens; low-level transport diagnostics retain their own exclusive
+receiver contracts.
 
 [`midi_stream.c`](../src/midi_stream.c) parses MIDI bytes, including running
 status, realtime messages and SysEx. [`midi_usb_bridge.c`](../src/midi_usb_bridge.c)
@@ -203,9 +201,6 @@ active fault; reopen starts a new receiving session. Other cables' queues and
 parsers survive. Generation-lifetime lower counters remain cumulative; application
 handle inspection subtracts the cable's counter values at open from its
 current loss counts.
-Explicit all-cable diagnostics observe faults in lower input statistics and
-recover through their own stop/drain/restart lifecycle, not a logical close that
-would displace their owner.
 
 Cable-specific lower reads consume only their FIFO, then any pending terminal
 ABORT. Storage contains events directly; there is no device-wide merge or
