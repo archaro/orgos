@@ -207,11 +207,10 @@ Explicit all-cable diagnostics observe faults in lower input statistics and
 recover through their own stop/drain/restart lifecycle, not a logical close that
 would displace their owner.
 
-Cable-specific lower reads consume only their FIFO. The lower device-wide
-`midi_input_read()` selects the earliest remaining accepted head/ABORT using
-acceptance order, including after mixed cable-specific reads. It neither waits
-for a faulted cable to recover nor repeats consumed events. Applications use
-`midi_port_read()` and choose their own order across handles.
+Cable-specific lower reads consume only their FIFO, then any pending terminal
+ABORT. Storage contains events directly; there is no device-wide merge or
+cross-cable ordering metadata. Applications use `midi_port_read()` and choose
+their own order across handles.
 
 ## Output queueing, claims and accounting
 

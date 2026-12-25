@@ -15,21 +15,14 @@ _Static_assert(MIDI_INPUT_MAX_CABLES == USB_MIDI_MAX_CABLES,
     "Input and USB cable limits differ");
 
 typedef struct {
-  midi_stream_event_t event;
-  uint64_t order;
-} midi_input_queued_t;
-
-typedef struct {
-  midi_input_queued_t events[MIDI_INPUT_QUEUE_CAPACITY];
+  midi_stream_event_t events[MIDI_INPUT_QUEUE_CAPACITY];
   unsigned int head;
-  uint64_t abort_order;
 } midi_input_fifo_t;
 
 typedef struct {
   midi_input_info_t info;
   midi_usb_bridge_t bridge;
   midi_input_fifo_t fifo[MIDI_INPUT_MAX_CABLES];
-  uint64_t next_order;
 } midi_input_record_t;
 
 static midi_input_record_t inputs[USB_MANAGED_DEVICE_CAPACITY];
@@ -82,9 +75,7 @@ static void input_enqueue(midi_input_record_t *input,
   midi_input_fifo_t *fifo = &input->fifo[batch->cable];
   for (unsigned int i = 0U; i < batch->count; i++) {
     unsigned int tail = (fifo->head + info->queue_depth) % MIDI_INPUT_QUEUE_CAPACITY;
-    fifo->events[tail] = (midi_input_queued_t){
-      .event = batch->events[i], .order = input->next_order++
-    };
+    fifo->events[tail] = batch->events[i];
     info->queue_depth++;
     input->info.queue_depth++;
   }
@@ -95,8 +86,8 @@ static void input_enqueue(midi_input_record_t *input,
   input_count(input, batch);
 }
 
-// A terminal ABORT has reserved storage outside the full FIFO. Its order
-// follows all previously accepted events and precedes later cable traffic.
+// A terminal ABORT has reserved storage outside the full FIFO and is read
+// after the cable's previously accepted events.
 static void input_cancel_cable(midi_input_record_t *input, unsigned int cable) {
   midi_usb_batch_t batch = {0};
   if (!midi_usb_bridge_cancel(&input->bridge, cable, &batch) || batch.count == 0U)
@@ -105,7 +96,6 @@ static void input_cancel_cable(midi_input_record_t *input, unsigned int cable) {
   if (!info->pending_abort) {
     info->pending_abort = true;
     input->info.pending_aborts++;
-    input->fifo[cable].abort_order = input->next_order++;
     input_count(input, &batch);
   }
 }
@@ -336,31 +326,15 @@ bool midi_input_open_port_cable(uint32_t generation, unsigned int cable) {
   return true;
 }
 
-static bool input_read_matching(midi_input_record_t *input,
-    int wanted_cable, midi_input_event_t *event) {
-  int selected = -1;
-  uint64_t earliest = UINT64_MAX;
-  for (unsigned int cable = 0U; cable < input->bridge.cables; cable++) {
-    if (wanted_cable >= 0 && cable != (unsigned int)wanted_cable)
-      continue;
-    midi_input_cable_info_t *info = &input->info.cable[cable];
-    midi_input_fifo_t *fifo = &input->fifo[cable];
-    if (info->queue_depth == 0U && !info->pending_abort)
-      continue;
-    uint64_t order = info->queue_depth ? fifo->events[fifo->head].order : fifo->abort_order;
-    if (selected < 0 || order < earliest) {
-      selected = (int)cable;
-      earliest = order;
-    }
-  }
-  if (selected < 0)
-    return false;
-  unsigned int cable = (unsigned int)selected;
+static bool input_read_cable_record(midi_input_record_t *input,
+    unsigned int cable, midi_input_event_t *event) {
   midi_input_cable_info_t *info = &input->info.cable[cable];
+  if (!info->queue_depth && !info->pending_abort)
+    return false;
   midi_input_fifo_t *fifo = &input->fifo[cable];
   *event = (midi_input_event_t){.generation = input->info.generation, .cable = (uint8_t)cable};
   if (info->queue_depth != 0U) {
-    event->event = fifo->events[fifo->head].event;
+    event->event = fifo->events[fifo->head];
     fifo->head = (fifo->head + 1U) % MIDI_INPUT_QUEUE_CAPACITY;
     info->queue_depth--;
     input->info.queue_depth--;
@@ -370,21 +344,6 @@ static bool input_read_matching(midi_input_record_t *input,
     input->info.pending_aborts--;
   }
   return true;
-}
-
-bool midi_input_read(uint32_t generation, midi_input_event_t *event) {
-
-  if (!event)
-    return false;
-
-  *event = (midi_input_event_t){0};
-
-  midi_input_record_t *input = input_find(generation);
-
-  if (!input)
-    return false;
-
-  return input_read_matching(input, -1, event);
 }
 
 bool midi_input_read_cable(uint32_t generation,
@@ -400,7 +359,7 @@ bool midi_input_read_cable(uint32_t generation,
   if (!input || cable >= input->bridge.cables)
     return false;
 
-  return input_read_matching(input, (int)cable, event);
+  return input_read_cable_record(input, cable, event);
 }
 
 bool midi_input_get_info(uint32_t generation, midi_input_info_t *info) {
@@ -462,14 +421,14 @@ bool midi_input_backpressure_selftest(void) {
     return false;
   midi_input_event_t event = {0};
   for (unsigned int i = 0U; i < MIDI_INPUT_QUEUE_CAPACITY; i++) {
-    if (!input_read_matching(&test, 0, &event) || event.event.message.data[1] != i)
+    if (!input_read_cable_record(&test, 0, &event) || event.event.message.data[1] != i)
       return false;
   }
   if (!input_accept(1U, &packet, &test) || test.info.queue_depth != 0U)
     return false; // Space alone never recovers the fault.
   packet.cable = 1U;
   return input_accept(1U, &packet, &test) &&
-      input_read_matching(&test, -1, &event) && event.cable == 1U &&
+      input_read_cable_record(&test, 1, &event) && event.cable == 1U &&
       test.info.cable[0].overflow_packets == 1U &&
       test.info.cable[0].dropped_packets == 2U && test.info.cable[1].dropped_packets == 0U;
 }
