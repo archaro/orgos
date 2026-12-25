@@ -3,20 +3,16 @@
 #include "ipc_application.h"
 
 static instance_authority_t irq_owner, audit_owner, msi_owner;
-static void reconcile(instance_authority_t *owner) {
-  if (owner->instance && (!instance_authority_live(owner, owner->context_id) ||
-      !el0_context_user_memory_ready(owner->context_id)))
-    *owner = (instance_authority_t){0};
-}
 void system_authority_step(void) {
   if (!el0_context_foreground_quiescent()) return;
-  reconcile(&irq_owner);
-  reconcile(&audit_owner);
-  reconcile(&msi_owner);
+  instance_authority_reconcile(&irq_owner);
+  instance_authority_reconcile(&audit_owner);
+  instance_authority_reconcile(&msi_owner);
 }
 static bool grant(instance_authority_t *owner, unsigned int id) {
   instance_authority_t proposed = {0};
   if (!instance_authority_bind(&proposed, id)) return false;
+  // A valid candidate retains the existing group reconciliation boundary.
   system_authority_step();
   if (owner->instance) return false;
   *owner = proposed;

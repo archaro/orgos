@@ -395,6 +395,23 @@ int main(void) {
   sender = 1;
   inspect(1, ids[1], IPC_USB_REQUEST_FAILED, IPC_USB_REQUEST_UNAVAILABLE);
   sender = 0; service = true;
+  // Stale mapping readiness revokes queued work only at quiescence, using
+  // the original instance even while its lifecycle remains modeled LIVE.
+  ids[1] = submit(1, IPC_USB_REQUEST_HUB);
+  uint64_t stale_instance = contexts[0].instance;
+  contexts[0].state = EL0_CONTEXT_EMPTY;
+  claim = 1;
+  usb_hardware_authority_step();
+  assert(records[0].info.state == IPC_USB_REQUEST_QUEUED);
+  claim = -1;
+  usb_hardware_authority_step();
+  assert(records[0].info.state == IPC_USB_REQUEST_CANCELLED &&
+      records[0].info.outcome == IPC_USB_REQUEST_AUTHORITY_LOST &&
+      records[0].info.requester_instance == stale_instance &&
+      !records[0].info.owner_entered);
+  usb_hardware_authority_step(); // Repeated stale cleanup preserves evidence.
+  contexts[0].state = EL0_CONTEXT_READY;
+  assert(usb_hardware_authority_grant(0));
   // Strict client rejection of malformed fixed replies.
   for (size_t n = 0; n < 5; n++) {
     static const size_t offsets[] = {0, 8+3*8, 8+16*8, 8+20*8, 8+21*8};

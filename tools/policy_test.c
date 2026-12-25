@@ -17,6 +17,7 @@
 #include "midi_provision_authority.h"
 #include "system_authority.h"
 #include "memory_observation_authority.h"
+#include "instance_authority.h"
 #include "../userspace/applications/console/usb_midi_commands.h"
 #include "../userspace/applications/console/midi_commands.h"
 #include "../userspace/applications/console/system_commands.h"
@@ -30,6 +31,7 @@ static midi_auto_info_t midi_auto={.enabled=true,.attempts=5,.started=1,
   .output_started=1,.last_generation=7,.input_pending=1};
 static usb_msi_mode_info_t mode;
 static bool available=true, force_transport;
+static bool memory_unready[2];
 static orgos_ipc_result_t transport;
 
 bool el0_context_get_info(unsigned int id,el0_context_info_t *info) {
@@ -41,7 +43,8 @@ bool el0_context_instance_live(unsigned int id,uint64_t instance) {
 }
 bool el0_context_foreground_quiescent(void) {return claim<0;}
 bool el0_context_user_memory_ready(unsigned int id) {
-  return id<2 && contexts[id].lifetime==EL0_INSTANCE_LIVE;
+  return id<2 && !memory_unready[id] &&
+      contexts[id].lifetime==EL0_INSTANCE_LIVE;
 }
 bool el0_context_syscall_owned(unsigned int id) {return claim==(int)id;}
 bool usb_auto_enum_get_info(usb_auto_enum_info_t *info) {*info=usb_auto;return true;}
@@ -129,10 +132,76 @@ static bool emit(const char *s,size_t n) {
   assert(used+n<sizeof(output));memcpy(output+used,s,n);used+=n;output[used]=0;return true;
 }
 
+static void shared_authority_lifecycle(void) {
+  el0_context_info_t original[2];memcpy(original,contexts,sizeof(original));
+  instance_authority_t owner={0};
+  assert(instance_authority_grant(&owner,0));
+  instance_authority_t before=owner;
+  assert(!instance_authority_grant(&owner,1) && !memcmp(&owner,&before,sizeof(owner)));
+  contexts[0].instance++;
+  assert(instance_authority_stale(&owner));
+  assert(!instance_authority_grant(&owner,2) && !memcmp(&owner,&before,sizeof(owner)));
+  claim=1;
+  assert(!instance_authority_stale(&owner));
+  instance_authority_reconcile(&owner);
+  assert(!instance_authority_grant(&owner,1) && !memcmp(&owner,&before,sizeof(owner)));
+  claim=-1;
+  contexts[1].workload=EL0_WORKLOAD_DIAGNOSTIC;
+  assert(!instance_authority_grant(&owner,1) && !memcmp(&owner,&before,sizeof(owner)));
+  contexts[1].workload=EL0_WORKLOAD_APPLICATION;
+  memory_unready[1]=true;
+  assert(!instance_authority_grant(&owner,1) && !memcmp(&owner,&before,sizeof(owner)));
+  memory_unready[1]=false;
+  assert(instance_authority_grant(&owner,1) && owner.context_id==1 &&
+      owner.instance==contexts[1].instance);
+  instance_authority_t replacement=owner;
+  instance_authority_revoke(&owner,before.context_id,before.instance);
+  assert(!memcmp(&owner,&replacement,sizeof(owner)));
+  memory_unready[1]=true;
+  assert(instance_authority_stale(&owner));
+  claim=0;instance_authority_reconcile(&owner);
+  assert(!memcmp(&owner,&replacement,sizeof(owner)));
+  claim=-1;instance_authority_reconcile(&owner);
+  assert(!owner.instance);
+  memory_unready[1]=false;
+  assert(!instance_authority_stale(NULL) && !instance_authority_grant(NULL,0));
+  instance_authority_reconcile(NULL);
+  memcpy(contexts,original,sizeof(original));
+}
+
+static void independent_domains(void) {
+  const struct {
+    bool (*grant)(unsigned int);
+    bool (*authorized)(unsigned int);
+  } domains[] = {
+    {usb_policy_authority_grant,usb_policy_authority_authorized},
+    {memory_observation_authority_grant,memory_observation_authority_authorized},
+    {system_irq_authority_grant,system_irq_authority_authorized},
+    {system_audit_authority_grant,system_audit_authority_authorized},
+    {midi_policy_authority_grant,midi_policy_authority_authorized},
+    {system_msi_authority_grant,system_msi_authority_authorized},
+    {usb_hardware_authority_grant,usb_hardware_authority_authorized},
+    {midi_provision_authority_grant,midi_provision_authority_authorized}
+  };
+  for (unsigned int i=0;i<sizeof(domains)/sizeof(domains[0]);i++) {
+    assert(domains[i].grant(i%2));
+    assert(!domains[i].grant(1-i%2));
+  }
+  for (unsigned int id=0;id<2;id++) {
+    claim=(int)id;contexts[id].state=EL0_CONTEXT_SYSCALL;
+    for (unsigned int i=0;i<sizeof(domains)/sizeof(domains[0]);i++)
+      assert(domains[i].authorized(id)==(i%2==id));
+    contexts[id].state=EL0_CONTEXT_READY;
+  }
+  claim=-1;reset_grants();
+}
+
 int main(void) {
   for(unsigned int id=0;id<2;id++)contexts[id]=(el0_context_info_t){
     .state=EL0_CONTEXT_READY,.workload=EL0_WORKLOAD_APPLICATION,
     .lifetime=EL0_INSTANCE_LIVE,.instance=10+id};
+  shared_authority_lifecycle();
+  independent_domains();
   assert(orgos_midi_get_auto_status().info.input_started==1);
   assert(orgos_midi_get_auto_detail().call.status==SYSCALL_EACCES);
   expect_denied();

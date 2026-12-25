@@ -26,6 +26,30 @@ bool instance_authority_live(const instance_authority_t *association,
       info.workload == EL0_WORKLOAD_APPLICATION;
 }
 
+bool instance_authority_stale(const instance_authority_t *association) {
+  return association && association->instance &&
+      el0_context_foreground_quiescent() &&
+      (!instance_authority_live(association, association->context_id) ||
+       !el0_context_user_memory_ready(association->context_id));
+}
+
+void instance_authority_reconcile(instance_authority_t *association) {
+  if (instance_authority_stale(association))
+    *association = (instance_authority_t){0};
+}
+
+bool instance_authority_grant(instance_authority_t *association,
+    unsigned int id) {
+  instance_authority_t proposed = {0};
+  if (!association || !instance_authority_bind(&proposed, id))
+    return false;
+  instance_authority_reconcile(association);
+  if (association->instance)
+    return false;
+  *association = proposed;
+  return true;
+}
+
 void instance_authority_revoke(instance_authority_t *association,
     unsigned int id, uint64_t instance) {
   if (association && instance && association->context_id == id &&

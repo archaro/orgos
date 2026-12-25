@@ -100,6 +100,10 @@ Binding reads context identity from the context owner and requires an empty
 record, a healthy READY/YIELDED APPLICATION and the existing mapping and
 foreground admission checks. Observational matching requires exact current
 liveness. Matching revocation is idempotent and cannot revoke a replacement.
+Shared grant/reconciliation helpers validate a candidate before clearing stale
+ownership and reconcile only at quiescent foreground boundaries. USB hardware
+authority retains request cancellation before clearing its old association;
+system grants retain reconciliation of their three independent records.
 Each domain owns its separate record and applies its operation/claim rules;
 there is no universal privilege or application-image authorization.
 
