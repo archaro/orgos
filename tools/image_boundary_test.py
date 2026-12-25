@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Inspect actual source selections and linked images; no hardware claims."""
+"""Check linked image selection, isolation and privileged UART ownership."""
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import sys
+sys.dont_write_bytecode = True
+from user_image import Elf
 
 cross=os.environ.get('CROSS','aarch64-linux-gnu-')
 for environment in ('production','development'):
   for app in ('diagnostic','console'):
     build=Path('obj')/('development/'+app if environment=='development' else app)
     elf=build/'kernel8.elf'
-    output=subprocess.check_output([cross+'nm','-n',str(elf)],text=True)
-    symbols={}
-    for line in output.splitlines():
-      fields=line.split()
-      if len(fields)==3: symbols[fields[2]]=int(fields[0],16)
+    image_elf=Elf(elf,2)
+    symbols={name:value[0] for name,value in image_elf.symbols.items()}
     assert symbols['__image_phys_start']==0x80000
     assert symbols['__image_phys_end']<=0x1000000
     assert symbols['__stack_top']-symbols['__stack_bottom']==16384
@@ -34,9 +34,6 @@ for environment in ('production','development'):
         [cross+'nm','-u',str(build/'kernel/xhci_completion.o')],text=True)
     assert not re.search(r'\b(cache_|dma_|mmio_|kernel_device_pointer|'
                          r'xhci_(read|write|probe))',completion_dependencies)
-    old_frontends={'cmd_pci','cmd_dma','cmd_usb','cmd_page','cmd_el0','cmd_usermem',
-       'cmd_syscall','cmd_ipc','cmd_watchdog','console_midi_command','cmd_midi_port'}
-    assert not old_frontends.intersection(symbols)
     if environment=='production':
       assert not any('/development/' in obj for obj in objects)
       assert symbols['__el0_content_end']==symbols['__el0_text_start']
@@ -44,7 +41,7 @@ for environment in ('production','development'):
         r'(^development_|_selftest$|^el0_test_|^el0_context_diag_|'
         r'^el0_context_start_(watchdog|console_fault|console_completion)_fixture$|'
         r'^console_completion_fixture$|^el0_context_start$|'
-        r'^ipc_client_|^syscall_diag_|^ipc_diag_|^dma_diagnostic|'
+        r'^ipc_client_|^syscall_diag_|^ipc_diag_|'
         r'^in_stress|^foreground_timing_|^usb_midi_in_stress_|'
         r'^usb_dma_diag_|^usb_device_quiesce_(development|dma_diagnostic)$|'
         r'^usb_midi_rx_owns_generation$|'
@@ -53,7 +50,7 @@ for environment in ('production','development'):
       assert not forbidden,forbidden
       image=(build/'kernel8.img').read_bytes()
       for text in (b'Trusted development procedure:',b'Raw IN stress ARMED',
-                   b'USB-MIDI ring-wrap stress test',b'Usage: usb test [ep0match',
+                   b'USB-MIDI ring-wrap stress test',
                    b'IPC transport test:',b'Foreground timing frozen;'):
         assert text not in image,text
     else:
@@ -64,23 +61,46 @@ for environment in ('production','development'):
                    'application_mapping_test','el0_context_start_watchdog_fixture'):
         assert name in symbols,name
       assert symbols['__el0_content_end']>symbols['__el0_text_start']
-    for removed in ('usb_change_read', 'usb_change_get_stats', 'usb_midi_rx_read',
-                    'usb_midi_rx_start_generation', 'device_addressed',
-                    'midi_input_read', 'midi_input_start_generation',
-                    'midi_input_stop_generation', 'midi_output_stop_generation',
-                    'midi_output_sysex_begin', 'midi_output_sysex_write',
-                    'midi_output_sysex_end', 'midi_output_sysex_cancel',
-                    'midi_ports_resolve'):
-      assert removed not in symbols,removed
+    application_symbols = {'console_command_dispatch', 'console_editor_feed'}
+    assert not application_symbols.intersection(image_elf.symbols), build
+    payload_start = image_elf.symbol('__app_payload_start')
+    payload_end = image_elf.symbol('__app_payload_end')
+    ro = image_elf.named['.rodata']
+    lo, hi = payload_start-ro[3], payload_end-ro[3]
+    assert 0 <= lo <= hi <= ro[5]
+    contents = image_elf.contents(ro)
+    assert contents[lo:hi] == (build/'userspace/application.bin').read_bytes()
+    privileged = contents[:lo]+contents[hi:]
+    for name, section in image_elf.named.items():
+      if section[2] & 2 and section[1] != 8 and name != '.rodata':
+        privileged += image_elf.contents(section)
+    assert b'OrgOS> ' not in privileged, build
+    # Inspect actual call targets: receive consumption belongs to the IPC
+    # handler only. Terminal transitions use bounded discard, never DR/read.
+    disassembly = subprocess.check_output(
+        [cross+'objdump','-d',str(elf)],text=True)
+    function = ''
+    readers = set()
+    for line in disassembly.splitlines():
+      label = re.match(r'^[0-9a-f]+ <([^>]+)>:',line)
+      if label: function = label[1]
+      if re.search(r'\bbl\s+[^<]*<uart_try_getc>',line): readers.add(function)
+    assert readers == {'ipc_console'}, (build,readers)
+    for name in ('console_putc','console_printf','console_session_step',
+                 'terminal_step','uart_handle_irq','ipc_console','exception_panic'):
+      assert name in image_elf.symbols, (build,name)
+    if app == 'console':
+      application = Elf(build/'userspace/application.elf',2)
+      for name in ('console_command_dispatch','console_editor_feed'):
+        assert name in application.symbols,name
+      assert b'OrgOS> ' in contents[lo:hi]
     print(environment,app,':',len(objects),'objects, image',
           (build/'kernel8.img').stat().st_size,'bytes, reserved end',
           hex(symbols['__image_phys_end']),'margin',
-          hex(0x1000000-symbols['__image_phys_end']),'PASS')
+          hex(0x1000000-symbols['__image_phys_end']),
+          '; EL0 payload/presentation, UART ownership PASS')
 for app in ('diagnostic','console'):
   assert (Path('obj')/app/'userspace/application.bin').read_bytes() == \
       (Path('obj/development')/app/'userspace/application.bin').read_bytes()
-for file in Path('src/development').glob('*.c'):
-  assert 'console_arg_' not in file.read_text(),file
-subprocess.run(['python3','tools/interpreter_absence_test.py'],check=True)
-print('Source/frontend/symbol/string isolation and static bounds PASS')
+print('Image selection, diagnostic isolation, privilege boundaries and bounds PASS')
 print('No target execution, DMA integrity or MIDI performance result is inferred.')

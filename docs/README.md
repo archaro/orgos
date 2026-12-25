@@ -12,28 +12,26 @@ TTBR0 selects an empty idle root or one of two static user-only context
 roots for diagnostic or application execution. Exceptions and IRQ handlers
 execute high; owned user faults return to a trusted high kernel continuation.
 
-USB, MIDI and console services run as privileged C in a serial foreground
-loop. The public MIDI API provides nonblocking logical ports and explicit
-ownership. It does not expose a protected service to EL0. Two cooperative
-EL0 contexts can make foreground system calls and bounded, copied IPC
-requests to static kernel-owned echo, raw console, time and USB endpoints.
-Applications own interpretation and presentation; reusable clients encode
-structured requests and decode scalar service results. Time and USB status
-need no terminal grant; USB policy changes require independent authority
-bound to a live application instance. Normal EXIT retains completion status
-and ends usable authority without restoring global USB policy. Drivers and
-endpoints execute at EL1; there are no protected service processes or
-general EL0-to-EL0 IPC. The independently linked interactive EL0 console
-has application-owned ASCII editing and local help, echo, context, uptime,
-USB status/policy and exit commands. The default console starts
-automatically with explicit instance-bound grants. Fresh-instance recovery
-consumes native cleanup and terminal epochs; failure never exposes an EL1
-editor. The privileged interpreter, parser, editor and command adapters
-are removed from both firmware environments. There is no scheduler,
-preemption, general executable
-loader, dynamic endpoint registration, capability system, driver isolation
-or multicore execution. Touchscreen graphics, USB touch input and SD
-configuration loading remain planned.
+USB/MIDI drivers and service handlers run as privileged C in a serial
+foreground loop. Protected APPLICATION contexts use copied synchronous IPC
+at static echo, console, time, USB, memory, system and MIDI endpoints.
+Typed public clients expose observations, independent administrative
+controls, instance-owned MIDI resources and SysEx. Drivers are not isolated
+service processes; there is no general EL0-to-EL0 IPC or scheduler.
+
+The independently linked console owns editing, parsing, presentation,
+verification and paced generation. Default boot admits context 0 with eight
+independent instance-bound grants. Fresh-instance replacement consumes
+native cleanup and terminal epochs. Trusted boot, exception and panic
+output remains separate. Both firmware environments have no privileged
+interactive interpreter or editor.
+
+Application capacities are 128 KiB text, 32 KiB constants, 16 KiB private
+writable storage and 4 KiB stack per context. Occupied content, rounded
+mappings and reserved capacity remain distinct. Dynamic loading/allocation,
+resumable preemption, protected driver processes and multicore execution
+remain unimplemented. Touchscreen graphics, touch input and SD
+configuration loading are planned.
 
 ## Architecture and interfaces
 
@@ -65,10 +63,6 @@ execution](higher-half-kernel.md)
 - [Trusted terminal ownership and input recovery](terminal.md)
 - [Automatic console startup and recovery](console-supervisor.md)
 
-The [console migration plan](console-migration-plan.md) describes the
-approved remaining packages, architectural constraints and acceptance
-boundaries. It distinguishes planned services from implemented interfaces.
-
 ## Build and operation
 
 Run from the repository root:
@@ -87,13 +81,13 @@ to a fresh instance after authoritative cleanup. `APP=diagnostic` embeds
 the ordinary example without automatic admission. Fixed development
 procedures retain their own execution contracts. See
 [console supervision](console-supervisor.md) and
-[console operation](testing.md#automatic-console-acceptance).
+[console operation](console.md).
 On-device diagnostics exercise the current execution, IPC, memory and
 lifecycle interfaces.
 
 - [Building and running](testing.md)
 - [Console diagnostics](console.md)
-- [MIDI diagnostic commands](midi-testing.md)
+- [MIDI console operation](midi-testing.md)
 
 The command guides describe implemented behaviour, ownership and side
 effects. A successful build establishes compilation and linkage, not

@@ -1,9 +1,8 @@
 # Bounded synchronous IPC
 
-Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
-Privileged UART diagnostic commands are retired. Build and cold boot the
-named procedure; retain its original preconditions and outcome distinctions.
-Ordinary EL0 service clients do not invoke privileged diagnostic execution.
+Development procedures are selected at build time; the
+[fixed catalogue](development-diagnostics.md) defines their execution and
+ownership contracts.
 
 OrgOS copies byte messages between the two static EL0 clients and trusted
 kernel-owned endpoints executing at EL1. The transport is synchronous and
@@ -366,28 +365,30 @@ and a synchronous claim; a handler cannot be assumed safe to retry.
 
 ## Operational diagnostics
 
-the fixed `ipc` procedure and the fixed `ipc-integration` procedure require both contexts EMPTY and healthy
-idle mappings. They own their admitted contexts and release claims before
-resetting those slots. Failures remain recorded across cleanup; production
-kernel invariant failures remain fatal.
+The fixed `ipc` procedure and The fixed `ipc-integration` procedure require
+both contexts EMPTY and healthy idle mappings. They own their admitted
+contexts and release claims before resetting those slots. Failures remain
+recorded across cleanup; production kernel invariant failures remain fatal.
 
-the fixed `ipc` procedure exercises transport and service operations using real syscall
-claims. It briefly changes the global USB automatic-enumeration policy and
-restores the initial enabled setting through the normal setter. Enabling
-requests reconsideration; pending flags and deadlines are not restored.
-The command's synthetic service arguments are separate from application
-requests issued through the public runtime. An application whose real
-syscall received a substituted result is reset before another test phase;
-the diagnostic does not resume that altered application continuation.
+The fixed `ipc` procedure exercises transport and service operations using
+real syscall claims. It briefly changes the global USB
+automatic-enumeration policy and restores the initial enabled setting
+through the normal setter. Enabling requests reconsideration; pending flags
+and deadlines are not restored. The procedure's synthetic service arguments
+are separate from application requests issued through the public runtime.
+An application whose real syscall received a substituted result is reset
+before another test phase; the diagnostic does not resume that altered
+application continuation.
 
-the fixed `ipc-integration` procedure uses resumed EL0 clients and the production echo endpoint.
-See its [command description](ipc-integration.md). Neither command changes
-endpoint registration or exposes its private fixtures through IPC.
+The fixed `ipc-integration` procedure uses resumed EL0 clients and the
+production echo endpoint. See its [execution contract](ipc-integration.md).
+Neither procedure changes endpoint registration or exposes its private
+fixtures through IPC.
 
 ## Foreground service constraints
 
 The production table contains echo, console, time, USB, memory, system
-and lower MIDI observation endpoints.
+and MIDI observation/resource/I/O endpoints.
 Descriptors are trusted static kernel definitions, not dynamically
 registered user capabilities. An additional endpoint needs explicit
 operation, caller admission, message and side-effect contracts. A numeric
@@ -396,9 +397,11 @@ selector alone confers no authority.
 Handlers run synchronously at EL1 in the serial foreground path. They must
 finish bounded work: waiting indefinitely for interactive input would stop
 USB/MIDI and console servicing. There is no asynchronous IPC, blocking
-service process or automatic client resumption. This transport supplies no
-EL0 event or output binding for the production MIDI API. Console calls use the bounded raw
-protocol above; they never block for input or output space.
+service process or automatic client resumption. MIDI event, short-message
+and SysEx operations use explicit instance-owned resource/session IDs.
+Console calls use the bounded raw protocol above; they never wait for input
+or output space. USB hardware requests adopt work for later foreground
+execution rather than waiting under the IPC claim.
 
 ## Application-facing wrapper
 

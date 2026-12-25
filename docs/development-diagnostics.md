@@ -261,112 +261,33 @@ retirement, and its native record remains retained. Stress status is printed
 before retirement/reset. Raw OUT is inspected before reaping. A pending
 lifecycle may continue after the coordinator reports blocked retirement.
 
-## Reconciled frontend disposition
+## Production boundaries
 
-- **Boot/FDT/MMU/allocator, IRQ/exception/watchdog, copies, syscall/IPC,
-  instance lifetime and authority**: Authoritative production mechanisms;
-  no generic test execution interface
+Production MSI configuration/disarming uses `gic_pcie_msi_test_finish` and
+`xhci_msi_test_set_enabled`; those helpers are production mechanisms.
+Synchronous Bulk OUT also serves USB-MIDI quirk initialization. The fixed
+diagnostic page has reserved backing but no executable EL0 leaf or accepted
+diagnostic entry in production. Application occupied text/constants,
+guards, table capacity and exact audit boundaries remain authoritative.
+The shared EL0 return-integrity assembly serves ordinary contexts.
 
-- **USB/xHCI discovery, DMA/cache ownership, lifecycle/recovery, MIDI
-  parser/queues/output/resources/SysEx**: Authoritative production
-  mechanisms and structured public services; ordinary servicing preserved
+## Verification
 
-- **Memory/FDT/page/cache/IRQ/context/kmap/PCIe observations and narrow
-  controls**: EL0 clients of existing endpoints 5/6; retained privileged
-  data providers are production mechanisms
+Run `python3 tools/development_test.py` for selection validation and modeled
+coordinator refusal/progress/retirement. After building both applications
+in both firmware environments, run
+`python3 tools/image_boundary_test.py` for actual image, source
+selection, diagnostic exclusion, UART ownership and static bounds.
 
-- **USB observations, enumeration/recovery/live hub/lifecycle requests and
-  MIDI policy/provisioning/I/O**: EL0 clients of endpoints 4/7 and existing
-  grants; duplicate native operational frontends removed
+On target, inspect the selected procedure's native outcome and cleanup;
+FINISHED alone is not PASS. Physical procedures pin the selected original
+generation and do not seize existing endpoint owners. Start external OUT
+capture before boot; send IN data only after ARMED. Stress expects 600
+BF 66 VV packets with cyclic 0..127 values and at least 520 separate
+transfers. Too few transfers is INCONCLUSIVE. Exact IN expects one
+four-byte packet and reports sentinel mismatches. Exact-address refusal
+is not successful DMA; timeout is not permission to recycle a buffer.
 
-- **`page test`, `page runtest`, `svc`, `el0`, `el0ctx start ...`, `kmap
-  test`, `usermem test`, `syscall test`, `ipc test`, `ipc integration`,
-  `watchdog test`**: Retained fixed procedures listed above; UART
-  invocation removed
-
-- **`pci dma test`, `pci msi test`, `pci msi repeat-test`**: Retained
-  `pcie-dma`, `msi-software`, `msi-physical`; native MSI mode frontend
-  removed
-
-- **`dma owner/cache/edge`, `dma usb test/in/out/status/retire`**: Retained
-  synthetic and phased exact-DMA procedures; no application-selected PA
-
-- **`usb test
-  ep0match/ep0late/ep0recovery/stopout/faultpaths/routefault/disablefault/
-  noops`**:
-  Retained named procedures; complementary subtests remain together
-
-- **`usb test midiout/midiwrap/midiasync/midiin stream/read/stress`**:
-  Retained fixed physical procedures and automatic bounded phase
-  transitions; no command parser
-
-- **Native `midi input selftest`**: Retained `midi-backpressure`
-
-- **Native port open/close/read/write/SysEx arrays and formatting,
-  automatic-MIDI and USB controls**: Obsolete frontends; production
-  services and EL0 clients replace them; no remaining diagnostic caller
-  needs native console setup
-
-- **Native verifier/generator**: Already retired; EL0 policy remains the
-  sole operational implementation
-
-- **Native `midi cleanup`**: Redundant observer; EL0 exact context/instance
-  aggregate observation remains
-
-- **`terminal timing start/status/stop`**: Fixed trusted
-  `foreground-profile`; no runtime diagnostic command
-
-- **Former EL1 `help`, `uptime`, manual console launch, context stepping
-  and recovery editor**: Removed. EL0 supplies help/uptime and read-only
-  context/terminal observations. Automatic supervision supplies admission,
-  execution and replacement; fixed context/IPC procedures cover native
-  lifecycle diagnostics. No recovery build selection or shell remains.
-
-
-`gic_pcie_msi_test_finish` and `xhci_msi_test_set_enabled` retain historical
-names but are also used by production MSI disarming/configuration. They are
-production mechanisms, not removed test-only consumers. Synchronous Bulk
-OUT also remains necessary for production USB-MIDI quirk initialization.
-The reserved diagnostic page retains its physical layout reservation but
-has no executable EL0 leaf or accepted diagnostic entry in production.
-Application occupied text/constants, guards, table capacity and exact
-audit boundaries remain intact. Production application context diagnostic
-observation reports not applicable without linking a diagnostic oracle.
-The full EL0 return-integrity assembly is a production mechanism shared by
-ordinary contexts; it is not discarded with the serial EL0 fixture.
-
-## Verification and target acceptance
-
-Run `python3 tools/development_test.py` for strict configuration and modeled
-coordinator refusal/progress/uncertainty tests. Existing native image,
-capacity/lifetime/watchdog, RAM, public service and MIDI fixtures remain
-host procedures. Run `python3 tools/development_isolation_test.py` after
-building both firmware/application combinations for final ELF, source and
-static-limit checks. These checks do not execute AArch64 hardware paths.
-
-On the Pi, boot each selected procedure and retain all outcome lines, not
-just FINISHED. Require the catalogue's expected outcomes and cleanup. Test
-`DIAG=none`: boot should show no selected procedure or diagnostic effects;
-no editor or command registration symbols may survive in privileged code.
-For architecture
-coverage, select each relevant named architecture procedure in separate
-boots. For physical coverage, connect the supported adapter to the selected
-port, start external OUT capture before boot, and send IN data only after
-ARMED. Exact PA admission may legitimately refuse a reserved/unavailable
-page; never substitute an address or infer a physical PASS from refusal.
-
-For stress, send BF 66 VV cyclic values 0..127 slowly enough to produce at
-least 520 separate transfers across 600 packets. Too few transfers is
-INCONCLUSIVE, not PASS. Exact IN expects one four-byte USB-MIDI packet and
-reports any sentinel mismatch. Retain teardown/ownership evidence for every
-physical run. Safe host fault fixtures do not establish a physical failure
-was induced or recovered on the Pi.
-
-Finally boot production `APP=console`. It automatically admits context 0
-with independent administrative grants; run sustained receive, paced
-output and concurrent procedures in [MIDI testing](midi-testing.md).
-Compare measured rates/gaps with the accepted application implementation,
-recording local acceptance separately from USB completion and external
-capture. No MIDI pacing, FIFO capacity, work limit or permission policy is
-changed by development isolation. Physical regression acceptance remains
-necessary; compilation or host modeling cannot establish its result.
+Use [MIDI operation](midi-testing.md) for application verifier/generator
+commands and foreground profiling. Host models do not establish physical
+interrupt delivery, cache/DMA ordering or external MIDI receipt.

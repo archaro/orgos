@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Focused image/lifetime/watchdog fixtures; no installed app changes."""
+"""Application images, mapping, lifetime, watchdog and supervision fixtures."""
 
 import os
 from pathlib import Path
@@ -71,29 +71,30 @@ def main(ram_only=False):
     data_cap = layout["data_end"] - layout["data_start"]
     image, payload, metadata = fixture("multi", page + 4, page + 23,
         2 * page + 37, page + 17)
-    fixture("full", text_cap, const_cap, data_cap, 0)
-    fixture("text-over", text_cap + 4, 1, 0, 1,
-            "Application text capacity")
-    fixture("constants-over", 4, const_cap + 1, 0, 1,
-            "Application constants capacity")
-    fixture("data-over", 4, 1, data_cap + 1, 0,
-            "Application data/BSS capacity")
-    fixture("bss-over", 4, 1, 0, data_cap + 1,
-            "Application data/BSS capacity")
-    original = image.segments[2]
-    image.segments[2] = original[:6] + (original[6] + page,) + original[7:]
-    rejected(image, layout)
-    image.segments[2] = original
-    original = image.symbols["__app_bss_end"]
-    image.symbols["__app_bss_end"] = (layout["data_end"] + 1,) + original[1:]
-    rejected(image, layout)
-    image.symbols["__app_bss_end"] = original
-    original = image.raw
-    padding = image.named[".rodata"][4] + page + 23
-    image.raw = original[:padding] + b"\x01" + original[padding + 1:]
-    rejected(image, layout)
-    image.raw = original
-    assert inspect(image, layout, "_start")[0] == payload
+    if not ram_only:
+      fixture("full", text_cap, const_cap, data_cap, 0)
+      fixture("text-over", text_cap + 4, 1, 0, 1,
+              "Application text capacity")
+      fixture("constants-over", 4, const_cap + 1, 0, 1,
+              "Application constants capacity")
+      fixture("data-over", 4, 1, data_cap + 1, 0,
+              "Application data/BSS capacity")
+      fixture("bss-over", 4, 1, 0, data_cap + 1,
+              "Application data/BSS capacity")
+      original = image.segments[2]
+      image.segments[2] = original[:6] + (original[6] + page,) + original[7:]
+      rejected(image, layout)
+      image.segments[2] = original
+      original = image.symbols["__app_bss_end"]
+      image.symbols["__app_bss_end"] = (layout["data_end"] + 1,) + original[1:]
+      rejected(image, layout)
+      image.symbols["__app_bss_end"] = original
+      original = image.raw
+      padding = image.named[".rodata"][4] + page + 23
+      image.raw = original[:padding] + b"\x01" + original[padding + 1:]
+      rejected(image, layout)
+      image.raw = original
+      assert inspect(image, layout, "_start")[0] == payload
 
     # Link production C mechanisms against the checked temporary payload.
     # Host address/TTBR shims are confined to application_capacity_test.c.

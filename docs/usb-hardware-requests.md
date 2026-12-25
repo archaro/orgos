@@ -1,9 +1,8 @@
 # Deferred USB hardware requests
 
-Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
-Privileged UART diagnostic commands are retired. Build and cold boot the
-named procedure; retain its original preconditions and outcome distinctions.
-Ordinary EL0 service clients do not invoke privileged diagnostic execution.
+Development procedures are selected at build time; the
+[fixed catalogue](development-diagnostics.md) defines their execution and
+ownership contracts.
 
 Endpoint 4 separates bounded request adoption from USB hardware execution.
 There are four static retained records, one for each managed downstream
@@ -312,16 +311,12 @@ formatter/output errors propagate. A failed multi-port command may have
 adopted earlier ports. Discovery reconciles them. Hardware authority alone
 supports generation lookup through cached per-port targets.
 
-Console firmware excludes the duplicate EL1 enumeration, recovery, live
-hub-port and lifecycle-port handlers and their command routes. It also
-excludes the old live `usb auto ports` preview; EL0 retains cached admission
-observations. Diagnostic firmware temporarily retains those synchronous
-paths and automatic-policy controls for exclusive transport-test setup,
-until diagnostic isolation and final frontend removal. No additional build
-selection was introduced. Direct command, EP0 matching/late completion,
-DMA-address, cancellation, fault injection, raw MIDI transport and physical
-MSI diagnostics remain EL1 with their existing execution contracts. MIDI
-operational frontends and the recovery interpreter remain available.
+Live hardware work runs through the USB foreground owner after the IPC
+claim releases. `usb auto ports` is a cached admission observation. Fixed
+DMA, completion, raw transport and MSI procedures use trusted build
+selection with their declared ownership and retirement requirements.
+Neither firmware environment contains an interactive recovery interpreter
+or native command frontend.
 
-See [physical acceptance](testing.md#automatic-console-acceptance) for
-actual EL0 execution, ownership and operational latency checks.
+See [build verification](testing.md) and the
+[procedure catalogue](development-diagnostics.md) for execution boundaries.

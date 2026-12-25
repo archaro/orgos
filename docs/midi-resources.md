@@ -135,8 +135,9 @@ resource cannot close a replacement resource. Accepted output belongs to
 the output service and can continue after permission closes. Input close
 only discards its own unread/retired events and parser state; other cables
 continue. An original output claim at the resource's generation/cable blocks
-close, even when the native handle has become stale. No claim is cancelled
-by this package. Termination is not evidence of DMA quiescence.
+close, even when the native handle has become stale. Explicit close does
+not cancel an active claim; end or cancel the session first. Termination
+is not evidence of DMA quiescence.
 
 ## Application lifetime and event I/O
 
@@ -289,22 +290,19 @@ acquisition replies or failed presentation. Complete checked parsing
 precedes action; output failures propagate and do not imply rollback.
 State, serial, native validity, loss, retirement and timing remain distinct.
 
-Console firmware excludes ordinary EL1 list/bind/status/clear/change paths.
-Diagnostic firmware temporarily retains those for native transport-test
-setup. Native EL1 port I/O/open/close and handle/session arrays remain only
-in diagnostic firmware for development setup. Console firmware excludes
-those inputs and their formatting helper. Verification and generation are
-[application policy](midi-work.md), with no native fallback. See
-[MIDI I/O](midi-io.md). Private diagnostic permissions cannot operate a
-public resource and native removal guards public associations. Remaining
-diagnostic setup awaits fixed-procedure isolation before interpreter
-removal. No extra firmware selection or generic execute-test operation was
-added.
+Definitions, resources, native handles and session claims are trusted
+service state, present in both firmware environments. The EL0 console
+uses public clients; fixed development procedures use explicit native
+setup with their declared ownership contracts. Neither image has a
+privileged command interpreter. Verification and generation are
+[application policy](midi-work.md). Native removal guards public
+associations; private diagnostic permissions cannot operate a public
+resource. See [MIDI I/O](midi-io.md).
 
 Native operation timings exclude UART and outer transport copies. Inspection
 time includes native reconciliation and validity queries; removal/definition
 reply time is handler software duration. These are observed execution costs,
 not hard deadlines. Bounded selection does not eliminate existing USB
 hardware or diagnostic/UART foreground stalls. Physical boot, MIDI operation,
-actual EL0 protection and latency require the separate acceptance procedure
-in [testing](testing.md#automatic-console-acceptance).
+actual EL0 protection and latency require target execution. See
+[build verification](testing.md#target-procedures-and-operation).

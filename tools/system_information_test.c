@@ -7,8 +7,6 @@
 #include <stdlib.h>
 #include <orgos/system.h>
 #include <orgos/ipc.h>
-#include <orgos/time.h>
-#include <orgos/usb.h>
 #include "ipc_internal.h"
 #include "system_information.h"
 #include "system_authority.h"
@@ -30,7 +28,7 @@
 #include "usb.h"
 #include "usb_policy_authority.h"
 #include "xhci.h"
-#include "../userspace/applications/console/commands.h"
+#include "../userspace/applications/console/system_commands.h"
 
 static bool available = true, idle_valid = true, msi_records_valid = true;
 static bool msi_enabled=true;
@@ -208,14 +206,6 @@ bool xhci_event_latency_get_stats(xhci_event_latency_stats_t *p) {
     .foreground_samples=9,.latency_total_us=90,.latency_max_us=20,
     .foreground_latency_us=90};return available;
 }
-orgos_context_result_t orgos_get_context_id(void) {
-  return (orgos_context_result_t){0,sender};
-}
-orgos_uptime_result_t orgos_get_uptime(void) {return (orgos_uptime_result_t){0,42};}
-orgos_usb_auto_result_t orgos_usb_get_auto_status(void) {
-  return (orgos_usb_auto_result_t){.status=SYSCALL_ENOSYS};
-}
-orgos_status_t orgos_usb_set_auto_enabled(bool on) {(void)on;return SYSCALL_ENOSYS;}
 orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint,uint64_t operation,
     const void *request,size_t length,void *reply,size_t capacity) {
   calls++;
@@ -754,45 +744,72 @@ static bool output(const char *s,size_t n) {
   assert(used+n<sizeof(rendered));memcpy(rendered+used,s,n);used+=n;rendered[used]=0;
   return true;
 }
-static void command(const char *text,size_t limit) {
-  char line[128];assert(strlen(text)<sizeof(line));strcpy(line,text);
+typedef console_command_result_t (*handler_t)(const char *,
+    console_command_output_t);
+static void command(handler_t handler,const char *args,size_t limit) {
   used=0;output_limit=limit;failed=false;memset(rendered,0,sizeof(rendered));
-  console_command_result_t r=console_command_dispatch(line,output);
+  console_command_result_t r=handler(args,output);
   assert(r==(failed?COMMAND_OUTPUT_ERROR:COMMAND_CONTINUE));
   if(failed)assert(calls==calls_at_failure);
 }
 static void presentation(void) {
   memory_observation_authority_revoke(0,5);
   assert(memory_observation_authority_grant(0));
-  const char *commands[]={"fdt","fdt dma","cache","irq","el0ctx status",
-    "el0ctx status 0","terminal","terminal status","kmap","kmap audit",
-    "kmap audit status","pci","pci dma","pci interrupts","pci msi",
-    "pci msi irq","pci msi mode"};
+  const struct { handler_t handler; const char *args; } commands[] = {
+    {console_system_fdt, ""},
+    {console_system_fdt, "dma"},
+    {console_system_cache, ""},
+    {console_system_irq, ""},
+    {console_system_el0ctx, "status"},
+    {console_system_el0ctx, "status 0"},
+    {console_system_terminal, ""},
+    {console_system_terminal, "status"},
+    {console_system_kmap, ""},
+    {console_system_kmap, "audit"},
+    {console_system_kmap, "audit status"},
+    {console_system_pci, ""},
+    {console_system_pci, "dma"},
+    {console_system_pci, "interrupts"},
+    {console_system_pci, "msi"},
+    {console_system_pci, "msi irq"},
+    {console_system_pci, "msi mode"}
+  };
   begin(0);
   for(size_t i=0;i<sizeof(commands)/sizeof(commands[0]);i++) {
-    command(commands[i],sizeof(rendered)-1);assert(used && !failed);
+    command(commands[i].handler,commands[i].args,sizeof(rendered)-1);assert(used && !failed);
     size_t length=used;
     for(size_t limit=0;limit<length;limit+=97) {
-      command(commands[i],limit);assert(failed);
+      command(commands[i].handler,commands[i].args,limit);assert(failed);
     }
   }
-  const char *invalid[]={"irq arm x","irq clear x","kmap audit start x",
-    "kmap audit stop x","el0ctx status 2","el0ctx status 4294967296",
-    "el0ctx reset 0","terminal console 0","pci msi mode on extra","pci dma test",
-    "fdt dma x","pci interrupts x"};
+  const struct { handler_t handler; const char *args; } invalid[] = {
+    {console_system_irq, "arm x"},
+    {console_system_irq, "clear x"},
+    {console_system_kmap, "audit start x"},
+    {console_system_kmap, "audit stop x"},
+    {console_system_el0ctx, "status 2"},
+    {console_system_el0ctx, "status 4294967296"},
+    {console_system_el0ctx, "reset 0"},
+    {console_system_terminal, "console 0"},
+    {console_system_pci, "msi mode on extra"},
+    {console_system_pci, "dma test"},
+    {console_system_fdt, "dma x"},
+    {console_system_pci, "interrupts x"},
+    {console_system_fdt, "bogus"}
+  };
   for(size_t i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++) {
-    unsigned int before=calls;command(invalid[i],sizeof(rendered)-1);
+    unsigned int before=calls;command(invalid[i].handler,invalid[i].args,sizeof(rendered)-1);
     assert(calls==before);
   }
   bool saved_available=available;available=false;
-  command("pci",sizeof(rendered)-1);
+  command(console_system_pci, "",sizeof(rendered)-1);
   assert(!strstr(rendered,"root vendor:") && !strstr(rendered,"bar0:"));
   assert(strstr(rendered,"unavailable"));
   available=saved_available;
   el0_context_info_t peer=contexts[1];contexts[1]=(el0_context_info_t){0};
-  command("el0ctx status 1",sizeof(rendered)-1);
+  command(console_system_el0ctx, "status 1",sizeof(rendered)-1);
   assert(strstr(rendered,"EMPTY (no instance)"));contexts[1]=peer;
-  command("cache",sizeof(rendered)-1);
+  command(console_system_cache, "",sizeof(rendered)-1);
   puts("Native EL0 handler rendering (not AArch64 execution):");puts(rendered);
   end();
 }

@@ -6,10 +6,9 @@ Development firmware can supply retained diagnostic verdicts through the
 same read-only observation contract. No observation operation executes a
 diagnostic or accepts an application-selected test.
 
-Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
-Privileged UART diagnostic commands are retired. Build and cold boot the
-named procedure; retain its original preconditions and outcome distinctions.
-Ordinary EL0 service clients do not invoke privileged diagnostic execution.
+Development procedures are selected at build time; the
+[fixed catalogue](development-diagnostics.md) defines their execution and
+ownership contracts.
 
 Endpoint 6 is a fixed set of named system observations and two narrow
 control domains. Clients include `orgos/system.h`; commands parse and
@@ -65,8 +64,7 @@ instance identity and decoded lifetime/completion/reclamation. Termination
 does not imply reclamation. Restricted detail requests must name the
 nonzero instance just observed; replacement returns STALE without details.
 Diagnostic execution remains a distinct workload. The service cannot admit,
-enter, resume, reset or replace any context. Historical diagnostic verdicts
-retain their applicability tag.
+enter, resume, reset or replace any context. Diagnostic verdicts retain their applicability tag.
 
 Terminal snapshots use `terminal_get_info()` and the exact owner's context
 reclamation state. Pending grant/reclaim states indicate an unfinished RX
@@ -200,10 +198,10 @@ IRQ- masked mechanism. Start/stop replies are observations at that point:
 transport completion and later output may add counts after START. Obtaining
 observations through IPC itself contributes MMU validity-check activity.
 Counter-read cost is included; root-switch audits and lock/unlock remain
-excluded. EL0 command measurements are not directly comparable to former
-EL1 command measurements. A malformed reply after a valid control does not
-prove that it had no effect; the client reports the error and never retries
-automatically.
+excluded. Measurements include the active syscall, mapping and presentation
+work; compare equivalent workloads. A malformed reply after a valid control
+does not prove that it had no effect; the client reports the error and
+never retries automatically.
 
 ## Wire conventions and requests
 

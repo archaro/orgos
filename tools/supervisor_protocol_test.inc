@@ -42,8 +42,11 @@ static void supervisor_protocol(void) {
   assert(!s.call.status && !s.call.bad_reply && s.info.previous_exit_status==INT32_MIN &&
       s.info.phase==3 && s.info.instance==5 && s.info.required_grants==255 &&
       s.info.attempts==2 && s.info.terminations==1 && s.info.terminal==2);
-  forced_length=216;
-  assert(orgos_system_get_supervisor().call.bad_reply);forced_length=0;
+  for (int delta=-1;delta<=1;delta+=2) {
+    forced_length=IPC_SYSTEM_SUPERVISOR_SIZE+delta;
+    assert(orgos_system_get_supervisor().call.bad_reply);
+  }
+  forced_length=0;
   orgos_system_supervisor_previous_result_t p=
       orgos_system_get_supervisor_previous(old_console);
   assert(!p.call.status && !p.call.bad_reply && p.info.instance==old_console);
@@ -87,20 +90,20 @@ static void supervisor_protocol(void) {
   transfer(43,NULL,0,256,SYSCALL_ENOSYS);
   transfer(39+(1ULL<<32),NULL,0,256,SYSCALL_ENOSYS);
   // Presentation must distinguish proven absence from inability to query.
-  command("supervisor previous",sizeof(rendered)-1);
+  command(console_system_supervisor, "previous",sizeof(rendered)-1);
   assert(strstr(rendered,"Previous console") && !strstr(rendered,"No previous"));
   supervisor_present=false;
-  command("supervisor previous",sizeof(rendered)-1);
+  command(console_system_supervisor, "previous",sizeof(rendered)-1);
   assert(strstr(rendered,"No previous supervisor outcome"));
   supervisor_present=true;force_transport=true;
   transport=(orgos_ipc_result_t){SYSCALL_EFAULT,0};
-  command("supervisor previous",sizeof(rendered)-1);
+  command(console_system_supervisor, "previous",sizeof(rendered)-1);
   assert(strstr(rendered,"service/transport failure") && !strstr(rendered,"No previous"));
   force_transport=false;corrupt=16;corruption=7;
-  command("supervisor previous",sizeof(rendered)-1);
+  command(console_system_supervisor, "previous",sizeof(rendered)-1);
   assert(strstr(rendered,"malformed service reply") && !strstr(rendered,"No previous"));
   corrupt=-1;
-  command("supervisor previous",0);assert(failed);
+  command(console_system_supervisor, "previous",0);assert(failed);
   end();memory_observation_authority_revoke(0,contexts[0].instance);
   puts("Supervisor observation: full-width identity, grants, wire/codec bounds and retained evidence PASS");
 }

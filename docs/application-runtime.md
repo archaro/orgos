@@ -5,7 +5,7 @@ These interfaces encapsulate the existing [register-level ABI](syscalls.md)
 and service protocols without scheduling or new lifecycle mechanisms.
 [Reusable startup](application-startup.md) supports ordinary `int main(void)`
 and completion through EXIT. The public console API uses the existing raw
-console IPC service. The [initial console client](terminal.md#application-input-and-trusted-output)
+console IPC service. The [console client](terminal.md#application-input-and-trusted-output)
 uses it for cooperative input and output. Startup process arguments and a
 complete C runtime remain unimplemented. Shared formatting and local console
 parsing are described in [freestanding support](freestanding-support.md).
@@ -287,11 +287,14 @@ See [the complete contracts](usb-midi-observations.md) for exact operation
 shapes, record/generation identity, restricted authority, cached freshness,
 history bounds and queue/payload disclosure. The shared codec is private
 runtime infrastructure, not a public generic operation or execution API.
-There are no public MIDI event reads, output operations or native handles.
+Public definition/resource clients provide instance-owned permissions;
+event, short-message and SysEx clients use those exact resource/session
+IDs. Native handles never cross the boundary. See
+[MIDI resources](midi-resources.md) and [I/O](midi-io.md).
 
 ## Subsystem policy clients
 
-Existing USB automatic-enumeration clients retain their ABI. Public
+USB automatic-enumeration clients use their endpoint-4 contracts. Public
 `orgos_midi_get_auto_status` observes aggregate policy/progress;
 `orgos_midi_set_auto_enabled` requires a MIDI-policy grant, and
 `orgos_midi_get_auto_detail` requires observation authority. The system

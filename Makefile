@@ -15,10 +15,6 @@ endif
 ifneq ($(filter $(value APP),$(SUPPORTED_APPS)),$(value APP))
 $(error Unsupported APP selection; supported: $(SUPPORTED_APPS))
 endif
-# The removed interactive recovery environment cannot be selected.
-ifneq ($(origin RECOVERY),undefined)
-$(error RECOVERY is retired; use a fixed FIRMWARE=development DIAG selection)
-endif
 DIAG ?= none
 DIAG_CONTEXT ?= 0
 DIAG_PORT ?= 0

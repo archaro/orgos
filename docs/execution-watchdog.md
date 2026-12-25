@@ -1,16 +1,17 @@
 # Application execution interruption and watchdog
 
-Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
-Privileged UART diagnostic commands are retired. Build and cold boot the
-named procedure; retain its original preconditions and outcome distinctions.
-Ordinary EL0 service clients do not invoke privileged diagnostic execution.
+Development procedures are selected at build time; the
+[fixed catalogue](development-diagnostics.md) defines their execution and
+ownership contracts.
 
 Every APPLICATION execution entry has a trusted 10,000 microsecond budget.
 An owned timer expiry saves the interrupted state and returns control to
 the kernel. Foreground policy then terminates that application through the
 existing instance lifetime mechanism. There is no scheduler, runnable queue,
-resumable preemption, automatic restart or public configuration operation.
-Fixed DIAGNOSTIC workloads and the serial `el0` test retain their explicit
+resumable preemption or public timer-policy configuration operation.
+[Console supervision](console-supervisor.md) can replace the terminated
+instance after normal reclamation. Fixed DIAGNOSTIC workloads and the
+serial EL0 procedure retain their explicit
 execution contracts and do not arm this watchdog.
 
 ## Timer and route
@@ -35,7 +36,8 @@ and selects non-virtualized EL1 execution. Direct EL1 firmware entry must
 provide equivalent access. Initialization restricts EL0 counter/timer access
 through CNTKCTL_EL1, reads the counter frequency and disables the timer.
 An invalid frequency or inaccessible PPI configuration prevents APPLICATION
-execution; trusted diagnostics and the EL1 console remain available.
+execution; trusted output and fixed development procedures remain
+independent.
 Configuration success is not a claim of observed timer delivery.
 
 The [Arm Generic Timer guide][timer], sections 3.2-3.4, describes the
@@ -46,28 +48,18 @@ status semantics.
 
 ## Budget policy and consequences
 
-`APPLICATION_EXECUTION_BUDGET_US` is trusted kernel policy, provisionally
-10 ms per entry. No application argument, grant or service can change it.
-Conversion rounds upward using the reported counter frequency. Counter
-overflow, a zero/exhausted entry number, missing timer initialization or
-masked application IRQs cannot admit an unprotected entry.
+`APPLICATION_EXECUTION_BUDGET_US` is trusted kernel policy: 10 ms per
+entry. No application argument, grant or service can change it. Conversion
+rounds upward using the reported counter frequency. Counter overflow, a
+zero/exhausted entry number, missing timer initialization or masked
+application IRQs cannot admit an unprotected entry.
 
-The current applications deliberately return through short syscall slices:
-the console stages 128 output bytes and reads at most 32 input bytes, while
-the diagnostic application performs four explicit syscall entries. There
-are no archived target entry-duration measurements establishing a maximum.
-The provisional budget therefore requires target calibration before final
-acceptance; it is not represented as an empirically proven safe bound.
-
-The operational scale is UART receive buffering: 255 usable ring bytes at
-115200 baud with 8N1 occupy about 22.1 ms on the wire. Ten milliseconds
-leaves some nominal buffering margin while avoiding a one-millisecond
-deadline comparable to the existing foreground idle delay. This is a policy
-tradeoff, not a losslessness or MIDI-latency guarantee. Acceptance must
-measure ordinary entry maxima under representative input/output and USB/MIDI
-activity and confirm substantial margin below the budget. A valid but
-long-running computation can be terminated; split application work through
-existing syscall returns when appropriate.
+The console stages 128 output bytes and reads at most 32 input bytes per
+call, returning through short syscall slices. A valid computation that
+exceeds the entry budget can be terminated; applications must split work
+through ordinary syscall returns. This is neither a losslessness nor a
+whole-system response-time guarantee. Bare `irq` exposes frequency,
+budget and maximum return ticks for workload-specific observation.
 
 The interval includes entry-tail construction and ordinary IRQ time while
 the application is entered. It excludes foreground syscall service and
@@ -163,7 +155,7 @@ kernel invariant handling remain fatal.
 
 ## Development procedure and timing
 
-`watchdog status` reports frequency, budget ticks, arm/return/expiry/stale
+Bare `irq` reports frequency, budget ticks, arm/return/expiry/stale
 counts and maximum normal-entry/programming/disarming samples. Convert
 ticks using `ticks * 1000000 / frequency` with sufficient arithmetic width.
 Normal-entry samples run from comparator publication to synchronous disarm
@@ -171,14 +163,15 @@ and include entry-tail, IRQ and initial exception-handler work. Programming
 and disarming samples cover their hardware operations; they are not a full
 syscall/entry overhead benchmark. Counts are observations, not authorization.
 
-the fixed `watchdog` procedure with trusted slot selection requires both slots EMPTY, idle mappings, no execution
-or service claim, enabled IRQs, configured timer and KERNEL terminal state.
-It first programs a fixed one-millisecond EL1 delivery probe with a 100 ms
-polling failure bound. The actual PPI handler must report an enabled expired
-comparator without redirecting EL1. Only then does it admit a peer and the
-named nontrapping fixture through APPLICATION execution.
-The procedure rearms the IRQ observer, replacing its previous samples. Its
-USB grant exercises lifetime revocation without changing enumeration policy.
+The fixed `watchdog` procedure with trusted slot selection requires both
+slots EMPTY, idle mappings, no execution or service claim, enabled IRQs,
+configured timer and KERNEL terminal state. It first programs a fixed
+one-millisecond EL1 delivery probe with a 100 ms polling failure bound. The
+actual PPI handler must report an enabled expired comparator without
+redirecting EL1. Only then does it admit a peer and the named nontrapping
+fixture through APPLICATION execution. The procedure rearms the IRQ
+observer, replacing its previous samples. Its USB grant exercises lifetime
+revocation without changing enumeration policy.
 
 The fixture is immutable code in the existing diagnostic RX page. It sets
 all GPRs and NZCV to known values and branches forever without any trap.
@@ -193,17 +186,17 @@ authority denial and rejection of reset/replacement while a genuine accepted
 terminal grant still awaits receive-epoch reclamation. A one-millisecond
 post-return sample checks source quiescence. It releases only the test peer,
 retaining timeout evidence. The outer loop completes the normal terminal
-epoch and recovery guard; the operator explicitly resets afterward.
+epoch; timeout evidence can remain retained for that boot.
 
 Reported budget and IRQ interval are counter differences. Deadline-to-IRQ
 is lateness to the C handler sample, not direct hardware assertion latency.
 IRQ-to-C is the interval from that sample through EOI, root restoration and
-the checked assembly continuation to the first foreground counter read.
-No numerical target measurements are implied by compilation or host tests.
-Run the [target acceptance procedure](testing.md#fixed-failure-and-diagnostic-acceptance)
-on both selections. Synthetic handler calls cannot establish involuntary
-hardware interruption. Failure of lower-EL delivery can require a manual
-reboot; this is not a whole-system watchdog.
+the checked assembly continuation to the first foreground counter read. No
+numerical target measurements are implied by compilation or host tests. The
+[fixed catalogue](development-diagnostics.md#procedure-catalogue) defines
+build parameters and execution requirements. Synthetic handler calls cannot
+establish involuntary hardware interruption. Failure of lower-EL delivery
+can require a manual reboot; this is not a whole-system watchdog.
 
 [bcm]: https://pip-assets.raspberrypi.com/categories/545-raspberry-pi-4-model-b/documents/RP-008248-DS-1-bcm2711-peripherals.pdf
 [timer]: https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Learn%20the%20Architecture/Generic%20Timer.pdf?revision=c710e7a7-9f52-4901-8c9d-91b19f44f9c7

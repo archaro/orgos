@@ -446,9 +446,10 @@ Development diagnostics use
 trusted fixed build selections and are excluded from production firmware.
 
 H2.10 is one coherent milestone covering operational command migration and
-retirement of the ordinary privileged interpreter. The accepted audit and
-[implementation plan](console-migration-plan.md) order the bounded
-packages and their build, verification and developer acceptance gates.
+retirement of the ordinary privileged interpreter. Current interfaces and
+execution boundaries are described in the [documentation index](README.md),
+[console supervision](console-supervisor.md) and
+[development procedures](development-diagnostics.md).
 The sequence includes:
 
 - Shared formatting/parsing and controlled static application capacity.

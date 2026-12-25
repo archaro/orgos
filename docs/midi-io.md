@@ -225,12 +225,11 @@ line limit is smaller than the SDK's maximum payload request. Presentation
 failure does not undo acceptance/consumption. Numeric states/termination
 modes in output use the codes above; every output acceptance remains local.
 
-Console firmware excludes native port setup/I/O and its formatting helper
-from kernel inputs. Diagnostic firmware temporarily retains native setup
-for direct transport procedures. Verification and paced generation use
-[public application work](midi-work.md); native policy/state/foreground
-calls are removed. Direct transport/DMA procedures remain separate. No
-general test-execution IPC or extra firmware selection is introduced.
+Verification and generation are [application policy](midi-work.md).
+Trusted native resource/session tables, handle operations and claim cleanup
+serve ordinary EL0 clients in both firmware environments. Direct transport
+and DMA diagnostics use fixed development selections with exclusive native
+ownership; they have no interactive command frontend or execute-test IPC.
 
 RESOURCE_READINESS selector 28 is specified in
 [application work](midi-work.md).

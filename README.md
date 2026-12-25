@@ -4,35 +4,38 @@ OrgOS is a small bare-metal operating system for the Raspberry Pi 4B.
 The touchscreen application and configuration-file workflow are not currently
 implemented features.
 
-The current implementation provides boot and FDT-based memory initialisation,
-MMU/page allocation and DMA support, a UART diagnostic console, and PCIe/VL805
-xHCI support for the existing internal-hub USB-MIDI path. MIDI includes USB-MIDI
-packet encoding/decoding, independent receive queues and parsers per virtual
-cable, nonblocking output queueing, streamed SysEx, device-generation ownership,
-and logical IN/OUT ports with application capability handles.
+The current implementation provides boot and FDT-based memory
+initialisation, MMU/page allocation and DMA support, a protected UART
+console, and PCIe/VL805 xHCI support for the existing internal-hub USB-MIDI
+path. MIDI includes USB-MIDI packet encoding/decoding, independent receive
+queues and parsers per virtual cable, nonblocking output queueing, streamed
+SysEx, device-generation ownership, and logical IN/OUT ports with
+application capability handles.
 
-Two static, isolated EL0 contexts share read-only code and have separate
-private writable pages. They support foreground system calls and bounded
-copied messages to kernel-owned echo, raw console, time and USB endpoints.
-Applications interpret commands and format structured results through
-public clients. Time and USB status need no terminal or USB policy grant;
-USB policy changes require explicit live instance-bound authority and
-persist after EXIT. Drivers and service handlers execute at EL1. An
-independently linked EL0 console starts automatically with bounded ASCII
-editing and local `help`, `echo`, `context`, `uptime`, `usb auto
-[status|on|off]` and `exit`/`restart` commands. Fresh instances replace
-completed consoles after authoritative resource and terminal reclamation.
-Scheduling and dynamic executable loading remain unimplemented. See the
-[context interface](docs/el0-contexts.md).
+Two static, isolated EL0 contexts have independent private writable backing
+and share immutable application code/constants. Foreground syscalls and
+bounded copied IPC serve echo, raw console, time, USB, memory, system and
+MIDI requests. Reusable clients provide structured observations, independent
+administrative controls and instance-owned MIDI resources/SysEx. Drivers
+and handlers execute at EL1; they are not isolated service processes.
+
+The independently linked EL0 console starts automatically with local
+editing, command parsing/presentation, MIDI verification and paced output.
+Eight independent administrative grants bind to each live instance.
+Fresh-instance replacement consumes application-independent resource
+reclamation and terminal epochs. Global subsystem policy persists across
+application EXIT. Scheduling and dynamic executable loading remain
+unimplemented. See the [context interface](docs/el0-contexts.md).
 
 The current hardware targets the supported CME U[2|6]MIDI Pro descriptor and
 endpoint format; it is not a general-purpose USB compatibility layer. Exhaustive
 compatibility with multiple adapters or all physical MIDI cable combinations has
 not been proven.
 
-A largely complete MIDI API is found in `src/midi.h`. Building a MIDI application
-into the EL1 kernel uses that interface and foreground integration in
-`main.c`. It is not an EL0 service binding.
+A largely complete MIDI API is found in `src/midi.h`. Building a MIDI
+application into the EL1 kernel uses that native interface and foreground
+integration in `main.c`. Protected EL0 applications use
+`userspace/include/orgos/midi.h` and the copied service boundary.
 
 - [Documentation index and current implementation](docs/README.md)
 - [Project vision and planned work](docs/vision.md)
@@ -53,7 +56,7 @@ into the EL1 kernel uses that interface and foreground integration in
 - [Ordinary C application startup](docs/application-startup.md)
 - [Application MIDI API and GNU17 examples](docs/midi-api.md)
 - [MIDI architecture and ownership](docs/midi-architecture.md)
-- [MIDI diagnostic commands](docs/midi-testing.md)
+- [MIDI console operation](docs/midi-testing.md)
 
 Build the Pi image with GNU Make and an AArch64 GNU toolchain:
 

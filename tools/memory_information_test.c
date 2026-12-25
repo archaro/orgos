@@ -8,8 +8,6 @@
 #include <orgos/memory.h>
 #include <orgos/ipc.h>
 #include <orgos/syscall.h>
-#include <orgos/time.h>
-#include <orgos/usb.h>
 #include "ipc_internal.h"
 #include "memory_information.h"
 #include "memory_observation_authority.h"
@@ -17,7 +15,7 @@
 #include "physmem.h"
 #include "page.h"
 #include "el0_context.h"
-#include "../userspace/applications/console/commands.h"
+#include "../userspace/applications/console/memory_commands.h"
 
 static fdt_memory_map_t firmware;
 static physmem_map_t physical, saved_physical;
@@ -87,18 +85,6 @@ orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint, uint64_t operation,
   return (orgos_ipc_result_t){result.status, result.length};
 }
 
-// Unrelated command handlers are linked only to exercise the real dispatcher.
-orgos_context_result_t orgos_get_context_id(void) {
-  return (orgos_context_result_t){0, sender};
-}
-orgos_uptime_result_t orgos_get_uptime(void) { return (orgos_uptime_result_t){0}; }
-orgos_usb_auto_result_t orgos_usb_get_auto_status(void) {
-  return (orgos_usb_auto_result_t){.status = SYSCALL_ENOSYS};
-}
-orgos_status_t orgos_usb_set_auto_enabled(bool enabled) {
-  (void)enabled; return SYSCALL_EACCES;
-}
-
 static bool emit(const char *text, size_t length) {
   assert(!output_failed);
   for (size_t i = 0; i < length; i++) {
@@ -109,12 +95,12 @@ static bool emit(const char *text, size_t length) {
   output[used] = 0;
   return true;
 }
-static console_command_result_t command(const char *text, size_t limit) {
-  char line[256];
-  assert(strlen(text) < sizeof(line));
-  strcpy(line, text);
+typedef console_command_result_t (*handler_t)(const char *,
+    console_command_output_t);
+static console_command_result_t command(handler_t handler, const char *args,
+    size_t limit) {
   used = 0; output[0] = 0; output_limit = limit; output_failed = false;
-  return console_command_dispatch(line, emit);
+  return handler(args, emit);
 }
 static void rejected(uint64_t operation, const unsigned char *request,
     size_t length, size_t capacity, int64_t status) {
@@ -223,26 +209,37 @@ static void inventories(void) {
 }
 
 static void presentation(void) {
-  const char *commands[] = {"memory", "fdt memory", "physmem", "page"};
+  const struct { handler_t handler; const char *args; } commands[] = {
+    {console_memory, ""}, {console_fdt_memory, "memory"},
+    {console_physmem, ""}, {console_page, ""}
+  };
   for (unsigned int i = 0; i < 4; i++) {
-    assert(command(commands[i], sizeof(output) - 1) == COMMAND_CONTINUE);
+    assert(command(commands[i].handler, commands[i].args,
+        sizeof(output) - 1) == COMMAND_CONTINUE);
     size_t length = used;
     for (size_t n = 0; n < length; n += 37) {
-      assert(command(commands[i], n) == COMMAND_OUTPUT_ERROR);
+      assert(command(commands[i].handler, commands[i].args, n) ==
+          COMMAND_OUTPUT_ERROR);
       assert(output_failed && used == n);
     }
   }
-  const char *invalid[] = {"memory x", "fdt bogus", "fdt memory x", "physmem x", "page test"};
+  const struct { handler_t handler; const char *args; } invalid[] = {
+    {console_memory, "x"}, {console_fdt_memory, "bogus"},
+    {console_fdt_memory, "memory x"}, {console_physmem, "x"},
+    {console_page, "test"}
+  };
   for (unsigned int i = 0; i < 5; i++) {
     unsigned int before = calls;
-    assert(command(invalid[i], sizeof(output)-1) == COMMAND_CONTINUE);
+    assert(command(invalid[i].handler, invalid[i].args, sizeof(output)-1) ==
+        COMMAND_CONTINUE);
     assert(calls == before && strstr(output, "Usage:"));
   }
   sender = 1;
-  assert(command("memory", sizeof(output)-1) == COMMAND_CONTINUE);
+  assert(command(console_memory, "", sizeof(output)-1) == COMMAND_CONTINUE);
   assert(strstr(output, "restricted") && !strstr(output, "Startup ARM base/end"));
   unsigned int before = calls;
-  assert(command("fdt memory", sizeof(output)-1) == COMMAND_CONTINUE);
+  assert(command(console_fdt_memory, "memory", sizeof(output)-1) ==
+      COMMAND_CONTINUE);
   assert(strstr(output, "restricted") || !available);
   assert(calls - before == (available ? 2U : 1U));
   sender = 0;
@@ -308,7 +305,7 @@ int main(int argc, char **argv) {
   corrupt = -1;
   assert(parses == 1 && !memcmp(&physical, &saved_physical, sizeof(physical)));
   if (argc == 1) {
-    assert(command("memory", sizeof(output)-1) == COMMAND_CONTINUE);
+    assert(command(console_memory, "", sizeof(output)-1) == COMMAND_CONTINUE);
     puts("Native rendering of EL0 command handlers (not target execution):");
     fputs(output, stdout);
   }

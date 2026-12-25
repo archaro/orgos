@@ -183,16 +183,12 @@ query confirms termination. Every record request and staged 128-byte output
 flush supplies ordinary syscall suspensions, retaining foreground servicing
 and execution-watchdog behavior.
 
-The redundant EL1 `memory`, `physmem`, `fdt memory` and bare `page` observation
-paths are removed. FDT metadata/DMA views run through the system service in EL0. EL1
-`page test`, `page runtest`, mapping/protection and other recovery diagnostics
-remain. Trusted startup output
-remains independent. The diagnostic application selection has service
-diagnostics but no interactive EL0 command interpreter. Acceptance must
-verify the console replacement and retained diagnostics on physical hardware;
-native fixtures are not target acceptance. See [testing](testing.md).
+FDT metadata/DMA observations use the system service in EL0. Trusted boot
+output is independent of the application. Allocator/mapping/copy diagnostics
+use [fixed development procedures](development-diagnostics.md); their
+host models do not establish physical hardware execution.
 
-The final kernel direct map accepts the same exact 4 KiB bank geometry as
+The kernel direct map accepts the same exact 4 KiB bank geometry as
 the page allocator. Complete 2 MiB spans use block mappings and partial
 spans use deduplicated L3 page tables; bank lengths and accounting are not
 rounded. Existing reservations still exclude allocation and do not create

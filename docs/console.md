@@ -93,8 +93,8 @@ this identity.
 
 A valid `exit` flushes output, prints no further EL0 prompt and stops
 processing later bytes in the same input batch. Ctrl-D remains an
-independent completion control, including during overflow. Reclamation preserves the kernel receive-epoch boundary. Replacement
-instances start directly at the prompt without an extra Enter. Delayed
+independent completion control, including during overflow. Reclamation
+preserves the kernel receive-epoch boundary. Replacement instances start directly at the prompt without an extra Enter. Delayed
 input after that boundary cannot be distinguished from new input.
 Previous-instance evidence remains available through `supervisor previous`;
 raw fault/watchdog addresses require memory-observation authority.
@@ -128,16 +128,15 @@ EL0 command inventory, disclosure boundaries and cached versus live views.
 
 `usb auto on` and `usb auto off` use the public setter. They require the
 entire exact subcommand: `on extra`, `off status`, `onward` and `ON`
-produce usage without a mutation call. An ungranted development launch
-receives `USB policy permission denied.`; the automatically started console
-has an explicit required policy grant. Both launch forms use the same
-application image. No local permission flag substitutes for kernel
-authorization. Success prints `USB auto enumeration: ON` or `OFF`, without
-claiming enumeration completion. Unavailable operations and other failures
-have distinct messages and leave the interpreter running when output
-succeeds. Failure does not promise that policy is unchanged; use an
-explicit status query if needed. No retry or compensating mutation is
-automatic. Successful policy persists after exit.
+produce usage without a mutation call. An instance without a live USB
+policy grant receives `USB policy permission denied.` The automatically
+started console receives an explicit boot grant; image identity and local
+permission flags confer no authority. Success prints `USB auto enumeration:
+ON` or `OFF`, without claiming enumeration completion. Unavailable
+operations and other failures have distinct messages and leave the
+interpreter running when output succeeds. Failure does not promise that
+policy is unchanged; use an explicit status query if needed. No retry or
+compensating mutation is automatic. Successful policy persists after exit.
 
 ## UART interfaces and receive accounting
 
@@ -200,17 +199,15 @@ health. The existing RX IRQ still drains until hardware RXFE without an
 iteration limit. Native simulation cannot establish physical UART timing,
 interrupt delivery or AArch64 memory-ordering correctness.
 
-## Privileged mechanisms and development verification
+## Execution boundaries
 
-Memory, IRQ, mapping, PCIe, USB, MIDI and lifecycle observations/controls
-remain available through the documented EL0 clients and live grants. Native
-service implementations, synchronous quirk initialization and typed hardware
-primitives remain authoritative. Native ordinary USB/MIDI command routing,
-console handles/SysEx arrays, copied-event formatting and all diagnostic
-command dispatch have been removed.
+Memory, IRQ, mapping, PCIe, USB, MIDI and lifecycle commands use structured
+EL0 clients and live grants. Native service implementations, synchronous
+quirk initialization and typed hardware primitives remain authoritative.
+The application owns editing, routing, presentation and MIDI work policy.
 
-[Fixed development procedures](development-diagnostics.md) reconcile the
-previous command inventory, document each retained test's real execution
-and ownership requirements, and give build/boot invocation and teardown.
-Synthetic and physical tests remain distinct. Trusted output, raw terminal
-mechanisms and fixed diagnostics do not interpret interactive commands.
+[Fixed development procedures](development-diagnostics.md) define their
+build/boot invocation, execution/ownership requirements and teardown.
+Trusted output, terminal mechanisms and fixed procedures do not interpret
+interactive commands. Bare `irq` reports counters and architectural
+records; `irq status` reports the current ARM/CLEAR request outcome.

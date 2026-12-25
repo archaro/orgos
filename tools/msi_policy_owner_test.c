@@ -105,6 +105,6 @@ int main(void) {
   before=calls;
   assert(usb_msi_mode_set(false) && calls==before && msi_mode.disarm_failed);
   assert(!usb_msi_mode_set(true) && calls==before); // USB service stopped.
-  // The IPC must preserve this uncertainty despite the legacy no-op success.
+  // The IPC must preserve this uncertainty despite the already-disabled no-op result.
   puts("MSI owner: ordering/repetition/fault stages/bounded drain/disarm uncertainty PASS");
 }

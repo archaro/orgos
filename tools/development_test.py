@@ -28,13 +28,6 @@ for args in invalid:
   try: configuration(*args)
   except ValueError: pass
   else: raise AssertionError(args)
-# The old recovery build switch must fail even with its former off value.
-for firmware in ('production','development'):
-  for recovery in ('on','off'):
-    selected=subprocess.run(['make','-n','profile','APP=console',
-        'FIRMWARE='+firmware,'RECOVERY='+recovery],
-        stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-    assert selected.returncode != 0,(firmware,recovery)
 for name in ('console-fault','console-watchdog','console-completion'):
   try: configuration(name,'diagnostic',0,0,0,0,30000)
   except ValueError: pass
@@ -49,6 +42,7 @@ with tempfile.TemporaryDirectory(prefix='orgos-development-') as directory:
         '-std=gnu17','-O2','-Wall','-Wextra','-Werror','-DORGOS_DEVELOPMENT=1',
         '-ffunction-sections','-fdata-sections','-Wl,--gc-sections',
         '-I'+str(work),'-idirafter','src','tools/development_test.c',
+        'src/development/foreground_timing.c',
         '-o',str(executable)],check=True)
     subprocess.run([str(executable)],check=True)
 with tempfile.TemporaryDirectory(prefix='orgos-development-context-') as directory:

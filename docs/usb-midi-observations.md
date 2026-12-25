@@ -473,35 +473,29 @@ USB_MIDI_RX_DISCONNECTED=2, USB_MIDI_RX_FAILED=3.
 **midi_output_state_t:** MIDI_OUTPUT_IDLE=0, MIDI_OUTPUT_RUNNING=1,
 MIDI_OUTPUT_DISCONNECTED=2, MIDI_OUTPUT_FAILED=3.
 
-## Console and acceptance
+## Console operation
 
-The EL0 command inventory is usb; usb state; usb events; usb topology
-[detail]; usb devices; usb enumstate record N; usb hubirq; usb hubports
-cached; usb changes [status|dump]; usb resources; usb transfers G; usb
-test midiin status G; usb auto [status|ports]; usb recover status G; usb
-lifecycle status G; midi rx status G; midi input status G; midi output
-status G; midi output losses. Existing usb auto on/off remains the original
-policy client with its separate grant. Partial multi-reply output stops
-explicitly on unavailable, restricted or stale information. There is no
-retry of stale identities. Redundant EL1 controller/state/events/topology,
-discovery/enumstate, change status/destructive dump, hubirq,
-resources/transfers, recovery and lifecycle status, raw IN status and MIDI
-receiver/input/output status/loss formatters are removed. Authoritative
-mechanisms remain production inputs. Live hub, enumeration/recovery and
-policy requests use EL0 services. Direct transport, wrap/submission/reap,
-stress, DMA and synthetic fault tests use trusted development procedures;
-obsolete native port setup/I/O frontends are removed. Verifier/generator
-policy is [application-owned](midi-work.md), without a privileged fallback.
-See the [development catalogue](development-diagnostics.md).
-MIDI input selftest remains a named fixed procedure; ordinary last-event
-payload presentation is retired. Run python3 -B
-tools/usb_midi_observation_test.py after staging console headers. The fixed
-native fixtures exercise actual history retention, sequence boundaries and
-exhaustion, hub fault accounting,
-receiver FIFO/staging boundaries, callback refusal and subscriber replacement,
-failed enumeration record reuse/exhaustion, real cable 15 overflow/getter
-preservation, handlers, codecs, live grants and modeled hardware
-observations. They are not AArch64 or physical USB acceptance. See
-[testing](testing.md#automatic-console-acceptance) for
-required physical execution, operational latency and regression checks.
+Current commands include `usb`, `usb state`, `usb events`, `usb topology
+[detail]`, `usb devices`, `usb enumstate record N`, `usb hubirq`,
+`usb hubports cached`, `usb changes [status|dump]`, `usb resources`,
+`usb transfers G`, `usb test midiin status G`, `usb auto [status|ports]`,
+`usb recover status G` and `usb lifecycle status G`. MIDI observations are
+`midi rx status G`, `midi input status G`, `midi output status G` and
+`midi output losses`. G identifies an enumerated device generation;
+managed-record N is 0..3, not the physical hub port.
 
+Cached observations never initiate a live hub transaction. Hardware
+requests, including `usb hubports` and `usb lifecycle port G`, use the
+[deferred request owner](usb-hardware-requests.md). Each physical port has
+one retained request across operation types. Save status/timing and ACK
+its terminal result before submitting another request on that port; ACK
+does not pin history against replacement.
+
+`usb changes dump` captures a finite retained-history boundary and inspects
+without consuming records. Repeated queries can report displacement or
+staleness when topology changes; no snapshot is inferred across replies.
+Formatting stops on unavailable/restricted/stale data or output failure.
+
+See [MIDI operation](midi-testing.md), [build verification](testing.md) and
+[fixed transport procedures](development-diagnostics.md). Observations
+keep local acceptance, USB confirmation and external delivery distinct.

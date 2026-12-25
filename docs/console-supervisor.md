@@ -168,11 +168,9 @@ cutoff and print retained evidence. They accept no runtime program, test
 address or crash command. Production excludes their payloads and helpers.
 
 No firmware selection contains a privileged command interpreter or
-interactive recovery environment. `RECOVERY` is a retired build variable;
-setting it, including to `off`, rejects rather than silently selecting an
-obsolete environment. `DIAG=none` runs no procedure and admits no console
-in development firmware. Select `foreground-profile` for the ordinary
-automatically started console in a development image.
+interactive recovery environment. `DIAG=none` runs no procedure and admits
+no console in development firmware. Select `foreground-profile` for the
+ordinary automatically started console in a development image.
 
 Degraded production has no interactive reset/control operation. Reboot is
 the operator recovery. Native admission, reset and resource mechanisms
@@ -180,6 +178,6 @@ remain available to trusted code and named fixed procedures; no UART input
 invokes them. System observation publishes the current supervisor fields
 in a 208-byte reply; no privileged editor state is present.
 
-See [physical acceptance](testing.md#automatic-console-acceptance) and
-[frontend dispositions](
-console-migration-plan.md#privileged-frontend-dispositions).
+See [console operation](console.md), [fixed
+procedures](development-diagnostics.md) and [build
+verification](testing.md).

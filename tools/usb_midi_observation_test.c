@@ -268,7 +268,9 @@ int main(void) {
         h.info.last_error_port == 4 && h.info.failed &&
         !memcmp(&history, &saved_history, sizeof(history)));
   }
-  delta=32;assert(orgos_usb_get_history().call.bad_reply);delta=0;
+  for (delta=-1;delta<=1;delta+=2)
+    assert(orgos_usb_get_history().call.bad_reply);
+  delta=0;
   output_present=true;
   const midi_output_state_t states[] = {MIDI_OUTPUT_IDLE, MIDI_OUTPUT_RUNNING,
     MIDI_OUTPUT_DISCONNECTED, MIDI_OUTPUT_FAILED};
@@ -360,13 +362,13 @@ ipc_result_t ipc_usb_requests(unsigned int id, uint64_t op,
 ipc_result_t ipc_midi_ports(unsigned int sender, uint64_t op,
     const unsigned char *q, size_t n, unsigned char *r, size_t cap) {
   (void)sender; (void)op; (void)q; (void)n; (void)r; (void)cap;
-  assert(!"legacy observation fixture unexpectedly entered MIDI ownership");
+  assert(!"observation fixture unexpectedly entered MIDI ownership");
   return (ipc_result_t){SYSCALL_ENOSYS, 0};
 }
 
 ipc_result_t ipc_midi_io(unsigned int sender,uint64_t op,const unsigned char *q,
     size_t n,unsigned char *r,size_t cap) {
   (void)sender;(void)op;(void)q;(void)n;(void)r;(void)cap;
-  assert(!"legacy observation fixture entered MIDI I/O");
+  assert(!"observation fixture entered MIDI I/O");
   return (ipc_result_t){SYSCALL_ENOSYS,0};
 }

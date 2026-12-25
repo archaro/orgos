@@ -1,9 +1,8 @@
 # Controlled user-memory access
 
-Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
-Privileged UART diagnostic commands are retired. Build and cold boot the
-named procedure; retain its original preconditions and outcome distinctions.
-Ordinary EL0 service clients do not invoke privileged diagnostic execution.
+Development procedures are selected at build time; the
+[fixed catalogue](development-diagnostics.md) defines their execution and
+ownership contracts.
 
 Trusted EL1 foreground callers use `user_memory.h` to validate and copy
 buffers belonging to one of the two static execution contexts. The public
@@ -126,12 +125,12 @@ observations, not durable user-memory handles.
 
 ## Console diagnostic
 
-the fixed `user-copy` procedure requires both slots EMPTY and valid idle mappings. It
-inspects stack transfer bounds and rejection behavior using fixed diagnostic
-contexts, and private data/BSS/constants in READY application instances.
-It compares caller and peer backing around transfers and never resumes an
-overwritten stack. It does not depend on private application symbols or
-execute application-specific lifecycle sequences.
+The fixed `user-copy` procedure requires both slots EMPTY and valid idle
+mappings. It inspects stack transfer bounds and rejection behavior using
+fixed diagnostic contexts, and private data/BSS/constants in READY
+application instances. It compares caller and peer backing around transfers
+and never resumes an overwritten stack. It does not depend on private
+application symbols or execute application-specific lifecycle sequences.
 
 Application checks fill and compare all four writable pages, read/write
 across each internal page boundary and reject region crossings and aliases

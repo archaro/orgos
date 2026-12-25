@@ -1,14 +1,13 @@
 # EL0 system calls
 
-Development invocation uses the [fixed procedure catalogue](development-diagnostics.md).
-Privileged UART diagnostic commands are retired. Build and cold boot the
-named procedure; retain its original preconditions and outcome distinctions.
-Ordinary EL0 service clients do not invoke privileged diagnostic execution.
+Development procedures are selected at build time; the
+[fixed catalogue](development-diagnostics.md) defines their execution and
+ownership contracts.
 
 OrgOS provides a synchronous AArch64 system-call ABI for owned static EL0
 contexts. NOP, GET_CONTEXT_ID, bounded IPC_CALL to static EL1 endpoints
-and APPLICATION-only EXIT are implemented. There is no scheduler, dynamic loading, service discovery
-or hardware/application service binding.
+and APPLICATION-only EXIT are implemented. There is no scheduler, dynamic
+executable loading or dynamic endpoint registration.
 
 ## ABI
 
@@ -151,12 +150,13 @@ no automatic EL0 re-entry occurs.
 
 ## Console diagnostic
 
-the fixed `syscall` procedure requires both slots EMPTY and healthy idle mappings. It
-refuses existing workloads/results without implicitly resetting them.
-Only its admitted contexts are reset on completion or failure; earlier
-failures remain failures after cleanup. The command exercises actual EL0
-suspension, foreground service and resumption. It provides no arbitrary
-request, completion or saved-frame mutation interface.
+The fixed `syscall` procedure requires both slots EMPTY and healthy idle
+mappings. It refuses existing workloads/results without implicitly
+resetting them. Only its admitted contexts are reset on completion or
+failure; earlier failures remain failures after cleanup. The command
+exercises actual EL0 suspension, foreground service and resumption. It
+provides no arbitrary request, completion or saved-frame mutation
+interface.
 
 ## Application lifecycle constraints
 

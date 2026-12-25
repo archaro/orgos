@@ -69,7 +69,7 @@ results, disabled and nonpending GIC state, disabled PCI MSI and zero host
 pending bits. Failed verification sets retained disarm-failed evidence and
 stops USB service; polling must not be claimed safe in that state.
 Repeated disable when the software mode is already disabled performs no
-new hardware verification. Its legacy Boolean return can be true despite
+new hardware verification. Its Boolean return can be true despite
 retained failed-disarm evidence; the IPC explicitly reports uncertainty.
 
 Enable failure stages 10..12 retain preparation failure evidence; later
@@ -205,19 +205,11 @@ MSI output names its actual outcome, effective flags, retained fault stage
 and owner-operation timing. A checked formatting/terminal failure ends
 presentation without undoing successful policy changes.
 
-Console firmware compiles out the corresponding EL1 mutation branches.
-It retains live `usb auto ports`, manual enumeration/recovery, live hub and
-lifecycle-port inspection, physical MSI delivery/rearming diagnostics,
-transport/DMA/fault tests and logical MIDI provisioning/I/O diagnostics.
-
-Diagnostic firmware temporarily retains EL1 USB/MIDI policy controls and
-MSI mode controls: it has no interactive EL0 console to establish their
-exclusive-test preconditions. The disabled MSI message also distinguishes
-new verified disarming from an already-disabled state or retained
-uncertainty. These duplicate controls belong to diagnostic isolation and
-recovery-interpreter retirement; they do not authorize application IPC or
-create separate firmware selections. Source modules and build identity
-dependencies ensure profile switching rebuilds their actual consumers.
+EL0 clients invoke policy under their live independent grants. Fixed
+physical procedures establish their exclusive setup through trusted boot
+policy and native owner mechanisms; they do not expose runtime command
+controls or grant application authority. MSI results distinguish verified
+disarming, already-disabled state and retained uncertainty.
 
 ## Verification limits
 
@@ -229,7 +221,7 @@ The existing lifetime fixture exercises the additional grants through
 real context exit/fault/watchdog/reset/replacement and resource revocation,
 with modeled architecture and policy hardware edges. These results do not
 establish physical interrupt delivery, MIDI continuity or AArch64 clients.
-See [target acceptance](testing.md#automatic-console-acceptance).
+See [build verification](testing.md#target-procedures-and-operation).
 
 USB hardware administration is a further independent `usb-hardware` grant.
 It permits [deferred USB requests](usb-hardware-requests.md), without

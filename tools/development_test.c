@@ -5,8 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../src/development/procedures.c"
+#include "foreground_timing.h"
 
-static uint64_t clock_us;
+static uint64_t clock_us, clock_reads;
 static bool claim, foreign_terminal, production_owner, raw_owner, present;
 static bool complete, uncertain, retired, retirement_failure, replacement;
 static unsigned int starts, reads, arms, quiesces, reaps, policy_changes;
@@ -18,7 +19,7 @@ void console_printf(const char *format, ...) {
 }
 void console_puts(const char *s) { console_printf("%s",s); }
 void console_putc(char c) { console_printf("%c",c); }
-uint64_t timer_now_us(void) { return clock_us; }
+uint64_t timer_now_us(void) { clock_reads++; return clock_us; }
 bool el0_context_foreground_quiescent(void) { return !claim; }
 terminal_info_t terminal_get_info(void) {
   return (terminal_info_t){.state=foreign_terminal ? TERMINAL_APPLICATION : TERMINAL_KERNEL};
@@ -107,9 +108,46 @@ static void reset_fixture(void) {
   log_used=0;log_text[0]=0;phase=INITIAL;prepared=false;
   target=(usb_device_t){0};
 }
+static void timing_tests(void) {
+  foreground_timing_info_t info;
+  foreground_timing_token_t old = foreground_timing_begin();
+  foreground_timing_end(FOREGROUND_USB, old);
+  assert(!clock_reads);
+  foreground_timing_start();
+  foreground_timing_end(FOREGROUND_USB, old);
+  old = foreground_timing_begin();
+  clock_us = 7;
+  foreground_timing_end(FOREGROUND_USB, old);
+  old = foreground_timing_begin();
+  clock_us = 10;
+  foreground_timing_end(FOREGROUND_USB, old);
+  foreground_timing_read(&info);
+  assert(info.active && info.rows[FOREGROUND_USB].calls == 2);
+  assert(info.rows[FOREGROUND_USB].total_us == 10);
+  assert(info.rows[FOREGROUND_USB].max_us == 7);
+  foreground_timing_stop();
+  uint64_t before = clock_reads;
+  foreground_timing_end(FOREGROUND_USB, old);
+  (void)foreground_timing_begin();
+  assert(clock_reads == before);
+  foreground_timing_start();
+  foreground_timing_end(FOREGROUND_USB, old);
+  foreground_timing_read(&info);
+  assert(!info.rows[FOREGROUND_USB].calls);
+  // A measurement crossing start/reset or stop is discarded.
+  foreground_timing_end(FOREGROUND_TIMING_COUNT,
+      foreground_timing_begin());
+  foreground_timing_read(&info);
+  for (unsigned int i = 0; i < FOREGROUND_TIMING_COUNT; i++)
+    assert(!info.rows[i].calls);
+  foreground_timing_stop();
+  puts("Foreground timing: inactive path/epoch/reset/accumulation PASS");
+}
+
 int main(void) {
   reset_fixture();
   if (DEVELOPMENT_PROCEDURE==DEV_NONE) {
+    timing_tests();
     development_prepare();development_step();
     assert(!starts && !policy_changes);
     puts("Development none: no diagnostic effects PASS");return 0;

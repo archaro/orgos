@@ -279,7 +279,7 @@ def fixtures():
     pcie(t).begin("unrelated").prop("compatible", b"other\0unfinished").end().finish()
     add("malformed-compatible-after-controller", t, result(memory()))
 
-    # Former early-success cases must fail even after finding valid DMA cells.
+    # Malformed tails invalidate otherwise valid DMA properties.
     for tail in (cells(0xdeadbeef), b"", cells(2), cells(9), cells(2, 9, 4)):
         t = Tree().begin().geometry(2, 2)
         pcie(t)

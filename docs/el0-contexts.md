@@ -199,7 +199,8 @@ skipped to recover an application.
 APPLICATION instances can terminate through [EXIT](application-termination.md).
 [Reusable startup](application-startup.md) and typed syscall/IPC wrappers
 serve ordinary C applications. There is no general loader or full libc.
-Restricted diagnostic exits and console stepping remain diagnostic policy.
+Restricted diagnostic exits and explicit resumption belong to trusted
+fixed-procedure policy.
 The diagnostic-frame API admits only the diagnostic executable page.
 Image-aware application admission separately selects its trusted entry.
 Workload identity and image/backing association persist across suspension

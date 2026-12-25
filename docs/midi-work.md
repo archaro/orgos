@@ -85,8 +85,8 @@ opened generation, attached parser, zero device-wide parsed queue depth and
 pending ABORTs, zero definition-wide retired events across open tokens, and
 zero receiver FIFO/staging. Other cables' queued events also block start.
 OUT readiness requires original valid output, no shared queued/in-flight
-output and no device-wide SysEx claim. These are the former native start
-preconditions, without weakening or destructive preparation. There is no
+output and no device-wide SysEx claim. Readiness performs no destructive
+preparation. There is no
 atomic guarantee against input arriving after readiness and before arming.
 The external sender must remain silent until ARMED.
 
@@ -189,15 +189,6 @@ Requested output rate is an upper pacing target, not guaranteed throughput.
 Local acceptance, USB completion, losses and independent external reception
 must be measured separately. Foreground hardware/UART stalls and per-call
 IPC costs remain latency debt. No hard real-time guarantee follows.
-
-## Privileged retirement
-
-Native verifier/generator code, policy state and foreground calls are
-removed. Native console port setup, copied-event formatting and handle/
-SysEx arrays are also removed. Direct USB/receiver/DMA development fixtures
-are selected explicitly in development firmware; authoritative native MIDI
-services and normal USB servicing remain production mechanisms. See the
-[development catalogue](development-diagnostics.md).
 
 ## Private implementation boundaries
 

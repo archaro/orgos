@@ -13,6 +13,7 @@ admitted contexts, releases service claims before reset and restores idle
 mappings. Earlier failures remain failures after cleanup. Production kernel
 invariant failures are fatal and are not caught by the diagnostic.
 
-The command reports scenario and aggregate outcomes. It does not establish
-physical USB or MIDI delivery. See the [console reference](console.md) for
-other current diagnostics and their ownership requirements.
+The fixed procedure reports scenario and aggregate outcomes. It does not
+establish physical USB or MIDI delivery. See the [console
+reference](console.md) for other current diagnostics and their ownership
+requirements.
