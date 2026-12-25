@@ -78,8 +78,10 @@ The FDT fixture executes production header admission, relocation and parsing
 with modeled physical aliases. It checks the bundled DTB and generated trees,
 complete structure termination, bounded names/values, depth and inventory
 capacities, cell decoding, controller selection and cleared failure results.
-Every prefix of representative blobs/structures is tested. It preserves late
-root-cell properties and distinguishes empty properties from absent ones.
+Every prefix of representative blobs/structures is tested. Late properties,
+malformed/duplicate cell counts, ambiguous PCIe controllers and unterminated
+compatible lists are rejected. Per-node cell defaults and sibling property
+ordering are checked. Empty properties remain distinct from absent ones.
 The bundled DTB lacks firmware memory/address fixups; it is not a substitute
 for the boot-time blob on the Pi. Add bounds/undefined-behavior sanitizers with
 `FDT_TEST_FLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all'`.

@@ -23,10 +23,12 @@ unchanged.
 `system_information_init()` copies validated FDT metadata and PCIe DMA
 properties once at boot. IPC neither reparses FDT nor queries a mailbox.
 FDT interpretation passes share a bounded token reader. Successful parsing
-requires one balanced root and `FDT_END` at the advertised structure end;
-PCIe discovery retains its first matching closed node while checking the
-remaining tokens. Failed inventory/DMA getters clear their output. Root-cell
-discovery retains a separate prepass for properties placed after children.
+requires one balanced root, properties before children in every node, and
+`FDT_END` at the advertised structure end. Each node's cell counts describe
+its children and default independently to 2/1; present counts must be single,
+nonduplicated cells. Memory discovery uses one structure pass. PCIe discovery
+requires exactly one matching controller and complete compatible string
+lists. Failed inventory/DMA getters clear their output.
 FDT addresses refer to the original firmware blob and OrgOS's relocated
 copy. Offsets in public metadata are relative to that blob, not addresses.
 Raw DMA cells retain firmware order, including optional SCB cells. Decoding

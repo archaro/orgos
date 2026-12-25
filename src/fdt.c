@@ -315,6 +315,7 @@ typedef struct {
   const volatile uint8_t *strings;
   uint32_t structure_size, strings_size, offset;
   unsigned int depth;
+  bool children_seen[FDT_MAX_DEPTH];
   bool root_seen;
   fdt_walk_status_t status;
 } fdt_walk_t;
@@ -332,8 +333,8 @@ static fdt_walk_t structure_walk(const volatile uint8_t *blob) {
 }
 
 // An error is terminal. DONE requires exactly one balanced root followed
-// by FDT_END at the advertised structure boundary. Property ordering within
-// a node retains the existing tolerance for properties after children.
+// by FDT_END at the advertised structure boundary. Each node's properties
+// must precede its children, as required by the flattened format.
 static fdt_walk_status_t walk_next(fdt_walk_t *walk, fdt_item_t *item) {
   *item = (fdt_item_t){0};
   if (walk->status != FDT_WALK_ITEM)
@@ -353,6 +354,9 @@ static fdt_walk_status_t walk_next(fdt_walk_t *walk, fdt_item_t *item) {
       item->name = (fdt_property_t){walk->structure + walk->offset, length};
       if (!advance_aligned(&walk->offset, length + 1U, walk->structure_size))
         return FDT_WALK_ERROR;
+      if (walk->depth)
+        walk->children_seen[walk->depth - 1U] = true;
+      walk->children_seen[walk->depth] = false;
       item->depth = walk->depth++;
       walk->root_seen = true;
     } else if (token == FDT_END_NODE) {
@@ -360,7 +364,7 @@ static fdt_walk_status_t walk_next(fdt_walk_t *walk, fdt_item_t *item) {
         return FDT_WALK_ERROR;
       item->depth = --walk->depth;
     } else if (token == FDT_PROP) {
-      if (!walk->depth ||
+      if (!walk->depth || walk->children_seen[walk->depth - 1U] ||
           !section_valid(walk->offset, 8U, walk->structure_size))
         return FDT_WALK_ERROR;
       uint32_t length = read_be32(walk->structure + walk->offset);
@@ -391,25 +395,26 @@ static fdt_walk_status_t walk_next(fdt_walk_t *walk, fdt_item_t *item) {
   return FDT_WALK_ERROR;
 }
 
-// Keep the root prepass: existing inputs may place these properties after
-// child nodes. Defaults and supported memory cell counts remain unchanged.
-static bool read_root_cells(const volatile uint8_t *blob,
-    uint32_t *address_cells, uint32_t *size_cells) {
-  fdt_walk_t walk = structure_walk(blob);
-  fdt_item_t item;
-  *address_cells = 2U;
-  *size_cells = 1U;
-  while (walk_next(&walk, &item) == FDT_WALK_ITEM) {
-    if (item.token != FDT_PROP || item.depth != 0U || item.value.length != 4U)
-      continue;
-    if (name_equals(item.name.data, item.name.length, "#address-cells"))
-      *address_cells = read_be32(item.value.data);
-    if (name_equals(item.name.data, item.name.length, "#size-cells"))
-      *size_cells = read_be32(item.value.data);
+// Cell counts describe this node's children; they are not inherited.
+// Present counts must be single, nonduplicated cells, even for opaque nodes.
+static bool read_node_cells(const fdt_item_t *item,
+    uint32_t *address_cells, uint32_t *size_cells, uint8_t *seen) {
+  uint32_t *count;
+  uint8_t bit;
+  if (name_equals(item->name.data, item->name.length, "#address-cells")) {
+    count = address_cells;
+    bit = 1U;
+  } else if (name_equals(item->name.data, item->name.length, "#size-cells")) {
+    count = size_cells;
+    bit = 2U;
+  } else {
+    return true;
   }
-  return walk.status == FDT_WALK_DONE &&
-      *address_cells >= 1U && *address_cells <= 2U &&
-      *size_cells >= 1U && *size_cells <= 2U;
+  if (item->value.length != 4U || (*seen & bit))
+    return false;
+  *seen |= bit;
+  *count = read_be32(item->value.data);
+  return true;
 }
 
 // Node classifications needed for memory discovery.
@@ -424,6 +429,7 @@ typedef struct {
   node_kind_t kind;
   uint32_t address_cells;
   uint32_t size_cells;
+  uint8_t cell_properties;
   fdt_property_t reg;
 } node_state_t;
 
@@ -437,12 +443,9 @@ static bool parse_structure(const volatile uint8_t *blob,
   while (walk_next(&walk, &item) == FDT_WALK_ITEM) {
     node_state_t *node = &stack[item.depth];
     if (item.token == FDT_BEGIN_NODE) {
-      *node = (node_state_t){.address_cells = map->address_cells,
-          .size_cells = map->size_cells};
+      *node = (node_state_t){.address_cells = 2U, .size_cells = 1U};
       if (item.depth) {
         const node_state_t *parent = &stack[item.depth - 1U];
-        node->address_cells = parent->address_cells;
-        node->size_cells = parent->size_cells;
         if (item.depth == 1U &&
             (name_equals(item.name.data, item.name.length, "memory") ||
              name_has_prefix(item.name.data, item.name.length, "memory@")))
@@ -454,6 +457,10 @@ static bool parse_structure(const volatile uint8_t *blob,
           node->kind = NODE_RESERVED_CHILD;
       }
     } else if (item.token == FDT_END_NODE) {
+      if (!item.depth) {
+        map->address_cells = node->address_cells;
+        map->size_cells = node->size_cells;
+      }
       if (node->reg.data &&
           (node->kind == NODE_MEMORY || node->kind == NODE_RESERVED_CHILD)) {
         const node_state_t *parent = &stack[item.depth - 1U];
@@ -464,15 +471,14 @@ static bool parse_structure(const volatile uint8_t *blob,
     } else if (item.token == FDT_PROP) {
       if (name_equals(item.name.data, item.name.length, "reg"))
         node->reg = item.value;
-      if (item.value.length == 4U) {
-        if (name_equals(item.name.data, item.name.length, "#address-cells"))
-          node->address_cells = read_be32(item.value.data);
-        if (name_equals(item.name.data, item.name.length, "#size-cells"))
-          node->size_cells = read_be32(item.value.data);
-      }
+      if (!read_node_cells(&item, &node->address_cells, &node->size_cells,
+              &node->cell_properties))
+        return false;
     }
   }
-  return walk.status == FDT_WALK_DONE;
+  return walk.status == FDT_WALK_DONE &&
+      map->address_cells >= 1U && map->address_cells <= 2U &&
+      map->size_cells >= 1U && map->size_cells <= 2U;
 }
 
 bool fdt_get_memory_map(fdt_memory_map_t *map) {
@@ -484,8 +490,7 @@ bool fdt_get_memory_map(fdt_memory_map_t *map) {
   // Only the relocated, kernel-owned blob supplies parsing views.
   const volatile uint8_t *blob = kernel_ram_pointer(
       current_fdt.address, current_fdt.total_size);
-  if (blob && read_root_cells(blob, &map->address_cells, &map->size_cells) &&
-      parse_header_reservations(blob, &current_fdt, map) &&
+  if (blob && parse_header_reservations(blob, &current_fdt, map) &&
       parse_structure(blob, map))
     return true;
   // A failed parse never leaves a partial inventory available to the caller.
@@ -547,12 +552,14 @@ bool fdt_relocate(void) {
   return true;
 }
 
-// Test whether a string-list property contains
-// the requested compatible identifier.
-static bool property_has_string(
-    fdt_property_t property, const char *expected) {
+// Validate the whole string list, including entries after a match.
+static bool property_matches_string(
+    fdt_property_t property, const char *expected, bool *matches) {
 
   uint32_t offset = 0;
+  *matches = false;
+  if (!property.length)
+    return false;
 
   while (offset < property.length) {
     uint32_t length;
@@ -563,12 +570,12 @@ static bool property_has_string(
 
     if (name_equals(property.data + offset,
             length, expected))
-      return true;
+      *matches = true;
 
     offset += length + 1U;
   }
 
-  return false;
+  return true;
 }
 
 // Decode a property as an array of 32-bit cells.
@@ -601,6 +608,7 @@ static bool parse_pcie_dma(const volatile uint8_t *blob,
   typedef struct {
     uint32_t address_cells;
     uint32_t size_cells;
+    uint8_t cell_properties;
     bool compatible;
     fdt_property_t dma;
     fdt_property_t scb;
@@ -610,34 +618,24 @@ static bool parse_pcie_dma(const volatile uint8_t *blob,
   fdt_item_t item;
   bool found = false;
   while (walk_next(&walk, &item) == FDT_WALK_ITEM) {
-    // Preserve the first matching closed node, but validate all remaining
-    // tokens before publishing success. Later matches cannot retarget it.
-    if (found)
-      continue;
     dma_node_t *node = &stack[item.depth];
     if (item.token == FDT_BEGIN_NODE) {
       *node = (dma_node_t){.address_cells = 2U, .size_cells = 1U};
-      if (item.depth) {
-        node->address_cells = stack[item.depth - 1U].address_cells;
-        node->size_cells = stack[item.depth - 1U].size_cells;
-      }
     } else if (item.token == FDT_PROP) {
       if (name_equals(item.name.data, item.name.length, "compatible")) {
-        if (property_has_string(item.value, "brcm,bcm2711-pcie"))
-          node->compatible = true;
+        if (!property_matches_string(item.value, "brcm,bcm2711-pcie",
+                &node->compatible))
+          return false;
       } else if (name_equals(item.name.data, item.name.length, "dma-ranges")) {
         node->dma = item.value;
       } else if (name_equals(item.name.data, item.name.length, "brcm,scb-sizes")) {
         node->scb = item.value;
-      } else if (item.value.length == 4U &&
-          name_equals(item.name.data, item.name.length, "#address-cells")) {
-        node->address_cells = read_be32(item.value.data);
-      } else if (item.value.length == 4U &&
-          name_equals(item.name.data, item.name.length, "#size-cells")) {
-        node->size_cells = read_be32(item.value.data);
       }
+      if (!read_node_cells(&item, &node->address_cells, &node->size_cells,
+              &node->cell_properties))
+        return false;
     } else if (item.token == FDT_END_NODE && node->compatible) {
-      if (!node->dma.data || !item.depth)
+      if (found || !node->dma.data || !item.depth)
         return false;
       result->child_address_cells = node->address_cells;
       result->parent_address_cells = stack[item.depth - 1U].address_cells;

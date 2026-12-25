@@ -77,6 +77,6 @@ typedef struct {
   uint32_t size_cells;
 } fdt_pcie_dma_t;
 
-// Retains the first matching closed controller node, but validates the whole
-// structure before success. A valid output pointer is cleared on failure.
+// Requires exactly one matching controller and a complete checked structure.
+// A valid output pointer is cleared on failure, including ambiguous matches.
 bool fdt_get_pcie_dma(fdt_pcie_dma_t *result);

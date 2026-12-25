@@ -126,14 +126,48 @@ def fixtures():
             add(f"memory-{ac}-{sc}", t, result(memory((ac, sc), [(a, n)])))
     t = Tree().begin().begin("memory@0").prop("reg", number(0x100000000, 2) + number(4096, 2)).end()
     t.geometry(2, 2).finish()
-    add("root-cells-after-child", t, result(memory(banks=[(0x100000000, 4096)])))
+    add("root-cells-after-child", t, result(walked=False))
     t = Tree().begin().geometry(1, 1).geometry(2, 2).begin("memory@0")
     t.prop("reg", number(0x100000000, 2) + number(4096, 2)).end().finish()
-    add("last-root-cells", t, result(memory(banks=[(0x100000000, 4096)])))
-    for value in (b"", b"x"):
-        t = Tree().begin().prop("#address-cells", value).prop("#size-cells", value)
-        t.begin("memory").prop("reg", number(0x100000000, 2) + word(4096)).end().finish()
-        add(f"non-cell-property-{len(value)}", t, result(memory((2, 1), [(0x100000000, 4096)])))
+    add("duplicate-root-cells", t, result())
+    for name in ("#address-cells", "#size-cells"):
+        for length in (0, 1, 3, 5, 8):
+            for parent in (False, True):
+                t = Tree().begin().geometry(2, 2)
+                pcie(t).begin("later")
+                if parent:
+                    t.begin("nested")
+                t.prop(name, b"x" * length)
+                if parent:
+                    t.end()
+                t.end().finish()
+                add(f"non-cell-property-{name}-{length}-{parent}", t, result())
+        for repeated in (1, 2):
+            t = Tree().begin().geometry(2, 2)
+            pcie(t).begin("later").geometry(1, 1).prop(name, word(repeated)).end().finish()
+            add(f"duplicate-cell-property-{name}-{repeated}", t, result())
+    # The ordering rule applies at every depth, including after a NOP.
+    for depth in (0, 1, 30):
+        t = Tree().begin()
+        for _ in range(depth):
+            t.begin("bus")
+        t.begin("child").end().token(4).prop("opaque", b"")
+        for _ in range(depth):
+            t.end()
+        t.finish()
+        add(f"property-after-child-depth-{depth}", t, result(walked=False))
+    # Closing a descendant must not mark its following sibling as having children.
+    t = Tree().begin().begin("bus").begin("child").end().end()
+    t.begin("sibling").prop("opaque", b"").begin("nested").prop("opaque", b"").end().end().finish()
+    add("sibling-property-phase", t, result(memory((2, 1))))
+    # Each parent supplies its own encoding, independently of its ancestors.
+    for ac, sc in ((1, 1), (1, 2), (2, 2)):
+        t = Tree().begin().geometry(ac, sc).begin("reserved-memory").begin("test")
+        t.prop("reg", number(0x100000000, 2) + word(4096)).end().end().finish()
+        add(f"default-reservation-cells-{ac}-{sc}", t,
+            result(memory((ac, sc), reservations=[(0x100000000, 4096, 1)])))
+    t = Tree().begin().begin("memory").prop("reg", number(0x100000000, 2) + word(4096)).end().finish()
+    add("default-root-cells", t, result(memory((2, 1), [(0x100000000, 4096)])))
     for ac, sc in ((0, 1), (3, 1), (1, 0), (1, 3)):
         t = Tree().begin().geometry(ac, sc)
         pcie(t).finish()
@@ -161,14 +195,14 @@ def fixtures():
         add(f"header-reservations-{count}", t,
             result(memory((2, 1), reservations=[(*r, 0) for r in entries]) if count == 64 else None),
             reservations=entries)
-        t = Tree().begin().geometry(2, 2).begin("reserved-memory").begin("test")
+        t = Tree().begin().geometry(2, 2).begin("reserved-memory").geometry(2, 2).begin("test")
         t.prop("reg", b"".join(number(a, 2) + number(n, 2) for a, n in entries)).end().end().finish()
         add(f"node-reservations-{count}", t,
             result(memory(reservations=[(*r, 1) for r in entries]) if count == 64 else None))
-    t = Tree().begin().geometry(2, 2).begin("reserved-memory").begin("test")
+    t = Tree().begin().geometry(2, 2).begin("reserved-memory").geometry(2, 2).begin("test")
     t.prop("reg", number(0, 2) + number(4096, 2)).end().end().finish()
     add("combined-reservation-capacity", t, result(), reservations=[(i * 0x10000, 4096) for i in range(64)])
-    t = Tree().begin().geometry(2, 2).begin("reserved-memory").begin("bad")
+    t = Tree().begin().geometry(2, 2).begin("reserved-memory").geometry(2, 2).begin("bad")
     t.prop("reg", number(0xffffffffffffffff, 2) + number(2, 2)).end().end().finish()
     add("overflowing-node-reservation", t, result())
     t = Tree().begin().finish()
@@ -211,17 +245,28 @@ def fixtures():
     for compatible, valid in ((b"other\0brcm,bcm2711-pcie\0last\0", True),
                               (b"brcm,bcm2711-pcie-x\0", False),
                               (b"brcm,bcm2711-pcie", False),
-                              (b"brcm,bcm2711-pcie\0unfinished", True)):
+                              (b"brcm,bcm2711-pcie\0unfinished", False),
+                              (b"", False)):
         t = Tree().begin().geometry(2, 2)
         pcie(t, compatible=compatible).finish()
         add(f"compatible-{len(cases)}", t, result(memory(), dma() if valid else None))
     t = Tree().begin().geometry(1, 1).begin("bus").geometry(2, 1)
     pcie(t).end().finish()
     add("immediate-parent-cells", t, result(memory((1, 1)), dma()))
+    t = Tree().begin().geometry(1, 2).begin("bus")
+    pcie(t).end().finish()
+    add("default-parent-dma-cells", t, result(memory((1, 2)), dma()))
+    t = Tree().begin().geometry(1, 2).begin("pcie@7d500000")
+    t.prop("compatible", b"brcm,bcm2711-pcie\0").prop("dma-ranges", cells(1)).end().finish()
+    add("default-child-dma-cells", t, result(memory((1, 2)), dma([1], geometry=(2, 1, 1))))
     t = Tree().begin().geometry(2, 2)
     pcie(t)
     pcie(t, payload=None).finish()
-    add("first-controller-retained", t, result(memory(), dma()))
+    add("duplicate-controller-missing-dma", t, result(memory()))
+    t = Tree().begin().geometry(2, 2)
+    pcie(t)
+    pcie(t).finish()
+    add("duplicate-controller-valid-dma", t, result(memory()))
     t = Tree().begin().geometry(2, 2)
     pcie(t, payload=None)
     pcie(t).finish()
@@ -229,7 +274,10 @@ def fixtures():
     t = Tree().begin().geometry(2, 2).begin("pcie@outer").geometry(3, 2)
     t.prop("compatible", b"brcm,bcm2711-pcie\0").prop("dma-ranges", cells(1))
     pcie(t, payload=[2]).end().finish()
-    add("first-closed-controller", t, result(memory(), dma([2], geometry=(3, 3, 2))))
+    add("nested-controller-ambiguity", t, result(memory()))
+    t = Tree().begin().geometry(2, 2)
+    pcie(t).begin("unrelated").prop("compatible", b"other\0unfinished").end().finish()
+    add("malformed-compatible-after-controller", t, result(memory()))
 
     # Former early-success cases must fail even after finding valid DMA cells.
     for tail in (cells(0xdeadbeef), b"", cells(2), cells(9), cells(2, 9, 4)):
