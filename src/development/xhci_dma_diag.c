@@ -39,11 +39,8 @@ bool xhci_dma_diag_start(uint8_t slot_id, uint32_t generation,
       health->command_ring_failed || health->dispatch_fault != XHCI_DISPATCH_NONE)
     return false;
 
-  for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    const xhci_event_waiter_t *waiter = xhci_completion_at(i);
-    if (waiter->active && waiter->slot_id == slot_id)
-      return false;
-  }
+  if (xhci_completion_slot_busy(slot_id))
+    return false;
 
   dma_buffer_t *buffer = input ?
       &device->bulk_in.buffer : &device->bulk_out.buffer;

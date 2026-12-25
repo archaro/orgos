@@ -291,9 +291,7 @@ bool usb_lifecycle_get_run_info_generation(
 }
 
 bool usb_lifecycle_arm_generation(uint32_t generation) {
-  usb_change_stats_t changes;
-  if (!usb_service_available() || !usb_change_get_stats(&changes) ||
-      changes.failed || generation == 0U)
+  if (!usb_service_available() || generation == 0U)
     return false;
 
   usb_device_t device = {0};

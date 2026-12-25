@@ -11,7 +11,6 @@
 #include "xhci_device_internal.h"
 #include "xhci_endpoint_internal.h"
 #include "xhci_dma_diag.h"
-#include "string.h"
 #include "mmio.h"
 #include "irq.h"
 #include "pcie.h"
@@ -1449,7 +1448,7 @@ xhci_port_event_result_t xhci_port_event_wait(
     if (timer_now_us() - started >= timeout_us)
       return XHCI_PORT_EVENT_TIMEOUT;
 
-    xhci_dispatch_result_t status = xhci_dispatch_one(XHCI_DISPATCH_SYNCHRONOUS);
+    xhci_dispatch_result_t status = xhci_dispatch_one(XHCI_DISPATCH_PORT_WAIT);
     if (status == XHCI_DISPATCH_READ_ERROR ||
         status == XHCI_DISPATCH_UNHANDLED)
       return XHCI_PORT_EVENT_FAILED;

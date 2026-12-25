@@ -2,7 +2,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include "timer.h"
 #include "cache.h"
 #include "xhci.h"
 #include "xhci_transfer.h"
@@ -11,7 +10,6 @@
 #include "xhci_device_internal.h"
 #include "xhci_endpoint_internal.h"
 #include "xhci_dma_diag.h"
-#include "string.h"
 
 static xhci_device_t devices[XHCI_MAX_DEVICES];
 #define internal_hub devices[0]
@@ -2431,12 +2429,8 @@ xhci_disable_result_t xhci_downstream_disable(uint8_t slot_id,
 
   // Outstanding completions must retain their owners.
   // Do not disable the slot while a waiter is active.
-  for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    const xhci_event_waiter_t *waiter = xhci_completion_at(i);
-
-    if (waiter->active && waiter->slot_id == device->slot_id)
-      return XHCI_DISABLE_BUSY;
-  }
+  if (xhci_completion_slot_busy(device->slot_id))
+    return XHCI_DISABLE_BUSY;
 
   xhci_trb_t command = {
     .parameter = 0U,
@@ -2481,11 +2475,8 @@ xhci_recycle_result_t xhci_downstream_recycle(uint8_t slot_id) {
     return XHCI_RECYCLE_BUSY;
 
   // No completion owner may remain for this slot.
-  for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    const xhci_event_waiter_t *waiter = xhci_completion_at(i);
-    if (waiter->active && waiter->slot_id == device->slot_id)
-      return XHCI_RECYCLE_BUSY;
-  }
+  if (xhci_completion_slot_busy(device->slot_id))
+    return XHCI_RECYCLE_BUSY;
 
   // Every allocation belonging to this device
   // must have been released before its software

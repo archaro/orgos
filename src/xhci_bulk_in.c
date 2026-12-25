@@ -2,7 +2,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include "timer.h"
 #include "cache.h"
 #include "xhci.h"
 #include "xhci_transfer.h"
@@ -11,7 +10,6 @@
 #include "xhci_device_internal.h"
 #include "xhci_endpoint_internal.h"
 #include "xhci_dma_diag.h"
-#include "string.h"
 
 
 static bool xhci_bulk_in_publish(xhci_device_t *device,
@@ -454,11 +452,8 @@ static xhci_bulk_in_retire_result_t xhci_bulk_in_stream_retire_device(
       device->ep0.active || device->bulk_out.active)
     return XHCI_BULK_IN_RETIRE_BUSY;
 
-  for (unsigned int i = 0U; i < XHCI_EVENT_WAITERS; i++) {
-    const xhci_event_waiter_t *waiter = xhci_completion_at(i);
-    if (waiter->active && waiter->slot_id == device->slot_id)
-      return XHCI_BULK_IN_RETIRE_BUSY;
-  }
+  if (xhci_completion_slot_busy(device->slot_id))
+    return XHCI_BULK_IN_RETIRE_BUSY;
 
   // The receiver must have reached a terminal
   // transfer state before we discard its state.

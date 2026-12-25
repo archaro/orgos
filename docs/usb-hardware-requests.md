@@ -66,6 +66,12 @@ turn alternates even when a particular request has become stale or denied;
 other ports and automatic work retain bounded selection opportunities.
 Synchronous operation duration remains unbounded by this selection budget.
 
+A latched controller/root or hub-notification fault makes normal USB work
+unavailable. New requests are rejected; queued requests fail UNAVAILABLE at
+the next quiescent maintenance pass. Terminal records and RUNNING ownership
+remain retained. A hub fault preserves the controller's existing event-drain
+path, without authorizing transfer reuse, DMA reclamation or recovery.
+
 ## Identity, authority and lifetime
 
 Request IDs are nonzero, monotonically allocated u64 values, unique for the

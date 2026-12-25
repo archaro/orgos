@@ -26,9 +26,6 @@ static bool operation(uint8_t id, usb_lifecycle_action_t action) {
   return action != failing;
 }
 bool usb_service_available(void) { return healthy; }
-bool usb_change_get_stats(usb_change_stats_t *s) {
-  *s = (usb_change_stats_t){0};return true;
-}
 bool usb_get_device_at(unsigned int i, usb_device_t *d) {
   if (i >= USB_HUB_PORTS || !fixtures[i].device.generation) return false;
   *d = fixtures[i].device;return true;

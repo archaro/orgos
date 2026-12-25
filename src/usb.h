@@ -34,6 +34,7 @@ typedef struct {
 usb_init_result_t usb_init(usb_init_info_t *info);
 bool usb_get_init_info(usb_init_info_t *info);
 void usb_service(void);
+// Normal work requires initialization and no latched service or hub fault.
 bool usb_service_available(void);
 
 typedef struct {

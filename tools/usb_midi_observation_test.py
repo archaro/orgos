@@ -12,6 +12,7 @@ flags = ["-std=gnu17", "-DORGOS_DEVELOPMENT=1", "-O2", "-g", "-Wall", "-Wextra",
 flags += shlex.split(os.environ.get("OBSERVATION_TEST_FLAGS", ""))
 fixtures = {
     "history": ["tools/usb_history_test.c"],
+    "service-fault": ["tools/usb_service_fault_test.c"],
     "lifecycle": ["tools/usb_lifecycle_test.c"],
     "completion": ["tools/xhci_completion_test.c", "src/xhci_completion.c"],
     "xhci-owners": ["tools/xhci_owner_test.c", "src/xhci_device.c",

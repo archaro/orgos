@@ -359,7 +359,7 @@ failed:
 }
 
 bool usb_service_available(void) {
-  return usb_initialised && !usb_service_failed;
+  return usb_initialised && !usb_service_failed && !change_stats.failed;
 }
 
 usb_init_result_t usb_init(usb_init_info_t *info) {
@@ -1075,6 +1075,17 @@ bool usb_event_dispatch_get_stats(usb_event_dispatch_stats_t *stats) {
   return true;
 }
 
+// Share fault notification without changing the origin's event-drain gate
+// or inferring that any device-owned DMA has stopped.
+static void usb_service_fault(usb_lifecycle_fault_t fault) {
+  if (msi_mode.enabled) {
+    msi_mode.faulted = true;
+    msi_mode.failures++;
+    usb_msi_mode_disarm();
+  }
+  usb_lifecycle_fail(fault);
+}
+
 static bool usb_service_events(
     xhci_service_result_t *result) {
   // The xHCI event ring has one foreground consumer.
@@ -1110,13 +1121,7 @@ static bool usb_service_events(
   }
 
   if (*result == XHCI_SERVICE_FAILED || *result == XHCI_SERVICE_NOT_READY) {
-    if (msi_mode.enabled) {
-      msi_mode.faulted = true;
-      msi_mode.failures++;
-      usb_msi_mode_disarm();
-    }
-
-    usb_lifecycle_fail(USB_LIFECYCLE_FAULT_XHCI_SERVICE);
+    usb_service_fault(USB_LIFECYCLE_FAULT_XHCI_SERVICE);
     usb_service_failed = true;
     return false;
   }
@@ -1130,13 +1135,7 @@ static bool usb_service_housekeeping(void) {
   usb_service_port_events();
 
   if (usb_service_failed) {
-    if (msi_mode.enabled) {
-      msi_mode.faulted = true;
-      msi_mode.failures++;
-      usb_msi_mode_disarm();
-    }
-
-    usb_lifecycle_fail(USB_LIFECYCLE_FAULT_ROOT_PORT);
+    usb_service_fault(USB_LIFECYCLE_FAULT_ROOT_PORT);
     return false;
   }
 
@@ -1148,13 +1147,7 @@ static bool usb_service_housekeeping(void) {
   usb_service_hub_changes();
 
   if (change_stats.failed) {
-    if (msi_mode.enabled) {
-      msi_mode.faulted = true;
-      msi_mode.failures++;
-      usb_msi_mode_disarm();
-    }
-
-    usb_lifecycle_fail(USB_LIFECYCLE_FAULT_HUB);
+    usb_service_fault(USB_LIFECYCLE_FAULT_HUB);
     return false;
   }
 
@@ -1225,6 +1218,8 @@ static bool usb_service_housekeeping(void) {
 
 void usb_service(void) {
   usb_requests_maintenance(usb_service_available());
+  // A hub fault denies normal work but retains the existing controller
+  // event-drain path. Late completion evidence never implies safe reuse.
   if (!usb_initialised || usb_service_failed)
     return;
 

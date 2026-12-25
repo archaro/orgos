@@ -51,6 +51,7 @@ bool pcie_xhci_get_interrupt_info(pcie_xhci_interrupt_info_t *info) {
 }
 static void fresh(void) {
   usb_initialised=true;usb_service_failed=false;
+  change_stats=(usb_change_counters_t){0};
   msi_mode=(usb_msi_mode_info_t){0};
   calls=service_calls=fault=used=0;
   pci_enabled=xhci_enabled=gic_enabled=false;
@@ -89,6 +90,15 @@ int main(void) {
     assert(service_calls<=32);
     if(stage==19)assert(service_calls==32); // Real handshake exhaustion.
   }
+  fresh();assert(usb_msi_mode_set(true));
+  usb_change_fail(3);
+  usb_service_fault(USB_LIFECYCLE_FAULT_HUB);
+  assert(!usb_service_available() && !usb_service_failed &&
+      !msi_mode.enabled && msi_mode.faulted && msi_mode.failures==1 &&
+      !pci_enabled && !xhci_enabled && !gic_enabled);
+  before=calls;
+  usb_service_fault(USB_LIFECYCLE_FAULT_HUB);
+  assert(calls==before && msi_mode.failures==1);
   fresh();assert(usb_msi_mode_set(true));fault=20;
   assert(!usb_msi_mode_set(false));
   assert(msi_mode.disarm_failed && msi_mode.faulted && !usb_service_available());

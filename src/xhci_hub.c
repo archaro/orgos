@@ -2,7 +2,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include "timer.h"
 #include "cache.h"
 #include "xhci.h"
 #include "xhci_transfer.h"
@@ -11,7 +10,6 @@
 #include "xhci_device_internal.h"
 #include "xhci_endpoint_internal.h"
 #include "xhci_dma_diag.h"
-#include "string.h"
 
 static bool hub_interrupt_attempted;
 static xhci_hub_notify_info_t hub_notify_info;

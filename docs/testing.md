@@ -101,6 +101,9 @@ Lifecycle fixtures execute the production admission and executor code with
 modeled controller outcomes: four round-robin owners, complete retirement,
 original slot retention after detachment, failure at every operation,
 peer preservation, enumeration barriers and prohibition of unsafe retries.
+Hub-fault fixtures combine actual USB availability, request admission and
+maintenance. They check rejected new work, queued UNAVAILABLE outcomes,
+quiescence gating and preservation of completed/running ownership evidence.
 Completion fixtures execute the actual waiter pool, command reserve,
 duplicate/capacity rejection, slot/endpoint matching, stopped ring bounds
 and retained late EP0 ownership. These tests perform no MMIO, cache or DMA

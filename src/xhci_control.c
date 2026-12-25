@@ -11,7 +11,6 @@
 #include "xhci_device_internal.h"
 #include "xhci_endpoint_internal.h"
 #include "xhci_dma_diag.h"
-#include "string.h"
 
 
 static bool xhci_ep0_publish(xhci_device_t *device,
