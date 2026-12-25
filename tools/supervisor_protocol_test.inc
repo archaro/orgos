@@ -39,7 +39,11 @@ static void supervisor_protocol(void) {
   memory_observation_authority_revoke(0,contexts[0].instance);
   begin(0);
   orgos_system_supervisor_result_t s=orgos_system_get_supervisor();
-  assert(!s.call.status && !s.call.bad_reply && s.info.previous_exit_status==INT32_MIN);
+  assert(!s.call.status && !s.call.bad_reply && s.info.previous_exit_status==INT32_MIN &&
+      s.info.phase==3 && s.info.instance==5 && s.info.required_grants==255 &&
+      s.info.attempts==2 && s.info.terminations==1 && s.info.terminal==2);
+  forced_length=216;
+  assert(orgos_system_get_supervisor().call.bad_reply);forced_length=0;
   orgos_system_supervisor_previous_result_t p=
       orgos_system_get_supervisor_previous(old_console);
   assert(!p.call.status && !p.call.bad_reply && p.info.instance==old_console);
@@ -48,7 +52,7 @@ static void supervisor_protocol(void) {
   assert(orgos_system_get_supervisor_previous(old_console+1).result==IPC_SYSTEM_STALE);
   end();assert(memory_observation_authority_grant(0));begin(0);
   unsigned char request[8],reply[256];put64(request,old_console);
-  const size_t sizes[]={216,160,80,96};
+  const size_t sizes[]={208,160,80,96};
   for (uint64_t op=39;op<=42;op++) {
     size_t n=op==39 ? 0 : 8;
     unsigned int before=supervisor_reads;
@@ -65,9 +69,7 @@ static void supervisor_protocol(void) {
   supervisor_watchdog=true;
   assert(orgos_system_get_supervisor_timeout(old_console).info.irq_at==111);
   assert(orgos_system_get_supervisor_fault(old_console).result==IPC_SYSTEM_ABSENT);
-  corrupt=16;corruption=1;
-  assert(orgos_system_get_supervisor().call.bad_reply);corrupt=-1;
-  corrupt=24;corruption=7;
+  corrupt=16;corruption=7;
   assert(orgos_system_get_supervisor().call.bad_reply);corrupt=-1;
   corrupt=24;corruption=10;
   assert(orgos_system_get_supervisor_previous(old_console).call.bad_reply);corrupt=-1;
@@ -94,7 +96,7 @@ static void supervisor_protocol(void) {
   transport=(orgos_ipc_result_t){SYSCALL_EFAULT,0};
   command("supervisor previous",sizeof(rendered)-1);
   assert(strstr(rendered,"service/transport failure") && !strstr(rendered,"No previous"));
-  force_transport=false;corrupt=24;corruption=7;
+  force_transport=false;corrupt=16;corruption=7;
   command("supervisor previous",sizeof(rendered)-1);
   assert(strstr(rendered,"malformed service reply") && !strstr(rendered,"No previous"));
   corrupt=-1;

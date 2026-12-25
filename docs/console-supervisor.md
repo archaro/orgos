@@ -177,9 +177,8 @@ automatically started console in a development image.
 Degraded production has no interactive reset/control operation. Reboot is
 the operator recovery. Native admission, reset and resource mechanisms
 remain available to trusted code and named fixed procedures; no UART input
-invokes them. System observation retains its original wire sizes, with the
-former editor-mode slot reserved zero. The old manual-finished phase is
-not emitted or accepted by current clients.
+invokes them. System observation publishes the current supervisor fields
+in a 208-byte reply; no privileged editor state is present.
 
 See [physical acceptance](testing.md#automatic-console-acceptance) and
 [frontend dispositions](

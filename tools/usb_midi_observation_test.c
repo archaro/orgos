@@ -104,18 +104,30 @@ orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint, uint64_t operation,
     ((unsigned char *)reply)[corrupt] = replacement;
   return (orgos_ipc_result_t){r.status, r.length+delta};
 }
-bool midi_output_get_info(uint32_t generation, midi_output_info_t *info) { backend_calls++; return 0; }
+static bool output_present;
+static midi_output_state_t observed_output;
+bool midi_output_get_info(uint32_t g, midi_output_info_t *info) {
+  backend_calls++;
+  if (!output_present) return false;
+  *info = (midi_output_info_t){.generation=g, .state=observed_output,
+    .slot_id=2, .cables=1};
+  return true;
+}
 bool pcie_xhci_get_command(uint16_t *command) { backend_calls++; return 0; }
 void usb_auto_observation(uint16_t *pending, uint8_t *next_port) { backend_calls++; *pending = 0;*next_port = 1; }
 bool usb_cached_hub_port_get(uint8_t port, usb_history_record_t *info) { backend_calls++; return 0; }
 bool usb_cached_port_get(uint8_t port, usb_cached_port_info_t *info) { backend_calls++; return 0; }
 bool usb_cached_selection_get(usb_auto_enum_select_info_t *info,
     uint64_t *observed_us) { backend_calls++; return 0; }
-bool usb_change_get_stats(usb_change_stats_t *stats) { backend_calls++; return 0; }
 bool usb_enumeration_recovery_inspect_generation(
     uint32_t generation, usb_recovery_info_t *info) { backend_calls++; return 0; }
 bool usb_get_port_monitor_info(usb_port_monitor_info_t *result) { backend_calls++; return 0; }
-void usb_history_get_info(usb_history_info_t *info) { backend_calls++; *info = (usb_history_info_t){0}; }
+static usb_history_info_t history = {.oldest=(1ULL << 40) + 1,
+  .latest=(1ULL << 40) + 2, .retained=2, .displaced=9,
+  .acknowledgements=11, .errors=3, .last_error_port=4, .failed=true};
+void usb_history_get_info(usb_history_info_t *info) {
+  backend_calls++; *info = history;
+}
 usb_history_result_t usb_history_inspect(uint64_t sequence,
     usb_history_record_t *record) { backend_calls++; return USB_HISTORY_FUTURE; }
 bool usb_lifecycle_get_run_info_generation(
@@ -215,7 +227,7 @@ int main(void) {
   assert(!orgos_usb_get_hub_notification().call.status);
   shape(4, 13, 8, 64, true);
   assert(!orgos_usb_get_hub_cached(0).call.status);
-  shape(4, 14, 0, 112, false);
+  shape(4, 14, 0, 80, false);
   assert(!orgos_usb_get_history().call.status);
   shape(4, 15, 8, 56, true);
   assert(!orgos_usb_get_history_record(1).call.status);
@@ -246,6 +258,32 @@ int main(void) {
   shape(7, 4, 0, 88, true);
   assert(!orgos_midi_get_output_losses().call.status);
 
+  usb_history_info_t saved_history = history;
+  for (unsigned int i=0;i<2;i++) {
+    orgos_usb_history_result_t h = orgos_usb_get_history();
+    assert(!h.call.status && !h.call.bad_reply && h.result == OBS_PRESENT &&
+        h.info.oldest == (1ULL << 40) + 1 && h.info.latest == (1ULL << 40) + 2 &&
+        h.info.retained == 2 && h.info.displaced == 9 && !h.info.exhausted &&
+        h.info.acknowledgements == 11 && h.info.errors == 3 &&
+        h.info.last_error_port == 4 && h.info.failed &&
+        !memcmp(&history, &saved_history, sizeof(history)));
+  }
+  delta=32;assert(orgos_usb_get_history().call.bad_reply);delta=0;
+  output_present=true;
+  const midi_output_state_t states[] = {MIDI_OUTPUT_IDLE, MIDI_OUTPUT_RUNNING,
+    MIDI_OUTPUT_DISCONNECTED, MIDI_OUTPUT_FAILED};
+  for (unsigned int i=0;i<4;i++) {
+    observed_output=states[i];
+    orgos_midi_output_result_t o = orgos_midi_get_output(generation);
+    assert(!o.call.status && !o.call.bad_reply && o.result == OBS_PRESENT &&
+        o.info.state == i && o.info.generation == generation);
+  }
+  corrupt=16;replacement=4;
+  assert(orgos_midi_get_output(generation).call.bad_reply);corrupt=-1;
+  corrupt=56;replacement=4;
+  assert(orgos_midi_get_output_losses().call.bad_reply);corrupt=-1;
+  output_present=false;
+
   orgos_usb_device_result_t device = orgos_usb_get_device(0);
   assert(device.result == OBS_PRESENT && device.info.incarnation == 1 &&
       device.info.generation == 7 && device.info.state == 6 && !device.info.enumerated);
@@ -269,7 +307,8 @@ int main(void) {
         transfer.ep0_uncertain && transfer.bulk_out_waiter_pending);
     orgos_midi_output_losses_result_t l = orgos_midi_get_output_losses();
     assert(l.result == OBS_PRESENT && l.info.not_submitted == 13 &&
-        l.info.submitted_unconfirmed == 7 && l.info.last_generation == 3);
+        l.info.submitted_unconfirmed == 7 && l.info.last_generation == 3 &&
+        l.info.last_state == 3);
   }
   assert(orgos_midi_get_input_cable(generation, 16).call.status == SYSCALL_EINVAL);
   // Client rejection of reserved bits, booleans, result and transport shapes.

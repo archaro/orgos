@@ -300,7 +300,7 @@ snapshots.
 | 35 | EVENT_DISPATCH | Empty | 64 | Public | Live |
 | 36 | EVENT_LATENCY | Empty | 112 | Public | Live |
 | 37 | MSI_REARM | Empty | 80 | Public | Live |
-| 39 | SUPERVISOR | Empty | 216 | Public | Live/retained |
+| 39 | SUPERVISOR | Empty | 208 | Public | Live/retained |
 | 40 | SUPERVISOR_PREVIOUS | Instance64 | 160 | Public | Retained |
 | 41 | SUPERVISOR_FAULT | Instance64 | 80 | Observe | Retained |
 | 42 | SUPERVISOR_TIMEOUT | Instance64 | 96 | Observe | Retained |
@@ -645,12 +645,12 @@ No request supplies authority, mutates policy or initiates recovery.
 
 | Operation | Request | Exact reply | Authority |
 | --- | --- | --- | --- |
-| SUPERVISOR (39) | Empty | 216 bytes | Eligible APPLICATION |
+| SUPERVISOR (39) | Empty | 208 bytes | Eligible APPLICATION |
 | SUPERVISOR_PREVIOUS (40) | Expected full-width instance, 8 bytes | 160 bytes | Eligible APPLICATION |
 | SUPERVISOR_FAULT (41) | Expected nonzero instance, 8 bytes | 80 bytes | Memory observation |
 | SUPERVISOR_TIMEOUT (42) | Expected nonzero instance, 8 bytes | 96 bytes | Memory observation |
 
-SUPERVISOR fields: `automatic, reserved_zero, phase, degraded, context,
+SUPERVISOR fields: `automatic, phase, degraded, context,
 instance,
 required_grants, assigned_grants, attempts, replacements, terminations,
 unexpected_total, unexpected_window, short_chain, previous_instance,
@@ -678,7 +678,3 @@ reply sizes, enum/boolean/mask bounds and signed encoding.
 contract](console-supervisor.md) defines phase/outcome encodings,
 independent grants, retained-record limits and recovery policy. Public
 metadata contains no architectural addresses.
-
-The former editor-mode reply slot is reserved zero. Current clients reject
-nonzero reserved state and the removed manual-finished phase. Wire sizes
-and all remaining operation identifiers retain their established encoding.

@@ -321,26 +321,22 @@ orgos_usb_hub_cached_result_t orgos_usb_get_hub_cached(uint32_t index) {
 
 orgos_usb_history_result_t orgos_usb_get_history(void) {
   orgos_usb_history_result_t r = {0};
-  uint64_t v[13] = {0};
+  uint64_t v[9] = {0};
   static const uint64_t limits[] = {
       UINT64_MAX, UINT64_MAX, 16, UINT64_MAX, 1, UINT32_MAX, UINT32_MAX,
-      UINT32_MAX, UINT32_MAX, UINT32_MAX, 16, 255, 1};
+      255, 1};
   r.call = observation_call(IPC_ENDPOINT_USB, IPC_USB_HISTORY,
-      NULL, 0, v, limits, 13, 3, &r.result);
+      NULL, 0, v, limits, 9, 3, &r.result);
   if (r.call.status || r.result != OBS_PRESENT) return r;
   r.info.oldest = v[0];
   r.info.latest = v[1];
   r.info.retained = v[2];
   r.info.displaced = v[3];
   r.info.exhausted = v[4];
-  r.info.recorded = v[5];
-  r.info.consumed = v[6];
-  r.info.dropped = v[7];
-  r.info.acknowledgements = v[8];
-  r.info.errors = v[9];
-  r.info.queued = v[10];
-  r.info.last_error_port = v[11];
-  r.info.failed = v[12];
+  r.info.acknowledgements = v[5];
+  r.info.errors = v[6];
+  r.info.last_error_port = v[7];
+  r.info.failed = v[8];
   if ((r.info.retained && (!r.info.oldest || r.info.latest < r.info.oldest || r.info.latest - r.info.oldest + 1 != r.info.retained)) || (!r.info.retained && r.info.oldest) || (r.info.exhausted && r.info.retained))
     return (orgos_usb_history_result_t){.call = observation_bad()};
   return r;
@@ -685,7 +681,7 @@ static orgos_usb_request_info_result_t inspect_request(uint32_t port, uint64_t i
   observation_put32(request, port);observation_put64(request + 8, id);
   uint64_t v[31] = {0};
   static const uint64_t limits[] = {
-    UINT64_MAX, 4, 4, 6, 12, 1, UINT64_MAX, UINT32_MAX, 4, UINT64_MAX, UINT32_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, 1, 1, UINT32_MAX, UINT32_MAX, UINT32_MAX, 4, UINT64_MAX, UINT32_MAX, UINT64_MAX, 65535, 65535, UINT32_MAX, 65535, 65535, 3};
+    UINT64_MAX, 4, 4, 6, 12, 1, UINT64_MAX, UINT32_MAX, 4, UINT64_MAX, UINT32_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, 1, 1, UINT32_MAX, UINT32_MAX, UINT32_MAX, 4, UINT64_MAX, UINT32_MAX, UINT64_MAX, 65535, 65535, UINT64_MAX, 65535, 65535, 3};
   r.call = observation_call(IPC_ENDPOINT_USB, discover ? IPC_USB_REQUEST_DISCOVER :
       IPC_USB_REQUEST_INSPECT, request, discover ? 8 : 16, v, limits, 31, discover ? 19 : 99, &r.result);
   if (r.call.status || r.result != OBS_PRESENT) return r;

@@ -1422,47 +1422,45 @@ orgos_system_supervisor_result_t orgos_system_get_supervisor(void) {
   r.result=(uint32_t)header;
   if (header != IPC_SYSTEM_AVAILABLE) return r;
   if (get64(reply+8)>1 ||
-      get64(reply+16)!=0 ||
-      get64(reply+24)>IPC_SYSTEM_SUPERVISOR_PHASE_DEGRADED ||
-      get64(reply+32)>12 ||
-      get64(reply+40)>1 ||
+      get64(reply+16)>IPC_SYSTEM_SUPERVISOR_PHASE_DEGRADED ||
+      get64(reply+24)>12 ||
+      get64(reply+32)>1 ||
+      get64(reply+48)>255 ||
       get64(reply+56)>255 ||
-      get64(reply+64)>255 ||
+      get64(reply+96)>3 ||
       get64(reply+104)>3 ||
-      get64(reply+112)>3 ||
-      get64(reply+128)>9 ||
-      get64(reply+136)>1 ||
-      !signed32(get64(reply+144)) ||
-      get64(reply+152)>11 ||
-      get64(reply+200)>3 ||
-      get64(reply+208)>3)
+      get64(reply+120)>9 ||
+      get64(reply+128)>1 ||
+      !signed32(get64(reply+136)) ||
+      get64(reply+144)>11 ||
+      get64(reply+192)>3 ||
+      get64(reply+200)>3)
     return (orgos_system_supervisor_result_t){.call=bad()};
   r.info.automatic=get64(reply+8);
-  r.info.reserved=get64(reply+16);
-  r.info.phase=get64(reply+24);
-  r.info.degraded=get64(reply+32);
-  r.info.context=get64(reply+40);
-  r.info.instance=get64(reply+48);
-  r.info.required_grants=get64(reply+56);
-  r.info.assigned_grants=get64(reply+64);
-  r.info.attempts=get64(reply+72);
-  r.info.replacements=get64(reply+80);
-  r.info.terminations=get64(reply+88);
-  r.info.unexpected_total=get64(reply+96);
-  r.info.unexpected_window=get64(reply+104);
-  r.info.short_chain=get64(reply+112);
-  r.info.previous_instance=get64(reply+120);
-  r.info.previous_outcome=get64(reply+128);
-  r.info.previous_exit_valid=get64(reply+136);
-  r.info.previous_exit_status=decode_signed32(get64(reply+144));
-  r.info.last_launch=get64(reply+152);
-  r.info.stage_since=get64(reply+160);
-  r.info.admitted_at=get64(reply+168);
-  r.info.running_at=get64(reply+176);
-  r.info.next_start=get64(reply+184);
-  r.info.now=get64(reply+192);
-  r.info.reclamation=get64(reply+200);
-  r.info.terminal=get64(reply+208);
+  r.info.phase=get64(reply+16);
+  r.info.degraded=get64(reply+24);
+  r.info.context=get64(reply+32);
+  r.info.instance=get64(reply+40);
+  r.info.required_grants=get64(reply+48);
+  r.info.assigned_grants=get64(reply+56);
+  r.info.attempts=get64(reply+64);
+  r.info.replacements=get64(reply+72);
+  r.info.terminations=get64(reply+80);
+  r.info.unexpected_total=get64(reply+88);
+  r.info.unexpected_window=get64(reply+96);
+  r.info.short_chain=get64(reply+104);
+  r.info.previous_instance=get64(reply+112);
+  r.info.previous_outcome=get64(reply+120);
+  r.info.previous_exit_valid=get64(reply+128);
+  r.info.previous_exit_status=decode_signed32(get64(reply+136));
+  r.info.last_launch=get64(reply+144);
+  r.info.stage_since=get64(reply+152);
+  r.info.admitted_at=get64(reply+160);
+  r.info.running_at=get64(reply+168);
+  r.info.next_start=get64(reply+176);
+  r.info.now=get64(reply+184);
+  r.info.reclamation=get64(reply+192);
+  r.info.terminal=get64(reply+200);
   return r;
 }
 

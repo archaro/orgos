@@ -34,18 +34,18 @@ static bool usb_attempted;
 static bool usb_service_failed;
 static usb_port_monitor_info_t port_monitor;
 typedef struct {
-  uint32_t recorded, dropped, acknowledgements, errors;
-  uint8_t retained, last_error_port;
+  uint32_t acknowledgements, errors;
+  uint8_t last_error_port;
   bool failed;
-} usb_change_counters_t;
-static usb_change_counters_t change_stats;
+} usb_hub_change_state_t;
+static usb_hub_change_state_t hub_changes;
 static uint64_t history_serial, history_displaced;
 static usb_history_record_t change_history[USB_CHANGE_HISTORY_CAPACITY];
 static unsigned int history_head, history_count;
 static bool history_exhausted;
 typedef struct {
   uint64_t sequence, observed_us;
-  uint32_t epoch, legacy_sequence;
+  uint32_t epoch;
   uint16_t status, change;
   bool valid;
 } usb_port_notification_t;
@@ -359,7 +359,7 @@ failed:
 }
 
 bool usb_service_available(void) {
-  return usb_initialised && !usb_service_failed && !change_stats.failed;
+  return usb_initialised && !usb_service_failed && !hub_changes.failed;
 }
 
 usb_init_result_t usb_init(usb_init_info_t *info) {
@@ -622,31 +622,7 @@ static void usb_service_port_events(void) {
   }
 }
 
-bool usb_change_get_stats(usb_change_stats_t *stats) {
-  if (!stats)
-    return false;
-
-  *stats = (usb_change_stats_t){
-    .recorded = change_stats.recorded,
-    .dropped = change_stats.dropped,
-    .acknowledgements = change_stats.acknowledgements,
-    .errors = change_stats.errors,
-    .queued = change_stats.retained,
-    .last_error_port = change_stats.last_error_port,
-    .failed = change_stats.failed
-  };
-  return true;
-}
-
 static void usb_change_enqueue(uint8_t port, const usb_hub_port_t *status) {
-  // Preserve the published compatibility counters without an unread queue.
-  // Observation never consumes records. History exhaustion must not stop
-  // this accounting or operational processing.
-  if (change_stats.retained == USB_CHANGE_HISTORY_CAPACITY)
-    change_stats.dropped++;
-  else
-    change_stats.retained++;
-  change_stats.recorded++;
   uint64_t observed = timer_now_us();
 
   // Retain connection requests by physical port.
@@ -682,7 +658,6 @@ static void usb_change_enqueue(uint8_t port, const usb_hub_port_t *status) {
     last_port_change[port] = (usb_port_notification_t){
       .sequence = history_exhausted ? 0 : history_serial,
       .observed_us = observed, .epoch = epoch,
-      .legacy_sequence = change_stats.recorded,
       .status = status->status, .change = status->change, .valid = true
     };
   }
@@ -691,13 +666,13 @@ static void usb_change_enqueue(uint8_t port, const usb_hub_port_t *status) {
 }
 
 static void usb_change_fail(uint8_t port) {
-  change_stats.failed = true;
-  change_stats.errors++;
-  change_stats.last_error_port = port;
+  hub_changes.failed = true;
+  hub_changes.errors++;
+  hub_changes.last_error_port = port;
 }
 
 static void usb_service_hub_changes(void) {
-  if (change_stats.failed)
+  if (hub_changes.failed)
     return;
 
   xhci_hub_notify_info_t notify = {0};
@@ -767,7 +742,7 @@ static void usb_service_hub_changes(void) {
         return;
       }
 
-      change_stats.acknowledgements++;
+      hub_changes.acknowledgements++;
       // A confirmed disconnection can release a
       // failed pre-slot enumeration attempt.
       // usb_change_enqueue() has already requested
@@ -1146,7 +1121,7 @@ static bool usb_service_housekeeping(void) {
   // automatically rearm the notification endpoint.
   usb_service_hub_changes();
 
-  if (change_stats.failed) {
+  if (hub_changes.failed) {
     usb_service_fault(USB_LIFECYCLE_FAULT_HUB);
     return false;
   }
@@ -1335,7 +1310,7 @@ bool usb_lifecycle_port_inspect_generation(
   const usb_port_notification_t *last = &last_port_change[port];
   if (last->valid) {
     info->notification_seen = true;
-    info->last_sequence = last->legacy_sequence;
+    info->last_sequence = last->sequence;
     info->last_status = last->status;
     info->last_change = last->change;
   }
@@ -1357,7 +1332,7 @@ static bool usb_enum_port_inspect_live(uint8_t port, usb_enum_port_info_t *info)
     return true;
   }
 
-  if (change_stats.failed) {
+  if (hub_changes.failed) {
     info->result = USB_ENUM_PORT_HUB_FAILED;
     return true;
   }
@@ -1682,7 +1657,10 @@ void usb_history_get_info(usb_history_info_t *info) {
   *info = (usb_history_info_t){
     .oldest = history_count ? change_history[history_head].sequence : 0,
     .latest = history_serial, .displaced = history_displaced,
-    .retained = history_count, .exhausted = history_exhausted
+    .retained = history_count, .exhausted = history_exhausted,
+    .acknowledgements = hub_changes.acknowledgements,
+    .errors = hub_changes.errors, .last_error_port = hub_changes.last_error_port,
+    .failed = hub_changes.failed
   };
 }
 

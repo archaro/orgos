@@ -11,7 +11,6 @@
 typedef enum {
   MIDI_OUTPUT_IDLE,
   MIDI_OUTPUT_RUNNING,
-  MIDI_OUTPUT_STOPPED, // Reserved legacy observation value.
   MIDI_OUTPUT_DISCONNECTED,
   MIDI_OUTPUT_FAILED
 } midi_output_state_t;

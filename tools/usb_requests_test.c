@@ -117,7 +117,7 @@ bool usb_lifecycle_port_inspect_generation(uint32_t generation,
     usb_lifecycle_port_info_t *i) {
   owner_enter((uint8_t)(generation-100));
   *i = (usb_lifecycle_port_info_t){.generation=generation, .current_status=0x101,
-    .current_change=changed, .last_sequence=17, .last_status=0x123,
+    .current_change=changed, .last_sequence=(1ULL << 40) + 17, .last_status=0x123,
     .last_change=3}; return life_ok;
 }
 bool xhci_downstream_connection_ownership(uint8_t r, uint8_t h, uint8_t p,
@@ -348,7 +348,7 @@ int main(void) {
   // Fresh observations are separate from retained cache/notifications.
   ids[1] = submit(1, IPC_USB_REQUEST_LIFECYCLE); finish_one(1);
   i = inspect(1, ids[1], IPC_USB_REQUEST_COMPLETE, IPC_USB_REQUEST_SUCCESS);
-  assert(i.notification_sequence == 17 && i.notification_status == 0x123);
+  assert(i.notification_sequence == (1ULL << 40) + 17 && i.notification_status == 0x123);
   life_ok = false;
   ids[1] = submit(1, IPC_USB_REQUEST_LIFECYCLE); finish_one(1);
   i = inspect(1, ids[1], IPC_USB_REQUEST_FAILED, IPC_USB_REQUEST_REFRESH_FAILED);

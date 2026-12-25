@@ -64,7 +64,7 @@ for environment in ('production','development'):
                    'application_mapping_test','el0_context_start_watchdog_fixture'):
         assert name in symbols,name
       assert symbols['__el0_content_end']>symbols['__el0_text_start']
-    for removed in ('usb_change_read', 'usb_midi_rx_read',
+    for removed in ('usb_change_read', 'usb_change_get_stats', 'usb_midi_rx_read',
                     'usb_midi_rx_start_generation', 'device_addressed',
                     'midi_input_read', 'midi_input_start_generation',
                     'midi_input_stop_generation', 'midi_output_stop_generation',

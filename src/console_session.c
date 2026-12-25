@@ -375,7 +375,7 @@ void console_session_status(console_supervisor_status_t *s) {
   el0_context_info_t info;
   uint64_t now = timer_now_us();
   *s = (console_supervisor_status_t){
-    .automatic = session.automatic, .reserved = 0, // Reserved wire slot.
+    .automatic = session.automatic,
     .phase = session.phase, .degraded = session.degraded,
     .context = session.id, .instance = session.instance,
     .required_grants = session.required, .assigned_grants = session.assigned,

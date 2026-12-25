@@ -65,10 +65,8 @@ static void midi_auto_try_output(
   if (midi_output_get_info(device->generation, &output) &&
       output.state != MIDI_OUTPUT_IDLE) {
 
-    // Existing manual ownership must not be
-    // displaced, including an explicit stop.
-    if (output.state == MIDI_OUTPUT_RUNNING ||
-        output.state == MIDI_OUTPUT_STOPPED)
+    // Existing output ownership must not be displaced.
+    if (output.state == MIDI_OUTPUT_RUNNING)
       auto_state.output_skipped++;
     else
       auto_state.output_terminal++;

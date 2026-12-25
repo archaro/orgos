@@ -37,8 +37,8 @@ static const char *device_state(uint64_t state) {
   return state<7?names[state]:"unknown";
 }
 static const char *output_state(uint64_t state) {
-  static const char *const names[] = {"IDLE","RUNNING","STOPPED","DISCONNECTED","FAILED"};
-  return state<5?names[state]:"unknown";
+  static const char *const names[] = {"IDLE","RUNNING","DISCONNECTED","FAILED"};
+  return state<4?names[state]:"unknown";
 }
 
 static shown_t print_usb_controller(console_command_output_t out,
@@ -434,17 +434,9 @@ static shown_t print_usb_history(console_command_output_t out,
     return OUTPUT_FAILED;
   if (!formatted(out,"  exhausted: %s\r\n", r->info.exhausted?"Yes":"No"))
     return OUTPUT_FAILED;
-  if (!number(out,"recorded", (unsigned long long)r->info.recorded))
-    return OUTPUT_FAILED;
-  if (!number(out,"consumed", (unsigned long long)r->info.consumed))
-    return OUTPUT_FAILED;
-  if (!number(out,"dropped", (unsigned long long)r->info.dropped))
-    return OUTPUT_FAILED;
   if (!number(out,"acknowledgements", (unsigned long long)r->info.acknowledgements))
     return OUTPUT_FAILED;
   if (!number(out,"errors", (unsigned long long)r->info.errors))
-    return OUTPUT_FAILED;
-  if (!number(out,"queued", (unsigned long long)r->info.queued))
     return OUTPUT_FAILED;
   if (!number(out,"last error port", (unsigned long long)r->info.last_error_port))
     return OUTPUT_FAILED;

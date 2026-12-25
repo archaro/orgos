@@ -31,9 +31,8 @@ static uint64_t code_midi_output_state_t(midi_output_state_t value) {
   switch (value) {
     case MIDI_OUTPUT_IDLE: return 0;
     case MIDI_OUTPUT_RUNNING: return 1;
-    case MIDI_OUTPUT_STOPPED: return 2;
-    case MIDI_OUTPUT_DISCONNECTED: return 3;
-    case MIDI_OUTPUT_FAILED: return 4;
+    case MIDI_OUTPUT_DISCONNECTED: return 2;
+    case MIDI_OUTPUT_FAILED: return 3;
   }
   return UINT64_MAX;
 }
@@ -63,7 +62,7 @@ static bool shape(uint64_t op, size_t *length, size_t *size, bool *restricted,
     }
     case IPC_MIDI_OUTPUT: {
       static const uint64_t bounds[] = {
-      UINT32_MAX, 4, 255, 16, UINT64_MAX, UINT64_MAX, UINT64_MAX,
+      UINT32_MAX, 3, 255, 16, UINT64_MAX, UINT64_MAX, UINT64_MAX,
       UINT64_MAX, UINT64_MAX, 64, 64, 16, UINT32_MAX, 1, 15, 3, UINT64_MAX,
       UINT64_MAX, UINT64_MAX, UINT32_MAX, UINT64_MAX};
       *length = 8;*size = IPC_MIDI_OUTPUT_SIZE;
@@ -71,7 +70,7 @@ static bool shape(uint64_t op, size_t *length, size_t *size, bool *restricted,
     }
     case IPC_MIDI_OUTPUT_LOSSES: {
       static const uint64_t bounds[] = {
-      UINT64_MAX, UINT64_MAX, UINT32_MAX, UINT32_MAX, 1, UINT32_MAX, 4,
+      UINT64_MAX, UINT64_MAX, UINT32_MAX, UINT32_MAX, 1, UINT32_MAX, 3,
       UINT32_MAX, UINT32_MAX, UINT32_MAX};
       *length = 0;*size = IPC_MIDI_OUTPUT_LOSSES_SIZE;
       *restricted = true;*kind = 0;*limits = bounds;return true;

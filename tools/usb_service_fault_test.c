@@ -83,8 +83,9 @@ int main(void) {
       serial == next_id && !memcmp(&retained, &records[0], sizeof(retained)));
   usb_requests_maintenance(usb_service_available());
   assert(!memcmp(&retained, &records[0], sizeof(retained)));
-  usb_change_stats_t changes;
-  assert(usb_change_get_stats(&changes) && changes.failed &&
+  usb_history_info_t changes;
+  usb_history_get_info(&changes);
+  assert(changes.failed &&
       changes.errors == 1 && changes.last_error_port == 3);
   puts("USB hub fault: PASS (unavailable, queued failure, denied adoption, retained owners)");
   puts("Topology, authority and in-flight state modeled; no hardware/DMA claim.");

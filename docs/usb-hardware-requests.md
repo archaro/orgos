@@ -256,6 +256,9 @@ observed_generation, observation_us, status, change, notification_sequence,
 notification_status, notification_change, connection_owner
 ```
 
+The notification sequence is the full-width retained-history identity, or
+zero when the cached notification has no publishable history identity.
+
 Unobserved record index is 4; incarnation/generation are zero. Enumeration
 may legitimately produce a different observed record/generation after
 execution. Timestamps are boot timer microseconds; zero alone is not a

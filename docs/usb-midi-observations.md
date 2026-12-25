@@ -100,7 +100,7 @@ operation, with no refresh initiated by the query.
 | 11 | enumeration_midi | R | record | 128 | retained |
 | 12 | hub_notification | R | none | 80 | retained |
 | 13 | hub_cached | R | index | 64 | cached |
-| 14 | history | P | none | 112 | retained |
+| 14 | history | P | none | 80 | retained |
 | 15 | history_record | R | sequence | 56 | retained |
 | 16 | resources | P | none | 128 | live |
 | 17 | resource_detail | R | none | 80 | live |
@@ -171,8 +171,8 @@ ring_wraps (u32).
 status (65535), change (65535).
 
 **14 history:** oldest, latest, retained (16), displaced, exhausted
-(boolean), recorded (u32), consumed (u32), dropped (u32), acknowledgements
-(u32), errors (u32), queued (16), last_error_port (255), failed (boolean).
+(boolean), acknowledgements (u32), errors (u32), last_error_port (255),
+failed (boolean).
 
 **15 history_record:** sequence, observed_us, epoch (u32), port (255),
 status (65535), change (65535).
@@ -291,22 +291,18 @@ slot's managed generation and connection. A previous record index or slot
 cannot silently identify a replacement. History retains 16 complete
 sequence/timestamp/epoch/port/status/change records with one head/count.
 Overwriting a retained record increments displaced. No destructive reader,
-application queues or history subscriptions exist. The wire reply preserves
-the original u32 compatibility counters: recorded counts notifications,
-consumed is always zero, queued counts up to 16 retained notifications and
-dropped counts subsequent displacements. These counters retain their
-unsigned wrapping semantics, independently of full-width history identity.
-History serials start at 1
-and never wrap. Latest is the last allocated serial, oldest is zero when no
-records are retained, retained is 0..16. A sequence above latest is FUTURE;
-one no longer retained is LOST. At serial exhaustion, subsequent
+application queues or history subscriptions exist. History serials start at
+1 and never wrap. Latest is the last allocated serial, oldest is zero when
+no records are retained, retained is 0..16. A sequence above latest is
+FUTURE; one no longer retained is LOST. At serial exhaustion, subsequent
 notifications invalidate retained history and set exhausted. Latest remains
 UINT64_MAX, retained/oldest become zero; operational lifecycle notification
-and compatibility accounting continue, including queued/dropped retention
-counts. This fail-closed state lasts until reboot. Per-port
-cached notification copies have their own retained data; a port updated
-after exhaustion has no publishable sequence. Their operational validity is
-explicit and does not depend on the wrapping u32 notification counter.
+and hub acknowledgement/error accounting continue. This fail-closed state
+lasts until reboot. Per-port cached notification copies have their own
+retained data; a port updated after exhaustion has no publishable sequence.
+Their operational validity is explicit; lifecycle/request observations use
+the same full-width sequence, with zero indicating no publishable history
+identity.
 EL0 changes dump captures
 oldest, latest and retained once, then performs at most 16 lookups within
 those fixed bounds. New events cannot extend the traversal. Displacement
@@ -475,7 +471,7 @@ USB_LIFECYCLE_FAULT_HUB=7.
 USB_MIDI_RX_DISCONNECTED=2, USB_MIDI_RX_FAILED=3.
 
 **midi_output_state_t:** MIDI_OUTPUT_IDLE=0, MIDI_OUTPUT_RUNNING=1,
-MIDI_OUTPUT_STOPPED=2, MIDI_OUTPUT_DISCONNECTED=3, MIDI_OUTPUT_FAILED=4.
+MIDI_OUTPUT_DISCONNECTED=2, MIDI_OUTPUT_FAILED=3.
 
 ## Console and acceptance
 
@@ -500,7 +496,8 @@ See the [development catalogue](development-diagnostics.md).
 MIDI input selftest remains a named fixed procedure; ordinary last-event
 payload presentation is retired. Run python3 -B
 tools/usb_midi_observation_test.py after staging console headers. The fixed
-native fixtures exercise actual history retention, counter wrap/exhaustion,
+native fixtures exercise actual history retention, sequence boundaries and
+exhaustion, hub fault accounting,
 receiver FIFO/staging boundaries, callback refusal and subscriber replacement,
 failed enumeration record reuse/exhaustion, real cable 15 overflow/getter
 preservation, handlers, codecs, live grants and modeled hardware

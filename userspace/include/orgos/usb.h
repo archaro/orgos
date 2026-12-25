@@ -285,12 +285,8 @@ typedef struct {
   uint64_t retained;
   uint64_t displaced;
   uint64_t exhausted;
-  uint64_t recorded;
-  uint64_t consumed;
-  uint64_t dropped;
   uint64_t acknowledgements;
   uint64_t errors;
-  uint64_t queued;
   uint64_t last_error_port;
   uint64_t failed;
 } orgos_usb_history_t;

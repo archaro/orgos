@@ -98,7 +98,7 @@ orgos_midi_output_result_t orgos_midi_get_output(uint32_t generation) {
   orgos_midi_output_result_t r = {0};
   uint64_t v[21] = {0};
   static const uint64_t limits[] = {
-      UINT32_MAX, 4, 255, 16, UINT64_MAX, UINT64_MAX, UINT64_MAX,
+      UINT32_MAX, 3, 255, 16, UINT64_MAX, UINT64_MAX, UINT64_MAX,
       UINT64_MAX, UINT64_MAX, 64, 64, 16, UINT32_MAX, 1, 15, 3, UINT64_MAX,
       UINT64_MAX, UINT64_MAX, UINT32_MAX, UINT64_MAX};
   unsigned char request[8] = {0};
@@ -136,7 +136,7 @@ orgos_midi_output_losses_result_t orgos_midi_get_output_losses(void) {
   orgos_midi_output_losses_result_t r = {0};
   uint64_t v[10] = {0};
   static const uint64_t limits[] = {
-      UINT64_MAX, UINT64_MAX, UINT32_MAX, UINT32_MAX, 1, UINT32_MAX, 4,
+      UINT64_MAX, UINT64_MAX, UINT32_MAX, UINT32_MAX, 1, UINT32_MAX, 3,
       UINT32_MAX, UINT32_MAX, UINT32_MAX};
   r.call = observation_call(IPC_ENDPOINT_MIDI, IPC_MIDI_OUTPUT_LOSSES,
       NULL, 0, v, limits, 10, 3, &r.result);

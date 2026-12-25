@@ -51,7 +51,7 @@ bool pcie_xhci_get_interrupt_info(pcie_xhci_interrupt_info_t *info) {
 }
 static void fresh(void) {
   usb_initialised=true;usb_service_failed=false;
-  change_stats=(usb_change_counters_t){0};
+  hub_changes=(usb_hub_change_state_t){0};
   msi_mode=(usb_msi_mode_info_t){0};
   calls=service_calls=fault=used=0;
   pci_enabled=xhci_enabled=gic_enabled=false;

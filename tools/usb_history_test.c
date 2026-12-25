@@ -1,4 +1,4 @@
-// Exercise actual history, compatibility counters and notification validity.
+// Exercise actual history, operational counters and notification validity.
 #include <assert.h>
 #include <stdio.h>
 #include "../src/usb.c"
@@ -35,7 +35,6 @@ usb_hub_result_t usb_hub_port_status(uint8_t p, usb_hub_port_t *out) {
 int main(void) {
   usb_history_info_t info;
   usb_history_record_t a, b;
-  usb_change_stats_t stats;
   usb_hub_port_t port = {.status=1, .change=1};
   usb_history_get_info(&info);
   assert(!info.retained && !info.oldest && !info.latest);
@@ -51,9 +50,6 @@ int main(void) {
     assert(usb_history_inspect(i, &b) == USB_HISTORY_PRESENT);
     assert(a.sequence == b.sequence && a.port == 1 && a.status == 1 &&
         a.change == 1 && a.observed_us == 123455 + i && a.epoch == i);
-    assert(usb_change_get_stats(&stats));
-    assert(stats.recorded == i && stats.consumed == 0 &&
-        stats.queued == info.retained && stats.dropped == info.displaced);
     assert(usb_cached_hub_port_get(1, &b) && b.sequence == a.sequence &&
         b.epoch == a.epoch && b.observed_us == a.observed_us);
     assert(usb_history_inspect(i + 1, &b) == USB_HISTORY_FUTURE);
@@ -69,17 +65,16 @@ int main(void) {
   }
   assert(steps == 16 && notifications == 56);
 
-  // The wrapping compatibility counter must never mean "no notification".
-  change_stats.recorded = UINT32_MAX - 1U;
+  // History and lifecycle evidence share a full-width notification identity.
+  history_serial = UINT32_MAX - 1ULL;
+  history_count = history_head = 0;
   usb_change_enqueue(1, &port);
   usb_lifecycle_port_info_t lifecycle;
   assert(usb_lifecycle_port_inspect_generation(7, &lifecycle) &&
       lifecycle.notification_seen && lifecycle.last_sequence == UINT32_MAX);
   usb_change_enqueue(1, &port);
-  assert(usb_change_get_stats(&stats) && stats.recorded == 0 &&
-      stats.consumed == 0 && stats.queued == 16 && stats.dropped == 42);
   assert(usb_lifecycle_port_inspect_generation(7, &lifecycle) &&
-      lifecycle.notification_seen && lifecycle.last_sequence == 0 &&
+      lifecycle.notification_seen && lifecycle.last_sequence == UINT32_MAX + 1ULL &&
       lifecycle.last_status == 1 && lifecycle.last_change == 1);
   uint32_t epoch = usb_connection_epoch(1);
   usb_auto_enum_attempt_recorded(1, epoch);
@@ -87,12 +82,12 @@ int main(void) {
   usb_auto_enum_reconsider_retired(7);
   assert((auto_enum_scheduler.pending_ports & (1U << 1)) &&
       usb_connection_epoch(1) == epoch);
-  assert(usb_cached_hub_port_get(1, &a) && a.sequence == 58);
+  assert(usb_cached_hub_port_get(1, &a) && a.sequence == UINT32_MAX + 1ULL);
 
   // Exercise the last supported port, plus invalid cache/lifecycle indices.
   usb_change_enqueue(USB_HUB_PORTS, &port);
   assert(usb_cached_hub_port_get(USB_HUB_PORTS, &a) &&
-      a.port == USB_HUB_PORTS && a.sequence == 59 && a.epoch == 1);
+      a.port == USB_HUB_PORTS && a.sequence == UINT32_MAX + 2ULL && a.epoch == 1);
   assert(!usb_cached_hub_port_get(0, &a));
   assert(!usb_cached_hub_port_get(USB_HUB_PORTS + 1U, &a));
   assert(!usb_cached_hub_port_get(UINT8_MAX, &a));
@@ -114,12 +109,15 @@ int main(void) {
   assert(info.exhausted && !info.retained && info.latest == UINT64_MAX);
   assert(usb_history_inspect(UINT64_MAX, &a) == USB_HISTORY_LOST);
   assert(!usb_cached_hub_port_get(1, &a));
-  assert(usb_cached_hub_port_get(USB_HUB_PORTS, &a) && a.sequence == 59);
+  assert(usb_cached_hub_port_get(USB_HUB_PORTS, &a) && a.sequence == UINT32_MAX + 2ULL);
   assert(usb_lifecycle_port_inspect_generation(7, &lifecycle) &&
-      lifecycle.notification_seen && lifecycle.last_sequence == 3);
-  assert(usb_change_get_stats(&stats) && stats.recorded == 3 &&
-      stats.consumed == 0 && stats.queued == 16 && stats.dropped == 45);
+      lifecycle.notification_seen && lifecycle.last_sequence == 0);
+  hub_changes.acknowledgements = 7;
+  usb_change_fail(USB_HUB_PORTS);
+  usb_history_get_info(&info);
+  assert(info.acknowledgements == 7 && info.errors == 1 &&
+      info.failed && info.last_error_port == USB_HUB_PORTS && info.exhausted);
   assert(notifications == 61);
-  puts("USB history: PASS (retention, two observers, counters, wrap, bounds, "
-      "exhaustion)");
+  puts("USB history: PASS (retention, two observers, operational counters, "
+      "full-width identity, bounds, exhaustion)");
 }

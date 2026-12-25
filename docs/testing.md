@@ -108,8 +108,8 @@ The USB observation suite executes the production MIDI receiver and packet
 codec against modeled device identities and completed transfers. It checks
 FIFO/staging boundaries, callback refusal, subscription replacement,
 unclaimed discard, generation isolation and malformed transfer rejection.
-History fixtures check non-consuming retention, compatibility counter wrap,
-port bounds and full-width sequence exhaustion.
+History fixtures check non-consuming retention, operational fault accounting,
+port bounds, sequences above 32 bits and full-width sequence exhaustion.
 Lifecycle fixtures execute the production admission and executor code with
 modeled controller outcomes: four round-robin owners, complete retirement,
 original slot retention after detachment, failure at every operation,

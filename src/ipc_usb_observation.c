@@ -289,7 +289,7 @@ static bool shape(uint64_t op, size_t *length, size_t *size, bool *restricted,
     case IPC_USB_HISTORY: {
       static const uint64_t bounds[] = {
       UINT64_MAX, UINT64_MAX, 16, UINT64_MAX, 1, UINT32_MAX, UINT32_MAX,
-      UINT32_MAX, UINT32_MAX, UINT32_MAX, 16, 255, 1};
+      255, 1};
       *length = 0;*size = IPC_USB_HISTORY_SIZE;
       *restricted = false;*kind = 0;*limits = bounds;return true;
     }
@@ -585,20 +585,15 @@ static uint32_t observe(uint64_t operation, uint32_t index, uint64_t identity,
     }
     case IPC_USB_HISTORY: {
       usb_history_info_t i;usb_history_get_info(&i);
-      usb_change_stats_t c; if (!usb_change_get_stats(&c)) return OBS_UNAVAILABLE;
       v[0] = i.oldest; // oldest
       v[1] = i.latest; // latest
       v[2] = i.retained; // retained
       v[3] = i.displaced; // displaced
       v[4] = i.exhausted; // exhausted
-      v[5] = c.recorded; // recorded
-      v[6] = c.consumed; // consumed
-      v[7] = c.dropped; // dropped
-      v[8] = c.acknowledgements; // acknowledgements
-      v[9] = c.errors; // errors
-      v[10] = c.queued; // queued
-      v[11] = c.last_error_port; // last_error_port
-      v[12] = c.failed; // failed
+      v[5] = i.acknowledgements; // acknowledgements
+      v[6] = i.errors; // errors
+      v[7] = i.last_error_port; // last_error_port
+      v[8] = i.failed; // failed
       return OBS_PRESENT;
     }
     case IPC_USB_HISTORY_RECORD: {

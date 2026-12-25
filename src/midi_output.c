@@ -177,8 +177,7 @@ bool midi_output_start_generation(uint32_t generation) {
     // from acquiring this managed-device record.
     if (output->info.generation == generation &&
         (output->info.in_flight != 0U ||
-         (output->info.state != MIDI_OUTPUT_IDLE &&
-          output->info.state != MIDI_OUTPUT_STOPPED)))
+         output->info.state != MIDI_OUTPUT_IDLE))
       return false;
 
     xhci_bulk_out_async_info_t hw = {0};
@@ -219,8 +218,7 @@ bool midi_output_start_generation(uint32_t generation) {
 bool midi_output_owns_generation(uint32_t generation) {
   midi_output_record_t *output = output_find(generation);
 
-  return output && output->info.state != MIDI_OUTPUT_IDLE &&
-      output->info.state != MIDI_OUTPUT_STOPPED;
+  return output && output->info.state != MIDI_OUTPUT_IDLE;
 }
 
 static bool output_enqueue_packet(midi_output_record_t *output,

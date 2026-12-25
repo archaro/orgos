@@ -145,7 +145,7 @@
 
 // Read-only console supervisor observations on the existing system domain.
 #define IPC_SYSTEM_SUPERVISOR 39
-#define IPC_SYSTEM_SUPERVISOR_SIZE 216
+#define IPC_SYSTEM_SUPERVISOR_SIZE 208
 #define IPC_SYSTEM_SUPERVISOR_PREVIOUS 40
 #define IPC_SYSTEM_SUPERVISOR_PREVIOUS_SIZE 160
 #define IPC_SYSTEM_SUPERVISOR_FAULT 41

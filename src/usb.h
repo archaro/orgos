@@ -132,25 +132,9 @@ typedef struct {
 
 bool usb_get_port_monitor_info(usb_port_monitor_info_t *result);
 
-// Compatibility counters for the retained notification observations.
-// There is no destructive reader; consumed is always zero. queued/dropped
-// retain the former unread retention accounting, even on history exhaustion.
 typedef struct {
-  uint32_t recorded;
-  uint32_t consumed;
-  uint32_t dropped;
-  uint32_t acknowledgements;
-  uint32_t errors;
-  uint8_t queued;
-  uint8_t last_error_port;
-  bool failed;
-} usb_change_stats_t;
-
-bool usb_change_get_stats(usb_change_stats_t *stats);
-
-typedef struct {
+  uint64_t last_sequence; // Zero when the notification has no history identity.
   uint32_t generation;
-  uint32_t last_sequence;
   uint8_t port;
   uint16_t last_status;
   uint16_t last_change;
@@ -230,12 +214,15 @@ typedef struct {
 bool usb_auto_enum_select_inspect(usb_auto_enum_select_info_t *info);
 
 // Non-consuming retained history. Sequence exhaustion invalidates history
-// without stopping operational notifications or compatibility accounting.
+// without stopping operational notifications or hub error accounting.
 #define USB_CHANGE_HISTORY_CAPACITY 16U
 typedef struct {
   uint64_t oldest, latest, displaced;
   unsigned int retained;
   bool exhausted;
+  uint32_t acknowledgements, errors;
+  uint8_t last_error_port;
+  bool failed;
 } usb_history_info_t;
 typedef struct {
   uint64_t sequence, observed_us;

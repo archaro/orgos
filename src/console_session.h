@@ -16,7 +16,7 @@ typedef enum {
 } console_session_launch_result_t;
 
 typedef struct {
-  uint64_t automatic, reserved, phase, degraded, context, instance;
+  uint64_t automatic, phase, degraded, context, instance;
   uint64_t required_grants, assigned_grants, attempts, replacements;
   uint64_t terminations, unexpected_total, unexpected_window, short_chain;
   uint64_t previous_instance, previous_outcome, previous_exit_valid;
