@@ -19,6 +19,11 @@ static inline uint64_t obs_get64(const unsigned char *p) {
   return n;
 }
 
+static inline void obs_put32(unsigned char *p, uint32_t n) {
+  for (unsigned int i = 0; i < 4; i++)
+    p[i] = n >> (8 * i);
+}
+
 static inline void obs_put64(unsigned char *p, uint64_t n) {
   for (unsigned int i = 0; i < 8; i++)
     p[i] = n >> (8 * i);

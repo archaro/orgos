@@ -8,24 +8,12 @@
 #include "physmem.h"
 #include "page.h"
 #include "mmu.h"
-#include "string.h"
+#include "observation_wire.h"
 
 _Static_assert(IPC_MEMORY_BANK_CAPACITY == FDT_MAX_MEMORY_BANKS &&
     IPC_MEMORY_FDT_RESERVATION_CAPACITY == FDT_MAX_RESERVATIONS &&
     IPC_MEMORY_PHYSICAL_RESERVATION_CAPACITY == PHYSMEM_MAX_RESERVATIONS &&
     IPC_MEMORY_PAGE_BYTES == PAGE_SIZE, "Memory wire geometry");
-
-static void put32(unsigned char *p, uint32_t value) {
-  for (unsigned int i = 0; i < 4; i++) p[i] = value >> (8U * i);
-}
-static void put64(unsigned char *p, uint64_t value) {
-  for (unsigned int i = 0; i < 8; i++) p[i] = value >> (8U * i);
-}
-static uint32_t get32(const unsigned char *p) {
-  uint32_t value = 0;
-  for (unsigned int i = 0; i < 4; i++) value |= (uint32_t)p[i] << (8U * i);
-  return value;
-}
 
 static const physmem_map_t *physical_map(void) {
   const physmem_map_t *p = physmem_get_map();
@@ -45,33 +33,33 @@ static void summary(unsigned char *reply) {
   reply[2] = s->arm_valid; reply[3] = s->uart_firmware_valid;
   reply[4] = s->uart_configured; reply[5] = mapped != 0;
   reply[6] = page_valid;
-  put32(reply + 8, s->board_revision);
-  put32(reply + 12, s->uart_firmware_hz);
-  put32(reply + 16, s->uart_configured_hz);
-  put32(reply + 20, !s->uart_configured ? IPC_MEMORY_UART_UNAVAILABLE :
+  obs_put32(reply + 8, s->board_revision);
+  obs_put32(reply + 12, s->uart_firmware_hz);
+  obs_put32(reply + 16, s->uart_configured_hz);
+  obs_put32(reply + 20, !s->uart_configured ? IPC_MEMORY_UART_UNAVAILABLE :
       s->uart_firmware_valid ? IPC_MEMORY_UART_FIRMWARE : IPC_MEMORY_UART_FALLBACK);
-  put64(reply + 24, s->installed_bytes);
-  put64(reply + 32, s->arm_size);
-  put64(reply + 40, mapped);
-  put64(reply + 48, PAGE_SIZE);
+  obs_put64(reply + 24, s->installed_bytes);
+  obs_put64(reply + 32, s->arm_size);
+  obs_put64(reply + 40, mapped);
+  obs_put64(reply + 48, PAGE_SIZE);
   if (page_valid) {
-    put64(reply + 56, pages.total_pages);
-    put64(reply + 64, pages.reserved_pages);
-    put64(reply + 72, pages.allocated_pages);
-    put64(reply + 80, pages.free_pages);
+    obs_put64(reply + 56, pages.total_pages);
+    obs_put64(reply + 64, pages.reserved_pages);
+    obs_put64(reply + 72, pages.allocated_pages);
+    obs_put64(reply + 80, pages.free_pages);
   }
   reply[88] = fdt != NULL; reply[89] = physical != NULL;
   if (fdt) {
-    put32(reply + 96, fdt->bank_count);
-    put32(reply + 100, fdt->reservation_count);
-    put32(reply + 104, fdt->address_cells);
-    put32(reply + 108, fdt->size_cells);
-    put64(reply + 128, memory_information_fdt_bytes());
+    obs_put32(reply + 96, fdt->bank_count);
+    obs_put32(reply + 100, fdt->reservation_count);
+    obs_put32(reply + 104, fdt->address_cells);
+    obs_put32(reply + 108, fdt->size_cells);
+    obs_put64(reply + 128, memory_information_fdt_bytes());
   }
   if (physical) {
-    put32(reply + 112, physical->bank_count);
-    put32(reply + 116, physical->reservation_count);
-    put64(reply + 120, physical->described_ram_bytes);
+    obs_put32(reply + 112, physical->bank_count);
+    obs_put32(reply + 116, physical->reservation_count);
+    obs_put64(reply + 120, physical->described_ram_bytes);
   }
 }
 
@@ -98,7 +86,7 @@ ipc_result_t ipc_memory(unsigned int sender, uint64_t operation,
     return (ipc_result_t){SYSCALL_EACCES, 0};
   bool indexed = operation >= IPC_MEMORY_FDT_BANK;
   if (length != (indexed ? IPC_MEMORY_INDEX_SIZE : 0) ||
-      (indexed && (!request || get32(request + 4))))
+      (indexed && (!request || obs_get32(request + 4))))
     return (ipc_result_t){SYSCALL_EINVAL, 0};
   size_t size = operation == IPC_MEMORY_SUMMARY ? IPC_MEMORY_SUMMARY_SIZE :
       operation == IPC_MEMORY_STARTUP_ADDRESS ? IPC_MEMORY_ADDRESS_SIZE :
@@ -113,10 +101,10 @@ ipc_result_t ipc_memory(unsigned int sender, uint64_t operation,
     const startup_observations_t *s = startup_observations_get();
     memset(reply, 0, size);
     reply[0] = s->arm_valid;
-    put64(reply + 8, s->arm_base);
+    obs_put64(reply + 8, s->arm_base);
     return (ipc_result_t){SYSCALL_OK, size};
   }
-  uint32_t index = get32(request);
+  uint32_t index = obs_get32(request);
   bool firmware = operation == IPC_MEMORY_FDT_BANK ||
       operation == IPC_MEMORY_FDT_RESERVATION;
   bool bank = operation == IPC_MEMORY_FDT_BANK ||
@@ -157,7 +145,7 @@ ipc_result_t ipc_memory(unsigned int sender, uint64_t operation,
     kind = 0; address = 0; bytes = 0;
   }
   memset(reply, 0, size);
-  put32(reply, result); put32(reply + 4, index); put32(reply + 8, kind);
-  put64(reply + 16, address); put64(reply + 24, bytes);
+  obs_put32(reply, result); obs_put32(reply + 4, index); obs_put32(reply + 8, kind);
+  obs_put64(reply + 16, address); obs_put64(reply + 24, bytes);
   return (ipc_result_t){SYSCALL_OK, size};
 }

@@ -3,16 +3,11 @@
 #include "memory_observation_authority.h"
 #include "console_session.h"
 #include "syscall_abi.h"
-#include "string.h"
+#include "observation_wire.h"
 
-static uint64_t get64(const unsigned char *p) {
-  uint64_t n = 0;
-  for (unsigned int i = 0; i < 8; i++) n |= (uint64_t)p[i] << (8*i);
-  return n;
-}
-static void put64(unsigned char *p, uint64_t n) {
-  for (unsigned int i = 0; i < 8; i++) p[i] = n >> (8*i);
-}
+_Static_assert(IPC_SYSTEM_AVAILABLE == OBS_PRESENT,
+    "Supervisor observation publication convention");
+
 ipc_result_t ipc_console_supervisor(unsigned int sender, uint64_t op,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
@@ -34,7 +29,7 @@ ipc_result_t ipc_console_supervisor(unsigned int sender, uint64_t op,
   if (length != (op == IPC_SYSTEM_SUPERVISOR ? 0U : 8U) ||
       (length && !request)) return (ipc_result_t){SYSCALL_EINVAL,0};
   if (capacity < size) return (ipc_result_t){SYSCALL_ENOBUFS,0};
-  uint64_t instance = length ? get64(request) : 0;
+  uint64_t instance = length ? obs_get64(request) : 0;
   if (op >= IPC_SYSTEM_SUPERVISOR_FAULT && !instance)
     return (ipc_result_t){SYSCALL_EINVAL,0};
   uint64_t v[26] = {0};
@@ -112,9 +107,6 @@ ipc_result_t ipc_console_supervisor(unsigned int sender, uint64_t op,
       }
     }
   }
-  memset(reply,0,size);
-  put64(reply,result);
-  if (result == IPC_SYSTEM_AVAILABLE)
-    for (size_t i=0;i<(size-8)/8;i++) put64(reply+8+i*8,v[i]);
+  obs_publish(reply,size,result,v);
   return (ipc_result_t){SYSCALL_OK,size};
 }

@@ -21,11 +21,13 @@
 #include "gic.h"
 #include "usb.h"
 #include "xhci.h"
-#include "string.h"
+#include "observation_wire.h"
 
 extern char __image_phys_start[], __image_phys_end[], __stack_bottom[], __stack_top[];
 _Static_assert(FDT_MAX_DMA_CELLS == 32 && EL0_CONTEXT_COUNT == 2,
     "System protocol static capacities");
+_Static_assert(IPC_SYSTEM_AVAILABLE == OBS_PRESENT,
+    "System observation publication convention");
 
 // All named wire replies fit the unchanged staged transport.
 _Static_assert(IPC_SYSTEM_FDT_INFO_SIZE <= IPC_MAX_REPLY, "System reply bound");
@@ -77,19 +79,6 @@ static bool foreground_translation(uint64_t address, bool write, paddr_t *pa) {
       translation.physical_address != expected) return false;
   *pa = translation.physical_address;
   return true;
-}
-static uint32_t get32(const unsigned char *p) {
-  uint32_t n = 0;
-  for (unsigned int i = 0; i < 4; i++) n |= (uint32_t)p[i] << (8U*i);
-  return n;
-}
-static uint64_t get64(const unsigned char *p) {
-  uint64_t n = 0;
-  for (unsigned int i = 0; i < 8; i++) n |= (uint64_t)p[i] << (8U*i);
-  return n;
-}
-static void put64(unsigned char *p, uint64_t n) {
-  for (unsigned int i = 0; i < 8; i++) p[i] = n >> (8U*i);
 }
 static bool shape(uint64_t operation, size_t *length, size_t *size,
     unsigned int *access) {
@@ -821,10 +810,10 @@ ipc_result_t ipc_system(unsigned int sender, uint64_t operation,
       (access == 2 && !system_irq_authority_authorized(sender)) ||
       (access == 3 && !system_audit_authority_authorized(sender)))
     return (ipc_result_t){SYSCALL_EACCES, 0};
-  if (length != expected || (expected && (!request || get32(request + 4))))
+  if (length != expected || (expected && (!request || obs_get32(request + 4))))
     return (ipc_result_t){SYSCALL_EINVAL, 0};
   if (capacity < size) return (ipc_result_t){SYSCALL_ENOBUFS, 0};
-  uint32_t index = expected ? get32(request) : 0;
+  uint32_t index = expected ? obs_get32(request) : 0;
   bool context_op = operation >= IPC_SYSTEM_CONTEXT &&
       operation <= IPC_SYSTEM_CONTEXT_DIAGNOSTIC;
   bool action = operation == IPC_SYSTEM_IRQ_REQUEST ||
@@ -834,7 +823,7 @@ ipc_result_t ipc_system(unsigned int sender, uint64_t operation,
       (operation == IPC_SYSTEM_APPLICATION_REGION && index > 4) ||
       (operation == IPC_SYSTEM_FDT_DMA_CELL && index > FDT_MAX_DMA_CELLS + 8) ||
       (context_op && (index >= EL0_CONTEXT_COUNT ||
-       (operation != IPC_SYSTEM_CONTEXT && !get64(request + 8)))))
+       (operation != IPC_SYSTEM_CONTEXT && !obs_get64(request + 8)))))
     return (ipc_result_t){SYSCALL_EINVAL, 0};
   if (operation == IPC_SYSTEM_FDT_DMA_CELL) {
     const fdt_pcie_dma_t *d = system_information_dma();
@@ -845,15 +834,12 @@ ipc_result_t ipc_system(unsigned int sender, uint64_t operation,
   uint32_t result = IPC_SYSTEM_AVAILABLE;
   if (context_op) {
     if (!el0_context_get_info(index, &context)) result = IPC_SYSTEM_UNAVAILABLE;
-    else if (get64(request + 8) && get64(request + 8) != context.instance)
+    else if (obs_get64(request + 8) && obs_get64(request + 8) != context.instance)
       result = IPC_SYSTEM_STALE;
   }
   uint64_t values[31] = {0};
   if (result == IPC_SYSTEM_AVAILABLE)
     result = observe(sender, operation, index, &context, values);
-  memset(reply, 0, size);
-  put64(reply, result);
-  if (result == IPC_SYSTEM_AVAILABLE)
-    for (size_t i = 0; i < (size - 8) / 8; i++) put64(reply + 8 + i*8, values[i]);
+  obs_publish(reply, size, result, values);
   return (ipc_result_t){SYSCALL_OK, size};
 }
