@@ -17,6 +17,7 @@
 
 extern const char execution_watchdog_spin_loop[];
 static unsigned char peer_data[EL0_APP_DATA_BYTES], peer_stack[EL0_STACK_BYTES];
+static kernel_irq_record_t irq_evidence[2];
 
 static void report(void) {
   execution_watchdog_info_t info;
@@ -95,8 +96,10 @@ void development_watchdog(unsigned int id) {
   el0_context_get_info(id, &before);
   el0_context_get_info(peer, &peer_before);
   el0_context_get_frame(peer, &peer_frame);
-  memcpy(peer_data, application_data_backing(peer), sizeof(peer_data));
-  memcpy(peer_stack, el0_stack_backing(peer), sizeof(peer_stack));
+  memcpy(peer_data, mmu_context_user_space(peer)->writable.alias,
+      sizeof(peer_data));
+  memcpy(peer_stack, mmu_context_user_space(peer)->stack.alias,
+      sizeof(peer_stack));
   if (!usb_policy_authority_grant(diagnostic_reference(id)) ||
       !memory_observation_authority_grant(diagnostic_reference(id)) ||
       !system_irq_authority_grant(diagnostic_reference(id)) ||
@@ -152,8 +155,10 @@ void development_watchdog(unsigned int id) {
       terminal_get_info().state == TERMINAL_RECLAIM_PENDING &&
       el0_diag_same_context(&peer_before, &peer_after) &&
       !memcmp(&peer_frame, &peer_returned, sizeof(peer_frame)) &&
-      !memcmp(peer_data, application_data_backing(peer), sizeof(peer_data)) &&
-      !memcmp(peer_stack, el0_stack_backing(peer), sizeof(peer_stack)) &&
+      !memcmp(peer_data, mmu_context_user_space(peer)->writable.alias,
+          sizeof(peer_data)) &&
+      !memcmp(peer_stack, mmu_context_user_space(peer)->stack.alias,
+          sizeof(peer_stack)) &&
       mmu_kernel_valid();
   el0_context_timeout_t retained;
   el0_context_info_t retained_info;
@@ -161,6 +166,11 @@ void development_watchdog(unsigned int id) {
       el0_context_get_info(id, &retained_info) &&
       !memcmp(&timeout, &retained, sizeof(timeout)) &&
       el0_diag_same_context(&after, &retained_info);
+  // The process is terminated, but the original static description/tables
+  // still support production retrospective IRQ instruction inspection.
+  pass &= kernel_irq_read(irq_evidence) && irq_evidence[1].observed &&
+      irq_evidence[1].verified &&
+      irq_evidence[1].mmu.ttbr0 == after.address_space_root;
   console_printf("Watchdog involuntary interruption: %s; context %u instance %llu\n",
       pass ? "PASS" : "FAIL", id, (unsigned long long)before.instance);
   if (timeout.execution.instance &&

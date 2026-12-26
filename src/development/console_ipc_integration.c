@@ -131,9 +131,9 @@ static uint64_t seed(unsigned int id, unsigned int n) {
 static ipc_client_vector_t vector(unsigned int id, unsigned int n) {
   ipc_client_vector_t v = vectors[n];
   if (n == 17)
-    v.arguments[2] = el0_stack_physical(id);
+    v.arguments[2] = mmu_context_user_space(id)->stack.physical.start;
   if (n == 18)
-    v.arguments[4] = el0_stack_physical(1U - id);
+    v.arguments[4] = mmu_context_user_space(1U - id)->stack.physical.start;
   return v;
 }
 
@@ -180,7 +180,8 @@ static bool enter(unsigned int id) {
   exception_frame_t old_frame, new_frame;
   el0_context_get_info(peer, &before);
   bool old_valid = el0_context_get_frame(peer, &old_frame);
-  memcpy(peer_page, el0_stack_backing(peer), sizeof(peer_page));
+  memcpy(peer_page, mmu_context_user_space(peer)->stack.alias,
+      sizeof(peer_page));
   steps++;
   bool ok = syscall_resume(diagnostic_reference(id)); // Sole request service/entry path.
   el0_context_get_info(peer, &after);
@@ -188,7 +189,8 @@ static bool enter(unsigned int id) {
   bool preserved = el0_diag_same_context(&before, &after) &&
       old_valid == new_valid &&
       memcmp(&old_frame, &new_frame, sizeof(old_frame)) == 0 &&
-      memcmp(peer_page, el0_stack_backing(peer), sizeof(peer_page)) == 0;
+      memcmp(peer_page, mmu_context_user_space(peer)->stack.alias,
+          sizeof(peer_page)) == 0;
   check(preserved, "entire inactive peer page/frame/lifecycle preserved", id);
   check(ok, "production foreground entry/dispatch/completion", id);
   return idle() && ok && preserved;
@@ -202,7 +204,8 @@ static uint64_t word(unsigned int offset) {
 
 static void failure_record(unsigned int id) {
   ipc_client_record_t record;
-  memcpy(&record, (const unsigned char *)el0_stack_backing(id) +
+  memcpy(&record, (const unsigned char
+      *)mmu_context_user_space(id)->stack.alias +
       IPC_CLIENT_RECORD, sizeof(record));
   console_printf("  Client record: case=%llu completed=%llu kind=%llu "
       "detail=%llu\n", (unsigned long long)record.index,
@@ -225,7 +228,7 @@ static void inspect(unsigned int id, unsigned int completed,
     unsigned int data_case, bool done) {
   // Fixed reserved backing by trusted ID, including EXITED/FAULTED.
   // Never derive an inspection pointer from user SP or a register.
-  memcpy(page, el0_stack_backing(id), sizeof(page));
+  memcpy(page, mmu_context_user_space(id)->stack.alias, sizeof(page));
   ipc_client_record_t record;
   memcpy(&record, page + IPC_CLIENT_RECORD, sizeof(record));
   check(record.index == completed && record.completed == completed &&
@@ -299,7 +302,8 @@ static bool step(unsigned int id, bool fault) {
   bool done = n == IPC_CLIENT_CASES;
   el0_context_state_t state = fault ? EL0_CONTEXT_FAULTED :
       done ? EL0_CONTEXT_EXITED : EL0_CONTEXT_YIELDED;
-  const mmu_address_space_t *space = mmu_context_address_space(id);
+  const user_space_t *description = mmu_context_user_space(id);
+  const mmu_address_space_t *space = description ? description->space : NULL;
   bool ok = space && info.state == state && info.resumptions == n + 1U &&
       !info.yields && !info.kernel_failures && info.address_space_ok &&
       info.stack_mapping.valid &&
@@ -307,7 +311,8 @@ static bool step(unsigned int id, bool fault) {
       info.entered_root == space->root_physical &&
       info.trapped_root == space->root_physical &&
       info.restored_root == kernel_mmu.ttbr0 &&
-      info.physical_stack == el0_stack_physical(id) &&
+      info.physical_stack == mmu_context_user_space(id)->stack.physical.start
+          &&
       info.virtual_stack == EL0_STACK_VA &&
       frame.sp == EL0_STACK_VA && frame.sp_el0 == EL0_STACK_VA &&
       (frame.spsr & ~0xf0000000ULL) == info.expected_daif &&
@@ -368,7 +373,8 @@ static bool reset(void) {
 
 static void summary(unsigned int id) {
   ipc_client_record_t record;
-  memcpy(&record, (const unsigned char *)el0_stack_backing(id) +
+  memcpy(&record, (const unsigned char
+      *)mmu_context_user_space(id)->stack.alias +
       IPC_CLIENT_RECORD, sizeof(record));
   console_printf("  Client %u: %llu/%u verified, failures=%llu, normal=%s\n",
       id, (unsigned long long)record.completed, IPC_CLIENT_CASES,
@@ -433,12 +439,14 @@ static bool fault_isolation(unsigned int bad) {
     return false;
   el0_context_fault_t fault, retained;
   el0_context_get_fault(diagnostic_reference(bad), &fault);
-  memcpy(peer_page, el0_stack_backing(bad), sizeof(peer_page));
+  memcpy(peer_page, mmu_context_user_space(bad)->stack.alias,
+      sizeof(peer_page));
   check(!syscall_resume(diagnostic_reference(bad)),
       "faulted client cannot resume", bad);
   check(el0_context_get_fault(diagnostic_reference(bad), &retained) &&
       memcmp(&fault.frame, &retained.frame, sizeof(fault.frame)) == 0 &&
-      memcmp(peer_page, el0_stack_backing(bad), sizeof(peer_page)) == 0,
+      memcmp(peer_page, mmu_context_user_space(bad)->stack.alias,
+          sizeof(peer_page)) == 0,
       "refused resume preserves fault and backing", bad);
   if (!step(peer, false) || !step(peer, false))
     return false;
@@ -450,7 +458,8 @@ static bool fault_isolation(unsigned int bad) {
   el0_context_info_t before, after;
   exception_frame_t frame;
   el0_context_get_info(peer, &before);
-  memcpy(peer_page, el0_stack_backing(peer), sizeof(peer_page));
+  memcpy(peer_page, mmu_context_user_space(peer)->stack.alias,
+      sizeof(peer_page));
   bool ok = diagnostic_reset(bad) &&
       !el0_context_get_fault(diagnostic_reference(bad), &retained) &&
           start(bad, 0);
@@ -459,7 +468,8 @@ static bool fault_isolation(unsigned int bad) {
   el0_context_get_frame(peer, &frame);
   check(el0_diag_same_context(&before, &after) &&
       memcmp(&frame, &previous[peer], sizeof(frame)) == 0 &&
-      memcmp(peer_page, el0_stack_backing(peer), sizeof(peer_page)) == 0,
+      memcmp(peer_page, mmu_context_user_space(peer)->stack.alias,
+          sizeof(peer_page)) == 0,
       "reset/reuse leaves communicating peer intact", bad);
   return ok && rounds();
 }
@@ -481,7 +491,8 @@ static bool calibration(void) {
   ipc_client_record_t record;
   el0_context_get_info(0, &info);
   el0_context_get_frame(0, &frame);
-  memcpy(&record, (const unsigned char *)el0_stack_backing(0) +
+  memcpy(&record, (const unsigned char
+      *)mmu_context_user_space(0)->stack.alias +
       IPC_CLIENT_RECORD, sizeof(record));
   ok = info.state == EL0_CONTEXT_EXITED && info.result == 1 &&
       info.resumptions == 2 && !info.yields && !info.kernel_failures &&
@@ -492,7 +503,7 @@ static bool calibration(void) {
       !record.completed && !record.index && !record.verified &&
       record.continuations == 1 && record.status == 0 && record.length == 1;
   check(ok, "EL0 verifier detects corruption and cannot report PASS", 0);
-  memcpy(page, el0_stack_backing(0), sizeof(page));
+  memcpy(page, mmu_context_user_space(0)->stack.alias, sizeof(page));
   expected_arena(0, 0);
   arena[IPC_CLIENT_REPLY_OFFSET] ^= 1U;
   check(memcmp(arena, page + IPC_CLIENT_ARENA, sizeof(arena)) == 0 &&

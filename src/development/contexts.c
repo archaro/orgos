@@ -37,17 +37,18 @@ void development_contexts(unsigned int variant) {
             state.state != EL0_CONTEXT_YIELDED)
           continue;
         unsigned int peer = 1U-id;
+        const user_space_t *peer_space = mmu_context_user_space(peer);
         el0_context_get_info(peer, &before);
         el0_context_get_frame(peer, &frame);
-        memcpy(peer_stack, el0_stack_backing(peer), sizeof(peer_stack));
-        memcpy(peer_data, application_data_backing(peer), sizeof(peer_data));
+        memcpy(peer_stack, peer_space->stack.alias, sizeof(peer_stack));
+        memcpy(peer_data, peer_space->writable.alias, sizeof(peer_data));
         pass &= el0_context_diag_resume(diagnostic_reference(id));
         el0_context_get_info(peer, &after);
         el0_context_get_frame(peer, &returned);
         pass &= el0_diag_same_context(&before, &after) &&
             !memcmp(&frame, &returned, sizeof(frame)) &&
-            !memcmp(peer_stack, el0_stack_backing(peer), sizeof(peer_stack)) &&
-            !memcmp(peer_data, application_data_backing(peer),
+            !memcmp(peer_stack, peer_space->stack.alias, sizeof(peer_stack)) &&
+            !memcmp(peer_data, peer_space->writable.alias,
                 sizeof(peer_data));
       }
     }

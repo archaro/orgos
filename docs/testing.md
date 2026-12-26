@@ -93,6 +93,18 @@ Native-only inclusion of the real context owner tests instance exhaustion
 without exposing a firmware counter setter or admission hook. The RAM suite
 reuses its checked image fixture for physical mapping and allocator bounds.
 
+The application runtime suite also links the production static provisioner,
+builder, exact mapping validator and stack probe. Native models supply
+pointer/PA correspondence and hardware translation responses. Negative
+cases substitute peer backing/tables, image associations, aliases, physical
+extents, registrations, roots and mapping attributes. They check rejected
+construction, admission and copies preserve storage and peer state. A
+production-mode fixture verifies diagnostic executable mappings remain
+excluded. The RAM suite corrupts every table word and checks a synthetic
+linked reservation extending beyond the final private writable extent. The
+fixed watchdog procedure also verifies retained lower-EL IRQ mappings
+through the production observer after the application has terminated.
+
 Native fixtures can also run under address/undefined-behavior sanitizers:
 
 ```sh

@@ -96,7 +96,7 @@ static void supervisor_tests(void) {
   for (unsigned int mode=0;mode<6;mode++) {
     supervisor_fresh();supervisor_running();
     uint64_t old=info(0).instance;
-    memset(application_data_backing(0),0x51,EL0_APP_DATA_BYTES);
+    memset(mmu_context_user_space(0)->writable.alias,0x51,EL0_APP_DATA_BYTES);
     counter+=2000000;
     trap=mode==4 ? FAULT : mode==5 ? WATCHDOG : EXIT;
     application_status=mode==1 ? CONSOLE_EXIT_RESTART : mode==2 ? -7 :
@@ -123,7 +123,8 @@ static void supervisor_tests(void) {
       size_t offset=application_image.data_start-application_image.writable.start;
       unsigned char wanted=i>=offset && i-offset<application_image.data_size ?
           ((const unsigned char *)application_image.data_template)[i-offset] : 0;
-      assert(((unsigned char *)application_data_backing(0))[i]==wanted);
+      assert(((unsigned char
+          *)mmu_context_user_space(0)->writable.alias)[i]==wanted);
     }
     claim(0);
     assert(usb_policy_authority_authorized(0) &&

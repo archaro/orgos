@@ -84,8 +84,8 @@ Only after COMPLETE reclamation may serial `el0` reuse context 0's
 released stack and application-data extent while its EXITED record remains.
 That reuse does not change its retained frame or status. A saved SP does
 not promise that the old stack contents still exist. Controlled copies
-remain ineligible after reuse; trusted fixed diagnostics use backing
-accessors only as test oracles.
+remain ineligible after reuse; trusted fixed diagnostics inspect the
+associated space backing only as test oracles.
 
 Direct start from fully reclaimed EXITED assigns a fresh instance, clears old
 completion observations, scrubs all private backing, restores initialized

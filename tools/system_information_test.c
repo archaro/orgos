@@ -259,8 +259,17 @@ static exception_frame_t diagnostic_frames[2];
 static unsigned char diagnostic_stacks[2][EL0_STACK_BYTES];
 static unsigned char diagnostic_data[2][EL0_APP_DATA_BYTES];
 static uint64_t diagnostic_instance=100;
-void *el0_stack_backing(unsigned int id) {return id<2?diagnostic_stacks[id]:NULL;}
-void *application_data_backing(unsigned int id) {return id<2?diagnostic_data[id]:NULL;}
+const user_space_t *mmu_context_user_space(unsigned int id) {
+  static user_space_t descriptions[2];
+  if (id>=2) return NULL;
+  descriptions[id].image=&application_image;
+  descriptions[id].stack.alias=diagnostic_stacks[id];
+  descriptions[id].writable.alias=diagnostic_data[id];
+  return &descriptions[id];
+}
+const user_space_t *el0_context_memory_space(unsigned int id) {
+  return el0_context_user_memory_ready(id) ? mmu_context_user_space(id) : NULL;
+}
 bool el0_context_reset(process_ref_t reference) {
   unsigned int id = reference.slot;
   if (!(reference.instance ? el0_context_associated(reference) :

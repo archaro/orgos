@@ -1,5 +1,4 @@
 #include "kernel_map.h"
-#include "development_config.h"
 #include "application_image.h"
 #include "kernel_address.h"
 
@@ -44,52 +43,38 @@ static bool range_valid(kernel_range_t range) {
       ((range.start | range.end) & (MMU_PAGE_SIZE - 1U)) == 0;
 }
 
-static bool layout_valid(const kernel_layout_t *layout) {
-  if (!layout || !application_image_valid())
-    return false;
+bool kernel_layout_valid(const kernel_layout_t *layout) {
+  extern char __image_phys_end[];
+  if (!layout) return false;
+  uintptr_t first = (uintptr_t)__app_payload_start;
+  uintptr_t end = (uintptr_t)__app_payload_end;
   paddr_t payload;
-  if (!kernel_pointer_physical(__app_payload_start,
-      application_image.payload_size, &payload))
+  if (end <= first ||
+      !kernel_pointer_physical(__app_payload_start, end - first, &payload))
     return false;
   const kernel_range_t ordered[] = {
     layout->text, layout->el0_text, layout->rodata, layout->data,
-    layout->bss, layout->stack, layout->el0_stack[0], layout->el0_stack[1],
-    layout->app_data[0], layout->app_data[1]
+    layout->bss, layout->stack, layout->static_stacks[0],
+    layout->static_stacks[1], layout->static_data[0], layout->static_data[1]
   };
   if (!range_valid(layout->kernel) || layout->kernel.start != 0x80000U ||
       layout->text.start < 0x81000U ||
       layout->kernel.start > layout->text.start ||
-      layout->kernel.end != layout->app_data[1].end ||
+      layout->kernel.end != (uintptr_t)__image_phys_end ||
       !kernel_image_blocks(layout->kernel.end))
     return false;
   for (unsigned int i = 0; i < sizeof(ordered) / sizeof(ordered[0]); i++) {
     if (!range_valid(ordered[i]) || ordered[i].start == ordered[i].end ||
+        ordered[i].end > layout->kernel.end ||
         (i && ordered[i - 1U].end > ordered[i].start))
       return false;
   }
   return layout->app_payload.start == payload &&
-      layout->app_data[0].start == application_data_physical(0) &&
-      layout->app_data[1].start == application_data_physical(1) &&
       layout->app_payload.start >= layout->rodata.start &&
       layout->app_payload.end <= layout->rodata.end &&
-      layout->app_payload.end - layout->app_payload.start ==
-          application_image.payload_size &&
-      range_valid(layout->app_text) && range_valid(layout->app_constants) &&
-      layout->app_text.start == layout->app_payload.start &&
-      layout->app_text.end == layout->app_constants.start &&
-      layout->app_text.end - layout->app_text.start ==
-          application_image.text.mapping_end - application_image.text.start &&
-      layout->app_constants.end - layout->app_constants.start ==
-          application_image.constants.mapping_end -
-          application_image.constants.start &&
-      layout->app_constants.end <= layout->app_payload.end &&
-      layout->app_data[0].end - layout->app_data[0].start ==
-          EL0_APP_DATA_BYTES &&
-      layout->app_data[1].end - layout->app_data[1].start ==
-          EL0_APP_DATA_BYTES &&
+      layout->app_payload.end - layout->app_payload.start == end - first &&
       layout->el0_text.end - layout->el0_text.start == MMU_PAGE_SIZE &&
-      layout->el0_stack[0].end - layout->el0_stack[0].start == MMU_PAGE_SIZE &&
-      layout->el0_stack[1].end - layout->el0_stack[1].start == MMU_PAGE_SIZE;
+      user_space_reservations_valid(layout);
 }
 
 static bool in_range(vaddr_t address, kernel_range_t range) {
@@ -220,7 +205,7 @@ static bool table_backing_valid(const mmu_table_ref_t *ref,
 bool kernel_upper_build(mmu_address_space_t *space,
     const mmu_table_ref_t *tables, size_t count,
     const physmem_map_t *memory, const kernel_layout_t *layout) {
-  if (!space || !tables || !layout_valid(layout) ||
+  if (!space || !tables || !kernel_layout_valid(layout) ||
       !kernel_ram_valid(memory) ||
       !ram_contains(memory, layout->kernel.start,
                     layout->kernel.end - layout->kernel.start))
@@ -287,42 +272,46 @@ bool kernel_upper_build(mmu_address_space_t *space,
   return true;
 }
 
-bool kernel_user_build(mmu_address_space_t *space,
-    const mmu_table_ref_t tables[KERNEL_USER_TABLES],
-    const kernel_layout_t *layout, unsigned int id) {
-  if (!tables || !layout_valid(layout) || id > 1)
+bool kernel_user_build(const user_space_t *d) {
+  if (!user_space_policy_valid(d))
     return false;
-  for (unsigned int t = 0; t < KERNEL_USER_TABLES; t++)
-    if (!table_backing_valid(&tables[t], layout) ||
-        tables[t].level != (t == 0 ? 1U : t == 2 || t == 4 ? 3U : 2U))
-      return false;
+  // Only the construction owner mutates this registered, inactive object.
+  mmu_address_space_t *space = (mmu_address_space_t *)d->space;
+  const mmu_table_ref_t *tables = d->tables;
+  const application_image_t *image = d->image;
   if (!mmu_space_init(space, MMU_GEOMETRY_4K_36BIT, tables, KERNEL_USER_TABLES,
-                      tables[0].physical))
+          tables[0].physical))
     return false;
   mmu_mapping_attrs_t code = ram_attrs(), stack = code;
   code.ap = 3; code.uxn = false;
   stack.ap = 1;
   if (!(mmu_space_link_table(space, 0, 1, tables[1].physical) &&
-      mmu_space_link_table(space, layout->el0_text.start &
+      mmu_space_link_table(space, d->diagnostic.range.start &
           ~(MMU_BLOCK_SIZE - 1U), 2, tables[2].physical) &&
-      mmu_space_link_table(space, EL0_STACK_VA, 1, tables[3].physical) &&
-      mmu_space_link_table(space, EL0_STACK_VA, 2, tables[4].physical) &&
-#if ORGOS_DEVELOPMENT
-      mmu_space_map(space, layout->el0_text.start, layout->el0_text.start,
-                    MMU_PAGE_SIZE, MMU_DESC_PAGE, code) &&
-#endif
-      mmu_space_map(space, EL0_STACK_VA, layout->el0_stack[id].start,
-                    MMU_PAGE_SIZE, MMU_DESC_PAGE, stack)))
+      mmu_space_link_table(space, image->stack.start, 1, tables[3].physical) &&
+      mmu_space_link_table(space, image->stack.start, 2, tables[4].physical) &&
+      (!d->diagnostic.executable ||
+       mmu_space_map(space, d->diagnostic.range.start, d->diagnostic.physical,
+           MMU_PAGE_SIZE, MMU_DESC_PAGE, code)) &&
+      mmu_space_map(space, image->stack.start, d->stack.physical.start,
+          MMU_PAGE_SIZE, MMU_DESC_PAGE, stack)))
     return false;
   mmu_mapping_attrs_t constants = code;
   constants.uxn = true;
-  return mmu_space_map(space, EL0_APP_TEXT_VA, layout->app_text.start,
-      layout->app_text.end - layout->app_text.start, MMU_DESC_PAGE, code) &&
-      mmu_space_map(space, EL0_APP_RODATA_VA, layout->app_constants.start,
-      layout->app_constants.end - layout->app_constants.start,
-      MMU_DESC_PAGE, constants) &&
-      mmu_space_map(space, EL0_APP_DATA_VA, layout->app_data[id].start,
-      EL0_APP_DATA_BYTES, MMU_DESC_PAGE, stack) && mmu_space_seal(space);
+  paddr_t text, rodata;
+  if (!kernel_pointer_physical(image->text.backing,
+          image->text.mapping_end - image->text.start, &text) ||
+      !kernel_pointer_physical(image->constants.backing,
+          image->constants.mapping_end - image->constants.start, &rodata))
+    return false;
+  return mmu_space_map(space, image->text.start, text,
+      image->text.mapping_end - image->text.start, MMU_DESC_PAGE, code) &&
+      mmu_space_map(space, image->constants.start, rodata,
+          image->constants.mapping_end - image->constants.start,
+          MMU_DESC_PAGE, constants) &&
+      mmu_space_map(space, image->writable.start, d->writable.physical.start,
+          image->writable.end - image->writable.start,
+          MMU_DESC_PAGE, stack) && mmu_space_seal(space);
 }
 static bool zero_entries(const uint64_t *entries,unsigned int first,
     unsigned int end) {
@@ -345,9 +334,18 @@ static bool page_entries(const uint64_t *entries,unsigned int first,
 }
 
 // Exact lower policy: every descriptor is compared, including all holes.
-bool kernel_user_valid(const mmu_address_space_t *s,
-    const kernel_layout_t *layout, unsigned int id) {
-  if (!s || !layout_valid(layout) || id > 1 ||
+bool kernel_user_valid(const user_space_t *d) {
+  if (!user_space_policy_valid(d))
+    return false;
+  const mmu_address_space_t *s = d->space;
+  const application_image_t *image = d->image;
+  paddr_t text, constants;
+  if (!kernel_pointer_physical(image->text.backing,
+          image->text.mapping_end - image->text.start, &text) ||
+      !kernel_pointer_physical(image->constants.backing,
+          image->constants.mapping_end - image->constants.start, &constants))
+    return false;
+  if (!s || s->tables != d->tables ||
       s->table_count != KERNEL_USER_TABLES || !s->tables ||
       s->geometry.region != MMU_REGION_TTBR0 ||
       s->geometry.va_bits != 36 || s->geometry.pa_bits != 36 ||
@@ -357,8 +355,8 @@ bool kernel_user_valid(const mmu_address_space_t *s,
       (s->state != MMU_SPACE_SEALED && s->state != MMU_SPACE_ACTIVE))
     return false;
   for (unsigned int t=0;t<KERNEL_USER_TABLES;t++) {
-    if (s->tables[t].level!=(t==0 ? 1U : t==2 || t==4 ? 3U : 2U) ||
-        !table_backing_valid(&s->tables[t],layout)) return false;
+    if (s->tables[t].level!=(t==0 ? 1U : t==2 || t==4 ? 3U : 2U))
+      return false;
     for (unsigned int j=0;j<t;j++)
       if (s->tables[t].physical==s->tables[j].physical ||
           s->tables[t].entries==s->tables[j].entries) return false;
@@ -366,36 +364,45 @@ bool kernel_user_valid(const mmu_address_space_t *s,
   mmu_mapping_attrs_t code=ram_attrs(),constant=code,data=code;
   code.ap=3;code.uxn=false;constant.ap=3;data.ap=1;
   uint64_t code_page,constant_page,data_page;
-  // layout_valid proves page alignment and the <=16 MiB physical bounds.
+  // Ownership and the immutable image establish aligned physical extents.
   if (!mmu_leaf_descriptor(0,MMU_DESC_PAGE,code,&code_page) ||
       !mmu_leaf_descriptor(0,MMU_DESC_PAGE,constant,&constant_page) ||
       !mmu_leaf_descriptor(0,MMU_DESC_PAGE,data,&data_page)) return false;
   const uint64_t *root=s->tables[0].entries;
-  unsigned int stack_l1=EL0_STACK_VA/MMU_L1_SIZE;
+  unsigned int stack_l1=image->stack.start/MMU_L1_SIZE;
   if (root[0]!=(s->tables[1].physical|3) ||
       root[stack_l1]!=(s->tables[3].physical|3) ||
       !zero_entries(root,1,stack_l1) ||
       !zero_entries(root,stack_l1+1,MMU_TABLE_ENTRIES) ||
-      !single_entry(s->tables[1].entries,layout->el0_text.start/MMU_BLOCK_SIZE,
+      !single_entry(s->tables[1].entries,
+        d->diagnostic.range.start/MMU_BLOCK_SIZE,
         s->tables[2].physical|3) ||
       !single_entry(s->tables[3].entries,0,s->tables[4].physical|3) ||
       !single_entry(s->tables[2].entries,
-        layout->el0_text.start/MMU_PAGE_SIZE%MMU_TABLE_ENTRIES,
-        ORGOS_DEVELOPMENT ? layout->el0_text.start|code_page : 0)) return false;
+        d->diagnostic.range.start/MMU_PAGE_SIZE%MMU_TABLE_ENTRIES,
+        d->diagnostic.executable ? d->diagnostic.physical|code_page : 0))
+    return false;
   const uint64_t *page=s->tables[4].entries;
-  unsigned int text_first=(EL0_APP_TEXT_VA-EL0_STACK_VA)/MMU_PAGE_SIZE;
-  unsigned int text_end=(application_image.text.mapping_end-EL0_STACK_VA)/MMU_PAGE_SIZE;
-  unsigned int const_first=(EL0_APP_RODATA_VA-EL0_STACK_VA)/MMU_PAGE_SIZE;
-  unsigned int const_end=(application_image.constants.mapping_end-EL0_STACK_VA)/MMU_PAGE_SIZE;
-  unsigned int data_first=(EL0_APP_DATA_VA-EL0_STACK_VA)/MMU_PAGE_SIZE;
-  unsigned int data_end=(EL0_APP_DATA_TOP-EL0_STACK_VA)/MMU_PAGE_SIZE;
-  return page[0]==(layout->el0_stack[id].start|data_page) &&
+  unsigned int text_first =
+      (image->text.start - image->stack.start) / MMU_PAGE_SIZE;
+  unsigned int text_end =
+      (image->text.mapping_end - image->stack.start) / MMU_PAGE_SIZE;
+  unsigned int const_first =
+      (image->constants.start - image->stack.start) / MMU_PAGE_SIZE;
+  unsigned int const_end =
+      (image->constants.mapping_end - image->stack.start) / MMU_PAGE_SIZE;
+  unsigned int data_first =
+      (image->writable.start - image->stack.start) / MMU_PAGE_SIZE;
+  unsigned int data_end =
+      (image->writable.end - image->stack.start) / MMU_PAGE_SIZE;
+  return page[0]==(d->stack.physical.start|data_page) &&
       zero_entries(page,1,text_first) &&
-      page_entries(page,text_first,text_end,layout->app_text.start,code_page) &&
+      page_entries(page,text_first,text_end,text,code_page) &&
       zero_entries(page,text_end,const_first) &&
-      page_entries(page,const_first,const_end,layout->app_constants.start,constant_page) &&
+      page_entries(page,const_first,const_end,constants,constant_page) &&
       zero_entries(page,const_end,data_first) &&
-      page_entries(page,data_first,data_end,layout->app_data[id].start,data_page) &&
+      page_entries(page,data_first,data_end,d->writable.physical.start,
+          data_page) &&
       zero_entries(page,data_end,MMU_TABLE_ENTRIES);
 }
 
@@ -441,7 +448,7 @@ static void expected_span(uint64_t expected[AUDIT_CHUNK],paddr_t first,
 bool kernel_upper_valid(const mmu_address_space_t *s,
     const physmem_map_t *memory, const kernel_layout_t *layout) {
   upper_l3_plan_t plan;
-  if (!s || !layout_valid(layout) ||
+  if (!s || !kernel_layout_valid(layout) ||
       !l3_plan(memory, layout->kernel.end, &plan) ||
       !ram_contains(memory,layout->kernel.start,
                     layout->kernel.end-layout->kernel.start) ||

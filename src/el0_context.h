@@ -147,6 +147,9 @@ bool el0_context_owns_stack(unsigned int id);
 // Foreground admission: quiescent READY/YIELDED/SYSCALL, idle TTBR0,
 // and the slot's original immutable address space and private backing.
 bool el0_context_user_memory_ready(unsigned int id);
+// Same admission boundary; borrowed authoritative description for a bounded
+// foreground copy. Does not expose mutable process or saved-frame storage.
+const user_space_t *el0_context_memory_space(unsigned int id);
 // Global structural observation: no active/borrowed execution transition,
 // serial diagnostic or service claim on either slot. Does not itself
 // validate mappings/backing; combine with user_memory_ready for admission.

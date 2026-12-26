@@ -348,7 +348,8 @@ static void arguments(unsigned int id) {
 static void invalid_memory(unsigned int id) {
   const uint64_t addresses[] = {0, EL0_STACK_VA - 1, EL0_STACK_TOP - 4,
     EL0_STACK_TOP, UINT64_MAX - 3, (uintptr_t)__el0_text_start,
-    el0_stack_physical(id), el0_stack_physical(1U - id),
+    mmu_context_user_space(id)->stack.physical.start,
+        mmu_context_user_space(1U - id)->stack.physical.start,
     (uintptr_t)model, 0x80000, 0xfe000000, KERNEL_BASE + 0xfe000000,
     0x600000000,
     EL0_STACK_TOP + 4096};

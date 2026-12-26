@@ -14,11 +14,9 @@
 uint64_t kernel_idle_root[MMU_TABLE_ENTRIES] __attribute__((aligned(4096)));
 static uint64_t upper_pages[KERNEL_UPPER_TABLE_CAPACITY][MMU_TABLE_ENTRIES]
     __attribute__((aligned(4096), section(".bss.kernel_upper_tables")));
-static uint64_t user_pages[2][KERNEL_USER_TABLES][MMU_TABLE_ENTRIES]
-    __attribute__((aligned(4096)));
 static mmu_table_ref_t upper_refs[KERNEL_UPPER_TABLE_CAPACITY];
-static mmu_table_ref_t user_refs[2][KERNEL_USER_TABLES], idle_ref;
-static mmu_address_space_t upper, users[2], idle;
+static mmu_table_ref_t idle_ref;
+static mmu_address_space_t upper, idle;
 static kernel_layout_t layout;
 static const physmem_map_t *ram;
 static kernel_roots_t roots;
@@ -157,15 +155,11 @@ static bool registrations_valid(void) {
       return false;
   }
   for (unsigned int u = 0; u < 2; u++) {
-    if (users[u].tables != user_refs[u] ||
-        users[u].table_count != KERNEL_USER_TABLES ||
-        users[u].root_physical != physical(user_pages[u][0]))
+    const user_space_t *d = user_space_static(u);
+    if (!user_space_owned(d) || d->space->tables != d->tables ||
+        d->space->table_count != KERNEL_USER_TABLES ||
+        d->space->root_physical != d->tables[0].physical)
       return false;
-    for (unsigned int t = 0; t < KERNEL_USER_TABLES; t++) {
-      if (user_refs[u][t].entries != user_pages[u][t] ||
-          user_refs[u][t].physical != physical(user_pages[u][t]))
-        return false;
-    }
   }
   return true;
 }
@@ -199,7 +193,7 @@ static bool pinned_check(void) {
       !idle_valid())
     return false;
   for (unsigned int u = 0; u < 2; u++)
-    if (!kernel_user_valid(&users[u], &layout, u))
+    if (!kernel_user_valid(user_space_static(u)))
       return false;
   return true;
 }
@@ -219,20 +213,6 @@ static void replace(uint64_t value, bool high) {
     __asm__ volatile("msr ttbr0_el1,%0" : : "r"(value) : "memory");
   __asm__ volatile("isb\ntlbi vmalle1\ndsb sy\nisb" : : : "memory");
 }
-// Registration order is part of kernel_map.c's fixed hierarchy contract:
-// upper = L1, eight RAM L2s, PCIe L2, protected then RAM-boundary L3;
-// user = L1, code L2/L3, stack L2/L3. Keep levels explicit rather than
-// encoding both different hierarchies in a nested conditional.
-static void register_tables(mmu_table_ref_t *refs,
-    uint64_t (*pages)[MMU_TABLE_ENTRIES], const unsigned int *levels,
-    unsigned int count) {
-  for (unsigned int t = 0; t < count; t++) {
-    refs[t] = (mmu_table_ref_t){
-      .entries = pages[t], .physical = physical(pages[t]), .level = levels[t]
-    };
-  }
-}
-
 static bool bootstrap_capacity_valid(unsigned int blocks) {
   paddr_t first = (uintptr_t)__boot_protected_l3_phys;
   const uint64_t *l2 = kernel_ram_pointer((uintptr_t)__boot_ram_l2_phys,
@@ -279,10 +259,6 @@ static bool register_owned_tables(void) {
     upper_refs[t] = (mmu_table_ref_t){.entries = upper_pages[t],
         .physical = physical(upper_pages[t]),
         .level = t == 0 ? 1U : t < KERNEL_UPPER_BASE_TABLES ? 2U : 3U};
-  static const unsigned int user_levels[KERNEL_USER_TABLES] = {1, 2, 3, 2, 3};
-  for (unsigned int u = 0; u < 2; u++)
-    register_tables(user_refs[u], user_pages[u], user_levels,
-                    KERNEL_USER_TABLES);
   idle_ref = (mmu_table_ref_t){
     .entries = kernel_idle_root, .physical = physical(kernel_idle_root),
     .level = 1
@@ -308,25 +284,22 @@ bool mmu_init(const physmem_map_t *memory) {
     .data = range(__data_start, __data_end),
     .bss = range(__bss_start, __bss_end),
     .stack = range(__stack_bottom, __stack_top),
-    .el0_stack = {range(__el0_stack_bottom, __el0_stack_top),
+    .static_stacks = {range(__el0_stack_bottom, __el0_stack_top),
       range(__el0_stack1_bottom, __el0_stack1_top)},
     .app_payload = {physical(__app_payload_start),
                     physical(__app_payload_end)},
-    .app_text = {physical(application_image.text.backing),
-      physical(application_image.text.backing) +
-      application_image.text.mapping_end - application_image.text.start},
-    .app_constants = {physical(application_image.constants.backing),
-      physical(application_image.constants.backing) +
-      application_image.constants.mapping_end -
-      application_image.constants.start},
-    .app_data = {range(__app_data0_start, __app_data0_end),
+    .static_data = {range(__app_data0_start, __app_data0_end),
                  range(__app_data1_start, __app_data1_end)}
   };
   // NOLOAD backing is not firmware-initialized. Clear before sealing any
   // root that could expose it; no EL0 context can be live during mmu_init.
+  if (!user_space_static_init(&layout)) {
+    unlock(f);
+    init_error = "MMU static user ownership";
+    return false;
+  }
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
-    memset(application_data_backing(id), 0,
-           EL0_APP_DATA_BYTES);
+    memset(user_space_static(id)->writable.alias, 0, EL0_APP_DATA_BYTES);
   ram = memory;
   init_error = "MMU bootstrap or table backing registration";
   if (!register_owned_tables()) {
@@ -341,8 +314,8 @@ bool mmu_init(const physmem_map_t *memory) {
   init_error = "MMU mapping construction or kernel RAM coverage";
   bool ok = kernel_upper_build(&upper, upper_refs,
       kernel_upper_table_count(memory, layout.kernel.end), memory, &layout) &&
-      kernel_user_build(&users[0],user_refs[0], &layout, 0) &&
-      kernel_user_build(&users[1],user_refs[1], &layout, 1);
+      kernel_user_build(user_space_static(0)) &&
+      kernel_user_build(user_space_static(1));
   if (!ok) {
     unlock(f);
     return false;
@@ -350,8 +323,8 @@ bool mmu_init(const physmem_map_t *memory) {
   init_error = "MMU structural mapping validation";
   if (!registrations_valid() || !idle_valid() ||
       !kernel_upper_valid(&upper, ram, &layout) ||
-      !kernel_user_valid(&users[0], &layout, 0) ||
-      !kernel_user_valid(&users[1], &layout, 1) ||
+      !kernel_user_valid(user_space_static(0)) ||
+      !kernel_user_valid(user_space_static(1)) ||
       mmu_current_root() != idle.root_physical) {
     unlock(f);
     return false;
@@ -372,7 +345,8 @@ bool mmu_init(const physmem_map_t *memory) {
   upper.state = MMU_SPACE_ACTIVE;
   idle.state = MMU_SPACE_ACTIVE;
   roots = (kernel_roots_t){
-    .spaces = {&idle, &users[0], &users[1]}, .active = &idle
+    .spaces = {&idle, (mmu_address_space_t *)user_space_static(0)->space,
+      (mmu_address_space_t *)user_space_static(1)->space}, .active = &idle
   };
   ready = true;
   if (!pinned())
@@ -386,8 +360,8 @@ const mmu_address_space_t *mmu_kernel_address_space(void) {
   return ready ? &idle : NULL;
 }
 
-const mmu_address_space_t *mmu_context_address_space(unsigned int id) {
-  return ready && id < 2 ? &users[id] : NULL;
+const user_space_t *mmu_context_user_space(unsigned int id) {
+  return ready ? user_space_static(id) : NULL;
 }
 
 const mmu_address_space_t *mmu_high_address_space(void) {

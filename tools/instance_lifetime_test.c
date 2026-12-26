@@ -89,11 +89,6 @@ bool usb_msi_mode_get_info(usb_msi_mode_info_t *i) {
 }
 bool usb_msi_mode_set(bool enabled) {msi_enabled=enabled;return true;}
 
-bool el0_stack_probe(paddr_t backing, paddr_t peer, el0_stack_probe_t *probe) {
-  assert(backing != peer);
-  *probe = (el0_stack_probe_t){backing, backing, true, true};
-  return true;
-}
 
 el0_context_trap_t el0_context_classify_svc(el0_workload_t workload,
     const exception_frame_t *frame) {
@@ -194,8 +189,10 @@ static void snapshot(void) {
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     evidence[id] = info(id);
     assert(el0_context_get_frame(id, &frames[id]));
-    memcpy(data[id], application_data_backing(id), sizeof(data[id]));
-    memcpy(stack[id], el0_stack_backing(id), sizeof(stack[id]));
+    memcpy(data[id], mmu_context_user_space(id)->writable.alias,
+        sizeof(data[id]));
+    memcpy(stack[id], mmu_context_user_space(id)->stack.alias,
+        sizeof(stack[id]));
   }
 }
 
@@ -211,8 +208,10 @@ static void unchanged(void) {
     assert(el0_context_get_frame(id, &frame));
     assert(!memcmp(&now, &evidence[id], sizeof(now)));
     assert(!memcmp(&frame, &frames[id], sizeof(frame)));
-    assert(!memcmp(data[id], application_data_backing(id), sizeof(data[id])));
-    assert(!memcmp(stack[id], el0_stack_backing(id), sizeof(stack[id])));
+    assert(!memcmp(data[id], mmu_context_user_space(id)->writable.alias,
+        sizeof(data[id])));
+    assert(!memcmp(stack[id], mmu_context_user_space(id)->stack.alias,
+        sizeof(stack[id])));
   }
 }
 
@@ -430,8 +429,10 @@ static void terminated_case(unsigned int mode) {
   assert(!memcmp(&peer, &evidence[1], sizeof(peer)));
   assert(!memcmp(&peer_frame, &frames[1], sizeof(peer_frame)));
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    assert(!memcmp(data[id], application_data_backing(id), sizeof(data[id])));
-    assert(!memcmp(stack[id], el0_stack_backing(id), sizeof(stack[id])));
+    assert(!memcmp(data[id], mmu_context_user_space(id)->writable.alias,
+        sizeof(data[id])));
+    assert(!memcmp(stack[id], mmu_context_user_space(id)->stack.alias,
+        sizeof(stack[id])));
   }
   assert(info(0).lifetime == EL0_INSTANCE_TERMINATED);
   assert(!usb_requests_pending()); // Real EXIT/fault/watchdog/trusted revocation.
@@ -457,7 +458,7 @@ static void terminated_case(unsigned int mode) {
   assert(!instance_authority_bind(&denied, test_reference(0)));
   assert(!denied.instance);
   assert(el0_context_owns_stack(0)); // Serial el0 cannot scrub these bytes.
-  memset(application_data_backing(0), 0x71, EL0_APP_DATA_BYTES);
+  memset(mmu_context_user_space(0)->writable.alias, 0x71, EL0_APP_DATA_BYTES);
   snapshot();
   for (unsigned int n = 0; n < 3; n++) {
     assert(!el0_context_reset(test_reference(0)));

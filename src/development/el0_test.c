@@ -76,10 +76,12 @@ static bool svc_at(const exception_frame_t *frame, unsigned int immediate,
 static bool memory_fault(exception_frame_t *frame,
     el0_test_memory_fault_t test, vaddr_t site, const char *resume,
     vaddr_t target, bool write, bool execute) {
+  unsigned int alias_fault =
+      kernel_user_alias_fault(mmu_context_user_space(0), target);
   uint64_t expected_esr = ((execute ? 0x20ULL : 0x24ULL) << 26) |
       (1ULL << 25) | (write ? 1ULL << 6 : 0) |
-      (test == EL0_TEST_KERNEL_READ ? kernel_user_alias_fault(target) : 0xfU);
-  if ((test == EL0_TEST_KERNEL_READ && !kernel_user_alias_fault(target)) ||
+      (test == EL0_TEST_KERNEL_READ ? alias_fault : 0xfU);
+  if ((test == EL0_TEST_KERNEL_READ && !alias_fault) ||
       (frame->esr & 0xfe0007ffULL) != expected_esr ||
       frame->far != target || frame->elr != site ||
       frame->x[10] != target ||
@@ -200,11 +202,11 @@ bool el0_test_run(el0_test_result_t *result) {
   report = (el0_test_result_t){0};
   report.mappings = mappings_ready();
   if (report.mappings &&
-      !mmu_activate_address_space(mmu_context_address_space(0)))
+      !mmu_activate_address_space(mmu_context_user_space(0)->space))
     report.mappings = false;
   el0_stack_probe_t probe;
-  if (report.mappings && !el0_stack_probe(el0_stack_physical(0),
-      el0_stack_physical(1), &probe)) {
+  if (report.mappings && !el0_stack_probe(mmu_context_user_space(0),
+      mmu_context_user_space(1), &probe)) {
     if (!mmu_restore_kernel_space())
       exception_panic(4, 0, (uintptr_t)el0_test_run, 0, 5);
     report.mappings = false;
@@ -212,10 +214,12 @@ bool el0_test_run(el0_test_result_t *result) {
   if (report.mappings) {
     // This NOLOAD page is reserved with the kernel, not allocated or
     // shared with drivers. Clear it on every serial diagnostic run.
-    memset(el0_stack_backing(0), 0, EL0_STACK_TOP - EL0_STACK_VA);
-    memset(application_data_backing(0), 0,
+    memset(mmu_context_user_space(0)->stack.alias, 0, EL0_STACK_TOP -
+        EL0_STACK_VA);
+    memset(mmu_context_user_space(0)->writable.alias, 0,
            EL0_APP_DATA_BYTES);
-    el0_test_prepare_stack(el0_stack_backing(0), EL0_STACK_VA);
+    el0_test_prepare_stack(mmu_context_user_space(0)->stack.alias,
+        EL0_STACK_VA);
     report.kernel_failures = el0_test_enter();
     if (!mmu_restore_kernel_space())
       exception_panic(4, 0, (uintptr_t)el0_test_run, 0, 5);

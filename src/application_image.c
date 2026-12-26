@@ -1,9 +1,5 @@
-#include "process_limits.h"
 #include "application_image.h"
 #include "kernel_address.h"
-
-extern unsigned char __app_data0_start[], __app_data0_end[];
-extern unsigned char __app_data1_start[], __app_data1_end[];
 
 const application_image_t application_image =
 #include "application.image.inc"
@@ -68,21 +64,4 @@ bool application_image_descriptor_valid(const application_image_t *a) {
 
 bool application_image_valid(void) {
   return application_image_descriptor_valid(&application_image);
-}
-
-void *application_data_backing(unsigned int id) {
-  return id >= EL0_CONTEXT_COUNT ? NULL :
-      id == 0 ? __app_data0_start : __app_data1_start;
-}
-
-paddr_t application_data_physical(unsigned int id) {
-  paddr_t pa;
-  const void *backing = application_data_backing(id);
-  uintptr_t first = (uintptr_t)backing;
-  uintptr_t end = id == 0 ? (uintptr_t)__app_data0_end :
-      id == 1 ? (uintptr_t)__app_data1_end : 0;
-  return backing && end >= first && end - first == EL0_APP_DATA_BYTES &&
-      !(first & (EL0_APP_PAGE_SIZE - 1U)) &&
-      kernel_pointer_physical(backing, EL0_APP_DATA_BYTES, &pa) &&
-      !(pa & (EL0_APP_PAGE_SIZE - 1U)) ? pa : UINT64_MAX;
 }

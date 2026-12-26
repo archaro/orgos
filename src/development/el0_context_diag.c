@@ -31,7 +31,8 @@ static uint64_t pattern(unsigned int id, unsigned int reg) {
 
 // Fixed kernel alias, never the SP or a pointer supplied by EL0.
 static volatile uint64_t *diagnostic_stack(unsigned int id) {
-  return (volatile uint64_t *)((uintptr_t)el0_stack_backing(id) +
+  return (volatile uint64_t
+      *)((uintptr_t)mmu_context_user_space(id)->stack.alias +
       (EL0_STACK_TOP - EL0_STACK_VA) - EL0_CONTEXT_STACK_BYTES);
 }
 
@@ -81,7 +82,7 @@ bool el0_context_diag_start(process_ref_t expected,
   if (variant >= EL0_CONTEXT_DIAG_CROSS) {
     unsigned int target = variant == EL0_CONTEXT_DIAG_CROSS ? 1U - id : id;
     diagnostic_stack(id)[EL0_CONTEXT_TARGET_OFFSET / 8] =
-        el0_stack_physical(target);
+        mmu_context_user_space(target)->stack.physical.start;
   }
   el0_context_info_t execution;
   el0_context_get_info(id, &execution);
@@ -169,20 +170,23 @@ static void check_fault_test(unsigned int id, const el0_context_info_t *info,
   bool alias = diag->variant >= EL0_CONTEXT_DIAG_CROSS;
   paddr_t target;
   if (alias) {
-    target = el0_stack_physical(
-        diag->variant == EL0_CONTEXT_DIAG_CROSS ? 1U - id : id);
+    unsigned int target_slot =
+        diag->variant == EL0_CONTEXT_DIAG_CROSS ? 1U - id : id;
+    target = mmu_context_user_space(target_slot)->stack.physical.start;
   } else if (!kernel_pointer_physical(
           (const void *)&el0_test_kernel_canary, 1U, &target)) {
     target = UINT64_MAX;
   }
   const exception_frame_t *frame = &fault->frame;
   const char *site = alias ? el0_context_stack_read : el0_context_fault_read;
+  unsigned int alias_fault =
+      kernel_user_alias_fault(mmu_context_user_space(id), target);
   bool expected = diag->variant != EL0_CONTEXT_DIAG_NORMAL &&
       info->resumptions == 2U && info->yields == 1U && info->result == 7U &&
       frame->elr == (uintptr_t)site &&
-      kernel_user_alias_fault(target) &&
+      alias_fault &&
       (frame->esr & 0xfe0007ffULL) ==
-          (0x92000000ULL | kernel_user_alias_fault(target)) &&
+          (0x92000000ULL | alias_fault) &&
       fault->far_valid && frame->far == target;
   if (!expected)
     return;

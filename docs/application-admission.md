@@ -22,10 +22,13 @@ does not grant authority.
 The mechanism records NONE, DIAGNOSTIC or APPLICATION in read-only info
 snapshots. NONE belongs to an EMPTY reset slot. Workload identity persists
 through the instance's lifecycle and never comes from its current user PC.
-The private slot also pins the trusted image pointer for APPLICATION, with
-NULL for DIAGNOSTIC. Both stack and data physical backing are bound to the
-context's static root and checked before resume and controlled-copy access.
-The entry callback validates the association again under the selected root.
+The private slot pins its authoritative per-space description. That object
+binds the selected image, static root, registered tables and private stack
+and writable backing. Diagnostic workloads retain their own workload
+authority despite the application content mapped in the same space.
+Backing is checked before resume and controlled-copy access; the entry
+callback validates the association again under the selected root. No
+separate mutable image association is stored in the context.
 
 Admission requires EMPTY or fully reclaimed EXITED, a nonzero instance number,
 no active transition or foreground service claim, no conflicting serial

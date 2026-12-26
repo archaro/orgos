@@ -158,10 +158,10 @@ bool kernel_irq_read(kernel_irq_record_t records[2]) {
           r->returned_mmu.ttbr0 ==
               mmu_kernel_address_space()->root_physical;
     if (p) {
-      const mmu_address_space_t *s = NULL;
+      const user_space_t *s = NULL;
       for (unsigned int id = 0; id < 2; id++) {
-        const mmu_address_space_t *candidate = mmu_context_address_space(id);
-        if (candidate && candidate->root_physical == r->mmu.ttbr0)
+        const user_space_t *candidate = mmu_context_user_space(id);
+        if (candidate && candidate->space->root_physical == r->mmu.ttbr0)
           s = candidate;
       }
       // Static roots and immutable images outlive context reset/reuse.
@@ -169,7 +169,8 @@ bool kernel_irq_read(kernel_irq_record_t records[2]) {
       r->verified &= s && kernel_user_instruction_valid(s, r->frame.elr,
           &r->interrupted_pa) &&
           r->frame.sp == r->frame.sp_el0 && !(r->frame.sp & 15) &&
-          r->frame.sp >= EL0_STACK_VA && r->frame.sp <= EL0_STACK_TOP;
+          r->frame.sp >= s->image->stack.start &&
+          r->frame.sp <= s->image->stack.end;
     } else r->verified &= high_code(r->frame.elr) && stack(r->frame.sp) &&
         r->mmu.ttbr0 == mmu_kernel_address_space()->root_physical &&
         actual(r->frame.elr,&r->interrupted_pa,false);

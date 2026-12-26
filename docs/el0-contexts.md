@@ -25,7 +25,7 @@ Remaining static assumptions have distinct roles:
   context-indexed cleanup/observations and public two-slot decoding before
   increasing capacity.
 - Replace static private stack/data and user-table storage before retiring
-  their linker reservations and backing accessors.
+  their linker reservations.
 - Fixed pair diagnostics may continue selecting two test participants, but
   `1 - id` does not describe general process relationships. The two IRQ
   observation rows represent EL1/EL0 paths and are not process capacity.
@@ -57,8 +57,10 @@ and fault targets, checks resumed snapshots/progress/stack guards and
 decides diagnostic PASS/FAIL. Its separate state contains only the
 variant and verification results; lifecycle and saved frames are not
 duplicated. Read-only frame/info snapshots keep private execution storage
-out of the diagnostic interface. `el0_stack.c` supplies trusted static
-backing aliases and mapping probes, never aliases derived from user SP.
+out of the diagnostic interface. `user_space.c` owns the permanent static
+provisioning and per-space descriptions. `el0_stack.c` observes their trusted
+backing aliases and probes explicit selected/peer descriptions, never
+aliases derived from user SP or binary peer inference.
 
 Fixed development procedures call the diagnostic interface. Production
 firmware excludes diagnostic payloads, oracles and admission entries.

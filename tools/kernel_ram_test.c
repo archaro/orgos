@@ -78,8 +78,8 @@ static void build(const physmem_map_t *m) {
   for (unsigned int t = count; t < KERNEL_UPPER_TABLE_CAPACITY; t++)
     for (unsigned int p = 0; p < 512; p++)
       assert(upper_pages[t][p] == UINT64_C(0xa5a5a5a5a5a5a5a5));
-  assert(kernel_user_valid(&users[0], &layout, 0));
-  assert(kernel_user_valid(&users[1], &layout, 1));
+  assert(kernel_user_valid(user_space_static(0)));
+  assert(kernel_user_valid(user_space_static(1)));
   assert(inspect(layout.text.start).access_permissions == 2 &&
       !inspect(layout.text.start).pxn && inspect(layout.text.start).uxn);
   assert(inspect(layout.rodata.start).access_permissions == 2 &&
@@ -157,12 +157,12 @@ static void audit_every_word(const physmem_map_t *m) {
         uint64_t old=tables[id][t][i];
         for (unsigned int b=0;b<sizeof(bits)/sizeof(bits[0]);b++) {
           tables[id][t][i]=old^(1ULL<<bits[b]);
-          assert(!kernel_user_valid(&users[id],&layout,id));
+          assert(!kernel_user_valid(user_space_static(id)));
         }
         tables[id][t][i]=old;
       }
     }
-    assert(kernel_user_valid(&users[id],&layout,id));
+    assert(kernel_user_valid(user_space_static(id)));
   }
   assert(kernel_upper_valid(&upper,m,&layout));
   physmem_map_t changed=*m;

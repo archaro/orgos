@@ -5,6 +5,7 @@
 
 #include "physmem.h"
 #include "mmu_tables.h"
+#include "user_space.h"
 
 typedef struct {
   uint64_t id_aa64mmfr0;
@@ -42,7 +43,7 @@ const char *mmu_init_error(void);
 // One empty kernel TTBR0 root and two user-only roots. Objects are borrowed,
 // sealed/active and immutable except for MMU-managed activation state.
 const mmu_address_space_t *mmu_kernel_address_space(void);
-const mmu_address_space_t *mmu_context_address_space(unsigned int id);
+const user_space_t *mmu_context_user_space(unsigned int id);
 // Only an admitted SEALED space can be selected; invalid requests do not
 // change hardware or active identity. Foreground or owned exception return
 // only, including the application watchdog's explicit IRQ continuation.

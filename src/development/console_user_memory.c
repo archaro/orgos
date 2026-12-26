@@ -59,8 +59,9 @@ static void snapshot(void) {
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     el0_context_get_info(id, &saved_info[id]);
     el0_context_get_frame(id, &saved_frame[id]);
-    memcpy(expected[id], el0_stack_backing(id), PAGE_BYTES);
-    memcpy(expected_data[id], application_data_backing(id), DATA_BYTES);
+    memcpy(expected[id], mmu_context_user_space(id)->stack.alias, PAGE_BYTES);
+    memcpy(expected_data[id], mmu_context_user_space(id)->writable.alias,
+        DATA_BYTES);
   }
 }
 
@@ -76,9 +77,10 @@ static void unchanged(void) {
         memcmp(&frame, &saved_frame[id], sizeof(frame)) == 0,
         "saved frame/fault preserved", id);
     // Known test-owned storage, also checks inaccessible lifecycle states.
-    check(memcmp(expected[id], el0_stack_backing(id), PAGE_BYTES) == 0,
+    check(memcmp(expected[id], mmu_context_user_space(id)->stack.alias,
+        PAGE_BYTES) == 0,
         "both backing pages preserved", id);
-    check(memcmp(expected_data[id], application_data_backing(id),
+    check(memcmp(expected_data[id], mmu_context_user_space(id)->writable.alias,
         DATA_BYTES) == 0, "both private data extents preserved", id);
   }
   roots_unchanged();
@@ -130,8 +132,10 @@ static void negative_ranges(void) {
       {EL0_APP_TEXT_VA, 1, "application executable mapping"},
       {EL0_APP_RODATA_VA, 1, "application constant mapping"},
       {EL0_APP_DATA_VA, 1, "application private data mapping"},
-      {el0_stack_physical(id), 1, "own physical alias"},
-      {el0_stack_physical(1U - id), 1, "peer physical alias"},
+      {mmu_context_user_space(id)->stack.physical.start, 1,
+          "own physical alias"},
+      {mmu_context_user_space(1U - id)->stack.physical.start, 1,
+          "peer physical alias"},
       {KERNEL_BASE, 1, "kernel high base"},
       {(uintptr_t)expected, 1, "kernel high buffer"},
       {0x80000, 1, "kernel physical address"},
@@ -371,11 +375,16 @@ static void application_negative(void) {
       {EL0_STACK_GUARD_VA, 1, "stack guard"},
       {EL0_STACK_TOP, 1, "unmapped separation"},
       {(uintptr_t)a->data_template, 1, "privileged data template"},
-      {application_data_physical(id), 1, "own data physical alias"},
-      {application_data_physical(1U - id), 1, "peer data physical alias"},
-      {el0_stack_physical(id), 1, "own stack physical alias"},
-      {el0_stack_physical(1U - id), 1, "peer stack physical alias"},
-      {(uintptr_t)application_data_backing(1U - id), 1, "peer high alias"},
+      {mmu_context_user_space(id)->writable.physical.start, 1,
+          "own data physical alias"},
+      {mmu_context_user_space(1U - id)->writable.physical.start, 1,
+          "peer data physical alias"},
+      {mmu_context_user_space(id)->stack.physical.start, 1,
+          "own stack physical alias"},
+      {mmu_context_user_space(1U - id)->stack.physical.start, 1,
+          "peer stack physical alias"},
+      {(uintptr_t)mmu_context_user_space(1U - id)->writable.alias, 1,
+          "peer high alias"},
       {KERNEL_BASE, 1, "privileged kernel VA"},
       {0x80000, 1, "privileged kernel PA"},
       {0xfe000000, 1, "Device PA"},
@@ -401,11 +410,14 @@ static void application_negative(void) {
     unchanged();
     for (unsigned int page = 0; page < EL0_APP_DATA_PAGES; page++) {
       uint64_t offset = page * EL0_APP_PAGE_SIZE;
-      reject(id, application_data_physical(id) + offset, 1,
+      reject(id, mmu_context_user_space(id)->writable.physical.start + offset,
+          1,
              "own multi-page physical alias");
-      reject(id, application_data_physical(1U - id) + offset, 1,
+      reject(id, mmu_context_user_space(1U - id)->writable.physical.start +
+          offset, 1,
              "peer multi-page physical alias");
-      reject(id, (uintptr_t)application_data_backing(1U - id) + offset, 1,
+      reject(id, (uintptr_t)mmu_context_user_space(1U - id)->writable.alias +
+          offset, 1,
              "peer multi-page high alias");
     }
   }
@@ -440,22 +452,22 @@ static void application_tests(void) {
   if (!prepare_application())
     return;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    memset(application_data_backing(id), 0x6b, DATA_BYTES);
+    memset(mmu_context_user_space(id)->writable.alias, 0x6b, DATA_BYTES);
     snapshot();
     check(diagnostic_reset(id) &&
         el0_context_diag_start(diagnostic_reference(id),
             EL0_CONTEXT_DIAG_NORMAL, diagnostic_created(id)),
         "application-to-diagnostic reuse", id);
-    check(filled(application_data_backing(id), DATA_BYTES, 0),
+    check(filled(mmu_context_user_space(id)->writable.alias, DATA_BYTES, 0),
         "diagnostic reuse scrubs application data", id);
     el0_context_get_info(id, &saved_info[id]);
     el0_context_get_frame(id, &saved_frame[id]);
-    memcpy(expected[id], el0_stack_backing(id), PAGE_BYTES);
+    memcpy(expected[id], mmu_context_user_space(id)->stack.alias, PAGE_BYTES);
     memset(expected_data[id], 0, DATA_BYTES);
     unchanged(); // Refresh owner only; compare untouched peer snapshot.
     reject(id, a->constants.start, 1, "diagnostic loses constants authority");
     reject(id, a->writable.start, 1, "diagnostic loses data authority");
-    memset(application_data_backing(id), 0x93, DATA_BYTES);
+    memset(mmu_context_user_space(id)->writable.alias, 0x93, DATA_BYTES);
     check(diagnostic_reset(id) &&
         el0_context_start_application(diagnostic_reference(id),
         diagnostic_created(id)),

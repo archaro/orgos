@@ -6,6 +6,62 @@ static user-only roots. Roots are physically distinct, sealed before
 activation and never edited while active. There is no general process
 model or address-space allocator.
 
+## Mapping descriptions and static ownership
+
+`kernel_layout_t` describes permanent physical sections and linked
+reservations. It records the two static stacks and writable extents as
+reservations, without selecting a process image or defining user mappings.
+The complete image end comes from `__image_phys_end`; it is not inferred
+from a particular writable extent. Upper-map construction and validation
+retain section ordering, complete RAM coverage and exact permissions.
+
+`user_space_t` binds one address-space object to its selected immutable
+image, private physical extents and high aliases, registered table storage,
+and diagnostic mapping policy. Root identity is the first registered
+table's physical address. The five-table hierarchy is unchanged.
+
+`user_space.c` owns static provisioning. Independent linker symbols and
+fixed C storage anchor each owner's stack, writable pages, table pages,
+references and space object. Descriptions are populated once at boot and
+borrowed read-only afterward. Validation rejects substituted peer storage,
+incorrect aliases or physical extents, foreign image descriptors and
+incorrect table/root registration, even when supplied fields and actual
+leaf descriptors agree with one another. All backing remains linked;
+these checks grant no authority to arbitrary RAM or supplied descriptions.
+
+`kernel_user_build()` and `kernel_user_valid()` consume that description.
+The validator derives every expected entry independently from trusted
+image, layout and backing facts, including zero entries. Mutable mapping
+operations remain limited to BUILDING spaces. The existing full-audit,
+activation and synchronous-claim boundaries are retained; ownership
+metadata is rechecked without retaining a validation token.
+
+The context owner pins the authoritative description. Controlled copies
+use its validated aliases and image regions. Instruction checks use its
+image and diagnostic mapping policy; mapped diagnostic code never grants
+diagnostic SVC authority. Stack probes take explicit selected and peer
+descriptions, verify the selected root and hardware translations, and
+check both physical aliases are absent. They never infer an owner or peer
+from a physical address. Fixed diagnostics inspect backing directly
+through these descriptions; there is no parallel slot-based backing API.
+
+## Retained observation limits
+
+User roots, descriptions, registrations and immutable images remain
+permanent. IRQ records retain a raw TTBR0 and interrupted PC, without a
+captured process/image association or self-contained mapping evidence.
+`kernel_irq_read()` resolves that root to its permanent description and
+inspects the existing original tables. It also compares retained kernel
+register observations against the live permanent kernel environment.
+
+Root destruction or reuse therefore requires replacing this retrospective
+lookup with evidence bound to the original execution before table release.
+Fault and timeout getters already require exact process references, and
+the supervisor copies previous-instance evidence before reset. Their saved
+addresses and frames do not retain old stack/data contents or authorize
+access to later backing. No destruction, root reuse or historical-evidence
+capture redesign is implemented.
+
 ## Meanings
 
 | Value | Contract |

@@ -12,13 +12,11 @@
 #include "execution_timer.h"
 #include "execution_watchdog_diag.h"
 
-extern char __el0_text_start[], __el0_text_end[];
 extern uint64_t el0_context_switch(void);
 
 // Persistent execution ownership, with no pointer into a transition stack.
 typedef struct {
-  const mmu_address_space_t *space;
-  const application_image_t *image; // NULL for diagnostic workloads.
+  const user_space_t *space;
   exception_frame_t saved;
   el0_context_info_t info;
   el0_context_timeout_t timeout;
@@ -126,15 +124,16 @@ bool el0_context_terminate(process_ref_t reference) {
 
 static bool ownership_valid(unsigned int id) {
   const el0_slot_t *ctx = &contexts[id];
-  const mmu_address_space_t *space = mmu_context_address_space(id);
-  return space && ctx->space == space && ctx->info.instance &&
-      ctx->info.address_space_root == space->root_physical &&
-      ctx->info.physical_stack == el0_stack_physical(id) &&
-      ctx->info.physical_data == application_data_physical(id) &&
-      ctx->info.virtual_stack == EL0_STACK_VA &&
-      ((ctx->info.workload == EL0_WORKLOAD_DIAGNOSTIC && !ctx->image) ||
-       (ctx->info.workload == EL0_WORKLOAD_APPLICATION &&
-        ctx->image == &application_image && application_image_valid()));
+  const user_space_t *space = mmu_context_user_space(id);
+  return space && ctx->space == space && user_space_owned(space) &&
+      ctx->info.instance &&
+      ctx->info.address_space_root == space->space->root_physical &&
+      ctx->info.physical_stack == space->stack.physical.start &&
+      ctx->info.physical_data == space->writable.physical.start &&
+      ctx->info.virtual_stack == space->image->stack.start &&
+      application_image_descriptor_valid(space->image) &&
+      (ctx->info.workload == EL0_WORKLOAD_DIAGNOSTIC ||
+       ctx->info.workload == EL0_WORKLOAD_APPLICATION);
 }
 
 bool el0_context_owns_stack(unsigned int id) {
@@ -158,7 +157,8 @@ bool el0_context_user_memory_ready(unsigned int id) {
         mmu_user_mappings_ready()))
     return false;
   const el0_slot_t *ctx = &contexts[id];
-  const mmu_address_space_t *space = mmu_context_address_space(id);
+  const user_space_t *description = mmu_context_user_space(id);
+  const mmu_address_space_t *space = description ? description->space : NULL;
   const mmu_address_space_t *kernel = mmu_kernel_address_space();
   return ctx->info.lifetime == EL0_INSTANCE_LIVE &&
       (ctx->info.state == EL0_CONTEXT_READY ||
@@ -167,6 +167,10 @@ bool el0_context_user_memory_ready(unsigned int id) {
       space && kernel && ownership_valid(id) &&
       space->state == MMU_SPACE_SEALED &&
       mmu_current_root() == kernel->root_physical;
+}
+
+const user_space_t *el0_context_memory_space(unsigned int id) {
+  return el0_context_user_memory_ready(id) ? contexts[id].space : NULL;
 }
 
 bool el0_context_syscall_begin(unsigned int id, el0_syscall_request_t *call) {
@@ -213,12 +217,14 @@ bool el0_context_syscall_exit(unsigned int id, int32_t status) {
   return true;
 }
 
-static bool initial_state_valid(const exception_frame_t *frame) {
-  return frame && (frame->elr & 3U) == 0U &&
-      frame->elr >= (uintptr_t)__el0_text_start &&
-      frame->elr < (uintptr_t)__el0_text_end &&
+static bool initial_state_valid(const user_space_t *space,
+    const exception_frame_t *frame) {
+  return frame && space->diagnostic.executable && (frame->elr & 3U) == 0U &&
+      frame->elr >= space->diagnostic.range.start &&
+      frame->elr < space->diagnostic.range.end &&
       frame->sp == frame->sp_el0 && (frame->sp & 15U) == 0U &&
-      frame->sp >= EL0_STACK_VA && frame->sp <= EL0_STACK_TOP &&
+      frame->sp >= space->image->stack.start &&
+      frame->sp <= space->image->stack.end &&
       (frame->spsr & ~0xf0000000ULL) == 0U;
 }
 
@@ -226,6 +232,8 @@ static bool start(process_ref_t expected, const exception_frame_t *initial,
     el0_workload_t workload, unsigned int fixture, process_ref_t *created) {
   unsigned int id = expected.slot;
   if (!admission_target(expected)) return false;
+  const user_space_t *description = mmu_context_user_space(id);
+  if (!description) return false;
   if ((!ORGOS_DEVELOPMENT &&
        (workload != EL0_WORKLOAD_APPLICATION || fixture)) ||
       fixture > 3 || id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing ||
@@ -234,14 +242,16 @@ static bool start(process_ref_t expected, const exception_frame_t *initial,
        contexts[id].info.state != EL0_CONTEXT_EXITED) ||
       !reuse_allowed(&contexts[id], id) ||
       el0_test_active() || !mmu_enabled() || !mmu_user_mappings_ready() ||
-      (workload == EL0_WORKLOAD_DIAGNOSTIC && !initial_state_valid(initial)))
+      (workload == EL0_WORKLOAD_DIAGNOSTIC &&
+       !initial_state_valid(description, initial)))
     return false;
-  const mmu_address_space_t *space = mmu_context_address_space(id);
+  const mmu_address_space_t *space = description->space;
   const mmu_address_space_t *kernel = mmu_kernel_address_space();
-  paddr_t physical = el0_stack_physical(id);
-  paddr_t data_physical = application_data_physical(id), checked;
-  void *stack = el0_stack_backing(id);
-  unsigned char *data = application_data_backing(id);
+  paddr_t physical = description->stack.physical.start;
+  paddr_t data_physical = description->writable.physical.start;
+  paddr_t checked;
+  void *stack = description->stack.alias;
+  unsigned char *data = description->writable.alias;
   if (!space || !kernel || space->state != MMU_SPACE_SEALED ||
       physical == UINT64_MAX || data_physical == UINT64_MAX ||
       !stack || !data ||
@@ -259,11 +269,11 @@ static bool start(process_ref_t expected, const exception_frame_t *initial,
   exception_frame_t prepared;
   size_t offset = 0;
   if (workload == EL0_WORKLOAD_APPLICATION) {
-    image = &application_image;
+    image = description->image;
     // mmu_user_mappings_ready above checks the entire immutable topology;
     // this additionally binds the admitted entry to its intended RX leaf.
-    if (!application_image_valid() ||
-        !kernel_user_instruction_valid(space, image->entry, &checked) ||
+    if (!application_image_descriptor_valid(image) ||
+        !kernel_user_instruction_valid(description, image->entry, &checked) ||
         image->data_start < image->writable.start ||
         image->data_start > image->writable.end ||
         image->data_size > image->writable.end - image->data_start ||
@@ -283,7 +293,7 @@ static bool start(process_ref_t expected, const exception_frame_t *initial,
       const char *entry = fixture == 1 ? execution_watchdog_spin :
           fixture == 2 ? syscall_diag_bad_fault : console_completion_fixture;
       if (!execution_watchdog_ready() ||
-          !kernel_user_instruction_valid(space,
+          !kernel_user_instruction_valid(description,
               (uintptr_t)entry, &checked))
         return false;
       prepared.elr = (uintptr_t)entry;
@@ -302,8 +312,7 @@ static bool start(process_ref_t expected, const exception_frame_t *initial,
   if (image && image->data_size)
     memcpy(data + offset, image->data_template, image->data_size);
   el0_slot_t *ctx = &contexts[id];
-  ctx->space = space;
-  ctx->image = image;
+  ctx->space = description;
   ctx->timeout = (el0_context_timeout_t){0};
   ctx->saved = prepared;
   ctx->info = (el0_context_info_t){
@@ -429,7 +438,7 @@ bool el0_context_get_frame(unsigned int id, exception_frame_t *frame) {
 exception_frame_t *el0_context_enter(exception_frame_t *kernel) {
   el0_slot_t *ctx = active;
   if (!ctx || !ownership_valid((unsigned int)(ctx - contexts)) ||
-      mmu_current_root() != ctx->space->root_physical)
+      mmu_current_root() != ctx->space->space->root_physical)
     exception_panic(4, 0, (uintptr_t)el0_context_enter, 0, 5);
   ctx->info.entered_root = mmu_current_root();
   if (ctx->info.state == EL0_CONTEXT_READY) {
@@ -452,7 +461,7 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
       frame->vector != 8U || (frame->spsr & 0x1fU) != 0U)
     return false;
 
-  if (mmu_current_root() != ctx->space->root_physical)
+  if (mmu_current_root() != ctx->space->space->root_physical)
     return false;
 
   // SError is a system failure even with an inconsistent sync vector.
@@ -527,7 +536,7 @@ bool el0_context_handle_interrupt(exception_frame_t *frame,
       event.entry != ctx->info.resumptions)
     return false; // Stale/unowned timer notification cannot redirect EL1.
   if (!ownership_valid(event.context_id) ||
-      mmu_current_root() != ctx->space->root_physical ||
+      mmu_current_root() != ctx->space->space->root_physical ||
       (kernel_return->spsr & 0x1fU) != 5U)
     exception_panic(frame->vector, frame->esr, frame->elr,
         frame->far, frame->spsr);
@@ -571,13 +580,18 @@ bool el0_context_resume(process_ref_t reference) {
        (ctx->saved.spsr & 0x80U) || ctx->info.resumptions == UINT64_MAX))
     return false;
   if (!ownership_valid(id) ||
-      !mmu_activate_address_space(ctx->space))
+      !mmu_activate_address_space(ctx->space->space))
     return false;
-  if (!el0_stack_probe(ctx->info.physical_stack,
-          el0_stack_physical(1U - id), &ctx->info.stack_mapping)) {
-    if (!mmu_restore_kernel_space())
-      exception_panic(4, 0, ctx->saved.elr, 0, 5);
-    return false;
+  // The fixed provisioner still supplies two spaces. Explicitly enumerate
+  // other owners; the probe never infers ownership from a PA or binary ID.
+  for (unsigned int peer = 0; peer < EL0_CONTEXT_COUNT; peer++) {
+    if (peer == id) continue;
+    if (!el0_stack_probe(ctx->space, mmu_context_user_space(peer),
+            &ctx->info.stack_mapping)) {
+      if (!mmu_restore_kernel_space())
+        exception_panic(4, 0, ctx->saved.elr, 0, 5);
+      return false;
+    }
   }
   active = ctx;
   ctx->info.kernel_failures |= el0_context_switch();

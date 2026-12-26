@@ -111,6 +111,11 @@ def main(ram_only=False):
                 str(i) + '_end\n__app_data' + str(i) + '_start:\n'
                 '.skip EL0_APP_DATA_BYTES\n__app_data' + str(i) + '_end:\n'
                 for i in range(2)) +
+        ''.join('.global __el0_stack' + suffix + '_bottom, __el0_stack' +
+                suffix + '_top\n__el0_stack' + suffix + '_bottom:\n'
+                '.skip EL0_STACK_BYTES\n__el0_stack' + suffix + '_top:\n'
+                for suffix in ('', '1')) +
+        '.global __image_phys_end\n.set __image_phys_end, 0x307000\n'
         '.global __el0_text_start, __el0_text_end\n'
         '.set __el0_text_start, 0x90000\n.set __el0_text_end, 0x91000\n'
         '.global execution_watchdog_spin, syscall_diag_bad_fault, console_completion_fixture\n'
@@ -119,10 +124,10 @@ def main(ram_only=False):
         '.set console_completion_fixture, 0x90008\n'
         '.section .note.GNU-stack,"",@progbits\n')
     executable = work / "capacity-check"
-    run(cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
+    capacity_command = cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
         "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
         "-Wl,--gc-sections", "-Isrc", "-I" + str(work),
-        "src/application_image.c", "src/kernel_map.c", "src/mmu_tables.c",
+        "src/application_image.c", "src/kernel_map.c", "tools/user_space_test.c", "src/el0_stack.c", "src/mmu_tables.c",
         "src/kernel_user_code.c", "src/el0_context.c", "src/user_memory.c",
         "src/execution_watchdog.c",
         "src/instance_resources.c", "src/midi_resources.c",
@@ -131,10 +136,14 @@ def main(ram_only=False):
         "src/memory_observation_authority.c", "src/system_authority.c",
         "tools/kernel_ram_test.c" if ram_only else "tools/application_capacity_test.c",
         *(["src/page.c"] if ram_only else []), str(backing), "-o",
-        str(executable)])
+        str(executable)]
+    run(capacity_command)
     run([str(executable)])
     if ram_only:
       return
+    # Production retains the hierarchy but excludes diagnostic RX leaves.
+    run(capacity_command + ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=0"])
+    run([str(executable)])
     # Same checked payload and mapping setup, with modeled transitions/RX
     # boundaries to exercise actual lifetime and resource-owner code.
     (work / "application.identity.h").write_text(
@@ -143,7 +152,7 @@ def main(ram_only=False):
     run(cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
         "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
         "-Wl,--gc-sections", "-DINSTANCE_LIFETIME_TEST", "-Isrc",
-        "-I" + str(work), "src/application_image.c", "src/kernel_map.c",
+        "-I" + str(work), "src/application_image.c", "src/kernel_map.c", "tools/user_space_test.c", "src/el0_stack.c",
         "src/mmu_tables.c", "src/kernel_user_code.c", "tools/process_context_test.c",
         "src/execution_watchdog.c",
         "src/user_memory.c", "src/instance_resources.c", "src/midi_resources.c",
@@ -159,7 +168,7 @@ def main(ram_only=False):
     run(cc + ["-DMIDI_NATIVE_LIFETIME"] + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
         "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
         "-Wl,--gc-sections", "-DINSTANCE_LIFETIME_TEST", "-Isrc",
-        "-I" + str(work), "src/application_image.c", "src/kernel_map.c",
+        "-I" + str(work), "src/application_image.c", "src/kernel_map.c", "tools/user_space_test.c", "src/el0_stack.c",
         "src/mmu_tables.c", "src/kernel_user_code.c", "tools/process_context_test.c",
         "src/execution_watchdog.c",
         "src/user_memory.c", "src/instance_resources.c", "src/midi_resources.c",

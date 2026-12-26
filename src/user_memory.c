@@ -1,11 +1,12 @@
 #include "user_memory.h"
 #include "el0_context.h"
-#include "application_image.h"
+#include "user_space.h"
 #include "string.h"
 
 // The fixed, sealed user topology is constructed and checked by the MMU.
 // The context owner admits its live identity; only then resolve the trusted
-// backing by ID. Never translate or cast the supplied user VA to a pointer.
+// backing through its associated space. Never translate or cast a supplied
+// user VA to a pointer.
 typedef struct {
   const unsigned char *readable;
   unsigned char *writable; // Always NULL for immutable constants.
@@ -14,8 +15,11 @@ typedef struct {
 static bool resolve(unsigned int id, vaddr_t address, size_t length,
     user_memory_access_t access, resolved_t *result) {
   if ((access != USER_MEMORY_READ && access != USER_MEMORY_WRITE) ||
-      !length || !el0_context_user_memory_ready(id))
+      !length)
     return false;
+  const user_space_t *space = el0_context_memory_space(id);
+  if (!space) return false;
+  const application_image_t *image = space->image;
   // Foreground, synchronous and nonreentrant: no reset/reuse can intervene
   // between ownership admission and this copied workload observation.
   el0_context_info_t info;
@@ -26,23 +30,23 @@ static bool resolve(unsigned int id, vaddr_t address, size_t length,
   vaddr_t start, end;
   unsigned char *writable = NULL;
   const unsigned char *readable;
-  if (address >= EL0_STACK_VA && address < EL0_STACK_TOP) {
-    start = EL0_STACK_VA; end = EL0_STACK_TOP;
-    readable = writable = el0_stack_backing(id);
+  if (address >= image->stack.start && address < image->stack.end) {
+    start = image->stack.start; end = image->stack.end;
+    readable = writable = space->stack.alias;
   } else if (info.workload == EL0_WORKLOAD_APPLICATION &&
-      address >= application_image.writable.start &&
-      address < application_image.writable.end) {
-    start = application_image.writable.start;
-    end = application_image.writable.end;
+      address >= image->writable.start &&
+      address < image->writable.end) {
+    start = image->writable.start;
+    end = image->writable.end;
     // Sealed mappings bind every page of this contiguous private extent.
     // A copy may cross internal page boundaries, never the region end.
-    readable = writable = application_data_backing(id);
+    readable = writable = space->writable.alias;
   } else if (info.workload == EL0_WORKLOAD_APPLICATION &&
-      address >= application_image.constants.start &&
-      address < application_image.constants.end) {
-    start = application_image.constants.start;
-    end = application_image.constants.end; // Logical content, not padding.
-    readable = application_image.constants.backing;
+      address >= image->constants.start &&
+      address < image->constants.end) {
+    start = image->constants.start;
+    end = image->constants.end; // Logical content, not padding.
+    readable = image->constants.backing;
   } else {
     return false;
   }

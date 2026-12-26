@@ -30,8 +30,13 @@ bool el0_diag_contexts_empty(void) {
 bool el0_diag_same_context(const el0_context_info_t *a,const el0_context_info_t *b) {
   return !memcmp(a,b,sizeof(*a));
 }
-void *el0_stack_backing(unsigned int id) {assert(id<2);return stacks[id];}
-void *application_data_backing(unsigned int id) {assert(id<2);return data[id];}
+const user_space_t *mmu_context_user_space(unsigned int id) {
+  static user_space_t descriptions[2];
+  if (id>=2) return NULL;
+  descriptions[id].stack.alias=stacks[id];
+  descriptions[id].writable.alias=data[id];
+  return &descriptions[id];
+}
 bool el0_context_diag_start(process_ref_t expected,el0_context_diag_variant_t
     v, process_ref_t *created) {
   unsigned int id = expected.slot;

@@ -77,7 +77,7 @@ static void mapped(unsigned int id, vaddr_t start, vaddr_t end,
 }
 
 static bool filled(unsigned int id, unsigned char value) {
-  const unsigned char *p = application_data_backing(id);
+  const unsigned char *p = mmu_context_user_space(id)->writable.alias;
   for (size_t i = 0; i < EL0_APP_DATA_BYTES; i++)
     if (p[i] != value)
       return false;
@@ -124,8 +124,10 @@ static void reuse_test(void) {
       .sp = EL0_STACK_TOP, .sp_el0 = EL0_STACK_TOP};
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     unsigned int peer = 1U - id;
-    memset(application_data_backing(id), 0xa5, EL0_APP_DATA_BYTES);
-    memset(application_data_backing(peer), 0x5a, EL0_APP_DATA_BYTES);
+    memset(mmu_context_user_space(id)->writable.alias, 0xa5,
+        EL0_APP_DATA_BYTES);
+    memset(mmu_context_user_space(peer)->writable.alias, 0x5a,
+        EL0_APP_DATA_BYTES);
     initial.elr = application_image.entry;
     bool admitted = el0_context_start(diagnostic_reference(id), &initial,
         diagnostic_created(id));
@@ -143,7 +145,8 @@ static void reuse_test(void) {
     owned[id] = started;
     if (!started)
       goto cleanup;
-    memset(application_data_backing(id), 0x3c, EL0_APP_DATA_BYTES);
+    memset(mmu_context_user_space(id)->writable.alias, 0x3c,
+        EL0_APP_DATA_BYTES);
     check(!el0_context_start(diagnostic_reference(id), &initial,
         diagnostic_created(id)) && filled(id, 0x3c), id,
           "owned start rejection retains backing evidence");
@@ -183,8 +186,10 @@ static void reuse_test(void) {
     el0_context_info_t before_info, after_info;
     el0_context_get_frame(1, &before);
     el0_context_get_info(1, &before_info);
-    memset(application_data_backing(1), 0x69, EL0_APP_DATA_BYTES);
-    memset(application_data_backing(0), 0xa5, EL0_APP_DATA_BYTES);
+    memset(mmu_context_user_space(1)->writable.alias, 0x69,
+        EL0_APP_DATA_BYTES);
+    memset(mmu_context_user_space(0)->writable.alias, 0xa5,
+        EL0_APP_DATA_BYTES);
     el0_test_result_t result;
     check(el0_test_run(&result) && filled(0, 0) && filled(1, 0x69), 0,
           "serial el0 scrubs owner and preserves suspended peer");
@@ -205,7 +210,8 @@ cleanup:
         info.state == EL0_CONTEXT_EMPTY;
     check(empty, id, "cleanup leaves EMPTY");
     if (empty)
-      memset(application_data_backing(id), 0, EL0_APP_DATA_BYTES);
+      memset(mmu_context_user_space(id)->writable.alias, 0,
+          EL0_APP_DATA_BYTES);
   }
   console_printf("Application backing/admission test: %s\n",
                  failures ? "FAIL" : "PASS");
@@ -230,25 +236,26 @@ void application_mapping_test(void) {
   descriptor_test();
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     unsigned int before = failures;
-    bool selected = mmu_activate_address_space(mmu_context_address_space(id));
+    const user_space_t *space = mmu_context_user_space(id);
+    bool selected = mmu_activate_address_space(space->space);
     check(selected, id, "select sealed user root");
     if (selected) {
       mapped(id, a->text.start, a->text.mapping_end, text, false, true);
       mapped(id, a->constants.start, a->constants.mapping_end,
              constants, false, false);
       mapped(id, EL0_APP_DATA_VA, EL0_APP_DATA_TOP,
-             application_data_physical(id), true, false);
+             space->writable.physical.start, true, false);
       mapped(id, EL0_STACK_VA, EL0_STACK_TOP,
-             el0_stack_physical(id), true, false);
+             space->stack.physical.start, true, false);
       absent(id, EL0_STACK_GUARD_VA, EL0_STACK_VA);
       absent(id, EL0_STACK_TOP, EL0_APP_TEXT_VA);
       absent(id, a->text.mapping_end, EL0_APP_TEXT_TOP);
       absent(id, a->constants.mapping_end, EL0_APP_RODATA_TOP);
       absent(id, EL0_APP_DATA_TOP, EL0_APP_DATA_TOP + MMU_PAGE_SIZE);
       for (unsigned int owner = 0; owner < EL0_CONTEXT_COUNT; owner++) {
-        paddr_t pa = application_data_physical(owner);
+        paddr_t pa = mmu_context_user_space(owner)->writable.physical.start;
         absent(id, pa, pa + EL0_APP_DATA_BYTES);
-        pa = el0_stack_physical(owner);
+        pa = mmu_context_user_space(owner)->stack.physical.start;
         absent(id, pa, pa + MMU_PAGE_SIZE);
       }
       if (a->data_size)
@@ -263,8 +270,10 @@ void application_mapping_test(void) {
     console_printf("Application mappings context %u: %s\n", id,
                    failures == before ? "PASS" : "FAIL");
   }
-  check(application_data_physical(0) != application_data_physical(1) &&
-        el0_stack_physical(0) != el0_stack_physical(1), 0,
+  const user_space_t *first = mmu_context_user_space(0);
+  const user_space_t *second = mmu_context_user_space(1);
+  check(first->writable.physical.start != second->writable.physical.start &&
+        first->stack.physical.start != second->stack.physical.start, 0,
         "distinct private data and stack backing");
   reuse_test();
   check(el0_diag_idle_ready(), 0, "final idle-root restoration");

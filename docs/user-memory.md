@@ -36,16 +36,19 @@ layout/image definitions, not a separate copy-module layout. Copies may
 span internal boundaries between the four writable pages, but must fit
 entirely within one permitted region. The stack remains one 4 KiB page.
 
-Constant reads use `application_image.constants.start..end`, the actual
+Constant reads use the associated image's `constants.start..end`, the actual
 content extent. Page-rounded mapping padding and unused immutable capacity
 are rejected. Application and diagnostic executable text are deliberately
 unsupported buffers despite their readable hardware mappings. The privileged
 data template, guard/gaps, physical backing aliases, peer backing, kernel
 memory and Device addresses are never admitted.
 
-Common VAs identify regions, not owners. Context IDs select distinct static
-private backing through existing accessors. Shared constants come from the
-trusted image's const-qualified high pointer. The resolver stores readable
+Common VAs identify regions, not owners. The context owner admits its exact
+space association through `el0_context_memory_space()` at the existing
+readiness boundary. The resolver uses that description's stack and writable
+aliases directly. Slot-based backing accessors are not provided.
+Shared constants come from its image's const-qualified high pointer.
+The resolver stores readable
 backing separately from optional writable backing; constants never yield a
 writable pointer, and no const qualification is cast away. Direction,
 ownership, identity, region and complete-range checks precede buffer access.
