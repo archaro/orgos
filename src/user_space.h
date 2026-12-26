@@ -18,7 +18,8 @@ typedef struct {
 
 // Expected policy and ownership, independent of actual table descriptors.
 // Root identity is tables[0].physical; the selected object must match it.
-// Borrowed read-only after static provisioning; no mutable admitted maps.
+// Static provisioning is permanent; runtime views require a factory borrow.
+// No mutable admitted maps.
 typedef struct {
   const mmu_address_space_t *space;
   const application_image_t *image;
@@ -31,9 +32,12 @@ typedef struct {
 // The getter exposes read-only metadata; use it only after boot init.
 bool user_space_static_init(const kernel_layout_t *layout);
 const user_space_t *user_space_static(unsigned int slot);
-// Validate against independent immutable linked storage anchors, including
-// cross-space exclusivity. Self-consistent supplied fields are not proof.
+// Validate against independent linked anchors or the factory allocation
+// ledger, including exclusivity. Self-consistent supplied fields are not proof.
 bool user_space_owned(const user_space_t *description);
 // Full policy audit also rechecks permanent linked layout and image metadata.
 bool user_space_policy_valid(const user_space_t *description);
 bool user_space_reservations_valid(const kernel_layout_t *layout);
+
+// Permanent boot layout, borrowed only by the construction owner.
+const kernel_layout_t *user_space_boot_layout(void);

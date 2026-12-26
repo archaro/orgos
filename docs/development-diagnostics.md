@@ -128,6 +128,12 @@ checks; an unavailable device, interrupt route or allocator is not PASS.
 - **`ipc-integration`**: Idle and EMPTY; Real assembly clients and copied
   transport, peer faults, mapping integrity; reset owned contexts
 
+- **`space-factory`**: Idle, EMPTY ordinary contexts, KERNEL terminal;
+  construct/select/probe two allocator-backed spaces, eight repeated
+  destruction/reconstruction rounds with root/private PA reuse, immutable
+  sharing, static preservation and allocator-baseline restoration. No
+  ordinary process admission; print zero/two-runtime full-audit costs.
+
 - **`watchdog`**: Idle, EMPTY, KERNEL terminal, timer and IRQ delivery
   ready; Real EL1 timer delivery, nontrapping EL0 interruption,
   lifetime/authority/reuse gates, peer integrity; timeout evidence retained

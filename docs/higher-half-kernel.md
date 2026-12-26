@@ -130,7 +130,8 @@ leading/trailing blocks use L3 pages; holes stay unmapped. Shared boundary
 blocks are deduplicated, and protected blocks reuse their existing L3s.
 Inactive L3 capacity is zero and unlinked. The bound E <= 32 follows from
 two boundaries per bank and the 16-bank inventory limit. All storage is
-static BSS, independent of the page allocator. Bootstrap upper capacity
+static BSS, independent of the page allocator. Runtime factory user
+spaces separately allocate five table pages each. Bootstrap upper capacity
 remains eighteen pages, plus
 three temporary lower pages. Each user root has
 five independent pages, including application leaves in the stack L3. The

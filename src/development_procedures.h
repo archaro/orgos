@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 // Fixed trusted development entries, never an application service API.
+void development_space_factory(void);
 void development_page(void);
 void development_page_run(void);
 void development_svc(void);

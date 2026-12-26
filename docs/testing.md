@@ -89,6 +89,12 @@ The application runtime suite covers image packaging, mappings, controlled
 copies, lifetime, watchdog and supervision. It also exercises exact
 references, stale management requests, rejected-operation atomicity, blocked
 cleanup and replacement-safe coordination.
+It executes the actual `mmu_init()` boot path in production and development
+modes with modeled architecture registers and CPU aliases. The fixture
+checks registry initialization before structural validation/publication,
+the 8 GiB RAM layout and static root selection. Malformed bootstrap tables,
+idle roots and registries must reject before TTBR1 publication. Run this
+fixture alone with `python3 tools/mmu_boot_test.py`.
 Native-only inclusion of the real context owner tests instance exhaustion
 without exposing a firmware counter setter or admission hook. The RAM suite
 reuses its checked image fixture for physical mapping and allocator bounds.
@@ -143,3 +149,7 @@ Timeout, cancellation or disconnect never establishes safe DMA reuse.
 The [execution evidence schedule](execution-evidence-testing.md) lists
 physical builds, exact console commands and automatic procedure outcomes
 for capture, invalid PC/SP containment and retention across replacement.
+
+The [space-factory schedule](user-space-factory-testing.md) covers
+allocator-backed construction, runtime root registration, hardware probes,
+TLB invalidation before release, PA reuse and static-console recovery.

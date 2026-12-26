@@ -24,7 +24,7 @@ def rejected(elf, layout):
   raise AssertionError("malformed fixture accepted")
 
 
-def main(ram_only=False):
+def main(ram_only=False, boot_only=False):
   cross = os.environ.get("CROSS", "aarch64-linux-gnu-")
   cc = shlex.split(os.environ.get("CC", "cc"))
   cc += ["-DORGOS_DEVELOPMENT=1"]
@@ -71,7 +71,7 @@ def main(ram_only=False):
     data_cap = layout["data_end"] - layout["data_start"]
     image, payload, metadata = fixture("multi", page + 4, page + 23,
         2 * page + 37, page + 17)
-    if not ram_only:
+    if not ram_only and not boot_only:
       fixture("full", text_cap, const_cap, data_cap, 0)
       fixture("text-over", text_cap + 4, 1, 0, 1,
               "Application text capacity")
@@ -97,7 +97,7 @@ def main(ram_only=False):
       assert inspect(image, layout, "_start")[0] == payload
 
     # Link production C mechanisms against the checked temporary payload.
-    # Host address/TTBR shims are confined to application_capacity_test.c.
+    # Native fixtures supply the CPU-pointer/PA and hardware boundaries.
     (work / "application.image.inc").write_text(
         embedding_sources(metadata, work)["application.image.inc"])
     (work / "application.bin").write_bytes(payload)
@@ -123,11 +123,56 @@ def main(ram_only=False):
         '.set syscall_diag_bad_fault, 0x90004\n'
         '.set console_completion_fixture, 0x90008\n'
         '.section .note.GNU-stack,"",@progbits\n')
+    if not ram_only:
+      # Real mmu_init(), including its pre-publication registry validation.
+      # Native models replace only register/AT/barrier and alias boundaries.
+      boot = work / "mmu-boot-check"
+      boot_backing = work / "boot-backing.S"
+      boot_storage = backing.read_text()
+      # Distinct host end/start pointers model the linked physical gaps.
+      for label in ["__app_data0_end", "__app_data1_end",
+                    "__el0_stack_top", "__el0_stack1_top"]:
+        boot_storage = boot_storage.replace(label+":\n",
+                                            label+":\n.skip 4096\n")
+      boot_backing.write_text(boot_storage)
+      high = 0xffffff8000000000
+      symbols = {"__image_phys_start": 0x80000,
+          "__image_protected_blocks": 2, "__image_protected_end": 0x400000,
+          "__boot_ram_l2_phys": 0x10000, "__boot_protected_l3_phys": 0x20000,
+          "__boot_upper_phys": 0x30000, "boot_test_vectors": high+0x81800}
+      for region, first, last in [("text",0x81000,0x90000),
+          ("rodata",0x91000,0x140000),("data",0x140000,0x141000),
+          ("bss",0x141000,0x2f8000),("stack",0x2f8000,0x2fc000)]:
+        start, end = (("bottom", "top") if region=="stack" else
+                      ("start", "end"))
+        symbols["boot_test_"+region+"_"+start]=high+first
+        symbols["boot_test_"+region+"_"+end]=high+last
+      boot_command = cc + ["-std=gnu17","-O2","-g","-Wall","-Wextra",
+          "-Werror","-fno-pie","-no-pie","-mcmodel=large",
+          "-ffunction-sections","-fdata-sections","-Wl,--gc-sections",
+          "-Isrc","-I"+str(work),"tools/mmu_boot_test.c",
+          "src/application_image.c","tools/user_space_test.c",
+          "src/user_space_factory.c","src/page.c","src/kernel_map.c",
+          "src/mmu_tables.c","src/kernel_roots.c","src/user_space_registry.c",
+          "src/kernel_address.c",
+          "-Wl,--wrap=kernel_pointer_physical","-Wl,--wrap=kernel_ram_pointer",
+          "-Wl,--wrap=kernel_roots_users_valid",str(boot_backing),
+          "-o",str(boot)]
+      boot_command += ["-Wl,--defsym,"+name+"="+hex(value)
+                       for name,value in symbols.items()]
+      for development in [1,0]:
+        run(boot_command+["-UORGOS_DEVELOPMENT",
+            "-DORGOS_DEVELOPMENT="+str(development)]+
+            (["src/development/foreground_timing.c"] if development else []))
+        for case in [[],["bad-idle"],["bad-bootstrap"],["empty-registry"]]:
+          run([str(boot)]+case)
+      if boot_only:
+        return
     executable = work / "capacity-check"
     capacity_command = cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
         "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
         "-Wl,--gc-sections", "-Isrc", "-I" + str(work),
-        "src/application_image.c", "src/kernel_map.c", "tools/user_space_test.c", "src/el0_stack.c", "src/mmu_tables.c",
+        "src/application_image.c", "src/kernel_map.c", "tools/user_space_test.c", "src/user_space_factory.c", "src/page.c", "src/el0_stack.c", "src/mmu_tables.c",
         "src/kernel_user_code.c", "src/el0_context.c", "src/user_memory.c",
         "src/execution_watchdog.c",
         "src/instance_resources.c", "src/midi_resources.c",
@@ -135,7 +180,7 @@ def main(ram_only=False):
         "src/terminal.c", "src/usb_policy_authority.c", "src/usb_hardware_authority.c", "src/usb_requests.c", "src/midi_policy_authority.c",
         "src/memory_observation_authority.c", "src/system_authority.c",
         "tools/kernel_ram_test.c" if ram_only else "tools/application_capacity_test.c",
-        *(["src/page.c"] if ram_only else []), str(backing), "-o",
+        str(backing), "-o",
         str(executable)]
     run(capacity_command)
     run([str(executable)])
@@ -144,12 +189,22 @@ def main(ram_only=False):
     # Production retains the hierarchy but excludes diagnostic RX leaves.
     run(capacity_command + ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=0"])
     run([str(executable)])
+    production_factory = work / "production-factory-check"
+    production_command = [
+        "tools/runtime_factory_production_test.c"
+        if x == "tools/application_capacity_test.c" else
+        str(production_factory) if x == str(executable) else x
+        for x in capacity_command]
+    run(production_command + ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=0",
+        "-DRUNTIME_FACTORY_TEST", "src/kernel_roots.c",
+        "src/user_space_registry.c", "src/user_space_probe.c"])
+    run([str(production_factory)])
     # Same checked payload and mapping setup, with modeled transitions/RX
     # boundaries to exercise actual lifetime and resource-owner code.
     (work / "application.identity.h").write_text(
         "#define EMBEDDED_APPLICATION_IS_CONSOLE 1\n")
     lifetime = work / "lifetime-check"
-    run(cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
+    lifetime_command = cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
         "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
         "-Wl,--gc-sections", "-DINSTANCE_LIFETIME_TEST",
         "-Wl,--wrap=mmu_space_inspect",
@@ -160,7 +215,7 @@ def main(ram_only=False):
         "-Wl,--defsym,exception_vectors=0x410000",
         "-Wl,--defsym,exception_irq_el1_observed=0x410004",
         "-Wl,--defsym,exception_irq_el0_observed=0x410008", "-Isrc",
-        "-I" + str(work), "src/application_image.c", "src/kernel_map.c", "tools/user_space_test.c", "src/el0_stack.c",
+        "-I" + str(work), "src/application_image.c", "src/kernel_map.c", "tools/user_space_test.c", "src/user_space_factory.c", "src/page.c", "src/el0_stack.c",
         "src/mmu_tables.c", "src/kernel_user_code.c", "tools/process_context_test.c",
         "src/execution_watchdog.c", "src/kernel_status.c", "tools/serial_execution_test.c",
         "src/user_memory.c", "src/instance_resources.c", "src/midi_resources.c",
@@ -170,8 +225,22 @@ def main(ram_only=False):
         "src/ipc_midi_policy.c", "src/ipc_system_msi_policy.c",
         "src/memory_observation_authority.c", "src/system_authority.c",
         "src/ipc_console.c", "common/format.c", "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
-        str(backing), "-o", str(lifetime)])
+        str(backing), "-o", str(lifetime)]
+    run(lifetime_command)
     run([str(lifetime)])
+    factory = work / "runtime-space-check"
+    factory_command = [str(factory) if x == str(lifetime) else x
+                       for x in lifetime_command]
+    run(factory_command + ["-DRUNTIME_FACTORY_TEST", "src/kernel_roots.c",
+        "src/user_space_registry.c", "src/user_space_probe.c",
+        "src/development/space_factory.c", "src/development/el0_diag_support.c",
+        "-Wl,--wrap=page_alloc",
+        "-Wl,--wrap=page_alloc_run", "-Wl,--wrap=page_free_run",
+        "-Wl,--wrap=mmu_space_init", "-Wl,--wrap=mmu_space_link_table",
+        "-Wl,--wrap=mmu_space_map", "-Wl,--wrap=mmu_space_seal",
+        "-Wl,--wrap=kernel_user_build", "-Wl,--wrap=kernel_user_valid",
+        "-Wl,--wrap=mmu_register_user_space"])
+    run([str(factory)])
     native_lifetime = work / "midi-session-lifetime-check"
     run(cc + ["-DMIDI_NATIVE_LIFETIME"] + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
         "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
@@ -184,7 +253,7 @@ def main(ram_only=False):
         "-Wl,--defsym,exception_vectors=0x410000",
         "-Wl,--defsym,exception_irq_el1_observed=0x410004",
         "-Wl,--defsym,exception_irq_el0_observed=0x410008", "-Isrc",
-        "-I" + str(work), "src/application_image.c", "src/kernel_map.c", "tools/user_space_test.c", "src/el0_stack.c",
+        "-I" + str(work), "src/application_image.c", "src/kernel_map.c", "tools/user_space_test.c", "src/user_space_factory.c", "src/page.c", "src/el0_stack.c",
         "src/mmu_tables.c", "src/kernel_user_code.c", "tools/process_context_test.c",
         "src/execution_watchdog.c", "src/kernel_status.c", "tools/serial_execution_test.c",
         "src/user_memory.c", "src/instance_resources.c", "src/midi_resources.c",

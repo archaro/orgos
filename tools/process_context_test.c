@@ -24,3 +24,12 @@ void process_identity_exhaustion_test(void) {
   assert(last_instance == UINT64_MAX);
   puts("Exact process references: non-repeating identity exhaustion PASS");
 }
+
+#ifdef RUNTIME_FACTORY_TEST
+uint64_t native_process_sequence(void) { return last_instance; }
+void native_attachment_guard(const user_space_t *space, bool attached) {
+  assert(!active && !kernel_return && !servicing);
+  assert(contexts[0].info.lifetime == EL0_INSTANCE_TERMINATED);
+  contexts[0].space = attached ? space : mmu_context_user_space(0);
+}
+#endif

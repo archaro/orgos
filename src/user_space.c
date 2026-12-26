@@ -3,6 +3,7 @@
 #include "kernel_address.h"
 #include "development_config.h"
 #include "process_limits.h"
+#include "user_space_factory.h"
 
 _Static_assert(PROCESS_CAPACITY == 2, "Static provisioning has two owners");
 static uint64_t pages[2][KERNEL_USER_TABLES][MMU_TABLE_ENTRIES]
@@ -132,7 +133,7 @@ bool user_space_owned(const user_space_t *d) {
   if (!d) return false;
   for (unsigned int i = 0; i < 2; i++)
     if (d->space == &spaces[i]) return owner_valid(d, i);
-  return false;
+  return user_space_factory_owned(d, linked_layout);
 }
 
 bool user_space_policy_valid(const user_space_t *d) {
@@ -164,3 +165,5 @@ bool user_space_static_init(const kernel_layout_t *layout) {
       user_space_owned(&descriptions[1]);
 }
 
+
+const kernel_layout_t *user_space_boot_layout(void) { return linked_layout; }

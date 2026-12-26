@@ -1,5 +1,6 @@
 #include "process_limits.h"
 #include "mmu.h"
+#include "mmu_arch.h"
 #include "kernel_map.h"
 #include "kernel_roots.h"
 #include "kernel_address.h"
@@ -37,14 +38,14 @@ extern char __el0_stack1_bottom[], __el0_stack1_top[], exception_vectors[];
 extern char __app_data0_start[], __app_data0_end[];
 extern char __app_data1_start[], __app_data1_end[];
 
-static uint64_t lock(void) {
-  uint64_t f;
-  __asm__ volatile("mrs %0, daif\nmsr daifset, #0xf" : "=r"(f) : : "memory");
-  return f;
-}
-
-static void unlock(uint64_t f) {
-  __asm__ volatile("msr daif, %0" : : "r"(f) : "memory");
+static uint64_t lock(void) { return mmu_arch_lock(); }
+static void unlock(uint64_t flags) { mmu_arch_unlock(flags); }
+void mmu_get_info(mmu_info_t *info) { mmu_arch_info(info); }
+bool mmu_enabled(void) { return mmu_arch_enabled(); }
+static uint64_t memory_features(void) { return mmu_arch_features(); }
+paddr_t mmu_current_root(void) { return mmu_arch_root(); }
+static void replace(uint64_t value, bool high) {
+  mmu_arch_replace(value, high);
 }
 
 static paddr_t physical(const void *p) {
@@ -56,29 +57,6 @@ static paddr_t physical(const void *p) {
 
 static kernel_range_t range(char *first, char *last) {
   return (kernel_range_t){physical(first), physical(last)};
-}
-
-void mmu_get_info(mmu_info_t *i) {
-  if (!i)
-    return;
-  __asm__ volatile("mrs %0,id_aa64mmfr0_el1" : "=r"(i->id_aa64mmfr0));
-  __asm__ volatile("mrs %0,sctlr_el1" : "=r"(i->sctlr));
-  __asm__ volatile("mrs %0,tcr_el1" : "=r"(i->tcr));
-  __asm__ volatile("mrs %0,mair_el1" : "=r"(i->mair));
-  __asm__ volatile("mrs %0,ttbr0_el1" : "=r"(i->ttbr0));
-  __asm__ volatile("mrs %0,ttbr1_el1" : "=r"(i->ttbr1));
-}
-
-bool mmu_enabled(void) {
-  uint64_t sctlr;
-  __asm__ volatile("mrs %0, sctlr_el1" : "=r"(sctlr));
-  return (sctlr & 1U) != 0;
-}
-
-static uint64_t memory_features(void) {
-  uint64_t features;
-  __asm__ volatile("mrs %0, id_aa64mmfr0_el1" : "=r"(features));
-  return features;
 }
 
 bool mmu_granule_4k_supported(void) {
@@ -95,29 +73,12 @@ uint64_t mmu_ram_mapped_bytes(void) {
   return ready ? ram->described_ram_bytes : 0;
 }
 
-paddr_t mmu_current_root(void) {
-  uint64_t root;
-  __asm__ volatile("mrs %0, ttbr0_el1" : "=r"(root));
-  return root;
-}
-
 static bool translate(uint64_t va, bool write, bool user,
                       mmu_translation_t *r) {
   if (!r || !mmu_enabled())
     return false;
-  uint64_t f = lock(), par;
-  if (user && write)
-    __asm__ volatile("at s1e0w,%1\nisb\nmrs %0,par_el1"
-        : "=r"(par) : "r"(va) : "memory");
-  else if (user)
-    __asm__ volatile("at s1e0r,%1\nisb\nmrs %0,par_el1"
-        : "=r"(par) : "r"(va) : "memory");
-  else if (write)
-    __asm__ volatile("at s1e1w,%1\nisb\nmrs %0,par_el1"
-        : "=r"(par) : "r"(va) : "memory");
-  else
-    __asm__ volatile("at s1e1r,%1\nisb\nmrs %0,par_el1"
-        : "=r"(par) : "r"(va) : "memory");
+  uint64_t f = lock();
+  uint64_t par = mmu_arch_translate(va, write, user);
   *r = (mmu_translation_t){.virtual_address = va, .par = par,
     .fault = par & 1, .fault_status = (par & 1) ? (par >> 1) & 63 : 0,
     .physical_address = (par & 1) ? 0 :
@@ -145,7 +106,8 @@ static bool idle_valid(void) {
 }
 
 static bool registrations_valid(void) {
-  if (upper.tables != upper_refs ||
+  if (roots.spaces[0] != &idle ||
+      upper.tables != upper_refs ||
       upper.table_count != kernel_upper_table_count(ram, layout.kernel.end) ||
       upper.root_physical != physical(upper_pages[0]))
     return false;
@@ -154,13 +116,7 @@ static bool registrations_valid(void) {
         upper_refs[t].physical != physical(upper_pages[t]))
       return false;
   }
-  for (unsigned int u = 0; u < 2; u++) {
-    const user_space_t *d = user_space_static(u);
-    if (!user_space_owned(d) || d->space->tables != d->tables ||
-        d->space->table_count != KERNEL_USER_TABLES ||
-        d->space->root_physical != d->tables[0].physical)
-      return false;
-  }
+  if (!kernel_roots_users_valid(&roots, false)) return false;
   return true;
 }
 
@@ -168,9 +124,7 @@ static bool pinned_live(void) {
   mmu_info_t i;
   mmu_get_info(&i);
   uint64_t sp, pc, el, sel, vbar;
-  __asm__ volatile("mov %0,sp\nadr %1,.\nmrs %2,CurrentEL\n"
-      "mrs %3,SPSel\nmrs %4,vbar_el1"
-      : "=r"(sp), "=r"(pc), "=r"(el), "=r"(sel), "=r"(vbar));
+  mmu_arch_context(&sp, &pc, &el, &sel, &vbar);
   mmu_translation_t t;
   if (!ready || !kernel_roots_valid(&roots) ||
       upper.state != MMU_SPACE_ACTIVE ||
@@ -192,10 +146,7 @@ static bool pinned_check(void) {
   if (!pinned_live() || !kernel_upper_valid(&upper, ram, &layout) ||
       !idle_valid())
     return false;
-  for (unsigned int u = 0; u < 2; u++)
-    if (!kernel_user_valid(user_space_static(u)))
-      return false;
-  return true;
+  return kernel_roots_users_valid(&roots, true);
 }
 
 static bool pinned(void) {
@@ -205,14 +156,6 @@ static bool pinned(void) {
   return valid;
 }
 
-static void replace(uint64_t value, bool high) {
-  __asm__ volatile("dsb sy" : : : "memory");
-  if (high)
-    __asm__ volatile("msr ttbr1_el1,%0" : : "r"(value) : "memory");
-  else
-    __asm__ volatile("msr ttbr0_el1,%0" : : "r"(value) : "memory");
-  __asm__ volatile("isb\ntlbi vmalle1\ndsb sy\nisb" : : : "memory");
-}
 static bool bootstrap_capacity_valid(unsigned int blocks) {
   paddr_t first = (uintptr_t)__boot_protected_l3_phys;
   const uint64_t *l2 = kernel_ram_pointer((uintptr_t)__boot_ram_l2_phys,
@@ -320,6 +263,12 @@ bool mmu_init(const physmem_map_t *memory) {
     unlock(f);
     return false;
   }
+  // Registration is part of structural validation, before publishing TTBR1.
+  roots = (kernel_roots_t){
+    .spaces = {&idle, (mmu_address_space_t *)user_space_static(0)->space,
+      (mmu_address_space_t *)user_space_static(1)->space}, .active = &idle,
+    .owners = {NULL, user_space_static(0), user_space_static(1)}, .count = 3
+  };
   init_error = "MMU structural mapping validation";
   if (!registrations_valid() || !idle_valid() ||
       !kernel_upper_valid(&upper, ram, &layout) ||
@@ -344,10 +293,6 @@ bool mmu_init(const physmem_map_t *memory) {
   replace(upper.root_physical, true);
   upper.state = MMU_SPACE_ACTIVE;
   idle.state = MMU_SPACE_ACTIVE;
-  roots = (kernel_roots_t){
-    .spaces = {&idle, (mmu_address_space_t *)user_space_static(0)->space,
-      (mmu_address_space_t *)user_space_static(1)->space}, .active = &idle
-  };
   ready = true;
   if (!pinned())
     exception_panic(4, 0, (uintptr_t)mmu_init, 0, 5);
@@ -399,13 +344,7 @@ void kernel_root_fatal(void) {
   exception_panic(4, 0, (uintptr_t)kernel_root_fatal, 0, 5);
 }
 
-bool mmu_activate_address_space(const mmu_address_space_t *space) {
-  return ready && kernel_roots_select(&roots, space);
-}
-
-bool mmu_restore_kernel_space(void) {
-  return mmu_activate_address_space(&idle);
-}
+kernel_roots_t *kernel_roots_current(void) { return ready ? &roots : NULL; }
 
 bool mmu_inspect(uint64_t va, mmu_descriptor_info_t *i) {
   return ready &&

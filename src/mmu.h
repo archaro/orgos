@@ -6,6 +6,7 @@
 #include "physmem.h"
 #include "mmu_tables.h"
 #include "user_space.h"
+#include "user_space_factory.h"
 
 typedef struct {
   uint64_t id_aa64mmfr0;
@@ -40,8 +41,8 @@ bool mmu_init(const physmem_map_t *memory);
 // Static boot-failure stage; not a recoverable runtime error interface.
 const char *mmu_init_error(void);
 
-// One empty kernel TTBR0 root and two user-only roots. Objects are borrowed,
-// sealed/active and immutable except for MMU-managed activation state.
+// One permanent idle TTBR0 root, two static user roots and a bounded
+// factory-owned registered set. Admitted mappings remain immutable.
 const mmu_address_space_t *mmu_kernel_address_space(void);
 const user_space_t *mmu_context_user_space(unsigned int id);
 // Only an admitted SEALED space can be selected; invalid requests do not
@@ -49,6 +50,12 @@ const user_space_t *mmu_context_user_space(unsigned int id);
 // only, including the application watchdog's explicit IRQ continuation.
 bool mmu_activate_address_space(const mmu_address_space_t *space);
 bool mmu_restore_kernel_space(void);
+// Runtime selection requires a current scoped borrow, not a raw pointer.
+bool mmu_activate_borrowed_space(user_space_borrow_t borrow);
+// Factory-private publication/removal. Removal always invalidates all EL1
+// translations through the established no-ASID sequence before returning.
+bool mmu_register_user_space(const user_space_t *space, uint64_t generation);
+bool mmu_unregister_user_space(const user_space_t *space, uint64_t generation);
 // Actual TTBR0_EL1, including any unexpected ASID/CnP bits for diagnosis.
 paddr_t mmu_current_root(void);
 

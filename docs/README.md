@@ -103,3 +103,6 @@ identity and application reclamation, with reusable EL0 client interfaces.
 
 [Retained execution evidence](execution-evidence.md) defines capture,
 identity, mapping proof and finalization before future space destruction.
+
+[Allocator-backed user spaces](user-space-factory.md) defines ownership,
+transactional publication, scoped borrows and safe destruction.

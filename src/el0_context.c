@@ -642,3 +642,11 @@ bool el0_context_resume(process_ref_t reference) {
   }
   return true;
 }
+
+bool el0_context_space_attached(const user_space_t *space) {
+  if (!space) return false;
+  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
+    if (contexts[id].info.instance && contexts[id].space == space)
+      return true;
+  return false;
+}

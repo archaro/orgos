@@ -3,8 +3,8 @@
 Historical architectural observations are values. They do not own, pin,
 resolve or authorize access to a process, image descriptor, translation
 root, table page, private backing page or the contents of those pages.
-The current implementation still uses static spaces; evidence does not
-require those spaces to remain static.
+Ordinary processes still use static spaces. Factory test spaces can be
+released and reused without extending historical evidence lifetimes.
 
 ## Attribution and capture
 
@@ -127,8 +127,9 @@ No release may be added inside termination/revocation before required
 capture/finalization has completed. Historical proof is neither a live
 mapping validator nor evidence that a resource is safe to release. Once
 these requirements are met, retained records need no user-space lifetime
-extension. Allocation, destruction and physical-page release are not
-implemented here.
+extension. The [space factory](user-space-factory.md) implements detached
+CPU-only space destruction. Ordinary process detach/admission migration
+and static reservation retirement remain separate work.
 
 ## Interfaces and bounds
 

@@ -24,7 +24,7 @@ static unsigned char *stacks[EL0_CONTEXT_COUNT] = {
 static uint64_t (*tables[EL0_CONTEXT_COUNT])[MMU_TABLE_ENTRIES];
 static mmu_table_ref_t *refs[EL0_CONTEXT_COUNT];
 static mmu_address_space_t *users[EL0_CONTEXT_COUNT];
-static const mmu_address_space_t idle = {.root_physical = 0x210000};
+static mmu_address_space_t idle = {.root_physical = 0x210000};
 static paddr_t current_root = 0x210000;
 static kernel_layout_t layout;
 static unsigned char observed[EL0_APP_DATA_BYTES];
@@ -41,6 +41,10 @@ static bool address(const void *p, size_t n, const void *base,
 }
 
 bool kernel_pointer_physical(const void *p, size_t n, paddr_t *result) {
+#ifdef RUNTIME_FACTORY_TEST
+  extern bool native_factory_pointer(const void *, size_t, paddr_t *);
+  if (native_factory_pointer(p, n, result)) return true;
+#endif
   extern unsigned char __app_data0_start[], __app_data1_start[];
   return address(p, n, __app_payload_start, application_image.payload_size,
              0x100000, result) ||
@@ -62,9 +66,15 @@ paddr_t mmu_current_root(void) { return current_root; }
 bool native_forbid_live_audit;
 bool mmu_kernel_valid(void) {
   assert(!native_forbid_live_audit);
+#ifdef RUNTIME_FACTORY_TEST
+  extern bool native_registry_valid(void);
+  return native_registry_valid();
+#else
   return current_root == idle.root_physical;
+#endif
 }
 #ifdef INSTANCE_LIFETIME_TEST
+#ifndef RUNTIME_FACTORY_TEST
 bool mmu_activate_address_space(const mmu_address_space_t *space) {
   current_root = space->root_physical;
   return true;
@@ -73,6 +83,7 @@ bool mmu_restore_kernel_space(void) {
   current_root = idle.root_physical;
   return true;
 }
+#endif
 extern void instance_lifetime_test(void);
 #else
 bool uart_rx_discard_pending(void) { return true; }
@@ -97,10 +108,12 @@ midi_status_t midi_port_sysex_end(midi_port_sysex_t *s) {
 
 
 // These tests reject entry before any architecture transition.
+#ifndef RUNTIME_FACTORY_TEST
 bool mmu_activate_address_space(const mmu_address_space_t *space) {
   (void)space; abort();
 }
 bool mmu_restore_kernel_space(void) { abort(); }
+#endif
 uint64_t el0_context_switch(void) { abort(); }
 void exception_panic(uint64_t vector, uint64_t esr, uint64_t pc,
     uint64_t far, uint64_t spsr) {
@@ -125,10 +138,15 @@ const user_space_t *mmu_context_user_space(unsigned int id) {
   return user_space_static(id);
 }
 bool mmu_inspect(uint64_t va, mmu_descriptor_info_t *result) {
+#ifdef RUNTIME_FACTORY_TEST
+  extern const mmu_address_space_t *native_selected_space(void);
+  return mmu_space_inspect(native_selected_space(),va,result);
+#else
   for (unsigned int i=0; i<EL0_CONTEXT_COUNT; i++)
     if (users[i]->root_physical == current_root)
       return mmu_space_inspect(users[i], va, result);
   return false;
+#endif
 }
 void mmu_get_info(mmu_info_t *info) {
   *info=(mmu_info_t){.ttbr0=mmu_current_root(),.tcr=MMU_TCR_DUAL_4K,
@@ -136,6 +154,12 @@ void mmu_get_info(mmu_info_t *info) {
 }
 bool mmu_translate_user(uint64_t va, bool write, mmu_translation_t *result) {
   mmu_descriptor_info_t info;
+#ifdef RUNTIME_FACTORY_TEST
+  if (va >= KERNEL_BASE) {
+    *result=(mmu_translation_t){.virtual_address=va,.fault=true,
+      .fault_status=0xf};return true;
+  }
+#endif
   if (!mmu_inspect(va, &info)) return false;
   bool fault=info.kind == MMU_DESC_UNMAPPED ||
       (write && info.access_permissions != 1U);
@@ -564,3 +588,13 @@ int main(void) {
 #endif
   return 0;
 }
+
+#ifdef RUNTIME_FACTORY_TEST
+#include "native_factory_hardware.inc"
+#endif
+
+#ifndef RUNTIME_FACTORY_TEST
+void *kernel_ram_pointer(paddr_t pa, size_t n) {
+  (void)pa; (void)n; return NULL; // No allocator-backed RAM in this fixture.
+}
+#endif

@@ -364,3 +364,18 @@ bool page_alloc_run(unsigned int count,
       count, alignment_pages, UINT64_MAX, address);
 }
 
+
+bool page_allocation_valid(paddr_t address, unsigned int count) {
+  uint64_t index;
+  if (!ready || !count || !address_to_index(address, &index)) return false;
+  for (unsigned int b = 0; b < bank_count; b++) {
+    const page_bank_t *bank = &banks[b];
+    if (address < bank->start || address >= bank->end) continue;
+    if ((uint64_t)count > (bank->end - address) / PAGE_SIZE) return false;
+    for (unsigned int n = 0; n < count; n++)
+      if (!bitmap_test(allocated, index + n) || !page_is_set(index + n))
+        return false;
+    return true;
+  }
+  return false;
+}

@@ -751,6 +751,10 @@ static void exact_reference_tests(void) {
 }
 
 void instance_lifetime_test(void) {
+#ifdef RUNTIME_FACTORY_TEST
+  extern void native_factory_registry_init(void);
+  native_factory_registry_init();
+#endif
   assert(execution_watchdog_init());
   exact_reference_tests();
   assert(el0_context_start_application(test_reference(0), NULL));
@@ -848,6 +852,10 @@ void instance_lifetime_test(void) {
   puts("Execution watchdog: modeled IRQ races/timeout/continuation/lifetime PASS");
   supervisor_tests();
   execution_evidence_tests();
+#ifdef RUNTIME_FACTORY_TEST
+  extern void runtime_factory_tests(void);
+  runtime_factory_tests();
+#endif
   extern void process_identity_exhaustion_test(void);
   process_identity_exhaustion_test();
 }
@@ -857,3 +865,7 @@ uint64_t timer_now_us(void) {return counter;}
 #include "console_supervisor_test.inc"
 
 #include "execution_evidence_test.inc"
+
+#ifdef RUNTIME_FACTORY_TEST
+#include "runtime_space_factory_test.inc"
+#endif

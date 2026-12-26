@@ -104,10 +104,14 @@ static void execution_evidence_tests(void) {
   el0_context_fault_t retained;
   assert(el0_context_get_fault(original,&retained));
   assert(!memcmp(&fault,&retained,sizeof(fault)));
+#ifndef RUNTIME_FACTORY_TEST
   assert(mmu_activate_address_space(saved_description.space));
+#endif
   assert(kernel_irq_read(readback)); // Historical copy ignores live regime.
   assert(!memcmp(historical,readback,sizeof(historical)));
+#ifndef RUNTIME_FACTORY_TEST
   assert(mmu_restore_kernel_space());
+#endif
   forbid_inspection=false;native_forbid_live_audit=false;
   *description=saved_description;
   assert(el0_context_reset(original));

@@ -5,7 +5,7 @@ from pathlib import Path
 
 NAMES = ('none page page-run el1-svc el0-serial contexts context-fault '
          'context-cross context-alias mapping user-copy syscall ipc ipc-integration '
-         'watchdog pcie-dma msi-software msi-physical dma-owner dma-cache dma-edge '
+         'space-factory watchdog pcie-dma msi-software msi-physical dma-owner dma-cache dma-edge '
          'dma-completion ep0-match ep0-late ep0-recovery out-stop cancellation '
          'route-fault disable-fault noops midi-out midi-wrap raw-out raw-in '
          'midi-in-stress midi-backpressure exact-dma-in exact-dma-out '

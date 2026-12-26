@@ -185,3 +185,7 @@ bool el0_context_handle_exception(exception_frame_t *frame);
 // Exception/armed-IRQ only; copies the active authoritative owner by value.
 bool el0_context_capture_execution(const exception_frame_t *frame,
     execution_evidence_t *evidence);
+
+// Any retained context attachment blocks factory destruction. Future detach
+// belongs after original evidence finalization and resource reclamation.
+bool el0_context_space_attached(const user_space_t *space);

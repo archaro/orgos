@@ -2,9 +2,12 @@
 
 The fixed higher-half [kernel](higher-half-kernel.md) uses TTBR1 for all
 ordinary EL1 memory. TTBR0 selects an empty idle root or one of two
-static user-only roots. Roots are physically distinct, sealed before
-activation and never edited while active. There is no general process
-model or address-space allocator.
+static user-only roots or a bounded factory-owned runtime root. Roots are
+physically distinct, sealed before activation and never edited while
+admitted. The [space factory](user-space-factory.md) constructs and
+releases private allocator-backed spaces; ordinary processes still use
+static provisioning. There is no general scheduler or virtual-memory
+manager.
 
 ## Mapping descriptions and static ownership
 
@@ -53,7 +56,8 @@ consult current user descriptions, tables, backing or image metadata.
 The [execution evidence contract](execution-evidence.md) defines exact
 attribution, validation, bounded retention and finalization before future
 space destruction. Static provisioning and live mapping validation remain
-independent requirements; dynamic allocation/release is not implemented.
+independent requirements. Factory destruction preserves evidence
+finalization and independent resource-reclamation requirements.
 
 ## Meanings
 

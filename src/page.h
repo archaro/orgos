@@ -28,3 +28,8 @@ bool page_claim_run(paddr_t address, unsigned int count);
 bool page_free_run(paddr_t address, unsigned int count);
 bool page_alloc_run_below(unsigned int count,
     unsigned int alignment_pages, paddr_t limit, paddr_t *address);
+
+// Observation only: the whole aligned run is in one actual allocator RAM
+// bank and every page is currently allocated/unavailable, not reserved/free.
+// This proves allocation state, never the caller's ownership.
+bool page_allocation_valid(paddr_t address, unsigned int count);

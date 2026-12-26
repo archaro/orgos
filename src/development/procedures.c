@@ -379,6 +379,9 @@ void development_step(void) {
   }
   // Existing procedures retain their own narrower admission requirements.
   switch (DEVELOPMENT_PROCEDURE) {
+    case DEV_SPACE_FACTORY:
+      development_space_factory();
+      break;
     case DEV_PAGE:
       development_page();
       break;
