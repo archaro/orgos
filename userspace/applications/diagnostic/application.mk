@@ -11,3 +11,6 @@ override USER_RUNTIME_SOURCES := common/memory.c common/format.c \
   userspace/runtime/system.c \
   userspace/runtime/observation.c userspace/runtime/usb_observation.c \
   userspace/runtime/midi_observation.c userspace/runtime/midi_ports.c userspace/runtime/midi_io.c
+override USER_OPT := -O2
+override USER_SECTION_FLAGS :=
+override USER_LINK_FLAGS :=

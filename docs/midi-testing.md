@@ -128,7 +128,7 @@ verification and OUT generation can run alongside lengthy observations.
 ## Foreground timing and diagnostics
 
 ```sh
-make APP=console FIRMWARE=development DIAG=foreground-profile
+make CATALOG=console BOOT=console FIRMWARE=development DIAG=foreground-profile
 ```
 
 Profiling starts on first APPLICATION terminal ownership and freezes after

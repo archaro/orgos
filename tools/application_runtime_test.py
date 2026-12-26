@@ -98,15 +98,46 @@ def main(ram_only=False, boot_only=False):
 
     # Link production C mechanisms against the checked temporary payload.
     # Native fixtures supply the CPU-pointer/PA and hardware boundaries.
-    (work / "application.image.inc").write_text(
-        embedding_sources(metadata, work)["application.image.inc"])
-    (work / "application.bin").write_bytes(payload)
+    secondary, second_payload, second_metadata = fixture("second", page+4,
+        page+23,2*page+37,page+17)
+    # Distinct independently checked contents at the same canonical VAs.
+    # Build a separate ELF, not a substituted descriptor or mutated payload.
+    second_source=work/"second.S"
+    second_source.write_text(second_source.read_text().replace('1,0x35','1,0x47').replace('1,0x6d','1,0x59'))
+    run([cross+"gcc","-c",str(second_source),"-o",str(work/"second.o")])
+    run([cross+"ld","-T",str(script),"--orphan-handling=error","--build-id=none",
+         "-z","max-page-size=4096",str(work/"second.o"),"-o",str(work/"second.elf")])
+    second_payload,second_metadata=inspect(Elf(work/"second.elf",2),layout,"_start")
+    for name,contents,description in [("diagnostic",payload,metadata),
+                                      ("console",second_payload,second_metadata)]:
+      output=work/name;output.mkdir()
+      (output/"application.bin").write_bytes(contents)
+      (output/"application.image.inc").write_text(
+          embedding_sources(description,output,name)["application.image.inc"])
+    (work/"application.build.h").write_text(
+        "#pragma once\n#define APPLICATION_BOOT_CONSOLE 1\n"
+        "#define DEVELOPMENT_TEST_SELECTOR APPLICATION_DIAGNOSTIC\n"
+        "#define APPLICATION_BUILD_COUNT 2U\n#define APPLICATION_BUILD_MASK 6U\n")
+    entries=[]
+    for name in ("diagnostic","console"):
+      symbol="__application_"+name
+      entries.append('  {.selector=APPLICATION_'+name.upper()+',.name="'+name+'",'
+          '.payload_start='+symbol+'_start,.payload_end='+symbol+'_end,.image=\n'
+          '#include "'+name+'/application.image.inc"\n},')
+    (work/"application.catalogue.inc").write_text(
+        'extern const unsigned char __application_diagnostic_start[],__application_diagnostic_end[];\n'
+        'extern const unsigned char __application_console_start[],__application_console_end[];\n'
+        'static const application_t catalogue[]={\n'+"\n".join(entries)+'\n};\n')
     backing = work / "backing.S"
     backing.write_text(
         '#include "el0_layout.h"\n.section .rodata\n.balign 4096\n'
-        '.global __app_payload_start, __app_payload_end\n'
-        '__app_payload_start:\n.incbin "' + str(work / "application.bin") +
-        '"\n__app_payload_end:\n.section .bss\n.balign 4096\n' +
+        '.global __application_storage_start, __application_storage_end\n'
+        '__application_storage_start:\n'+
+        ''.join('.global __application_'+name+'_start, __application_'+name+'_end\n'
+          '.balign 4096\n__application_'+name+'_start:\n.incbin "'+
+          str(work/name/'application.bin')+'"\n__application_'+name+'_end:\n'
+          for name in ('diagnostic','console'))+
+        '__application_storage_end:\n.section .bss\n.balign 4096\n'+
         ''.join('.global __app_data' + str(i) + '_start, __app_data' +
                 str(i) + '_end\n__app_data' + str(i) + '_start:\n'
                 '.skip EL0_APP_DATA_BYTES\n__app_data' + str(i) + '_end:\n'
@@ -124,6 +155,34 @@ def main(ram_only=False, boot_only=False):
         '.set console_completion_fixture, 0x90008\n'
         '.section .note.GNU-stack,"",@progbits\n')
     if not ram_only:
+      catalogue_check=work/"catalogue-check"
+      run(cc+["-std=gnu17","-O2","-Wall","-Wextra","-Werror","-fno-pie","-no-pie",
+          "-Isrc","-I"+str(work),"tools/application_catalogue_test.c",str(backing),
+          "-o",str(catalogue_check)])
+      run([str(catalogue_check)])
+      # Validate each singleton using the same actual catalogue implementation.
+      saved_header=(work/"application.build.h").read_text()
+      saved_catalogue=(work/"application.catalogue.inc").read_text()
+      saved_backing=backing.read_text()
+      for index,name in enumerate(("diagnostic","console")):
+        selector=2 if name=="diagnostic" else 1
+        (work/"application.build.h").write_text(saved_header.replace(
+            "APPLICATION_BUILD_COUNT 2U","APPLICATION_BUILD_COUNT 1U").replace(
+            "APPLICATION_BUILD_MASK 6U","APPLICATION_BUILD_MASK "+str(1<<selector)+"U"))
+        declarations=saved_catalogue.split('static const application_t')[0]
+        (work/"application.catalogue.inc").write_text(declarations+
+            'static const application_t catalogue[]={\n'+entries[index]+'\n};\n')
+        backing.write_text(saved_backing.replace('__application_storage_start:\n','').replace(
+            '__application_storage_end:\n','')+
+            '.set __application_storage_start,__application_'+name+'_start\n'+
+            '.set __application_storage_end,__application_'+name+'_end\n')
+        run(cc+["-std=gnu17","-O2","-Wall","-Wextra","-Werror","-fno-pie","-no-pie",
+            "-Isrc","-I"+str(work),"tools/application_catalogue_test.c",str(backing),
+            "-o",str(catalogue_check)])
+        run([str(catalogue_check)])
+      (work/"application.build.h").write_text(saved_header)
+      (work/"application.catalogue.inc").write_text(saved_catalogue)
+      backing.write_text(saved_backing)
       # Real mmu_init(), including its pre-publication registry validation.
       # Native models replace only register/AT/barrier and alias boundaries.
       boot = work / "mmu-boot-check"
@@ -203,8 +262,6 @@ def main(ram_only=False, boot_only=False):
     run([str(production_factory)])
     # Same checked payload and mapping setup, with modeled transitions/RX
     # boundaries to exercise actual lifetime and resource-owner code.
-    (work / "application.identity.h").write_text(
-        "#define EMBEDDED_APPLICATION_IS_CONSOLE 1\n")
     lifetime = work / "lifetime-check"
     lifetime_command = cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
         "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
@@ -237,6 +294,7 @@ def main(ram_only=False, boot_only=False):
                        for x in lifetime_command]
     factory_command += ["-DRUNTIME_FACTORY_TEST",
         "src/development/space_factory.c", "src/development/processes.c",
+        "src/development/mixed_images.c",
         "src/development/el0_diag_support.c",
         "-Wl,--wrap=page_alloc",
         "-Wl,--wrap=page_alloc_run", "-Wl,--wrap=page_free_run",

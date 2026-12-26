@@ -1,3 +1,4 @@
+#include "development.h"
 #include "el0_diag_owner.h"
 #include "process_limits.h"
 #include "application_diag.h"
@@ -85,10 +86,10 @@ static bool filled(unsigned int id, unsigned char value) {
 }
 
 static void descriptor_test(void) {
-  check(!application_image_descriptor_valid(NULL), 0,
+  check(!application_image_descriptor_valid(development_application(),NULL), 0,
         "NULL descriptor rejected");
   for (unsigned int n = 0; n < 12U; n++) {
-    application_image_t invalid = application_image;
+    application_image_t invalid = development_application()->image;
     switch (n) {
       case 0: invalid.text.end = EL0_APP_TEXT_TOP + 1U; break;
       case 1: invalid.text.mapping_end = invalid.text.start; break;
@@ -103,10 +104,10 @@ static void descriptor_test(void) {
       case 10: invalid.payload_size++; break;
       case 11: invalid.data_template = NULL; break;
     }
-    check(!application_image_descriptor_valid(&invalid), 0,
+    check(!application_image_descriptor_valid(development_application(),&invalid), 0,
           "malformed/oversized descriptor copy rejected");
   }
-  check(application_image_valid(), 0, "immutable descriptor preserved");
+  check(application_image_valid(&development_application()->image), 0, "immutable descriptor preserved");
 }
 
 static void reuse_test(void) {
@@ -115,17 +116,17 @@ static void reuse_test(void) {
   exception_frame_t initial={.elr=(uintptr_t)__el0_text_start,
       .sp=EL0_STACK_TOP,.sp_el0=EL0_STACK_TOP};
   for (unsigned int id=0;id<2;id++)
-    check(el0_context_create_diagnostic(id,&initial,diagnostic_created(id)) ==
+    check(el0_context_create_diagnostic(id,development_application(),&initial,diagnostic_created(id)) ==
         PROCESS_OK,id,"construct diagnostic owner");
   if (!el0_context_slot_space(0) || !el0_context_slot_space(1)) goto cleanup;
   for (unsigned int id=0;id<2;id++) {
     unsigned int peer=1U-id;
     memset(el0_context_slot_space(peer)->writable.alias,0x5a,EL0_APP_DATA_BYTES);
     memset(el0_context_slot_space(id)->writable.alias,0x3c,EL0_APP_DATA_BYTES);
-    check(el0_context_create_diagnostic(id,&initial,NULL) == PROCESS_REJECTED &&
+    check(el0_context_create_diagnostic(id,development_application(),&initial,NULL) == PROCESS_REJECTED &&
         filled(id,0x3c) && filled(peer,0x5a),id,"occupied creation atomicity");
     check(diagnostic_retire(id) &&
-        el0_context_create_diagnostic(id,&initial,diagnostic_created(id)) ==
+        el0_context_create_diagnostic(id,development_application(),&initial,diagnostic_created(id)) ==
             PROCESS_OK && filled(id,0) && filled(peer,0x5a),id,
         "explicit destruction and fresh diagnostic initialization");
     unsigned char byte=0x91;
@@ -146,8 +147,8 @@ void application_mapping_test(void) {
     return;
   }
   paddr_t text, constants, template;
-  const application_image_t *a = &application_image;
-  if (!application_image_valid() ||
+  const application_image_t *a = &development_application()->image;
+  if (!application_image_valid(&development_application()->image) ||
       !kernel_pointer_physical(a->text.backing, 1, &text) ||
       !kernel_pointer_physical(a->constants.backing, 1, &constants) ||
       (a->data_size && !kernel_pointer_physical(
@@ -157,7 +158,7 @@ void application_mapping_test(void) {
   }
   descriptor_test();
   for (unsigned int id=0;id<2;id++) {
-    if (el0_context_create_application(id,diagnostic_created(id)) != PROCESS_OK) {
+    if (el0_context_create_application(id,development_application(),diagnostic_created(id)) != PROCESS_OK) {
       check(false,id,"create mapping-test process");
       for (unsigned int n=0;n<2;n++) diagnostic_retire(n);
       return;

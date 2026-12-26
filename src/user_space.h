@@ -32,7 +32,8 @@ typedef struct {
 // Pin the linked layout; development also provisions serial diagnostic roots.
 // Production retains reservations but has no static user mappings/tables.
 // The getter exposes read-only metadata; use it only after boot init.
-bool user_space_init(const kernel_layout_t *layout);
+bool user_space_init(const kernel_layout_t *layout,
+    const application_t *serial_application);
 const user_space_t *user_space_static(unsigned int slot);
 // Validate against independent linked anchors or the factory allocation
 // ledger, including exclusivity. Self-consistent supplied fields are not proof.

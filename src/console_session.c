@@ -7,7 +7,7 @@
 #include "system_authority.h"
 #include "midi_policy_authority.h"
 #include "midi_provision_authority.h"
-#include "application.identity.h"
+#include "application.build.h"
 #include "console_boot_policy.h"
 #include "development.h"
 #include "console_abi.h"
@@ -218,7 +218,7 @@ static void execution_failed(unsigned int outcome, unsigned int reason) {
 
 static console_session_launch_result_t admit(unsigned int id, uint64_t required,
     process_ref_t *process, uint64_t *assigned) {
-#if !EMBEDDED_APPLICATION_IS_CONSOLE
+#if !APPLICATION_BOOT_CONSOLE
   (void)id; (void)required; (void)process; (void)assigned;
   return CONSOLE_SESSION_UNAVAILABLE;
 #else
@@ -226,7 +226,8 @@ static console_session_launch_result_t admit(unsigned int id, uint64_t required,
       !el0_context_foreground_quiescent() ||
       !el0_context_empty(id))
     return CONSOLE_SESSION_INELIGIBLE;
-  process_result_t result = development_console_create(id,process);
+  process_result_t result = development_console_create(id,
+      application_catalogue_lookup(APPLICATION_CONSOLE),process);
   if (result != PROCESS_OK)
     return result == PROCESS_UNAVAILABLE ? CONSOLE_SESSION_SPACE_UNAVAILABLE :
         result == PROCESS_CORRUPT ? CONSOLE_SESSION_SPACE_CORRUPT :

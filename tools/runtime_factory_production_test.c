@@ -1,3 +1,4 @@
+#include "process_reference_test.h"
 // The same checked image and actual allocator/registry/process/factory code,
 // compiled without development executable mappings or process entry fixtures.
 #define main process_capacity_checks
@@ -14,9 +15,9 @@ int main(void) {
   assert(page_get_stats(&before));
   user_space_ref_t a,b;
   user_space_ref_t unavailable={7,99};
-  assert(user_space_create(USER_SPACE_DIAGNOSTIC,&unavailable)==USER_SPACE_REJECTED &&
+  assert(user_space_create(test_application(),USER_SPACE_DIAGNOSTIC,&unavailable)==USER_SPACE_REJECTED &&
       unavailable.slot==7 && unavailable.generation==99);
-  assert(user_space_create(USER_SPACE_APPLICATION,&a)==USER_SPACE_OK && user_space_create(USER_SPACE_APPLICATION,&b)==USER_SPACE_OK);
+  assert(user_space_create(test_application(),USER_SPACE_APPLICATION,&a)==USER_SPACE_OK && user_space_create(test_application(),USER_SPACE_APPLICATION,&b)==USER_SPACE_OK);
   user_space_borrow_t x,y;
   assert(user_space_borrow(a,&x) && user_space_borrow(b,&y));
   mmu_descriptor_info_t info;

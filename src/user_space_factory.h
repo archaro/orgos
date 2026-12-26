@@ -23,7 +23,8 @@ typedef enum {
 
 // Foreground/idle/quiescent only. Outputs change only on success. Creates
 // and registers a complete space; no process identity, grant or execution.
-user_space_result_t user_space_create(user_space_contents_t contents,
+user_space_result_t user_space_create(const application_t *application,
+    user_space_contents_t contents,
     user_space_ref_t *created);
 // One scoped borrow per unattached space. Exact generation+token guards same-record
 // reuse AND repeated borrows of one generation. No stale pointer authority.

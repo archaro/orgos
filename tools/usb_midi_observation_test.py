@@ -47,6 +47,6 @@ with tempfile.TemporaryDirectory(prefix="orgos-usb-midi-") as directory:
     executable = str(Path(directory) / name)
     extra = (["-Wno-unused-parameter", "-Wno-misleading-indentation",
         "-idirafter", "userspace/include", "-idirafter",
-        "obj/console/userspace/include"] if name == "protocol" else [])
+        "obj/production/console-console/applications/console/include"] if name == "protocol" else [])
     subprocess.run(cc + flags + extra + sources + ["-o", executable], check=True)
     subprocess.run([executable], check=True)

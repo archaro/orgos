@@ -1,3 +1,4 @@
+#include "development.h"
 #include "el0_diag_owner.h"
 #include "process_limits.h"
 #include "console_output.h"
@@ -83,7 +84,7 @@ static bool start(unsigned int id, const char *program) {
     .sp = EL0_STACK_TOP, .sp_el0 = EL0_STACK_TOP, .spsr = 0xa0000000ULL};
   for (unsigned int reg = 2; reg < 31; reg++)
     initial.x[reg] = pattern(id, reg);
-  bool ok = (el0_context_create_diagnostic(id, &initial,
+  bool ok = (el0_context_create_diagnostic(id,development_application(), &initial,
       diagnostic_created(id)) == PROCESS_OK);
   check(ok, "start test-owned context", id);
   if (!ok || program != syscall_diag_program)

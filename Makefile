@@ -1,19 +1,35 @@
-# OrgOS - Raspberry Pi 4B, AArch64
-
-CROSS   ?= aarch64-linux-gnu-
-CC      := $(CROSS)gcc
-LD      := $(CROSS)ld
+# OrgOS - Raspberry Pi 4B, independently linked catalogue applications.
+CROSS ?= aarch64-linux-gnu-
+CC := $(CROSS)gcc
+LD := $(CROSS)ld
 OBJCOPY := $(CROSS)objcopy
-PYTHON  ?= python3
+PYTHON ?= python3
+.DEFAULT_GOAL := all
+.DELETE_ON_ERROR:
 
-# Check the exact allowlist before expanding APP into any path or recipe.
-APP ?= console
-SUPPORTED_APPS := diagnostic console
-ifneq ($(words $(value APP)),1)
-$(error APP must select exactly one supported application)
+ifneq ($(origin APP),undefined)
+$(error APP was removed; use CATALOG=console|diagnostic|both and BOOT=console|none)
 endif
-ifneq ($(filter $(value APP),$(SUPPORTED_APPS)),$(value APP))
-$(error Unsupported APP selection; supported: $(SUPPORTED_APPS))
+CATALOG ?= console
+BOOT ?= console
+FIRMWARE ?= production
+ifneq ($(words $(value CATALOG)),1)
+$(error CATALOG must select one allowlisted manifest)
+endif
+ifneq ($(filter $(value CATALOG),console diagnostic both),$(value CATALOG))
+$(error Unsupported CATALOG)
+endif
+ifneq ($(words $(value BOOT)),1)
+$(error BOOT must be console or none)
+endif
+ifneq ($(filter $(value BOOT),console none),$(value BOOT))
+$(error Unsupported BOOT)
+endif
+ifneq ($(words $(value FIRMWARE)),1)
+$(error FIRMWARE must be production or development)
+endif
+ifneq ($(filter $(value FIRMWARE),production development),$(value FIRMWARE))
+$(error Unsupported FIRMWARE)
 endif
 DIAG ?= none
 DIAG_CONTEXT ?= 0
@@ -30,7 +46,7 @@ $(foreach v,DIAG_CONTEXT DIAG_PORT DIAG_CABLE DIAG_PA DIAG_DURATION,\
     $(error $(v) must contain decimal digits only)))
 SUPPORTED_DIAGNOSTICS := none page page-run el1-svc el0-serial contexts \
   context-fault context-cross context-alias mapping user-copy syscall \
-  ipc ipc-integration space-factory processes watchdog pcie-dma msi-software msi-physical \
+  ipc ipc-integration space-factory processes mixed-images watchdog pcie-dma msi-software msi-physical \
   dma-owner dma-cache dma-edge dma-completion ep0-match ep0-late \
   ep0-recovery out-stop cancellation route-fault disable-fault noops \
   midi-out midi-wrap raw-out raw-in midi-in-stress midi-backpressure \
@@ -42,51 +58,56 @@ endif
 ifneq ($(filter $(value DIAG),$(SUPPORTED_DIAGNOSTICS)),$(value DIAG))
 $(error Unknown DIAG procedure)
 endif
-include userspace/applications/$(APP)/application.mk
 
-.DEFAULT_GOAL := all
-SRC_DIR := src
-FIRMWARE ?= production
-ifneq ($(words $(value FIRMWARE)),1)
-$(error FIRMWARE must select production or development)
+# Validate literal manifests before Make can expand their assignments.
+MANIFEST_VALID := $(shell $(PYTHON) -B tools/application_manifest.py --catalogue $(CATALOG))
+ifneq ($(MANIFEST_VALID),validated)
+$(error Invalid application catalogue manifest)
 endif
-ifneq ($(filter $(value FIRMWARE),production development),$(value FIRMWARE))
-$(error Unsupported FIRMWARE selection)
+include userspace/catalogues.mk
+IMAGES := $(CATALOGUE_$(CATALOG))
+ifneq ($(filter-out console diagnostic,$(IMAGES)),)
+$(error Invalid catalogue members)
 endif
-ifeq ($(FIRMWARE),development)
-BUILD_DIR := obj/development/$(APP)
-else
-BUILD_DIR := obj/$(APP)
+ifneq ($(words $(sort $(IMAGES))),$(words $(IMAGES)))
+$(error Duplicate catalogue members)
 endif
-OBJ_DIR := $(BUILD_DIR)/kernel
+ifeq ($(BOOT),console)
+ifeq ($(filter console,$(IMAGES)),)
+$(error BOOT=console requires console membership)
+endif
+endif
+
 DEVELOPMENT := $(if $(filter development,$(FIRMWARE)),1,0)
 ifeq ($(FIRMWARE),production)
-DIAG_IDENT := $(DIAG):$(DIAG_CONTEXT):$(DIAG_PORT):$(DIAG_CABLE)
-DIAG_MEMORY := $(DIAG_PA):$(DIAG_DURATION)
-ifneq ($(DIAG_IDENT):$(DIAG_MEMORY),none:0:0:0:0:30000)
-$(error Diagnostic selection/parameters require FIRMWARE=development)
+ifneq ($(DIAG):$(DIAG_CONTEXT):$(DIAG_PORT):$(DIAG_CABLE):$(DIAG_PA):$(DIAG_DURATION),none:0:0:0:0:30000)
+$(error Diagnostic selection requires FIRMWARE=development)
 endif
 endif
-
-
-TARGET  := kernel8.img
-ELF     := $(BUILD_DIR)/kernel8.elf
+BUILD_DIR := obj/$(FIRMWARE)/$(CATALOG)-$(BOOT)
+OBJ_DIR := $(BUILD_DIR)/kernel
+COMMAND_DIR := $(BUILD_DIR)/commands
+TARGET := kernel8.img
+ELF := $(BUILD_DIR)/kernel8.elf
 PROFILE_IMAGE := $(BUILD_DIR)/kernel8.img
-
-C_SRCS := $(wildcard $(SRC_DIR)/*.c)
-S_SRCS := $(wildcard $(SRC_DIR)/*.S)
+CONFIG := $(BUILD_DIR)/configuration.json
+BUILD_HEADER := $(BUILD_DIR)/application.build.h
+CATALOGUE_PRODUCTS := $(BUILD_DIR)/application.catalogue.inc \
+  $(BUILD_DIR)/catalogue.payload.ld $(BUILD_DIR)/catalogue.assert.ld \
+  $(BUILD_DIR)/catalogue.receipt.json
+KERNEL_SCRIPT := $(BUILD_DIR)/kernel.ld
+SRC_DIR := src
+C_SRCS := $(wildcard src/*.c) common/memory.c common/format.c
+S_SRCS := $(wildcard src/*.S)
 ifeq ($(FIRMWARE),development)
-C_SRCS += $(wildcard $(SRC_DIR)/development/*.c)
-S_SRCS += $(wildcard $(SRC_DIR)/development/*.S)
+C_SRCS += $(wildcard src/development/*.c)
+S_SRCS += $(wildcard src/development/*.S)
 endif
-
-C_OBJS := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(C_SRCS))
-S_OBJS := $(patsubst $(SRC_DIR)/%.S,$(OBJ_DIR)/%.S.o,$(S_SRCS))
-
-C_OBJS += $(OBJ_DIR)/common/memory.o $(OBJ_DIR)/common/format.o
-OBJS    := $(S_OBJS) $(C_OBJS)
-DEPS    := $(OBJS:.o=.d)
-
+C_OBJS := $(patsubst src/%.c,$(OBJ_DIR)/%.o,$(filter src/%,$(C_SRCS))) \
+  $(OBJ_DIR)/common/memory.o $(OBJ_DIR)/common/format.o
+S_OBJS := $(patsubst src/%.S,$(OBJ_DIR)/%.S.o,$(S_SRCS))
+OBJS := $(S_OBJS) $(C_OBJS)
+MEMORY_CFLAGS := -fno-tree-loop-distribute-patterns
 ARCHFLAGS := -mcpu=cortex-a72
 
 CFLAGS := \
@@ -116,251 +137,182 @@ ASFLAGS := \
   -fno-pie \
   -MMD -MP
 
-KERNEL_SCRIPT := $(BUILD_DIR)/kernel.ld
-LDFLAGS := -T $(KERNEL_SCRIPT)
 
-.PHONY: all profile clean publish-force
-.DELETE_ON_ERROR:
-
-all: $(TARGET)
-
-# Different applications may build this target concurrently. It never
-# publishes to the shared top-level destination.
-profile: $(PROFILE_IMAGE)
-
-# Always compare bytes: an older cached selection must replace a newer
-# different image. One writer per Make invocation; concurrent top-level
-# publishers and concurrent same-application builds are unsupported.
-$(TARGET): $(PROFILE_IMAGE) tools/publish_image.py publish-force
-	$(PYTHON) tools/publish_image.py $(PROFILE_IMAGE) $@
-
-$(PROFILE_IMAGE): $(ELF)
-	$(OBJCOPY_COMMAND) $< $@
-
-$(ELF): $(OBJS) $(OBJ_DIR)/application.embed.o $(KERNEL_SCRIPT) | user-checked
-	$(KERNEL_LINK_COMMAND) -o $@
-
-$(KERNEL_SCRIPT): link.ld src/kernel_image_layout.h src/memory_limits.h \
-                  src/el0_layout.h src/process_limits.h | $(OBJ_DIR)
-	$(KERNEL_CPP_COMMAND) $< -o $@
-
-$(OBJ_DIR)/%.o: $(SRC_DIR)/%.c | $(OBJ_DIR)
-	$(KERNEL_C_COMMAND) -c $< -o $@
-
-$(OBJ_DIR)/%.S.o: $(SRC_DIR)/%.S | $(OBJ_DIR)
-	$(KERNEL_AS_COMMAND) -c $< -o $@
-
-$(OBJ_DIR):
-	mkdir -p $@ $(OBJ_DIR)/development
-
-# Independent application link, followed by checked kernel embedding.
-USER_DIR := $(BUILD_DIR)/userspace
-USER_CONFIG := $(USER_DIR)/application.build
-USER_IDENTITY := $(USER_DIR)/application.identity.h
-# Each memory object is compiled for its own execution environment.
-MEMORY_CFLAGS := -fno-tree-loop-distribute-patterns
-
-USER_INPUTS := $(USER_SOURCES) $(USER_SHARED_SOURCES) $(USER_RUNTIME_SOURCES)
-USER_OBJS := $(addprefix $(USER_DIR)/,$(patsubst userspace/%,%,$(USER_INPUTS)))
-USER_OBJS := $(USER_OBJS:.S=.S.o)
-USER_OBJS := $(USER_OBJS:.c=.o)
-USER_DEPS := $(USER_OBJS:.o=.d)
-USER_SCRIPT := $(USER_DIR)/application.ld
-USER_ELF := $(USER_DIR)/application.unchecked.elf
-USER_PRODUCTS := $(addprefix $(USER_DIR)/application.,elf bin json)
-USER_EMBED := $(USER_DIR)/application.embed.S \
-  $(USER_DIR)/application.image.inc
-USER_INVALID := $(USER_PRODUCTS) $(USER_EMBED) \
-  $(OBJ_DIR)/application.embed.o $(OBJ_DIR)/application_image.o
-USER_OPT ?= -O2
-USER_CFLAGS := -std=gnu17 $(ARCHFLAGS) -ffreestanding -fno-builtin \
-  -fno-stack-protector -fno-pic -fno-pie -mgeneral-regs-only \
-  -mstrict-align -mcmodel=small -Wall -Wextra $(USER_OPT) $(USER_SECTION_FLAGS) -nostdinc \
-  -fno-unwind-tables -fno-asynchronous-unwind-tables -fstack-usage -MD -MP
-USER_ASFLAGS := $(ARCHFLAGS) -ffreestanding -fno-pic -fno-pie \
-  -mgeneral-regs-only -mstrict-align -nostdinc -MD -MP
-USER_CHECK := $(PYTHON) tools/user_image.py
-USER_CHECK_ARGS = --elf $(USER_ELF) --layout $(USER_SCRIPT) \
-  --output $(USER_DIR) --kernel-output $(OBJ_DIR) \
-  --entry $(USER_ENTRY) \
-  --objects $(USER_OBJS) --dependencies $(USER_DEPS)
-
-.PHONY: userspace userspace-check user-checked
-userspace: user-checked
-
-# One publication recipe shared by standalone and kernel builds, including
-# make -j all userspace. No recursive build can race this grouped target.
-$(USER_PRODUCTS) &: $(USER_ELF) tools/user_image.py $(USER_CONFIG)
-	$(USER_CHECK) package $(USER_CHECK_ARGS) --objcopy $(OBJCOPY)
-
-user-checked: $(USER_PRODUCTS)
-	$(USER_CHECK) check $(USER_CHECK_ARGS)
-
-# Recheck published bytes/metadata without regenerating them.
-userspace-check:
-	$(USER_CHECK) check $(USER_CHECK_ARGS)
-
-USER_HEADERS := $(addprefix $(USER_DIR)/include/,syscall_abi.h ipc_abi.h \
-  console_abi.h time_abi.h usb_abi.h memory_abi.h evidence_abi.h system_abi.h observation_abi.h midi_abi.h)
-
-$(USER_DIR)/%.o: userspace/%.c $(USER_HEADERS) | $(USER_DIR)
-	rm -f $(USER_INVALID)
-	mkdir -p $(@D)
-	$(USER_C_COMMAND) -c $< -o $@
-
-$(USER_DIR)/%.S.o: userspace/%.S $(USER_HEADERS) | $(USER_DIR)
-	rm -f $(USER_INVALID)
-	mkdir -p $(@D)
-	$(USER_AS_COMMAND) -c $< -o $@
-
-# One source, two independent objects; no kernel object enters the app link.
-$(OBJ_DIR)/common/memory.o: common/memory.c | $(OBJ_DIR)
-	mkdir -p $(@D)
-	$(KERNEL_MEMORY_COMMAND) -c $< -o $@
-
-$(OBJ_DIR)/common/format.o: common/format.c | $(OBJ_DIR)
-	mkdir -p $(@D)
-	$(KERNEL_C_COMMAND) -c $< -o $@
-
-$(USER_DIR)/common/format.o: common/format.c | $(USER_DIR)
-	rm -f $(USER_INVALID)
-	mkdir -p $(@D)
-	$(USER_C_COMMAND) -c $< -o $@
-
-$(USER_DIR)/common/memory.o: common/memory.c | $(USER_DIR)
-	rm -f $(USER_INVALID)
-	mkdir -p $(@D)
-	$(USER_MEMORY_COMMAND) -c $< -o $@
-
-# Only explicitly approved syscall and service ABI constants cross here.
-# Do not add -Isrc to application compilation.
-$(USER_HEADERS): $(USER_DIR)/include/%.h: src/%.h | $(USER_DIR)
-	rm -f $(USER_INVALID)
-	mkdir -p $(USER_DIR)/include
-	cp $< $@
-
-$(USER_SCRIPT): userspace/application.ld.S src/el0_layout.h \
-    $(USER_CONFIG) | $(USER_DIR)
-	rm -f $(USER_INVALID)
-	$(USER_CPP_COMMAND) $< -o $@
-
-# Explicit objects only: no startup files, library search or kernel exports.
-$(USER_ELF): $(USER_OBJS) $(USER_SCRIPT)
-	rm -f $(USER_INVALID)
-	$(USER_LINK_COMMAND) -o $@
-
-$(USER_DIR):
-	mkdir -p $@
-
-$(USER_EMBED) &: $(USER_PRODUCTS) tools/user_image.py | user-checked
-	$(USER_CHECK) embed $(USER_CHECK_ARGS)
-
-$(OBJ_DIR)/application.embed.o: $(USER_DIR)/application.embed.S \
-    $(USER_PRODUCTS) | user-checked $(OBJ_DIR)
-	$(KERNEL_AS_COMMAND) -c $< -o $@
-
-$(OBJ_DIR)/application_image.o: src/application_image.c \
-    $(USER_DIR)/application.image.inc | user-checked $(OBJ_DIR)
-	$(KERNEL_IMAGE_C_COMMAND) -c $< -o $@
-
-.PHONY: user-config-force
-$(USER_CONFIG) $(USER_IDENTITY) &: user-config-force | $(USER_DIR)
-	@printf '%s\n' '$(USER_NAME)' '$(USER_ENTRY)' \
-	  '$(USER_INPUTS)' > $(USER_CONFIG).tmp
-	@cmp -s $(USER_CONFIG).tmp $(USER_CONFIG) && \
-	  rm $(USER_CONFIG).tmp || mv $(USER_CONFIG).tmp $(USER_CONFIG)
-	@printf '%s\n' '// Trusted build identity; not executable metadata.' \
-	  '#pragma once' '#define EMBEDDED_APPLICATION_NAME "$(USER_NAME)"' \
-	  '#define EMBEDDED_APPLICATION_IS_CONSOLE $(if $(filter console,$(USER_NAME)),1,0)' \
-	  > $(USER_IDENTITY).tmp
-	@cmp -s $(USER_IDENTITY).tmp $(USER_IDENTITY) && \
-	  rm $(USER_IDENTITY).tmp || mv $(USER_IDENTITY).tmp $(USER_IDENTITY)
-
-$(OBJ_DIR)/main.o $(OBJ_DIR)/console_session.o: $(USER_IDENTITY)
-
-
-$(OBJ_DIR)/console_session.o: src/console_session.c | $(OBJ_DIR)
-	$(KERNEL_IMAGE_C_COMMAND) -c $< -o $@
-
-$(OBJ_DIR)/main.o: src/main.c | $(OBJ_DIR)
-	$(KERNEL_IMAGE_C_COMMAND) -c $< -o $@
-
-# Commands are tracked by content, independently for each selection and
-# execution environment. Changing flags/tools rebuilds actual consumers;
-# an unchanged invocation preserves object and publication timestamps.
-COMMAND_DIR := $(BUILD_DIR)/commands
-STAMP := $(PYTHON) tools/build_stamp.py
-KERNEL_C_COMMAND := $(CC) $(CFLAGS) -I$(USER_DIR)
-KERNEL_MEMORY_COMMAND := $(CC) $(CFLAGS) $(MEMORY_CFLAGS) -fstack-usage
-KERNEL_IMAGE_C_COMMAND := $(CC) $(CFLAGS) -I$(USER_DIR)
+CFLAGS += -I$(BUILD_DIR)
+KERNEL_C_COMMAND := $(CC) $(CFLAGS)
+KERNEL_MEMORY_COMMAND := $(KERNEL_C_COMMAND) $(MEMORY_CFLAGS)
 KERNEL_AS_COMMAND := $(CC) $(ASFLAGS)
-USER_C_COMMAND := $(CC) $(USER_CFLAGS) -Iuserspace/include -I$(USER_DIR)/include
-USER_MEMORY_COMMAND := $(CC) $(USER_CFLAGS) $(MEMORY_CFLAGS) -Iuserspace/include
-USER_AS_COMMAND := $(CC) $(USER_ASFLAGS) \
-  -Iuserspace/include -I$(USER_DIR)/include
-KERNEL_LINK_COMMAND := $(LD) $(LDFLAGS) $(OBJS) $(OBJ_DIR)/application.embed.o
-USER_LINK_COMMAND := $(LD) -T $(USER_SCRIPT) --orphan-handling=error \
-  --build-id=none -z max-page-size=4096 $(USER_LINK_FLAGS) $(USER_OBJS) \
-  -Map=$(USER_DIR)/application.map
-
-KERNEL_CPP_COMMAND := $(CC) -E -P -x c -DKERNEL_LINKER_SCRIPT -DORGOS_DEVELOPMENT=$(DEVELOPMENT) -Isrc
-USER_CPP_COMMAND := $(CC) -E -P -x c -include src/el0_layout.h \
-  -DAPPLICATION_ENTRY=$(USER_ENTRY)
+KERNEL_CPP_COMMAND := $(CC) -E -P -x c -DKERNEL_LINKER_SCRIPT \
+  -DORGOS_DEVELOPMENT=$(DEVELOPMENT) -Isrc -I$(BUILD_DIR)
+STAMP := $(PYTHON) tools/build_stamp.py
 OBJCOPY_COMMAND := $(OBJCOPY) -O binary
 
-.PHONY: command-force
-$(COMMAND_DIR)/kernel-c: command-force tools/build_stamp.py
+.PHONY: all profile userspace userspace-check catalogue-checked publication-checked image-checked publish-force config-force command-force
+all: $(TARGET)
+profile: $(PROFILE_IMAGE) image-checked
+# Publication is always gated by complete read-only catalogue revalidation.
+$(TARGET): $(PROFILE_IMAGE) tools/publish_image.py publish-force | image-checked
+	$(PYTHON) tools/publish_image.py $(PROFILE_IMAGE) $@
+$(PROFILE_IMAGE): $(ELF) $(COMMAND_DIR)/objcopy | publication-checked
+	$(OBJCOPY_COMMAND) $< $@.tmp
+	$(PYTHON) tools/application_catalogue.py linked --build $(BUILD_DIR) --raw $@.tmp
+	mv $@.tmp $@
+$(ELF): $(OBJS) $(CATALOGUE_PRODUCTS) $(KERNEL_SCRIPT) $(COMMAND_DIR)/kernel-link | publication-checked
+	$(KERNEL_LINK_COMMAND) -o $@.tmp
+	$(PYTHON) tools/application_catalogue.py linked --build $(BUILD_DIR) --elf $@.tmp
+	mv $@.tmp $@
+$(OBJ_DIR)/%.o: src/%.c $(BUILD_HEADER) | $(OBJ_DIR)
+	mkdir -p $(@D)
+	$(KERNEL_C_COMMAND) -c $< -o $@
+$(OBJ_DIR)/%.S.o: src/%.S | $(OBJ_DIR)
+	mkdir -p $(@D)
+	$(KERNEL_AS_COMMAND) -c $< -o $@
+$(OBJ_DIR)/common/memory.o: common/memory.c $(BUILD_HEADER) | $(OBJ_DIR)
+	mkdir -p $(@D)
+	$(KERNEL_MEMORY_COMMAND) -c $< -o $@
+$(OBJ_DIR)/common/format.o: common/format.c $(BUILD_HEADER) | $(OBJ_DIR)
+	mkdir -p $(@D)
+	$(KERNEL_C_COMMAND) -c $< -o $@
+$(OBJ_DIR):
+	mkdir -p $@/development $(COMMAND_DIR)
+$(CONFIG) $(BUILD_HEADER) &: config-force tools/catalogue_config.py tools/application_manifest.py userspace/catalogues.mk $(wildcard userspace/applications/*/application.mk) | $(OBJ_DIR)
+	$(PYTHON) tools/catalogue_config.py --catalogue $(CATALOG) --boot $(BOOT) \
+	  --firmware $(FIRMWARE) --output $(BUILD_DIR)
+
+# Capture each literal application manifest into its own namespace before
+# reading the next. No object, command, flags or checked product is shared.
+define capture_application
+A_$1_INPUTS := $(USER_SOURCES) $(USER_SHARED_SOURCES) $(USER_RUNTIME_SOURCES)
+A_$1_ENTRY := $(USER_ENTRY)
+A_$1_OPT := $(USER_OPT)
+A_$1_SECTIONS := $(USER_SECTION_FLAGS)
+A_$1_LINK_FLAGS := $(USER_LINK_FLAGS)
+endef
+$(foreach image,$(IMAGES),$(eval include userspace/applications/$(image)/application.mk)$(eval $(call capture_application,$(image))))
+
+ABI_NAMES := syscall_abi.h ipc_abi.h console_abi.h time_abi.h usb_abi.h \
+  memory_abi.h evidence_abi.h system_abi.h observation_abi.h midi_abi.h
+USER_BASE_FLAGS := -std=gnu17 $(ARCHFLAGS) -ffreestanding -fno-builtin \
+  -fno-stack-protector -fno-pic -fno-pie -mgeneral-regs-only -mstrict-align \
+  -mcmodel=small -Wall -Wextra -nostdinc -fno-unwind-tables \
+  -fno-asynchronous-unwind-tables -fstack-usage -MD -MP
+USER_AS_FLAGS := $(ARCHFLAGS) -ffreestanding -fno-pic -fno-pie \
+  -mgeneral-regs-only -mstrict-align -nostdinc -MD -MP
+
+define application_rules
+A_$1_DIR := $(BUILD_DIR)/applications/$1
+A_$1_OBJS := $$(addprefix $$(A_$1_DIR)/,$$(patsubst userspace/%,%,$$(A_$1_INPUTS)))
+A_$1_OBJS := $$(A_$1_OBJS:.S=.S.o)
+A_$1_OBJS := $$(A_$1_OBJS:.c=.o)
+A_$1_DEPS := $$(A_$1_OBJS:.o=.d)
+A_$1_HEADERS := $$(addprefix $$(A_$1_DIR)/include/,$$(ABI_NAMES))
+A_$1_PRODUCTS := $$(addprefix $$(A_$1_DIR)/application.,elf bin json)
+A_$1_EMBED := $$(A_$1_DIR)/application.embed.S $$(A_$1_DIR)/application.image.inc
+A_$1_C := $(CC) $(USER_BASE_FLAGS) $$(A_$1_OPT) $$(A_$1_SECTIONS) -Iuserspace/include -I$$(A_$1_DIR)/include
+A_$1_MEMORY := $$(A_$1_C) $(MEMORY_CFLAGS)
+A_$1_AS := $(CC) $(USER_AS_FLAGS) -Iuserspace/include -I$$(A_$1_DIR)/include
+A_$1_CPP := $(CC) -E -P -x c -include src/el0_layout.h -DAPPLICATION_ENTRY=$$(A_$1_ENTRY)
+A_$1_LD := $(LD) -T $$(A_$1_DIR)/application.ld --orphan-handling=error --build-id=none -z max-page-size=4096 $$(A_$1_LINK_FLAGS) $$(A_$1_OBJS) -Map=$$(A_$1_DIR)/application.map
+A_$1_STAMPS := $$(addprefix $$(A_$1_DIR)/commands/,c memory as cpp link)
+A_$1_CHECK := $(PYTHON) tools/user_image.py --application $1 --elf $$(A_$1_DIR)/application.unchecked.elf --layout $$(A_$1_DIR)/application.ld --output $$(A_$1_DIR) --kernel-output $(OBJ_DIR) --entry $$(A_$1_ENTRY) --objects $$(A_$1_OBJS) --dependencies $$(A_$1_DEPS) --commands $$(A_$1_STAMPS)
+$$(A_$1_DIR):
+	mkdir -p $$@/commands
+$$(A_$1_DIR)/application.build: $(CONFIG)
+	@test -f $$@
+$$(A_$1_DIR)/%.o: userspace/%.c $$(A_$1_HEADERS) $$(A_$1_DIR)/application.build | $$(A_$1_DIR)
+	mkdir -p $$(@D)
+	$$(A_$1_C) -c $$< -o $$@
+	$(PYTHON) tools/application_compile.py --object $$@ --dependency $$(@:.o=.d) --stamp $$(A_$1_DIR)/commands/c
+$$(A_$1_DIR)/%.S.o: userspace/%.S $$(A_$1_HEADERS) $$(A_$1_DIR)/application.build | $$(A_$1_DIR)
+	mkdir -p $$(@D)
+	$$(A_$1_AS) -c $$< -o $$@
+	$(PYTHON) tools/application_compile.py --object $$@ --dependency $$(@:.o=.d) --stamp $$(A_$1_DIR)/commands/as
+$$(A_$1_DIR)/common/memory.o: common/memory.c $$(A_$1_HEADERS) $$(A_$1_DIR)/application.build | $$(A_$1_DIR)
+	mkdir -p $$(@D)
+	$$(A_$1_MEMORY) -c $$< -o $$@
+	$(PYTHON) tools/application_compile.py --object $$@ --dependency $$(@:.o=.d) --stamp $$(A_$1_DIR)/commands/memory
+$$(A_$1_DIR)/common/format.o: common/format.c $$(A_$1_HEADERS) $$(A_$1_DIR)/application.build | $$(A_$1_DIR)
+	mkdir -p $$(@D)
+	$$(A_$1_C) -c $$< -o $$@
+	$(PYTHON) tools/application_compile.py --object $$@ --dependency $$(@:.o=.d) --stamp $$(A_$1_DIR)/commands/c
+$$(A_$1_HEADERS): $$(A_$1_DIR)/include/%.h: src/%.h | $$(A_$1_DIR)
+	mkdir -p $$(@D)
+	cp $$< $$@
+$$(A_$1_DIR)/application.ld: userspace/application.ld.S src/el0_layout.h $$(A_$1_DIR)/application.build $$(A_$1_DIR)/commands/cpp
+	$$(A_$1_CPP) $$< -o $$@
+$$(A_$1_DIR)/application.unchecked.elf: $$(A_$1_OBJS) $$(A_$1_DIR)/application.ld $$(A_$1_DIR)/commands/link
+	$$(A_$1_LD) -o $$@.tmp
+	mv $$@.tmp $$@
+$$(A_$1_PRODUCTS) &: $$(A_$1_DIR)/application.unchecked.elf tools/user_image.py tools/application_manifest.py $$(A_$1_DIR)/application.build $$(A_$1_STAMPS)
+	$$(A_$1_CHECK) --mode package --objcopy $(OBJCOPY)
+.PHONY: check-$1
+check-$1: $$(A_$1_PRODUCTS)
+	$$(A_$1_CHECK) --mode check
+$$(A_$1_EMBED) &: $$(A_$1_PRODUCTS) tools/user_image.py | check-$1
+	$$(A_$1_CHECK) --mode embed
+$(OBJ_DIR)/application.$1.o: $$(A_$1_DIR)/application.embed.S $$(A_$1_PRODUCTS) $(COMMAND_DIR)/kernel-as | check-$1
+	$(KERNEL_AS_COMMAND) -c $$< -o $$@
+$$(A_$1_DIR)/commands/c: command-force tools/build_stamp.py | $$(A_$1_DIR)
+	$(STAMP) $$@ $$(A_$1_C)
+$$(A_$1_DIR)/commands/memory: command-force tools/build_stamp.py | $$(A_$1_DIR)
+	$(STAMP) $$@ $$(A_$1_MEMORY)
+$$(A_$1_DIR)/commands/as: command-force tools/build_stamp.py | $$(A_$1_DIR)
+	$(STAMP) $$@ $$(A_$1_AS)
+$$(A_$1_DIR)/commands/cpp: command-force tools/build_stamp.py | $$(A_$1_DIR)
+	$(STAMP) $$@ $$(A_$1_CPP)
+$$(A_$1_DIR)/commands/link: command-force tools/build_stamp.py | $$(A_$1_DIR)
+	$(STAMP) $$@ $$(A_$1_LD)
+$$(filter-out %.S.o $$(A_$1_DIR)/common/memory.o,$$(A_$1_OBJS)): $$(A_$1_DIR)/commands/c
+$$(A_$1_DIR)/common/memory.o: $$(A_$1_DIR)/commands/memory
+$$(filter %.S.o,$$(A_$1_OBJS)): $$(A_$1_DIR)/commands/as
+endef
+$(foreach image,$(IMAGES),$(eval $(call application_rules,$(image))))
+APP_PRODUCTS := $(foreach image,$(IMAGES),$(A_$(image)_PRODUCTS))
+APP_EMBED := $(foreach image,$(IMAGES),$(A_$(image)_EMBED))
+APP_OBJS := $(addprefix $(OBJ_DIR)/application.,$(addsuffix .o,$(IMAGES)))
+$(ELF): $(APP_OBJS)
+KERNEL_LINK_COMMAND := $(LD) -L$(BUILD_DIR) -T $(KERNEL_SCRIPT) $(OBJS) $(APP_OBJS)
+userspace: $(APP_PRODUCTS)
+catalogue-checked: $(addprefix check-,$(IMAGES))
+	$(PYTHON) tools/application_catalogue.py check --build $(BUILD_DIR)
+image-checked: $(PROFILE_IMAGE)
+	$(PYTHON) tools/application_catalogue.py linked --build $(BUILD_DIR) --raw $(PROFILE_IMAGE)
+publication-checked: $(CATALOGUE_PRODUCTS) $(APP_OBJS)
+	$(PYTHON) tools/application_catalogue.py check --build $(BUILD_DIR) --embedded
+# Read-only: never rebuild/repackage a stale selected member to make it pass.
+userspace-check:
+	$(foreach image,$(IMAGES),$(A_$(image)_CHECK) --mode check &&) true
+	$(PYTHON) tools/application_catalogue.py check --build $(BUILD_DIR) --embedded
+$(CATALOGUE_PRODUCTS) &: $(CONFIG) $(APP_EMBED) tools/application_catalogue.py | catalogue-checked
+	$(PYTHON) tools/application_catalogue.py generate --build $(BUILD_DIR)
+$(OBJ_DIR)/application_image.o: $(BUILD_DIR)/application.catalogue.inc | catalogue-checked
+$(KERNEL_SCRIPT): link.ld src/kernel_image_layout.h src/memory_limits.h src/el0_layout.h src/process_limits.h $(CATALOGUE_PRODUCTS) $(COMMAND_DIR)/kernel-cpp
+	$(KERNEL_CPP_COMMAND) $< -o $@
+
+$(COMMAND_DIR)/kernel-c: command-force tools/build_stamp.py | $(OBJ_DIR)
 	$(STAMP) $@ $(KERNEL_C_COMMAND)
-$(COMMAND_DIR)/kernel-memory: command-force tools/build_stamp.py
+$(COMMAND_DIR)/kernel-memory: command-force tools/build_stamp.py | $(OBJ_DIR)
 	$(STAMP) $@ $(KERNEL_MEMORY_COMMAND)
-$(COMMAND_DIR)/kernel-image-c: command-force tools/build_stamp.py
-	$(STAMP) $@ $(KERNEL_IMAGE_C_COMMAND)
-$(COMMAND_DIR)/kernel-as: command-force tools/build_stamp.py
+$(COMMAND_DIR)/kernel-as: command-force tools/build_stamp.py | $(OBJ_DIR)
 	$(STAMP) $@ $(KERNEL_AS_COMMAND)
-$(COMMAND_DIR)/user-c: command-force tools/build_stamp.py
-	$(STAMP) $@ $(USER_C_COMMAND)
-$(COMMAND_DIR)/user-memory: command-force tools/build_stamp.py
-	$(STAMP) $@ $(USER_MEMORY_COMMAND)
-$(COMMAND_DIR)/user-as: command-force tools/build_stamp.py
-	$(STAMP) $@ $(USER_AS_COMMAND)
-$(COMMAND_DIR)/kernel-link: command-force tools/build_stamp.py
+$(COMMAND_DIR)/kernel-link: command-force tools/build_stamp.py | $(OBJ_DIR)
 	$(STAMP) $@ $(KERNEL_LINK_COMMAND)
-$(COMMAND_DIR)/user-link: command-force tools/build_stamp.py
-	$(STAMP) $@ $(USER_LINK_COMMAND)
-$(COMMAND_DIR)/kernel-cpp: command-force tools/build_stamp.py
+$(COMMAND_DIR)/kernel-cpp: command-force tools/build_stamp.py | $(OBJ_DIR)
 	$(STAMP) $@ $(KERNEL_CPP_COMMAND)
-$(COMMAND_DIR)/user-cpp: command-force tools/build_stamp.py
-	$(STAMP) $@ $(USER_CPP_COMMAND)
-$(COMMAND_DIR)/objcopy: command-force tools/build_stamp.py
+$(COMMAND_DIR)/objcopy: command-force tools/build_stamp.py | $(OBJ_DIR)
 	$(STAMP) $@ $(OBJCOPY_COMMAND)
+$(filter-out $(OBJ_DIR)/common/memory.o,$(C_OBJS)): $(COMMAND_DIR)/kernel-c
+$(OBJ_DIR)/common/memory.o: $(COMMAND_DIR)/kernel-memory
+$(S_OBJS): $(COMMAND_DIR)/kernel-as
 
-KERNEL_IMAGE_C_OBJS := $(OBJ_DIR)/main.o $(OBJ_DIR)/application_image.o \
-  $(OBJ_DIR)/console_session.o
-KERNEL_MEMORY_OBJ := $(OBJ_DIR)/common/memory.o
-$(filter-out $(KERNEL_IMAGE_C_OBJS) $(KERNEL_MEMORY_OBJ),$(C_OBJS)): \
-    $(COMMAND_DIR)/kernel-c
-$(KERNEL_IMAGE_C_OBJS): $(COMMAND_DIR)/kernel-image-c
-$(KERNEL_MEMORY_OBJ): $(COMMAND_DIR)/kernel-memory
-$(S_OBJS) $(OBJ_DIR)/application.embed.o: $(COMMAND_DIR)/kernel-as
-$(filter-out %.S.o $(USER_DIR)/common/memory.o,$(USER_OBJS)): $(COMMAND_DIR)/user-c
-$(USER_DIR)/common/memory.o: $(COMMAND_DIR)/user-memory
-$(filter %.S.o,$(USER_OBJS)): $(COMMAND_DIR)/user-as
-$(ELF): $(COMMAND_DIR)/kernel-link
-$(USER_ELF): $(COMMAND_DIR)/user-link
-$(KERNEL_SCRIPT): $(COMMAND_DIR)/kernel-cpp
-$(USER_SCRIPT): $(COMMAND_DIR)/user-cpp
-$(PROFILE_IMAGE): $(COMMAND_DIR)/objcopy
-
+.PHONY: clean
 clean:
 	rm -rf obj $(TARGET)
-
--include $(DEPS) $(USER_DEPS)
-
+-include $(OBJS:.o=.d) $(foreach image,$(IMAGES),$(A_$(image)_DEPS))
 ifeq ($(FIRMWARE),development)
-DEVELOPMENT_HEADER := $(BUILD_DIR)/userspace/development_selection.h
-.PHONY: development-config-force
-$(DEVELOPMENT_HEADER): development-config-force tools/development_config.py | $(OBJ_DIR)
-	$(PYTHON) tools/development_config.py --output $@ --app $(APP) \
+DEVELOPMENT_HEADER := $(BUILD_DIR)/development_selection.h
+$(DEVELOPMENT_HEADER): config-force tools/development_config.py $(CONFIG) | $(OBJ_DIR)
+	$(PYTHON) tools/development_config.py --output $@ --catalogue $(CATALOG) --boot $(BOOT) \
 	  --procedure $(DIAG) --context '$(DIAG_CONTEXT)' --port '$(DIAG_PORT)' \
 	  --cable '$(DIAG_CABLE)' --pa '$(DIAG_PA)' --duration '$(DIAG_DURATION)'
 $(C_OBJS): $(DEVELOPMENT_HEADER)

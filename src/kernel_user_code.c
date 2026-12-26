@@ -19,7 +19,7 @@ void kernel_user_instruction_capture(const user_space_t *space,
   } else {
     const application_immutable_t *text = &space->image->text;
     paddr_t base;
-    e->expected = application_image_descriptor_valid(space->image) &&
+    e->expected = application_image_valid(space->image) &&
         pc >= text->start && pc < text->end &&
         kernel_pointer_physical(text->backing,
             text->mapping_end - text->start, &base);

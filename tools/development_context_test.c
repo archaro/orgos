@@ -37,8 +37,10 @@ const user_space_t *el0_context_slot_space(unsigned int id) {
   descriptions[id].writable.alias=data[id];
   return &descriptions[id];
 }
-bool el0_context_diag_create(unsigned int id,el0_context_diag_variant_t
+bool el0_context_diag_create(unsigned int id,const application_t *application,
+    el0_context_diag_variant_t
     v, process_ref_t *created) {
+  (void)application;
   assert(id<2 && slots[id].execution.state==EL0_CONTEXT_EMPTY);
   variant[id]=v;entries[id]=0;starts++;
   slots[id]=(el0_context_diag_info_t){.applicable=true,
@@ -118,3 +120,8 @@ bool el0_context_terminate(process_ref_t reference) {
   return true;
 }
 void el0_context_reclaim_step(void) { }
+
+const application_t *application_catalogue_lookup(application_selector_t selector) {
+  static const application_t application={.selector=APPLICATION_DIAGNOSTIC};
+  return selector==APPLICATION_DIAGNOSTIC ? &application : NULL;
+}

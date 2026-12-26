@@ -1,3 +1,4 @@
+#include "development.h"
 #include "process_limits.h"
 #include "el0_context_diag.h"
 #include "el0_context_policy.h"
@@ -63,6 +64,7 @@ el0_context_trap_t el0_context_classify_svc(el0_workload_t workload,
 }
 
 bool el0_context_diag_create(unsigned int id,
+    const application_t *application,
     el0_context_diag_variant_t variant, process_ref_t *created) {
   if (id >= EL0_CONTEXT_COUNT || variant < EL0_CONTEXT_DIAG_NORMAL ||
       variant > EL0_CONTEXT_DIAG_ALIAS)
@@ -76,7 +78,7 @@ bool el0_context_diag_create(unsigned int id,
   };
   for (unsigned int reg = 2U; reg < 31U; reg++)
     initial.x[reg] = pattern(id, reg);
-  if (!(el0_context_create_diagnostic(id, &initial, created) == PROCESS_OK))
+  if (!(el0_context_create_diagnostic(id,application, &initial, created) == PROCESS_OK))
     return false;
   // Admission and clearing belong to execution. Only the fixed payload's
   // target is initialized here, in that now-owned backing before entry.

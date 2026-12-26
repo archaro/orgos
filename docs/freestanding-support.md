@@ -108,8 +108,8 @@ use the OrgOS-owned headers and the small code model. The two independent
 objects are:
 
 ```text
-obj/<application>/kernel/common/memory.o
-obj/<application>/userspace/common/memory.o
+obj/FIRMWARE/CATALOG-BOOT/kernel/common/memory.o
+obj/FIRMWARE/CATALOG-BOOT/applications/NAME/common/memory.o
 ```
 
 The diagnostic application configuration explicitly includes

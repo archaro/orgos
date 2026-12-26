@@ -76,12 +76,13 @@ make
 The target build uses GNU Make and the AArch64 GNU toolchain; `CROSS`
 overrides the default `aarch64-linux-gnu-` prefix. `Makefile` defines the
 compilation/linkage. The image is statically linked, with no PIC/PIE or
-runtime relocation. `make userspace` separately builds a checked application
-image. The normal `APP=console` build embeds it and automatically starts
-context 0 after trusted initialization. `exit`, Ctrl-D and `restart` lead
-to a fresh instance after authoritative cleanup. `APP=diagnostic` embeds
-the ordinary example without automatic admission. Fixed development
-procedures retain their own execution contracts. See
+runtime relocation. `make userspace` separately builds every selected checked
+application image. The normal `CATALOG=console BOOT=console` build embeds
+it and automatically starts context 0 after trusted initialization. `exit`,
+Ctrl-D and `restart` lead to a fresh instance after authoritative cleanup.
+`CATALOG=diagnostic BOOT=none` embeds the ordinary example without
+automatic admission. Fixed development procedures retain their own
+execution contracts. See
 [console supervision](console-supervisor.md) and
 [console operation](console.md).
 On-device diagnostics exercise the current execution, IPC, memory and
@@ -108,3 +109,7 @@ identity, mapping proof and finalization before future space destruction.
 
 [Allocator-backed user spaces](user-space-factory.md) defines ownership,
 transactional publication, scoped borrows and safe destruction.
+
+[Embedded image catalogue acceptance](application-catalogue-testing.md)
+covers the six-build matrix, explicit mixed-image execution, footprint and
+console commands for each physical Pi build.

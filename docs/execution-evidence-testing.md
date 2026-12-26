@@ -9,25 +9,24 @@ so copy each selected image before building the next procedure.
 ## Build matrix
 
 ```sh
-make -j4 APP=console FIRMWARE=production
-make APP=console FIRMWARE=production userspace-check
-make -j4 APP=diagnostic FIRMWARE=production profile
-make APP=diagnostic FIRMWARE=production userspace-check
-make -j4 APP=console FIRMWARE=development DIAG=foreground-profile profile
-make APP=console FIRMWARE=development DIAG=foreground-profile userspace-check
-make -j4 APP=diagnostic FIRMWARE=development DIAG=ipc profile
-make APP=diagnostic FIRMWARE=development DIAG=ipc userspace-check
+make -j4 CATALOG=console BOOT=console FIRMWARE=production
+make CATALOG=console BOOT=console FIRMWARE=production userspace-check
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=production profile
+make CATALOG=diagnostic BOOT=none FIRMWARE=production userspace-check
+make -j4 CATALOG=console BOOT=console FIRMWARE=development DIAG=foreground-profile profile
+make CATALOG=console BOOT=console FIRMWARE=development DIAG=foreground-profile userspace-check
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=ipc profile
+make CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=ipc userspace-check
 python3 tools/image_boundary_test.py
 ```
 
-Production images are `obj/APP/kernel8.img`; development images are
-`obj/development/APP/kernel8.img`. Both console selections below are
-interactive. The production diagnostic image has no automatic admission
-or interpreter: observe its selected-application banner and trusted boot;
-there are no console commands for that build. The development diagnostic
-`ipc` image automatically runs its fixed cases: there are no commands;
-require zero failures and FINISHED. Neither passive boot nor compilation
-proves IRQ/fault execution.
+Images are `obj/FIRMWARE/CATALOG-BOOT/kernel8.img`. Both console selections
+below are interactive. The production diagnostic image has no automatic
+admission or interpreter: observe its selected-application banner and
+trusted boot; there are no console commands for that build. The development
+diagnostic `ipc` image automatically runs its fixed cases: there are no
+commands; require zero failures and FINISHED. Neither passive boot nor
+compilation proves IRQ/fault execution.
 
 ## Interactive console checks
 
@@ -108,22 +107,22 @@ console commands** for these fixed procedures. Observe trusted output;
 REFUSED, UNAVAILABLE, FAIL or INCONCLUSIVE are not PASS.
 
 ```sh
-make -j4 APP=diagnostic FIRMWARE=development DIAG=context-fault profile
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=context-fault profile
 ```
 
 Require existing two-owner fault/peer checks, all eight invalid-address
 cases PASS, `Invalid PC/SP containment and evidence: PASS`, and cleanup.
 
 ```sh
-make -j4 APP=diagnostic FIRMWARE=development DIAG=context-cross profile
-make -j4 APP=diagnostic FIRMWARE=development DIAG=context-alias profile
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=context-cross profile
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=context-alias profile
 ```
 
 Boot each separately. Require both owner choices, exact FAR/site or alias
 topology, independent peer completion and cleanup PASS.
 
 ```sh
-make -j4 APP=diagnostic FIRMWARE=development DIAG=watchdog \
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=watchdog \
   DIAG_CONTEXT=1 profile
 ```
 
@@ -133,8 +132,8 @@ slot 1 instance/entry, distinct original/trusted returned state and
 must pass and timeout timestamps must be ordered.
 
 ```sh
-make -j4 APP=console FIRMWARE=development DIAG=console-fault profile
-make -j4 APP=console FIRMWARE=development DIAG=console-watchdog profile
+make -j4 CATALOG=console BOOT=console FIRMWARE=development DIAG=console-fault profile
+make -j4 CATALOG=console BOOT=console FIRMWARE=development DIAG=console-watchdog profile
 ```
 
 Boot each separately. Require three-failure/timeout cutoff and FINISHED.
@@ -144,7 +143,7 @@ instance, entry and finalization. Require owner PROCESS, matching retained
 instance, nonzero entry and finalized=1.
 
 ```sh
-make -j4 APP=diagnostic FIRMWARE=development DIAG=el0-serial profile
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=el0-serial profile
 ```
 
 Require existing serial arithmetic/protection/return checks PASS, without
@@ -152,7 +151,7 @@ ordinary process admission. Native fixtures separately exercise SERIAL
 IRQ attribution.
 
 ```sh
-make -j4 APP=diagnostic FIRMWARE=development DIAG=ipc-integration profile
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=ipc-integration profile
 ```
 
 Require real copied IPC clients, owned fault attribution, lifecycle and

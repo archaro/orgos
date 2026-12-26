@@ -4,8 +4,8 @@
 coordinates access to the existing UART receive ring and authorizes the
 [console IPC endpoint](ipc.md#raw-console-endpoint). Applications can use
 the [public console API](application-runtime.md#bounded-raw-console-api);
-the independently linked `APP=console` client uses that API.
-The UART driver remains a mechanism without application authority policy.
+the independently linked console client uses that API. The UART driver remains a mechanism without application authority
+policy.
 
 ## States and authority
 

@@ -115,8 +115,10 @@ typedef enum {
 // Diagnostic creation preserves its distinct zero-data/frame contract and
 // is absent from production. APPLICATION uses the singleton checked image.
 process_result_t el0_context_create_diagnostic(unsigned int slot,
+    const application_t *application,
     const exception_frame_t *initial, process_ref_t *created);
 process_result_t el0_context_create_application(unsigned int slot,
+    const application_t *application,
     process_ref_t *created);
 bool el0_context_resume(process_ref_t reference);
 // Exact terminated/reclaimed owner only, idle and outside every transition

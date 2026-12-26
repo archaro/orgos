@@ -1,25 +1,27 @@
 # Allocator-backed user spaces
 
 The kernel has a bounded construction owner for two runtime user spaces.
-They share the checked singleton application image and canonical user
-layout with the linked development serial-test spaces. Each runtime space
-owns ten physical pages from the page allocator: one contiguous four-page
-writable run, one stack page and five separately acquired table pages.
-Metadata remains in fixed kernel storage. Registration does not create a
-process or grant execution, terminal, service or device authority.
+Each explicitly selects an immutable canonical catalogue image and uses the
+same canonical user layout as the linked development serial-test spaces.
+Each runtime space owns ten physical pages from the page allocator: one
+contiguous four-page writable run, one stack page and five separately
+acquired table pages. Metadata remains in fixed kernel storage.
+Registration does not create a process or grant execution, terminal,
+service or device authority.
 
 Ordinary processes and console supervision own factory spaces through exact
 process attachments. Only the separate development serial diagnostic uses
-linked backing. Process capacity and the embedded image set remain two
-records and one image; factory capacity remains two spaces.
+linked backing. Process and factory capacity remain two. The immutable
+catalogue contains one or two independently linked images.
 
 ## References, borrows and publication
 
-`user_space_create(contents, created)` selects APPLICATION template data
-or the development-only zero-data DIAGNOSTIC contract, and returns a `user_space_ref_t`: metadata slot and a
-boot-unique nonzero generation. Outputs change only on success. Generation
-exhaustion rejects creation; failed unpublished candidates consume no
-process identity or published factory generation.
+`user_space_create(application, contents, created)` requires a canonical
+catalogue entry, selects APPLICATION template data or the development-only
+zero-data DIAGNOSTIC contract, and returns a `user_space_ref_t`: metadata
+slot and a boot-unique nonzero generation. Outputs change only on success.
+Generation exhaustion rejects creation; failed unpublished candidates
+consume no process identity or published factory generation.
 
 `user_space_borrow()` creates one scoped read-only metadata borrow per
 unattached space. A process attachment refuses outstanding borrows and
@@ -65,11 +67,14 @@ both static private reservations, rejects duplicate or overlapping ledger
 entries, and checks all other live factory ledgers.
 
 Trusted aliases are derived from ledger PAs, checked for alignment and
-complete extent, and converted back to the identical PA before access.
-Description fields and table references must match those independently
-derived aliases and allocations. Self-consistent peer backing or forged
-mapping metadata is insufficient, even if its pages are allocated.
-Runtime table pages need not be physically contiguous.
+complete extent, and converted back to the identical PA before access. The
+private factory record independently retains the selected catalogue entry.
+The description must point to that exact canonical image; substituting a
+different valid catalogue image rejects. Description fields and table
+references must match independently derived aliases and allocations.
+Self-consistent peer backing or forged mapping metadata is insufficient,
+even if its pages are allocated. Runtime table pages need not be physically
+contiguous.
 
 Recoverable allocation, alias, construction, validation or registration
 failure releases the acquired ledger in reverse order. Cleanup never

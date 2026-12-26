@@ -1,18 +1,23 @@
 # Automatic console startup and recovery
 
-The default `make` selects `APP=console FIRMWARE=production`. After memory,
-MMU, allocator, watchdog, IRQ and USB initialization, the foreground
-coordinator admits the protected console in context 0. USB startup failure
-is nonfatal; missing application execution prerequisites fail closed.
-Neither startup nor recovery calls the EL1 editor. The EL0 banner leads
-directly to the command prompt; no extra Enter is
-required on boot or replacement. Disable local echo in the serial terminal.
+The default `make` selects `CATALOG=console BOOT=console
+FIRMWARE=production`. After memory, MMU, allocator, watchdog, IRQ and USB
+initialization, the foreground coordinator admits the protected console in
+context 0. USB startup failure is nonfatal; missing application execution
+prerequisites fail closed. Neither startup nor recovery calls the EL1
+editor. The EL0 banner leads directly to the command prompt; no extra Enter
+is required on boot or replacement. Disable local echo in the serial
+terminal.
 
-`APP=diagnostic` embeds the ordinary example without automatic admission.
+`CATALOG=diagnostic BOOT=none` embeds the ordinary example without
+admission. Catalogue inclusion does not start an image. The supervisor
+explicitly looks up `APPLICATION_CONSOLE` when `BOOT=console`; missing
+membership rejects at build time. `CATALOG=both` adds an independently
+linked image without changing the supervisor's grants or restart policy.
 Neither firmware environment contains a privileged interactive editor.
-Development procedures retain their declared
-EMPTY-context and hardware preconditions: no normal console starts except
-for `foreground-profile` and the three fixed supervisor probes below.
+Development procedures retain their declared EMPTY-context and hardware
+preconditions. `DIAG=none` permits either boot policy; console procedures
+require automatic console startup. Other procedures require `BOOT=none`.
 
 ## Trusted boot policy
 
@@ -160,10 +165,10 @@ identity is rejected rather than silently returning another instance.
 ## Explicit development environments
 
 ```sh
-make APP=console FIRMWARE=development DIAG=foreground-profile
-make APP=console FIRMWARE=development DIAG=console-fault
-make APP=console FIRMWARE=development DIAG=console-watchdog
-make APP=console FIRMWARE=development DIAG=console-completion
+make CATALOG=console BOOT=console FIRMWARE=development DIAG=foreground-profile
+make CATALOG=console BOOT=console FIRMWARE=development DIAG=console-fault
+make CATALOG=console BOOT=console FIRMWARE=development DIAG=console-watchdog
+make CATALOG=console BOOT=console FIRMWARE=development DIAG=console-completion
 ```
 
 Each line builds a separate trusted selection; install and boot it before

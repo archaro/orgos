@@ -19,6 +19,7 @@ typedef enum { FREE, BUILDING, CONSTRUCTED, REGISTERED, RETIRING,
 typedef struct { paddr_t address; unsigned int pages; } acquisition_t;
 typedef struct {
   factory_state_t state;
+  const application_t *application;
   uint64_t generation, borrow;
   process_ref_t process;
   acquisition_t ledger[USER_SPACE_ALLOCATIONS];
@@ -95,7 +96,8 @@ bool user_space_factory_owned(const user_space_t *d,
     if (d->space == &records[n].space) { r = &records[n]; break; }
   if (!r || r->state == FREE || r->state == QUARANTINED ||
       !r->generation || r->acquired != USER_SPACE_ALLOCATIONS ||
-      !ledger_valid(r) || d->image != &application_image ||
+      !ledger_valid(r) || (!application_catalogue_contains(r->application) ||
+       d->image != &r->application->image) ||
       d->tables != r->tables || !backing_valid(d->writable, r->ledger[0]) ||
       !backing_valid(d->stack, r->ledger[1]) ||
       d->diagnostic.range.start != (uintptr_t)__el0_text_start ||
@@ -193,9 +195,10 @@ static user_space_result_t release(factory_record_t *r,
   kernel_root_unlock(flags);
   return result;
 }
-user_space_result_t user_space_create(user_space_contents_t contents,
+user_space_result_t user_space_create(const application_t *application,
+    user_space_contents_t contents,
     user_space_ref_t *created) {
-  if (!created || constructing || !idle_quiescent() ||
+  if (!application_catalogue_contains(application) || !created || constructing || !idle_quiescent() ||
       (contents != USER_SPACE_APPLICATION && contents != USER_SPACE_DIAGNOSTIC) ||
       (contents == USER_SPACE_DIAGNOSTIC && !ORGOS_DEVELOPMENT))
     return USER_SPACE_REJECTED;
@@ -209,6 +212,7 @@ user_space_result_t user_space_create(user_space_contents_t contents,
   constructing = true;
   factory_record_t *r = &records[slot];
   r->state = BUILDING; r->generation = last_generation + 1;
+  r->application=application;
   user_space_result_t result = USER_SPACE_FAILED;
   for (unsigned int n = 0; n < USER_SPACE_ALLOCATIONS; n++) {
     unsigned int count = n ? 1 : 4;
@@ -232,14 +236,14 @@ user_space_result_t user_space_create(user_space_contents_t contents,
         n == 0 ? 1U : n == 2 || n == 4 ? 3U : 2U};
   }
   r->description = (user_space_t){.space = &r->space,
-      .image = &application_image, .tables = r->tables,
+      .image = &application->image, .tables = r->tables,
       .writable = {extent(r->ledger[0]), data},
       .stack = {extent(r->ledger[1]), stack},
       .diagnostic = {{(uintptr_t)__el0_text_start, (uintptr_t)__el0_text_end},
           (uintptr_t)__el0_text_start, !!ORGOS_DEVELOPMENT}};
   if (!user_space_policy_valid(&r->description)) goto failed;
   memset(data, 0, EL0_APP_DATA_BYTES); memset(stack, 0, EL0_STACK_BYTES);
-  const application_image_t *image = &application_image;
+  const application_image_t *image = &application->image;
   if (contents == USER_SPACE_APPLICATION)
     memcpy(data + image->data_start - image->writable.start,
         image->data_template, image->data_size);

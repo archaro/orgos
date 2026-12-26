@@ -1,3 +1,4 @@
+#include "process_reference_test.h"
 // Actual MMU boot sequence. Only architectural registers, AT responses,
 // bootstrap storage and CPU-pointer/PA correspondence are modeled.
 #include <assert.h>
@@ -42,7 +43,7 @@ bool __wrap_kernel_pointer_physical(const void *p,size_t n,paddr_t *pa) {
       host_range(p,n,kernel_idle_root,sizeof(kernel_idle_root),0x210000,pa) ||
       host_range(p,n,native_user_table_storage(0),
           2*KERNEL_USER_TABLES*MMU_PAGE_SIZE,0x200000,pa) ||
-      host_range(p,n,__app_payload_start,application_image.payload_size+1,
+      host_range(p,n,__application_storage_start,(uintptr_t)__application_storage_end-(uintptr_t)__application_storage_start+1,
           0x100000,pa) ||
       host_range(p,n,__app_data0_start,EL0_APP_DATA_BYTES+1,0x2fe000,pa) ||
       host_range(p,n,__app_data1_start,EL0_APP_DATA_BYTES+1,0x302000,pa) ||

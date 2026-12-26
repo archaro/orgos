@@ -386,6 +386,8 @@ typedef struct {
   uint64_t stack_copy;
   uint64_t payload_bytes;
   uint64_t stack_occupied_known;
+  uint64_t application_selector;
+  unsigned char image_identity[32];
 } orgos_system_application_layout_t;
 typedef struct {
   orgos_system_call_t call;
@@ -408,6 +410,8 @@ typedef struct {
   uint64_t bss_start;
   uint64_t bss_end;
   uint64_t occupied_known;
+  uint64_t application_selector;
+  unsigned char image_identity[32];
 } orgos_system_application_region_t;
 typedef struct {
   orgos_system_call_t call;

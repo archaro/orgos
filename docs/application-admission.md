@@ -1,10 +1,12 @@
 # Process creation and address-space ownership
 
-`el0_context_create_application(slot, created)` constructs the singleton
-embedded application in an EMPTY process slot. Capacity remains two, with
-one execution context per process. No image, entry, backing, mapping or
-public process-control capability is accepted. Creation and destruction
-are trusted foreground operations; there is no scheduler or runtime loader.
+`el0_context_create_application(slot, application, created)` constructs the
+explicitly selected canonical catalogue application in an EMPTY process
+slot. Capacity remains two, with one execution context per process.
+Unknown, missing or copied catalogue entries reject before allocation. No
+caller-supplied entry, backing, mapping or public process-control
+capability is accepted. Creation and destruction are trusted foreground
+operations; there is no scheduler or runtime loader.
 
 The process record owns an exact factory reference and its canonical
 space description. The factory retains the matching process slot/instance
@@ -15,14 +17,15 @@ resource identities. Observation pointers never authorize root selection.
 
 ## Transactional creation
 
-Creation validates EMPTY, workload policy, identity availability, watchdog
-and IRQ readiness for APPLICATION, foreground quiescence, idle TTBR0 and
-the full MMU environment. It then constructs/registers a complete factory
-space, attaches it to the prospective process identity, prepares the frame,
-checks its intended executable leaf and audits complete mappings again.
-Only then is the record published READY with its fresh boot-unique
-instance. IRQ masking prevents observers from seeing a partially published
-record. No fallible preparation remains after publication.
+Creation validates canonical application selection, EMPTY, workload policy,
+identity availability, watchdog and IRQ readiness for APPLICATION,
+foreground quiescence, idle TTBR0 and the full MMU environment. It then
+constructs/registers a complete factory space, attaches it to the
+prospective process identity, prepares the frame, checks its intended
+executable leaf and audits complete mappings again. Only then is the record
+published READY with its fresh boot-unique instance. IRQ masking prevents
+observers from seeing a partially published record. No fallible preparation
+remains after publication.
 
 `PROCESS_OK` is zero. `PROCESS_REJECTED` means an ineligible request;
 `PROCESS_UNAVAILABLE` means identity, allocator or factory capacity is
@@ -131,12 +134,10 @@ See [the factory](user-space-factory.md), [instance
 resources](instance-lifetime.md) and [physical process
 acceptance](process-creation-testing.md).
 
-For the current Cortex-A72/O2 build, the normal production creation helper
-has a 464-byte individual compiler frame; process destruction has 80 bytes.
-Development creation has 480 bytes and the fixed two-process procedure
-1,584 bytes. These exclude callees and are not measured total stack peaks.
-Production diagnostic/console linked reservations currently end at
-`0x1f5000`/`0x201000`, requiring one/two protected 2 MiB blocks. Include
-these counts and registered occupancy in timing comparisons. Physical
-latency is reported by the target procedure and foreground profile; it has
-not been established by native fixtures.
+Compiler frames and image reservations depend on the selected catalogue and
+firmware environment. Record linked image end, protected-block count and
+registered occupancy in timing comparisons. The [catalogue acceptance
+schedule](application-catalogue-testing.md) records the current build
+matrix. Compiler frames exclude callees and are not measured total stack
+peaks. Physical latency requires the target procedure and foreground
+profile.

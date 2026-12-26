@@ -19,10 +19,10 @@ rounded protected mapping prefix is an allocator reservation.
 
 `src/kernel_image_layout.h` is the authoritative assembly/C/linker capacity
 contract. `Makefile` preprocesses `link.ld` into
-`obj/diagnostic/kernel.ld`, with an
-explicit header dependency. Normal C/assembly dependency files track the
-same header. The application linker layout and independent namespace are
-defined by the application layout.
+`obj/FIRMWARE/CATALOG-BOOT/kernel.ld`, with an explicit header
+dependency. Normal C/assembly dependency files track the same header. The
+application linker layout and independent namespace are defined by the
+application layout.
 
 With a 4 KiB granule and 2 MiB L2 blocks:
 

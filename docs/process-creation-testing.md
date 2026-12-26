@@ -9,16 +9,16 @@ and native fixtures do not establish physical execution or timing.
 ## Two processes, containment and reuse
 
 ```sh
-make -j4 APP=diagnostic FIRMWARE=development DIAG=processes profile
-make APP=diagnostic FIRMWARE=development DIAG=processes userspace-check
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=processes profile
+make CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=processes userspace-check
 ```
 
-Boot `obj/development/diagnostic/kernel8.img`. **No console commands:** the
-fixed procedure runs automatically. Require MMU initialization success,
-eight `Process execution/destruction/reuse round N: PASS` rows (N=0..7),
-`Generalized processes: PASS`, then FINISHED.
+Boot `obj/development/diagnostic-none/kernel8.img`. **No console
+commands:** the fixed procedure runs automatically. Require MMU
+initialization success, eight `Process execution/destruction/reuse round N:
+PASS` rows (N=0..7), `Generalized processes: PASS`, then FINISHED.
 
-Both ordinary instances execute the singleton diagnostic application via
+Both ordinary instances execute the selected diagnostic catalogue image via
 normal creation and copied IPC, with explicit alternating entries. The
 procedure checks independent frames, writable data, stacks and roots,
 shared image, signed normal exit, peer preservation during an owned fault,
@@ -34,11 +34,12 @@ selection; do not equate these with production costs or add nested rows.
 ## Production console and resource cleanup
 
 ```sh
-make -j4 APP=console FIRMWARE=production
-make APP=console FIRMWARE=production userspace-check
+make -j4 CATALOG=console BOOT=console FIRMWARE=production
+make CATALOG=console BOOT=console FIRMWARE=production userspace-check
 ```
 
-Boot `obj/console/kernel8.img`. At the ordinary protected prompt enter:
+Boot `obj/production/console-console/kernel8.img`. At the ordinary
+protected prompt enter:
 
 ```text
 el0ctx status 0
@@ -87,11 +88,12 @@ continuous UART input during the ordinary completion test.
 ## Foreground cost and fault recovery
 
 ```sh
-make -j4 APP=console FIRMWARE=development DIAG=foreground-profile profile
-make APP=console FIRMWARE=development DIAG=foreground-profile userspace-check
+make -j4 CATALOG=console BOOT=console FIRMWARE=development DIAG=foreground-profile profile
+make CATALOG=console BOOT=console FIRMWARE=development DIAG=foreground-profile userspace-check
 ```
 
-Boot `obj/development/console/kernel8.img`. During the 30-second window use:
+Boot `obj/development/console-console/kernel8.img`. During the 30-second
+window use:
 
 ```text
 help
@@ -117,11 +119,11 @@ audits those permanent roots. Native tests do not prove target latency.
 Build and boot each of these separately:
 
 ```sh
-make -j4 APP=diagnostic FIRMWARE=development DIAG=watchdog \
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=watchdog \
   DIAG_CONTEXT=1 profile
-make -j4 APP=console FIRMWARE=development DIAG=console-fault profile
-make -j4 APP=console FIRMWARE=development DIAG=console-watchdog profile
-make -j4 APP=console FIRMWARE=development DIAG=console-completion profile
+make -j4 CATALOG=console BOOT=console FIRMWARE=development DIAG=console-fault profile
+make -j4 CATALOG=console BOOT=console FIRMWARE=development DIAG=console-watchdog profile
+make -j4 CATALOG=console BOOT=console FIRMWARE=development DIAG=console-completion profile
 ```
 
 Each is automatic: **no console commands**. Require watchdog containment
@@ -134,17 +136,17 @@ may appear.
 ## Passive production diagnostic and host matrix
 
 ```sh
-make -j4 APP=diagnostic FIRMWARE=production profile
-make APP=diagnostic FIRMWARE=production userspace-check
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=production profile
+make CATALOG=diagnostic BOOT=none FIRMWARE=production userspace-check
 ```
 
-Boot `obj/diagnostic/kernel8.img`. Require normal initialization with no
-static application root or automatic process admission. **No console
-commands apply** to this passive selection.
+Boot `obj/production/diagnostic-none/kernel8.img`. Require normal
+initialization with no static application root or automatic process
+admission. **No console commands apply** to this passive selection.
 
-After the four application/firmware selections have been built, run
-`python3 tools/image_boundary_test.py`. The native application runtime suite
-covers actual production/development creation and release, allocation and
+After the six catalogue/firmware selections have been built, run `python3
+tools/image_boundary_test.py`. The native application runtime suite covers
+actual production/development creation and release, allocation and
 attachment/admission failure injection, exact association, claims, terminal
 and MIDI barriers, evidence reuse and quarantined partial-release failure.
 Run affected [host checks](testing.md#host-checks), including sanitizer

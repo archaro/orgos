@@ -46,11 +46,11 @@ static bool range_valid(kernel_range_t range) {
 bool kernel_layout_valid(const kernel_layout_t *layout) {
   extern char __image_phys_end[];
   if (!layout) return false;
-  uintptr_t first = (uintptr_t)__app_payload_start;
-  uintptr_t end = (uintptr_t)__app_payload_end;
+  uintptr_t first = (uintptr_t)__application_storage_start;
+  uintptr_t end = (uintptr_t)__application_storage_end;
   paddr_t payload;
   if (end <= first ||
-      !kernel_pointer_physical(__app_payload_start, end - first, &payload))
+      !kernel_pointer_physical(__application_storage_start, end - first, &payload))
     return false;
   const kernel_range_t ordered[] = {
     layout->text, layout->el0_text, layout->rodata, layout->data,
@@ -69,10 +69,10 @@ bool kernel_layout_valid(const kernel_layout_t *layout) {
         (i && ordered[i - 1U].end > ordered[i].start))
       return false;
   }
-  return layout->app_payload.start == payload &&
-      layout->app_payload.start >= layout->rodata.start &&
-      layout->app_payload.end <= layout->rodata.end &&
-      layout->app_payload.end - layout->app_payload.start == end - first &&
+  return layout->application_storage.start == payload &&
+      layout->application_storage.start >= layout->rodata.start &&
+      layout->application_storage.end <= layout->rodata.end &&
+      layout->application_storage.end - layout->application_storage.start == end - first &&
       layout->el0_text.end - layout->el0_text.start == MMU_PAGE_SIZE &&
       user_space_reservations_valid(layout);
 }

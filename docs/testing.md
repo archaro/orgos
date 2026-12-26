@@ -9,36 +9,42 @@ make -j4
 make userspace-check
 ```
 
-The default `APP=console FIRMWARE=production` image starts the protected
-console in context 0 after trusted initialization. UART uses 115200/8N1,
-no flow control and local echo disabled. `APP=diagnostic` embeds the
-ordinary syscall/echo example without automatic admission.
+The default `CATALOG=console BOOT=console FIRMWARE=production` image starts
+the protected console in slot 0 after trusted initialization. UART uses
+115200/8N1, no flow control and local echo disabled. The diagnostic-only
+catalogue with `BOOT=none` embeds the ordinary example without admitting
+it.
 
 ## Selections and products
 
+Build the six linked matrix selections, then run `userspace-check` with the
+same arguments as each build:
+
 ```sh
-make APP=console FIRMWARE=production profile
-make APP=console FIRMWARE=production userspace-check
-make APP=diagnostic FIRMWARE=production profile
-make APP=diagnostic FIRMWARE=production userspace-check
-make APP=console FIRMWARE=development DIAG=foreground-profile profile
-make APP=console FIRMWARE=development DIAG=foreground-profile userspace-check
-make APP=diagnostic FIRMWARE=development DIAG=ipc profile
-make APP=diagnostic FIRMWARE=development DIAG=ipc userspace-check
+make -j4 CATALOG=console BOOT=console FIRMWARE=production profile
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=production profile
+make -j4 CATALOG=both BOOT=console FIRMWARE=production profile
+make -j4 CATALOG=console BOOT=console FIRMWARE=development \
+  DIAG=foreground-profile profile
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development \
+  DIAG=processes profile
+make -j4 CATALOG=both BOOT=console FIRMWARE=development \
+  DIAG=foreground-profile profile
 ```
 
-Production products are under `obj/APP/`; development products are under
-`obj/development/APP/`. Kernel objects are in `kernel/`; application
-objects, ELF, payload and checked metadata are in `userspace/`. Effective
-commands and tool identities are recorded in `commands/`. Dependency files
-and command stamps rebuild affected consumers when inputs change.
+Products are under `obj/FIRMWARE/CATALOG-BOOT/`. Kernel objects are in
+`kernel/`; each independently linked image has its own `applications/NAME/`
+objects, headers, commands, receipts, ELF, payload, metadata and embedding.
+Configuration and effective commands/tool identities invalidate consumers
+when membership, order, boot policy, environment or input content changes.
+See the [catalogue contract](userspace-images.md).
 
 `profile` builds without publishing. A normal build atomically publishes
 its selected bytes to `kernel8.img`, including a cached selection:
 
 ```sh
-make APP=console FIRMWARE=production
-cmp kernel8.img obj/console/kernel8.img
+make CATALOG=console BOOT=console FIRMWARE=production
+cmp kernel8.img obj/production/console-console/kernel8.img
 ```
 
 `userspace-check` validates existing products without repairing them. Run
@@ -55,7 +61,7 @@ separate output directories and do not publish the shared image.
 
 ## Host checks
 
-After building the four selections above, run relevant existing checks:
+After building the six selections above, run relevant existing checks:
 
 ```sh
 python3 tools/console_restart_test.py
@@ -71,6 +77,7 @@ python3 tools/midi_resources_test.py
 python3 tools/midi_io_test.py
 python3 tools/midi_work_test.py
 python3 tools/development_test.py
+python3 tools/catalogue_build_test.py
 python3 tools/image_boundary_test.py
 ```
 
@@ -128,12 +135,13 @@ scripts do not execute native C fixtures.
 
 ## Target procedures and operation
 
-`FIRMWARE=development DIAG=NAME` selects one fixed procedure per boot.
-The [catalogue](development-diagnostics.md) defines parameters, EMPTY-slot,
+`FIRMWARE=development DIAG=NAME` selects one fixed procedure per boot. The
+[catalogue](development-diagnostics.md) defines parameters, EMPTY-slot,
 idle-root, claim, terminal and exclusive hardware ownership requirements.
-Production rejects diagnostic selections; development `DIAG=none` runs
-no procedure or ordinary console. `foreground-profile` starts the normal
-console and collects foreground timing.
+Production rejects diagnostic selections. Development `DIAG=none` runs no
+procedure; `BOOT` independently controls automatic console startup.
+`foreground-profile` starts the normal console and collects foreground
+timing.
 
 Use [console commands](console.md), [supervision](console-supervisor.md)
 and [MIDI operation](midi-testing.md) for ordinary interaction. Neither
@@ -159,3 +167,8 @@ TLB invalidation before release, PA reuse and static-console recovery.
 The [process acceptance schedule](process-creation-testing.md) specifies
 the automatic two-process procedure, console replacement, resource cleanup
 and foreground profiling commands for allocator-backed normal execution.
+
+
+The [H2.11.7 catalogue schedule](application-catalogue-testing.md)
+specifies mixed-image execution, the six-build matrix and exact console
+commands.

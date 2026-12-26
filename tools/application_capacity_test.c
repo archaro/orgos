@@ -45,7 +45,7 @@ bool kernel_pointer_physical(const void *p, size_t n, paddr_t *result) {
   if (native_factory_pointer(p, n, result)) return true;
 #endif
   extern unsigned char __app_data0_start[], __app_data1_start[];
-  return address(p, n, __app_payload_start, application_image.payload_size,
+  return address(p, n, __application_storage_start, (uintptr_t)__application_storage_end-(uintptr_t)__application_storage_start,
              0x100000, result) ||
       address(p, n, native_user_table_storage(0),
           EL0_CONTEXT_COUNT * KERNEL_USER_TABLES * MMU_PAGE_SIZE,
@@ -184,18 +184,19 @@ static void absent(unsigned int id, vaddr_t va) {
 }
 
 static void mappings(void) {
-  const application_image_t *a = &application_image;
+  const application_image_t *a = &test_application()->image;
   layout = (kernel_layout_t){
     .kernel = {0x80000, 0x307000},
     .text = {0x81000, 0x90000}, .el0_text = {0x90000, 0x91000},
     .rodata = {0x91000, 0x140000}, .data = {0x140000, 0x141000},
     .bss = {0x141000, 0x2f8000}, .stack = {0x2f8000, 0x2fc000},
     .static_stacks = {{0x2fc000, 0x2fd000}, {0x2fd000, 0x2fe000}},
-    .app_payload = {0x100000, 0x100000 + a->payload_size},
+    .application_storage = {0x100000,0x100000+(uintptr_t)__application_storage_end-
+        (uintptr_t)__application_storage_start},
     .static_data = {{0x2fe000, 0x2fe000 + EL0_APP_DATA_BYTES},
       {0x2fe000 + EL0_APP_DATA_BYTES, 0x2fe000 + 2 * EL0_APP_DATA_BYTES}}
   };
-  assert(user_space_init(&layout));
+  assert(user_space_init(&layout,test_application()));
   if (!ORGOS_DEVELOPMENT) return;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     tables[id]=(uint64_t (*)[MMU_TABLE_ENTRIES])native_user_table_storage(id);
@@ -278,9 +279,9 @@ static void unchanged(void) {
   }
 }
 static void admission_and_copies(void) {
-  const application_image_t *a=&application_image;
+  const application_image_t *a=&test_application()->image;
   for (unsigned int id=0;id<2;id++)
-    assert(el0_context_create_application(id,NULL)==PROCESS_OK);
+    assert(el0_context_create_application(id,test_application(),NULL)==PROCESS_OK);
   for (unsigned int id=0;id<2;id++) {
     const user_space_t *space=el0_context_slot_space(id);
     const user_space_t *peer=el0_context_slot_space(1U-id);
@@ -290,7 +291,7 @@ static void admission_and_copies(void) {
     assert(!memcmp(space->writable.alias,a->data_template,a->data_size));
     snapshot();
     process_ref_t sentinel={7,9};
-    assert(el0_context_create_application(id,&sentinel)==PROCESS_REJECTED);
+    assert(el0_context_create_application(id,test_application(),&sentinel)==PROCESS_REJECTED);
     assert(sentinel.slot==7 && sentinel.instance==9);unchanged();
     for (unsigned int n=0;n<EL0_APP_DATA_BYTES;n++)observed[n]=(unsigned char)n;
     assert(user_memory_copy_to(id,EL0_APP_DATA_VA,observed,sizeof(observed)));
@@ -326,7 +327,7 @@ static void reject_description(unsigned int slot, const user_space_t *bad) {
   assert(!user_space_owned(bad));
   assert(!kernel_user_valid(bad));
   paddr_t instruction=UINT64_MAX;
-  assert(!kernel_user_instruction_valid(bad, application_image.entry,
+  assert(!kernel_user_instruction_valid(bad, test_application()->image.entry,
       &instruction) && instruction==UINT64_MAX);
   for (unsigned int i=0;i<2;i++)
     memcpy(table_snapshot[i], tables[i], sizeof(table_snapshot[i]));
@@ -464,7 +465,8 @@ static void ownership_consumers(void) {
 }
 
 int main(void) {
-  assert(application_image_valid());
+  assert(application_catalogue_init());
+  assert(application_image_valid(&test_application()->image));
   mappings();
 #ifndef RAM_ONLY_TEST
   extern void native_factory_registry_init(void);
@@ -478,9 +480,9 @@ int main(void) {
   admission_and_copies();
   ownership_consumers();
   snapshot();
-  assert(!application_image_descriptor_valid(NULL));
+  assert(!application_image_descriptor_valid(test_application(),NULL));
   for (unsigned int n = 0; n < 12; n++) {
-    application_image_t invalid = application_image;
+    application_image_t invalid = test_application()->image;
     switch (n) {
       case 0: invalid.data_size = UINT64_MAX; break;
       case 1: invalid.data_offset = UINT64_MAX; break;
@@ -495,7 +497,7 @@ int main(void) {
       case 10: invalid.entry = invalid.text.end; break;
       case 11: invalid.payload_size++; break;
     }
-    assert(!application_image_descriptor_valid(&invalid));
+    assert(!application_image_descriptor_valid(test_application(),&invalid));
     unchanged();
   }
   puts("Application capacity: multi-page mapping/admission/copies PASS");

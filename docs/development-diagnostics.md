@@ -1,11 +1,17 @@
 # Fixed development procedures
 
-Production firmware excludes development procedure dispatch, fixtures and
-native diagnostic frontends. `APP=console` and `APP=diagnostic` select the
-embedded ordinary C application independently of the firmware environment.
-The default firmware environment is `FIRMWARE=production`; the default
-application is `APP=console`. The example application is not a
-privileged diagnostic execution facility.
+Production excludes privileged procedure dispatch and fixtures. Ordinary
+image membership uses `CATALOG=console|diagnostic|both`;
+`BOOT=console|none` independently controls automatic console startup. The
+default is a production console. The ordinary diagnostic C application is
+distinct from privileged diagnostic execution fixtures.
+
+The generated fixed-test policy selects the ordinary diagnostic image when
+included, otherwise the console image, for non-supervisor procedures and
+permanent serial-test spaces. Each creation call passes that canonical
+selection explicitly. Supervisor probes select console; `mixed-images`
+selects each image by name. Privileged DIAGNOSTIC entries remain separate
+linked executable fixtures with their existing zero-data initialization.
 
 ## Selection and invocation
 
@@ -17,25 +23,26 @@ firmware with `DIAG=none` runs no procedure. Merely linking its implementation
 does not execute a test.
 
 ```sh
-make APP=console FIRMWARE=production
-make APP=diagnostic FIRMWARE=development DIAG=ipc
-make APP=console FIRMWARE=development DIAG=raw-in DIAG_PORT=3
+make CATALOG=console BOOT=console FIRMWARE=production
+make CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=ipc
+make CATALOG=console BOOT=none FIRMWARE=development DIAG=raw-in DIAG_PORT=3
 ```
 
-Each invocation publishes its selected bytes to `kernel8.img`. Production
-products remain under `obj/APP/`; development products use
-`obj/development/APP/`. `profile` builds without publishing. Command stamps
-and generated selection dependencies prevent stale configuration reuse.
-Concurrent publishers or concurrent builds of the same configuration remain
-unsupported. Select one procedure per boot, retaining UART output before
-rebooting for another. No runtime command starts another procedure.
+Each invocation publishes its selected bytes to `kernel8.img`. Products
+live under `obj/FIRMWARE/CATALOG-BOOT/`. `profile` builds without
+publishing. Command stamps and generated selection dependencies prevent
+stale configuration reuse. Console procedures require `BOOT=console`; other
+nonempty fixed procedures require `BOOT=none`. Concurrent publishers or
+concurrent builds of the same configuration remain unsupported. Select one
+procedure per boot, retaining UART output before rebooting for another. No
+runtime command starts another procedure.
 
 Configuration is a closed set: unknown selections, invalid bounds and
 incompatible application environments fail the build. Optional parameters
 are unsigned decimal integers, including physical addresses. No environment
 or application data is interpreted as diagnostic arguments on target.
 
-- **`DIAG`**: Exactly one catalogue name; default `none`
+- **`DIAG`**: Exactly one fixed procedure name; default `none`
 
 - **`DIAG_CONTEXT`**: Watchdog slot 0 or 1; default 0; nonzero rejected
   elsewhere
@@ -134,7 +141,16 @@ checks; an unavailable device, interrupt route or allocator is not PASS.
   sharing, static preservation and allocator-baseline restoration. No
   ordinary process admission; print zero/two-runtime full-audit costs.
 
-- **`processes`**: APP=diagnostic, Idle, EMPTY, KERNEL terminal; create two
+- **`mixed-images`**: Requires `CATALOG=both BOOT=none`; automatically admits
+  the ordinary diagnostic and console applications at identical VAs. It
+  checks selected backing/templates, alternates explicit entries with
+  hardware-service opportunities, destroys the completed diagnostic,
+  continues console entries and then terminates/destroys it. Require
+  `Mixed-image explicit execution/isolation/survival/reclamation: PASS`,
+  then FINISHED. No console commands apply; do not type during this test.
+  Grants and terminal ownership are explicit trusted test policy.
+
+- **`processes`**: CATALOG=diagnostic BOOT=none, Idle, EMPTY, KERNEL terminal; create two
   ordinary allocator-backed APPLICATION instances, alternate copied IPC,
   verify independent backing/frames, contain an owned fault, destroy and
   repeat eight rounds with exact physical-page reuse and accounting
@@ -225,17 +241,17 @@ checks; an unavailable device, interrupt route or allocator is not PASS.
 - **`exact-dma-out`**: Same exact-address contract; Four-byte 0B BF 66 20
   transfer, retained programmed-bus/completion evidence; retire
 
-- **`foreground-profile`**: `APP=console`; automatically start console; Start
+- **`foreground-profile`**: `CATALOG=console BOOT=console`; automatically start console; Start
   on first APPLICATION terminal ownership, freeze after configured window,
   print during safe KERNEL ownership on exit/restart; nested rows overlap
 
-- **`console-fault`**: `APP=console`; normal supervisor with fixed EL0 BRK;
+- **`console-fault`**: `CATALOG=console BOOT=console`; normal supervisor with fixed EL0 BRK;
   retain original fault and stop at the third unexpected termination
 
-- **`console-watchdog`**: `APP=console`; normal supervisor with fixed
+- **`console-watchdog`**: `CATALOG=console BOOT=console`; normal supervisor with fixed
   nontrapping spin; retain watchdog evidence and stop at the third timeout
 
-- **`console-completion`**: `APP=console`; normal supervisor with fixed
+- **`console-completion`**: `CATALOG=console BOOT=console`; normal supervisor with fixed
   EXIT-zero; stop the third short run without counting unexpected failure
 
 All three probes use normal instance lifetime, grants and terminal epochs.

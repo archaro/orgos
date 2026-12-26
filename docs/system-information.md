@@ -282,8 +282,8 @@ snapshots.
 | 17 | TERMINAL_OWNER | Empty | 48 | Observe | Live |
 | 18 | MAPPING | Empty | 104 | Public | Live |
 | 19 | MAPPING_REGISTERS | Empty | 136 | Observe | Live |
-| 20 | APPLICATION_LAYOUT | Empty | 152 | Public | Boot |
-| 21 | APPLICATION_REGION | Index | 112 | Observe | Boot |
+| 20 | APPLICATION_LAYOUT | Empty | 192 | Public | Caller image |
+| 21 | APPLICATION_REGION | Index | 152 | Observe | Caller image |
 | 22 | AUDIT | Empty | 48 | Public | Live |
 | 23 | AUDIT_CONTROL | Action | 48 | Audit | Control |
 | 24 | PCI | Empty | 104 | Public | Live |
@@ -425,13 +425,15 @@ text_capacity, text_occupied, text_mapped, text_copy, constants_capacity,
 constants_occupied, constants_mapped, constants_copy, writable_capacity,
 initialized_bytes, bss_bytes, writable_mapped, writable_copy,
 stack_capacity, stack_mapped, stack_copy, payload_bytes,
-stack_occupied_known (1).
+stack_occupied_known (1), application_selector (1..2), image_identity (32
+raw bytes).
 
 ### APPLICATION_REGION (21)
 
 index (4), capacity_start, capacity_end, occupied_start, occupied_end,
 mapped_start, mapped_end, copy_start, copy_end, initialized_bytes,
-bss_start, bss_end, occupied_known (1).
+bss_start, bss_end, occupied_known (1), application_selector (1..2),
+image_identity (32 raw bytes).
 
 ### AUDIT (22)
 
@@ -698,3 +700,15 @@ Current process mapping observations distinguish allocated backing and
 quarantined ownership. EMPTY process slots have no allocator space; a
 zero-instance mapping query is accepted only for an EMPTY slot. A retained
 terminated process keeps its backing until successful exact destruction.
+
+
+## Application image observations
+
+Application layout and region replies describe the calling process's
+canonical image. They include its catalogue selector and 32-byte build
+digest by value; the console labels them as the calling process image.
+Layout replies are 192 bytes and region replies 152 bytes. Boot memory
+reporting enumerates selected images and separately reports aggregate
+storage and inter-image padding. These observations do not select images,
+grant authority or expose general process management. Historical exception
+and supervisor evidence retains its captured image digest after reuse.

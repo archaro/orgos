@@ -62,24 +62,27 @@ Build the Pi image with GNU Make and an AArch64 GNU toolchain:
 
 ```sh
 make                       # Build and publish the current firmware
-make userspace-check       # Validate the independently linked application
+make userspace-check       # Validate every selected independent application
 ```
 
-The default toolchain prefix is `aarch64-linux-gnu-`; override `CROSS`
-when needed. The build compiles `src/*.c` and `src/*.S`, links
-`obj/console/kernel8.elf` using `link.ld`, and atomically publishes
-`obj/console/kernel8.img` as `kernel8.img`. The default protected console
-starts in context 0 with explicit independent administrative grants and
-presents its command prompt immediately. `exit`, Ctrl-D and `restart`
-complete the instance and trigger bounded fresh-instance recovery.
-See [startup and supervision](docs/console-supervisor.md).
-`APP=diagnostic` selects the ordinary syscall/echo example without automatic
-admission. Fixed development procedures are described in the
+The default toolchain prefix is `aarch64-linux-gnu-`; override `CROSS` when
+needed. The build compiles `src/*.c` and `src/*.S`, links
+`obj/production/console-console/kernel8.elf` using `link.ld`, and
+atomically publishes `obj/production/console-console/kernel8.img` as
+`kernel8.img`. The default protected console starts in context 0 with
+explicit independent administrative grants and presents its command prompt
+immediately. `exit`, Ctrl-D and `restart` complete the instance and trigger
+bounded fresh-instance recovery. See [startup and
+supervision](docs/console-supervisor.md). `CATALOG=both BOOT=console`
+includes console and diagnostic images while starting only the console.
+`CATALOG=diagnostic BOOT=none` selects the ordinary syscall/echo example
+without automatic admission. Fixed development procedures are described in
+the
 [build guide](docs/testing.md). Neither firmware contains an EL1 editor or
-interactive recovery interpreter.
-The kernel uses a static large code model, with no PIC/PIE or runtime
-relocation. Compiler warnings, exception-frame layout assertions and
-linker bounds remain enabled. See the [build guide](docs/testing.md).
+interactive recovery interpreter. The kernel uses a static large code
+model, with no PIC/PIE or runtime relocation. Compiler warnings,
+exception-frame layout assertions and linker bounds remain enabled. See the
+[build guide](docs/testing.md).
 
 See the [console reference](docs/console.md) for command behaviour and
 resource ownership requirements.

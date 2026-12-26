@@ -38,7 +38,9 @@
 
 static uint64_t counter, compare;
 static int32_t application_status=-7;
-static bool fixed_process_script;
+static bool fixed_process_script,fixed_mixed_script;
+static unsigned int mixed_passes;
+static uint64_t native_entries;
 static unsigned int process_rounds, process_passes;
 static void supervisor_tests(void);
 static void execution_evidence_tests(void);
@@ -116,6 +118,14 @@ uint64_t el0_context_switch(void) {
   masked = true; // Production assembly saves DAIF then masks before publish.
   exception_frame_t *saved = el0_context_enter(&kernel);
   exception_frame_t frame = *saved;
+  native_entries++;
+  if (fixed_mixed_script) {
+    execution_watchdog_info_t armed;execution_watchdog_read(&armed);
+    const user_space_t *space=el0_context_slot_space(armed.execution.context_id);
+    const application_t *application=application_image_owner(space->image);
+    trap=application->selector==APPLICATION_CONSOLE ? CALL :
+        armed.execution.entry>=3 ? EXIT : CALL;
+  }
   if (fixed_process_script) {
     execution_watchdog_info_t armed;execution_watchdog_read(&armed);
     trap=frame.elr==0x90004 ? FAULT :
@@ -342,8 +352,8 @@ void midi_native_advance_time(void) {counter+=100000;}
 #endif
 
 static void terminated_case(unsigned int mode) {
-  assert((el0_context_create_application(0, NULL) == PROCESS_OK));
-  assert((el0_context_create_application(1, NULL) == PROCESS_OK));
+  assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
+  assert((el0_context_create_application(1,test_application(), NULL) == PROCESS_OK));
 #ifdef MIDI_NATIVE_LIFETIME
   midi_native_lifetime_prepare();
 #endif
@@ -369,7 +379,7 @@ static void terminated_case(unsigned int mode) {
   assert(terminal_get_info().state == TERMINAL_GRANT_PENDING);
   snapshot();
   assert(!(el0_context_destroy(test_reference(0)) == PROCESS_OK)); // No implicit death on rejected live reset.
-  assert(!(el0_context_create_application(0, NULL) == PROCESS_OK));
+  assert(!(el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
   unchanged();
   assert(instance_authority_live(&independent, 0));
   rx_empty = true;
@@ -505,10 +515,10 @@ static void terminated_case(unsigned int mode) {
   snapshot();
   for (unsigned int n = 0; n < 3; n++) {
     assert(!(el0_context_destroy(test_reference(0)) == PROCESS_OK));
-    assert(!(el0_context_create_application(0, NULL) == PROCESS_OK));
+    assert(!(el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
     exception_frame_t diagnostic = {.elr = 0x90000, .sp = EL0_STACK_TOP,
       .sp_el0 = EL0_STACK_TOP};
-    assert(!(el0_context_create_diagnostic(0, &diagnostic, NULL) == PROCESS_OK));
+    assert(!(el0_context_create_diagnostic(0,test_application(), &diagnostic, NULL) == PROCESS_OK));
     assert(el0_context_terminate((process_ref_t){0, old})); // Idempotent, no evidence change.
     el0_context_reclaim_step();
     assert(discard_attempts == attempts + n + 1);
@@ -532,7 +542,7 @@ static void terminated_case(unsigned int mode) {
   snapshot();
   assert(el0_context_associated((process_ref_t){0,old}));
   assert(!(el0_context_destroy((process_ref_t){0,old}) == PROCESS_OK));
-  assert(!(el0_context_create_application(0, NULL) == PROCESS_OK));
+  assert(!(el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
   unchanged();
   midi_close_failed=false;
 #endif
@@ -544,7 +554,7 @@ static void terminated_case(unsigned int mode) {
 #endif
   snapshot();
   assert(!(el0_context_destroy(test_reference(0)) == PROCESS_OK) &&
-      !(el0_context_create_application(0, NULL) == PROCESS_OK));
+      !(el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
   unchanged();
   midi_close_blocked=false;
 #ifdef MIDI_NATIVE_LIFETIME
@@ -563,9 +573,9 @@ static void terminated_case(unsigned int mode) {
   el0_context_reclaim_step();
   assert(discard_attempts == attempts);
   unchanged();
-  assert(el0_context_create_application(0,NULL)==PROCESS_REJECTED);
+  assert(el0_context_create_application(0,test_application(),NULL)==PROCESS_REJECTED);
   assert(el0_context_destroy(test_reference(0))==PROCESS_OK);
-  assert((el0_context_create_application(0, NULL) == PROCESS_OK));
+  assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
   uint64_t fresh = info(0).instance;
   assert(fresh > old);
   claim(0);
@@ -620,7 +630,7 @@ static void terminated_case(unsigned int mode) {
   assert(native_retire(test_reference(1)));
   assert(policy_enabled == persistent);
   assert(midi_enabled == persistent && msi_enabled == persistent);
-  assert((el0_context_create_application(0, NULL) == PROCESS_OK));
+  assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
   claim(0);
   assert(!usb_policy_authority_authorized(0));
   assert(!usb_hardware_authority_authorized(0));
@@ -629,7 +639,7 @@ static void terminated_case(unsigned int mode) {
 }
 
 static void pending_grant_case(void) {
-  assert((el0_context_create_application(0, NULL) == PROCESS_OK));
+  assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
   uint64_t instance = info(0).instance;
   assert(usb_policy_authority_grant(test_reference(0)));
   assert(terminal_request_grant(test_reference(0)));
@@ -639,7 +649,7 @@ static void pending_grant_case(void) {
   assert(discard_attempts == attempts);
   assert(terminal_get_info().state == TERMINAL_RECLAIM_PENDING);
   assert(!(el0_context_destroy(test_reference(0)) == PROCESS_OK));
-  assert(!(el0_context_create_application(0, NULL) == PROCESS_OK));
+  assert(!(el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
   el0_context_reclaim_step();
   assert(info(0).reclamation == INSTANCE_RECLAIM_PENDING);
   rx_empty = true;
@@ -647,7 +657,7 @@ static void pending_grant_case(void) {
   assert(terminal_get_info().state == TERMINAL_KERNEL);
   assert(native_retire(test_reference(0)));
 
-  assert((el0_context_create_application(0, NULL) == PROCESS_OK));
+  assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
   assert(usb_policy_authority_grant(test_reference(0)));
   assert(terminal_request_grant(test_reference(0)));
   el0_context_reclaim_step();
@@ -673,7 +683,7 @@ static void rejected_reference(process_ref_t reference) {
   assert(!syscall_service(reference));
   assert(!(el0_context_destroy(reference) == PROCESS_OK));
   assert(!el0_context_terminate(reference));
-  assert(!(el0_context_create_application((reference).slot, &output) == PROCESS_OK));
+  assert(!(el0_context_create_application((reference).slot,test_application(), &output) == PROCESS_OK));
   assert(output.slot == 17 && output.instance == 19);
   el0_context_fault_t fault;
   el0_context_timeout_t timeout;
@@ -703,8 +713,8 @@ static void exact_reference_tests(void) {
   assert(!el0_context_reference(0, &observed) && !observed.instance);
   assert(!el0_context_reference(UINT32_MAX, &observed));
   assert(!el0_context_reference(0, NULL));
-  assert((el0_context_create_application(0, &first) == PROCESS_OK));
-  assert((el0_context_create_application(1, &peer) == PROCESS_OK));
+  assert((el0_context_create_application(0,test_application(), &first) == PROCESS_OK));
+  assert((el0_context_create_application(1,test_application(), &peer) == PROCESS_OK));
   assert(first.slot == 0 && first.instance && peer.instance ==
       first.instance+1);
   assert(el0_context_reference(0, &observed));
@@ -713,7 +723,7 @@ static void exact_reference_tests(void) {
   assert(native_retire(first));
   assert(!el0_context_associated(first));
   assert(!(el0_context_destroy(first) == PROCESS_OK)); // An empty slot is not the old process.
-  assert((el0_context_create_application(0, &current) == PROCESS_OK));
+  assert((el0_context_create_application(0,test_application(), &current) == PROCESS_OK));
   assert(current.instance == peer.instance+1);
   assert(usb_policy_authority_grant(current));
   assert(memory_observation_authority_grant(current));
@@ -749,7 +759,7 @@ static void exact_reference_tests(void) {
   rejected_reference((process_ref_t){0, 0});
   process_ref_t replacement;
   assert(el0_context_destroy(current)==PROCESS_OK);
-  assert((el0_context_create_application((current).slot, &replacement) == PROCESS_OK));
+  assert((el0_context_create_application((current).slot,test_application(), &replacement) == PROCESS_OK));
   assert(replacement.instance == current.instance+1);
   assert(el0_context_associated(peer));
   assert(native_retire(replacement) && native_retire(peer));
@@ -769,8 +779,8 @@ void instance_lifetime_test(void) {
 #endif
   assert(execution_watchdog_init());
   exact_reference_tests();
-  assert((el0_context_create_application(0, NULL) == PROCESS_OK));
-  assert((el0_context_create_application(1, NULL) == PROCESS_OK));
+  assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
+  assert((el0_context_create_application(1,test_application(), NULL) == PROCESS_OK));
   assert(memory_observation_authority_grant(test_reference(0)));
   assert(midi_policy_authority_grant(test_reference(0)));
   assert(system_msi_authority_grant(test_reference(0)));
@@ -801,19 +811,19 @@ void instance_lifetime_test(void) {
   // Diagnostic exit/fault and live reset retain their existing contracts.
   exception_frame_t initial = {.elr = 0x90000, .sp = EL0_STACK_TOP,
     .sp_el0 = EL0_STACK_TOP};
-  assert((el0_context_create_diagnostic(0, &initial, NULL) == PROCESS_OK));
+  assert((el0_context_create_diagnostic(0,test_application(), &initial, NULL) == PROCESS_OK));
   assert(!usb_policy_authority_grant(test_reference(0)));
   trap = DIAGNOSTIC_EXIT;
   assert(el0_context_resume(test_reference(0)));
   assert(info(0).completion_reason == EL0_COMPLETION_DIAGNOSTIC);
   assert(info(0).reclamation == INSTANCE_RECLAIM_COMPLETE);
   assert(el0_context_destroy(test_reference(0))==PROCESS_OK);
-  assert((el0_context_create_diagnostic(0, &initial, NULL) == PROCESS_OK));
+  assert((el0_context_create_diagnostic(0,test_application(), &initial, NULL) == PROCESS_OK));
   trap = FAULT;
   assert(el0_context_resume(test_reference(0)));
   assert(info(0).state == EL0_CONTEXT_FAULTED);
   assert(native_retire(test_reference(0)));
-  assert((el0_context_create_application(0, NULL) == PROCESS_OK));
+  assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
   assert(usb_policy_authority_grant(test_reference(0)));
   trap = CALL;
   switch_failures = 1;
@@ -823,7 +833,7 @@ void instance_lifetime_test(void) {
   assert(!usb_policy_authority_authorized(0));
   assert(native_retire(test_reference(0)));
   switch_failures = 0;
-  assert((el0_context_create_application(0, NULL) == PROCESS_OK));
+  assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
   // A pending expiry at EL1 cannot redirect a continuation or kill a slot.
   exception_frame_t el1 = {.vector = 5, .spsr = 5, .elr = 0x1234};
   exception_frame_t original = el1, expected;

@@ -656,7 +656,9 @@ static display_t show_application_layout(console_command_output_t output) {
   orgos_system_application_layout_result_t r = orgos_system_get_application_layout();
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
-  if (!text(output, "Application layout:\r\n")) return DISPLAY_OUTPUT_ERROR;
+  if (!text(output, "Calling process image layout:\r\n")) return DISPLAY_OUTPUT_ERROR;
+  if (!number(output,"application selector",r.info.application_selector))
+    return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"text capacity",
           (unsigned long long)r.info.text_capacity)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"text occupied",
@@ -701,7 +703,9 @@ static display_t show_application_region(console_command_output_t output, uint32
   orgos_system_application_region_result_t r = orgos_system_get_application_region(index);
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
-  if (!text(output, "Application region:\r\n")) return DISPLAY_OUTPUT_ERROR;
+  if (!text(output, "Calling process image region:\r\n")) return DISPLAY_OUTPUT_ERROR;
+  if (!number(output,"application selector",r.info.application_selector))
+    return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"index",
           (unsigned long long)r.info.index)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  capacity start: 0x%016llx\r\n",

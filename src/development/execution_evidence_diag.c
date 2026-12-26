@@ -1,3 +1,4 @@
+#include "development.h"
 #include "el0_diag_owner.h"
 #include "el0_diag_support.h"
 #include "development_procedures.h"
@@ -16,13 +17,13 @@ void development_evidence_faults(void) {
     extern char __el0_text_start[];
     for (unsigned int test = 0; pass && test < 4; test++) {
       vaddr_t target = test == 0 ? 0x810000000ULL : test == 1 ?
-          (uintptr_t)__el0_text_start + 1 : application_image.stack.start;
+          (uintptr_t)__el0_text_start + 1 : development_application()->image.stack.start;
       exception_frame_t initial = {
         .elr = (uintptr_t)(test == 3 ? el0_evidence_bad_stack :
             el0_evidence_branch),
-        .sp = application_image.stack.end, .sp_el0 = application_image.stack.end};
+        .sp = development_application()->image.stack.end, .sp_el0 = development_application()->image.stack.end};
       initial.x[0] = target;
-      bool owned = (el0_context_create_diagnostic(id, &initial,
+      bool owned = (el0_context_create_diagnostic(id,development_application(), &initial,
           diagnostic_created(id)) == PROCESS_OK);
       process_ref_t original = diagnostic_reference(id);
       pass &= owned && el0_context_resume(original) &&

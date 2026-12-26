@@ -40,21 +40,16 @@ bool development_msi_boot_enabled(void) {
   return DEVELOPMENT_PROCEDURE != DEV_MSI_SOFTWARE &&
       DEVELOPMENT_PROCEDURE != DEV_MSI_PHYSICAL;
 }
-bool development_console_autostart(void) {
-  return DEVELOPMENT_PROCEDURE == DEV_FOREGROUND_PROFILE ||
-      DEVELOPMENT_PROCEDURE == DEV_CONSOLE_FAULT ||
-      DEVELOPMENT_PROCEDURE == DEV_CONSOLE_WATCHDOG ||
-      DEVELOPMENT_PROCEDURE == DEV_CONSOLE_COMPLETION;
-}
 process_result_t development_console_create(unsigned int slot,
+    const application_t *application,
     process_ref_t *created) {
   if (DEVELOPMENT_PROCEDURE == DEV_CONSOLE_FAULT)
-    return el0_context_create_console_fault_fixture(slot,created);
+    return el0_context_create_console_fault_fixture(slot,application,created);
   if (DEVELOPMENT_PROCEDURE == DEV_CONSOLE_WATCHDOG)
-    return el0_context_create_watchdog_fixture(slot,created);
+    return el0_context_create_watchdog_fixture(slot,application,created);
   if (DEVELOPMENT_PROCEDURE == DEV_CONSOLE_COMPLETION)
-    return el0_context_create_console_completion_fixture(slot,created);
-  return el0_context_create_application(slot,created);
+    return el0_context_create_console_completion_fixture(slot,application,created);
+  return el0_context_create_application(slot,application,created);
 }
 static bool supervisor_probe(void) {
   if (DEVELOPMENT_PROCEDURE != DEV_CONSOLE_FAULT &&
@@ -343,6 +338,10 @@ void development_step(void) {
     return;
   if (DEVELOPMENT_PROCEDURE == DEV_FOREGROUND_PROFILE) { profile(); return; }
   if (supervisor_probe()) return;
+  if (DEVELOPMENT_PROCEDURE == DEV_MIXED_IMAGES) {
+    if (development_mixed_images_step()) finish("FINISHED (mixed-image procedure)");
+    return;
+  }
   if (!el0_context_foreground_quiescent() ||
       terminal_get_info().state != TERMINAL_KERNEL) {
     finish("REFUSED: active execution, service claim or terminal ownership");

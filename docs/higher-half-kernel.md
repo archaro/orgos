@@ -160,13 +160,13 @@ See [address contracts](address-spaces.md),
 ## Build and validation
 
 `make` compiles `src/*.c` and `src/*.S`, links
-`obj/diagnostic/kernel8.elf` using
-`link.ld`, then converts it to `kernel8.img`. Compiler warnings, C layout
-assertions and linker bounds remain enabled. The linker requires the
-firmware entry at `0x80000`, a one-page bootstrap and user-code page,
-2048-byte-aligned vectors and a physical image within the shared 16 MiB
-capacity. The preprocessed script also checks table extents and section
-ordering; see [protected image capacity](protected-image.md).
+`obj/production/console-console/kernel8.elf` using `link.ld`, then converts
+it to `kernel8.img`. Compiler warnings, C layout assertions and linker
+bounds remain enabled. The linker requires the firmware entry at `0x80000`,
+a one-page bootstrap and user-code page, 2048-byte-aligned vectors and a
+physical image within the shared 16 MiB capacity. The preprocessed script
+also checks table extents and section ordering; see [protected image
+capacity](protected-image.md).
 
 The [build guide](testing.md) describes the current commands
 and validation checks. Physical boot, IRQ timing, DMA integrity and USB/MIDI

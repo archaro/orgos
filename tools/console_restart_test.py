@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 cc=shlex.split(os.environ.get('CC','cc'))
 flags=['-std=gnu17','-O2','-Wall','-Wextra','-Werror',
-       '-idirafter','userspace/include','-idirafter','obj/console/userspace/include',
+       '-idirafter','userspace/include','-idirafter','obj/production/console-console/applications/console/include',
        '-idirafter','src']
 with tempfile.TemporaryDirectory(prefix='orgos-console-restart-') as directory:
   executable=str(Path(directory)/'input')

@@ -1,58 +1,83 @@
-# Independent userspace images
+# Embedded application catalogue
 
-`FIRMWARE=production|development` is independent of the ordinary application
-selection. Production is the default and excludes privileged development
-procedures even when `APP=diagnostic`. Development products use
-`obj/development/APP/`; trusted `DIAG` selection is described in the
-[procedure catalogue](development-diagnostics.md). Application source,
-capacities and approved public dependencies are shared by both environments.
+The kernel embeds a bounded immutable catalogue of independently linked
+AArch64 ELF64 applications. Capacity remains two processes and two
+catalogue entries. There is no runtime loader, dynamic linking, relocation
+or general application manager. See [admission](application-admission.md),
+[startup](application-startup.md) and [termination](application-termination.md).
 
-The kernel embeds one independently linked AArch64 ELF64 application.
-The supported selections are `APP=diagnostic` (default) and `APP=console`,
-configured by `userspace/applications/<APP>/application.mk`. Both use `_start`.
-Each firmware embeds exactly one application; all products are isolated under
-`obj/<APP>/`. The paths below illustrate the diagnostic selection.
-The diagnostic selection supplies an ordinary C example; admission and execution are
-explicit trusted operations rather than boot-time application startup.
+## Selection and identity
 
-## Build boundary
+`application_t` binds a trusted selector/name, its authoritative linked
+payload bounds and its canonical `application_image_t`, including the
+32-byte build-derived digest. Selectors are `APPLICATION_CONSOLE` (1) and
+`APPLICATION_DIAGNOSTIC` (2). They are separate from immutable build
+identity, exact process slot/instance identity and independently granted
+resource authority. Catalogue membership grants no privileges.
 
-Application compilation admits OrgOS-owned fundamental/runtime headers, the
-owned stdarg interface, shared formatter contract and staged
-`syscall_abi.h`, `ipc_abi.h`, `console_abi.h`, `time_abi.h` and
-`usb_abi.h`, `memory_abi.h` and `system_abi.h`. Kernel implementation
-headers are not application dependencies. `-nostdinc` prevents accidental
-host/compiler-header coupling. Application sources, common memory/formatter
-support and syscall/IPC/console/time/USB/memory/system/MIDI wrappers compile
-independently with the small code model, strict alignment and general-
-register-only instructions.
+Boot validates the complete catalogue before publishing availability.
+Missing/duplicate/unknown selectors, name mismatches, malformed metadata,
+overlap, incorrect packing/alignment and invalid per-image extents reject.
+Enumeration and trusted lookup return canonical immutable entries. Mapping
+and copy boundaries use constant-time canonical membership; they do not
+hash payloads or scan unrelated images. Descriptor-copy validation checks
+all supplied fields against the selected canonical image and its own
+payload bounds. An equal digest cannot authorize substituted fields.
 
-No kernel object, kernel symbol export, archive search, dynamic linker,
-libgcc or libc supplies application calls. Kernel and userspace memory
-support are separate objects compiled for their respective environments.
-The [runtime](application-runtime.md) describes the public C interfaces.
+## Build interface
 
-## Fixed layout
+```sh
+make -j4
+make userspace-check
+make -j4 CATALOG=diagnostic BOOT=none profile
+make -j4 CATALOG=both BOOT=console profile
+make -j4 CATALOG=both BOOT=none FIRMWARE=development \
+  DIAG=mixed-images profile
+```
+
+`CATALOG=console|diagnostic|both` selects an allowlisted literal manifest
+in `userspace/catalogues.mk`. `BOOT=console|none` independently selects
+console automatic startup. Console boot requires console membership. The
+default is `CATALOG=console BOOT=console FIRMWARE=production`, an
+operational console. Diagnostic-only production is passive: it initializes
+hardware without admitting a process. Including both images does not start
+the diagnostic application. Either catalogue containing console can also
+use `BOOT=none`.
+
+`FIRMWARE=production|development` controls privileged executable fixtures.
+Development `DIAG` selects a fixed trusted procedure. Console procedures
+require console boot; other nonempty procedures require `BOOT=none`. These
+are independent of ordinary diagnostic application membership.
+[Development procedures](development-diagnostics.md) describe the choices.
+The removed `APP=` interface is rejected, with no compatibility build path.
+
+All selection strings and literal manifests are validated before path,
+symbol, recipe or manifest-variable expansion. Each application manifest
+explicitly defines its name, entry, private/shared/runtime sources and
+approved compiler/linker options. Source authority comes from that
+manifest, not the destination directory. An application cannot depend on
+another application's private sources or headers, private kernel headers,
+archives, unapproved libraries or exported kernel symbols.
+
+Products live under `obj/FIRMWARE/CATALOG-BOOT/`. Kernel objects are in
+`kernel/`; each image has independent `applications/NAME/` objects, staged
+ABI headers, command stamps, checked ELF/payload/metadata and embedding.
+Configuration records membership, ordering, boot policy, environment and
+per-image manifests. Development procedure headers participate in kernel
+dependency invalidation. Changing configuration requires no clean build.
+
+## Fixed virtual layout
 
 `src/el0_layout.h` is authoritative. The preprocessed application linker
-script exports numeric layout assignments consumed by `tools/user_image.py`.
+script exports numeric assignments consumed by `tools/user_image.py`.
 
 | Region | Capacity | User permission |
 | --- | --- | --- |
 | Text | 128 KiB | Read-only, executable |
 | Constants | 32 KiB | Read-only, execute-never |
-| Private data/BSS | 16 KiB per context | Read/write, execute-never |
-| Stack | 4 KiB per context | Read/write, execute-never |
+| Private data/BSS | 16 KiB per process | Read/write, execute-never |
+| Stack | 4 KiB per process | Read/write, execute-never |
 | Stack guard | 4 KiB | Unmapped |
-
-Both contexts use the same user VAs and share immutable image backing.
-Writable and stack pages have independent physical backing. Executable and
-constant mappings cover only occupied rounded pages. Padding is not valid
-instruction content or readable constant content for controlled copies.
-The idle TTBR0 root is empty; the kernel and privileged aliases use TTBR1.
-
-The complete static user window fits one existing 2 MiB L3 coverage range.
-No additional table pages or contexts are required:
 
 | Region | Virtual interval, exclusive end |
 | --- | --- |
@@ -63,82 +88,97 @@ No additional table pages or contexts are required:
 | Constants capacity | `0x800030000..0x800038000` |
 | Private writable | `0x800038000..0x80003c000` |
 
-Text/constants unused whole pages remain unmapped; their last occupied
-page may contain zero padding. Controlled copies still reject every text
-byte and constant padding. All four writable pages are mapped and admitted
-for controlled copies, including BSS and unused bytes scrubbed at admission.
-The page immediately after writable storage is unmapped. Kernel linker
-assertions reserve two distinct contiguous 16 KiB NOLOAD writable extents
-and two 4 KiB stacks inside the protected image reservation. They consume
-physical backing; unused immutable virtual capacity does not.
+Every image uses these VAs. Same-image instances share immutable backing;
+different-image instances map their respective text and constants. Each
+runtime space owns four data pages, one stack page and five table pages.
+The complete window fits the existing single L3 coverage range. Idle TTBR0
+is empty; privileged aliases use TTBR1.
 
-## Validation and payload
+Only occupied rounded immutable pages are mapped. Unused whole pages,
+inter-image padding, the other image's bytes and private initialization
+templates are absent from user mappings. Controlled copies reject all text
+and constant page padding. Writable capacity is cleared before copying the
+selected image's logical data template; BSS, unused data and stack are
+zero. The guard and page after writable capacity remain unmapped.
 
-`tools/user_image.py` checks the explicit input objects/dependencies, ELF64
-AArch64 identity, entry symbol, section/segment layout, LOAD permissions,
-alignment, capacities and unresolved/dynamic dependencies. Unsupported
-sections and orphan linker input reject. Logical content bounds, mapped
-extents and reserved capacities remain distinct.
+## Per-image validation and embedding
 
-The checked payload contains immutable text/constants and the initialized
-data template. BSS and private pages are not duplicated into that payload.
-Packaging compares GNU objcopy output with independently constructed bytes
-and records the ELF/payload hashes. The generic metadata format is
-`orgos-static-user-image-v2`.
+`tools/user_image.py` independently checks ELF64/AArch64 identity, the
+entry, sections and LOAD permissions, canonical layout,
+content/mapped/capacity bounds, compact payload, zero padding and absence
+of dynamic/unresolved inputs. Packaging compares objcopy output with
+independently constructed bytes. Each image's payload contains text,
+constants and initialized data; it does not duplicate BSS or process
+backing. Metadata remains `orgos-static-user-image-v2`.
 
-| Product under `obj/diagnostic/userspace/` | Purpose |
+| Product in `applications/NAME/` | Purpose |
 | --- | --- |
-| `application.ld` | Preprocessed fixed layout |
+| `application.build` | Validated application manifest |
+| `application.ld`, `application.map` | Fixed layout and link map |
 | `application.unchecked.elf` | Independent linker output |
-| `application.elf` | Validated ELF |
-| `application.bin` | Checked embedding payload |
-| `application.json` | Derived layout, extents and hashes |
-| `application.embed.S` | Generated immutable payload embedding |
-| `application.image.inc` | Kernel descriptor initializer |
-| `application.map` | Linker map |
-| `*.d`, `*.su` | Dependencies and compiler stack usage |
+| `application.elf`, `application.bin` | Checked ELF and compact payload |
+| `application.json` | Layout, hashes and compilation provenance |
+| `application.embed.S` | Namespaced read-only embedding |
+| `application.image.inc` | Canonical descriptor initializer |
+| `*.d`, `*.su`, `*.o.receipt.json` | Dependencies, frames and input receipts |
 
-`make userspace-check` checks current products without rebuilding them.
-Invalid products invalidate their dependent embedding artifacts. Packaging
-and embedding share one publication path; generated data does not depend
-on private application symbols or test protocols.
+Each compile receipt binds object bytes, exact source/header contents and
+its compiler command/tool identity. Validation checks the source/dependency
+allowlist, staged public ABI equality and receipts against current inputs.
+This catches stale objects even if an input's timestamp is preserved.
+Per-image command stamps include compilation, assembly, preprocessing and
+linkage. The image identity digests checked metadata, including payload/ELF
+hashes and these input identities; it is build identity, not a capability.
 
-## Admission and storage ownership
+`tools/application_catalogue.py` validates every selected member before
+emitting the catalogue initializer and linker placements/assertions.
+Symbols `__application_NAME_start/end` bound each payload independently.
+`__application_storage_start/end` describe only aggregate read-only
+storage, including inter-image alignment padding. They never select process
+backing. Per-image capacity checks and the kernel's aggregate 16 MiB
+physical bound are independent. Catalogue/descriptors occupy ordinary
+read-only storage; all payload high aliases remain read-only and
+execute-never.
 
-The kernel validates `application_image` before constructing or admitting
-an application context. [Admission](application-admission.md) initializes
-private pages and registers through the context owner. The initialized data
-template is copied only to its logical extent; BSS and unused private bytes
-are zeroed. Reset removes the association; the next admission scrubs backing.
+Linker accounting sums actual code/constants/templates, accounts for
+alignment and the complete kernel reservation, and retains the 16 KiB
+kernel stack. Boot reports each image and aggregate storage/padding. `kmap`
+image layout and region observations describe the calling process's image
+and include its selector and copied digest. Historical execution evidence
+retains the captured digest by value after destruction and reuse. A
+comprehensive catalogue/process observation API remains deferred.
 
-Linker memory accounting counts actual application code/constants/template
-once, shared immutable mapping extents separately from capacities, and
-static per-context writable/stack backing in the kernel reservation.
-Boot memory reporting and `kmap` expose current bounds. Capacity is not a
-claim that every page is occupied.
-
-## Build and publication
+## Publication and verification
 
 ```sh
-make
 make userspace
 make userspace-check
+python3 tools/catalogue_build_test.py
+python3 tools/application_runtime_test.py
+python3 tools/image_boundary_test.py
 ```
 
-Objects and generated products are isolated under `obj/diagnostic/`.
-Content-tracked compiler/linker commands rebuild consumers when flags or
-tools change. The kernel links the checked payload and atomically publishes
-`obj/diagnostic/kernel8.img` as `kernel8.img`. An invalid build does not
-publish a replacement. `make clean` removes generated products.
+`userspace-check` validates all selected existing products, including
+required embedding files, without rebuilding to repair them. Invalid
+products invalidate dependent generated artifacts. Every firmware build
+also revalidates all selected images and existing generated embeddings,
+including cached selections. Failure in either member blocks publication.
+The final link gate compares each embedded object and payload, catalogue
+selector/name and every descriptor field with checked metadata. It also
+reconstructs raw firmware bytes from ELF load sections, including cached
+products. Kernel ELF and raw image use temporary files followed by
+replacement;
+normal `make` atomically publishes validated selected bytes to top-level
+`kernel8.img`. `profile` builds without publishing. `make clean` removes
+all generated products. Concurrent publishers or builds of the same
+selection are unsupported.
 
-There is no runtime ELF parsing, dynamic loading, relocation or general
-application manager. [Startup](application-startup.md) and
-[termination](application-termination.md) define ordinary C lifetime.
-
-The console compiles separate function/data sections and discards
-unreferenced sections at its static application link. Entry and immutable
-backing sections remain explicitly retained by the application linker.
-Reusable runtime APIs remain implemented for other applications; an unused
-routine need not occupy this console image. Image/dependency validation,
-permissions, capacities and controlled-copy padding rules still apply to
-the resulting ELF and embedded payload.
+The native suites cover malformed singleton/multiple catalogues, selected
+mapping/initialization/ownership, controlled copies, safe failures, reuse
+and historical attribution. Isolated build tests exercise actual
+compilation and publication under invalid selections, cross-application
+dependencies, stale inputs/embedding, no-clean changes and aggregate
+overflow. Six linked selection checks establish production fixture
+exclusion and payload bounds. See [Pi
+acceptance](application-catalogue-testing.md); native results do not
+establish boot, barriers, USB/MIDI delivery or target latency.

@@ -8,6 +8,7 @@
 #include "timer.h"
 #include "foreground_timing.h"
 #include "application_image.h"
+#include "application.build.h"
 #include "string.h"
 
 // No normal TTBR0 kernel mappings. This zero root is selected by the very
@@ -212,7 +213,7 @@ static bool register_owned_tables(void) {
 bool mmu_init(const physmem_map_t *memory) {
   init_error = "MMU prerequisites or application image";
   if (ready || !memory || !mmu_enabled() || !mmu_granule_4k_supported() ||
-      mmu_physical_address_bits() < 36 || !application_image_valid())
+      mmu_physical_address_bits() < 36 || !application_catalogue_init())
     return false;
   if (!kernel_ram_valid(memory)) {
     init_error = "MMU invalid RAM geometry";
@@ -229,14 +230,14 @@ bool mmu_init(const physmem_map_t *memory) {
     .stack = range(__stack_bottom, __stack_top),
     .static_stacks = {range(__el0_stack_bottom, __el0_stack_top),
       range(__el0_stack1_bottom, __el0_stack1_top)},
-    .app_payload = {physical(__app_payload_start),
-                    physical(__app_payload_end)},
+    .application_storage = {physical(__application_storage_start),
+                    physical(__application_storage_end)},
     .static_data = {range(__app_data0_start, __app_data0_end),
                  range(__app_data1_start, __app_data1_end)}
   };
   // NOLOAD backing is not firmware-initialized. Clear before sealing any
   // root that could expose it; no EL0 context can be live during mmu_init.
-  if (!user_space_init(&layout)) {
+  if (!user_space_init(&layout,application_catalogue_lookup(DEVELOPMENT_TEST_SELECTOR))) {
     unlock(f);
     init_error = "MMU linked layout or serial user ownership";
     return false;

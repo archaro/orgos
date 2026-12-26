@@ -546,8 +546,10 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_APPLICATION_LAYOUT: {
-      const application_image_t *i = &application_image;
-      if (!application_image_valid()) return IPC_SYSTEM_UNAVAILABLE;
+      const user_space_t *space=el0_context_slot_space(sender);
+      const application_image_t *i=space ? space->image : NULL;
+      const application_t *application=application_image_owner(i);
+      if (!application) return IPC_SYSTEM_UNAVAILABLE;
       v[0] = i->text.capacity_end - i->text.start; // text_capacity
       v[1] = i->text.end - i->text.start; // text_occupied
       v[2] = i->text.mapping_end - i->text.start; // text_mapped
@@ -566,12 +568,16 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
       v[15] = i->stack.end - i->stack.start; // stack_copy
       v[16] = i->payload_size; // payload_bytes
       v[17] = 0; // stack_occupied_known
+      v[18]=application->selector;
+      memcpy(&v[19],i->identity.bytes,sizeof(i->identity.bytes));
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_APPLICATION_REGION: {
       if (index == 4) return IPC_SYSTEM_END;
-      const application_image_t *i = &application_image;
-      if (!application_image_valid()) return IPC_SYSTEM_UNAVAILABLE;
+      const user_space_t *space=el0_context_slot_space(sender);
+      const application_image_t *i=space ? space->image : NULL;
+      const application_t *application=application_image_owner(i);
+      if (!application) return IPC_SYSTEM_UNAVAILABLE;
       const application_immutable_t *r = index ? &i->constants : &i->text;
       uint64_t start = index < 2 ? r->start : index == 2 ? i->writable.start : i->stack.start;
       uint64_t end = index < 2 ? r->capacity_end : index == 2 ? i->writable.end : i->stack.end;
@@ -590,6 +596,8 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
       v[10] = index == 2 ? i->bss.start : 0; // bss_start
       v[11] = index == 2 ? i->bss.end : 0; // bss_end
       v[12] = index != 3; // occupied_known
+      v[13]=application->selector;
+      memcpy(&v[14],i->identity.bytes,sizeof(i->identity.bytes));
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_AUDIT: {

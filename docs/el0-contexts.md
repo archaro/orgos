@@ -17,11 +17,12 @@ virtual addresses and capacities remain in `el0_layout.h`. Table capacity
 is still two; changing that definition alone is unsupported.
 
 Process records have fixed capacity; their private data, stacks and table
-pages come from the allocator-backed factory. The singleton checked image
-and fixed application virtual geometry remain bounded policies. Increasing
-capacity requires a separate review of endpoint masks, resource owners,
-observations and registered-root capacity. Fixed pair diagnostics select two
-real participants; a peer is never inferred from a physical address.
+pages come from the allocator-backed factory. The explicitly selected
+canonical image and fixed application virtual geometry remain bounded
+policies. Increasing capacity requires a separate review of endpoint masks,
+resource owners, observations and registered-root capacity. Fixed pair
+diagnostics select two real participants; a peer is never inferred from a
+physical address.
 
 Trusted management uses [exact process references](instance-lifetime.md).
 Neither the slot number nor a reference supplies resource authority.

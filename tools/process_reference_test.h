@@ -15,3 +15,8 @@ static inline bool native_retire(process_ref_t process) {
   el0_context_reclaim_step();
   return el0_context_destroy(process)==PROCESS_OK;
 }
+
+// Explicit intended image for these native fixtures, never firmware policy.
+static inline const application_t *test_application(void) {
+  return application_catalogue_lookup(APPLICATION_DIAGNOSTIC);
+}

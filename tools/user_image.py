@@ -14,6 +14,10 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import sys
+sys.dont_write_bytecode = True
+from application_manifest import application, APPLICATIONS
+from application_compile import receipt
 
 
 def require(condition, message):
@@ -120,7 +124,27 @@ def contract(path):
   return layout
 
 
-def check_inputs(objects, dependencies, output):
+def check_inputs(objects, dependencies, output, application_name, commands):
+  spec=application(application_name)
+  sources=spec["USER_SOURCES"]+spec["USER_SHARED_SOURCES"]+spec["USER_RUNTIME_SOURCES"]
+  expected=[output/(source.removeprefix("userspace/")[:-2]+
+      (".S.o" if source.endswith(".S") else ".o")) for source in sources]
+  require([Path(p).resolve() for p in objects]==[p.resolve() for p in expected],
+      "objects do not match selected source allowlist")
+  require([Path(p).resolve() for p in dependencies]==[p.with_suffix(".d").resolve() for p in expected],
+      "dependency/object association mismatch")
+  require([Path(p).resolve() for p in commands]==[
+      (output/"commands"/n).resolve() for n in ("c","memory","as","cpp","link")],
+      "missing per-image command identities")
+  require(json.loads((output/"application.build").read_text())==spec,
+      "stale application manifest")
+  receipts=[]
+  for source,obj,dependency in zip(sources,objects,dependencies):
+    kind="as" if source.endswith(".S") else "memory" if source=="common/memory.c" else "c"
+    expected_receipt=receipt(obj,dependency,output/"commands"/kind)
+    require(json.loads(Path(str(obj)+".receipt.json").read_text())==expected_receipt,
+        "stale compiled source/header/command identity: "+source)
+    receipts.append(expected_receipt)
   # No archive or library can be an approved input. The Makefile passes
   # only its explicit application objects, never kernel objects/exports.
   require(objects and len(objects) == len(dependencies), "missing inputs")
@@ -138,8 +162,7 @@ def check_inputs(objects, dependencies, output):
         require(not section[2] & 1 or not section[2] & 4,
                 "writable/executable input section")
   kernel_sources = Path("src").resolve()
-  application_sources = (Path("userspace/applications") /
-                         output.parent.name).resolve()
+  application_sources = (Path("userspace/applications") / application_name).resolve()
   public_headers = {(Path("userspace/include") / name).resolve()
                     for name in ("stddef.h", "stdint.h", "stdbool.h",
                                  "limits.h", "string.h", "stdarg.h",
@@ -164,13 +187,13 @@ def check_inputs(objects, dependencies, output):
   shared_sources = runtime_sources | {Path(name).resolve() for name in
                     ("common/memory.c", "common/format.c",
                      "userspace/image_layout.S")}
-  for path in dependencies:
+  for source,path in zip(sources,dependencies):
     # -MP emits extra empty header rules; only the first dependency rule
     # names files actually read. Build paths deliberately contain no spaces.
     rule = Path(path).read_text().replace("\\\n", " ").split("\n", 1)[0]
     files = [Path(name).resolve()
              for name in rule.split(":", 1)[1].split()]
-    require(files and (files[0] in shared_sources or
+    require(files and files[0]==Path(source).resolve() and (files[0] in shared_sources or
             files[0].is_relative_to(application_sources)),
             "unapproved application source dependency")
     for path in files:
@@ -184,6 +207,12 @@ def check_inputs(objects, dependencies, output):
               path.is_relative_to(application_sources) and
               path.suffix == ".h",
               "unapproved application dependency " + str(path))
+  for staged in public_headers:
+    if staged.parent == (output/"include").resolve():
+      require(staged.read_bytes()==(Path("src")/staged.name).read_bytes(),
+          "stale staged ABI header")
+  return {"application":application_name,"manifest":spec,"objects":receipts,
+      "commands":[json.loads(Path(path).read_text()) for path in commands]}
 
 
 def inspect(elf, layout, entry):
@@ -303,9 +332,11 @@ def inspect(elf, layout, entry):
   return bytes(payload), metadata
 
 
-def embedding_sources(metadata, output):
+def embedding_sources(metadata, output, name):
+  require(name in APPLICATIONS,"invalid embedding selector")
+  symbol="__application_"+name
   regions = metadata["regions"]
-  lines = ['.section .app.payload, "a", %progbits', '.balign 4096',
+  lines = ['.section .application.'+name+', "a", %progbits', '.balign 4096',
            '.incbin "' + (output / 'application.bin').as_posix() + '"']
   for name, value in (
       ("code", regions["text"]["end"] - regions["text"]["start"]),
@@ -313,8 +344,8 @@ def embedding_sources(metadata, output):
       ("template", regions["data"]["file_size"]),
       ("immutable", regions["text"]["file_size"] +
        regions["rodata"]["file_size"])):
-    lines += [".global __app_" + name + "_bytes",
-              ".set __app_" + name + "_bytes, " + str(value)]
+    lines += [".global " + symbol + "_"+name+"_bytes",
+              ".set " + symbol + "_"+name+"_bytes, " + str(value)]
   lines += ['.section .note.GNU-stack, "", %progbits', '']
   identity = hashlib.sha256(json.dumps(metadata, sort_keys=True,
       separators=(",", ":")).encode()).digest()
@@ -327,13 +358,13 @@ def embedding_sources(metadata, output):
                     *["    ." + name + " = " + hex(region[name]) + ","
                       for name in ("start", "end", "mapping_end",
                                    "capacity_end", "payload_offset")],
-                    "    .backing = __app_payload_start + " +
+                    "    .backing = " + symbol + "_start + " +
                     hex(region["payload_offset"]) + ",", "  },"]
   data = regions["data"]
   initializer += ["  .data_start = " + hex(data["start"]) + ",",
                   "  .data_size = " + hex(data["file_size"]) + ",",
                   "  .data_offset = " + hex(data["payload_offset"]) + ",",
-                  "  .data_template = __app_payload_start + " +
+                  "  .data_template = " + symbol + "_start + " +
                   hex(data["payload_offset"]) + ","]
   for field, key in (("bss", "bss"), ("writable", "private_writable"),
                      ("stack", "stack")):
@@ -350,14 +381,14 @@ def embedding_sources(metadata, output):
 def invalidate_embedding(output, kernel_output):
   for path in (output / "application.embed.S",
                output / "application.image.inc",
-               kernel_output / "application.embed.o",
+               kernel_output / ("application."+output.name+".o"),
                kernel_output / "application_image.o"):
     path.unlink(missing_ok=True)
 
 
-def embedding(metadata, output):
+def embedding(metadata, output, name):
   # Called only after the same ELF/byte/JSON checks as userspace-check.
-  sources = embedding_sources(metadata, output)
+  sources = embedding_sources(metadata, output, name)
   for name, contents in sources.items():
     destination = output / name
     temporary = output / (name + ".tmp")
@@ -367,7 +398,9 @@ def embedding(metadata, output):
 
 def main():
   parser = argparse.ArgumentParser(description=__doc__)
-  parser.add_argument("mode", choices=("package", "check", "embed"))
+  parser.add_argument("--mode", required=True, choices=("package", "check", "embed"))
+  parser.add_argument("--application",required=True,choices=tuple(APPLICATIONS))
+  parser.add_argument("--commands",nargs="+",required=True)
   parser.add_argument("--entry", required=True)
   parser.add_argument("--elf", required=True)
   parser.add_argument("--layout", required=True)
@@ -381,8 +414,9 @@ def main():
   kernel_output = Path(args.kernel_output)
   # Explicit sibling directories bound invalidation to the selected build.
   # Reject a broken path contract before deleting any generated artifacts.
-  if (output.name != "userspace" or kernel_output.name != "kernel" or
-      output.resolve().parent != kernel_output.resolve().parent):
+  if (output.name != args.application or output.parent.name != "applications" or
+      kernel_output.name != "kernel" or
+      output.resolve().parent.parent != kernel_output.resolve().parent):
     parser.exit(1, "Invalid application/kernel artifact directories\n")
   products = [output / ("application." + suffix)
               for suffix in ("elf", "bin", "json")]
@@ -391,9 +425,10 @@ def main():
       for path in products:
         path.unlink(missing_ok=True)
       invalidate_embedding(output, kernel_output)
-    check_inputs(args.objects, args.dependencies, output)
+    inputs=check_inputs(args.objects,args.dependencies,output,args.application,args.commands)
     elf = Elf(args.elf, 2)
     payload, metadata = inspect(elf, contract(args.layout), args.entry)
+    metadata["build_inputs"]=inputs
     if args.mode == "package":
       with tempfile.TemporaryDirectory(dir=output) as temporary:
         temporary = Path(temporary)
@@ -412,9 +447,9 @@ def main():
             json.dumps(metadata, sort_keys=True),
             "metadata inconsistent with linked application")
     if args.mode == "embed":
-      embedding(metadata, output)
+      embedding(metadata, output,args.application)
     else:
-      sources = embedding_sources(metadata, output)
+      sources = embedding_sources(metadata, output,args.application)
       for name, contents in sources.items():
         path = output / name
         require(not path.exists() or path.read_text() == contents,

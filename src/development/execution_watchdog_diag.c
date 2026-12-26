@@ -1,3 +1,4 @@
+#include "development.h"
 #include "el0_diag_owner.h"
 #include "process_limits.h"
 #include "execution_watchdog_diag.h"
@@ -80,10 +81,10 @@ void development_watchdog(unsigned int id) {
   if (!delivery_probe())
     return;
   unsigned int peer = 1U - id;
-  bool peer_owned = (el0_context_create_application(peer,
+  bool peer_owned = (el0_context_create_application(peer,development_application(),
       diagnostic_created(peer)) == PROCESS_OK);
   bool owned = peer_owned &&
-      (el0_context_create_watchdog_fixture(id,
+      (el0_context_create_watchdog_fixture(id,development_application(),
       diagnostic_created(id)) == PROCESS_OK);
   if (!owned) {
     if (peer_owned)
@@ -150,7 +151,7 @@ void development_watchdog(unsigned int id) {
       !system_irq_authority_grant(diagnostic_reference(id)) &&
           !system_audit_authority_grant(diagnostic_reference(id)) &&
       !el0_context_resume(diagnostic_reference(id)) && !diagnostic_retire(id) &&
-      !(el0_context_create_application(id,
+      !(el0_context_create_application(id,development_application(),
           diagnostic_created(id)) == PROCESS_OK) && (el0_context_slot_space(id) != NULL) &&
       terminal_get_info().state == TERMINAL_RECLAIM_PENDING &&
       el0_diag_same_context(&peer_before, &peer_after) &&

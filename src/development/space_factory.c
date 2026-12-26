@@ -1,3 +1,4 @@
+#include "development.h"
 #include "user_space_factory.h"
 #include "development_procedures.h"
 #include "el0_diag_support.h"
@@ -73,8 +74,8 @@ bool development_space_factory_run(void) {
   user_space_ref_t a={0}, b={0};
   user_space_borrow_t x={0}, y={0};
   bool held_x=false, held_y=false;
-  if (pass) pass=user_space_create(USER_SPACE_APPLICATION,&a)==USER_SPACE_OK;
-  if (pass) pass=user_space_create(USER_SPACE_APPLICATION,&b)==USER_SPACE_OK;
+  if (pass) pass=user_space_create(development_application(),USER_SPACE_APPLICATION,&a)==USER_SPACE_OK;
+  if (pass) pass=user_space_create(development_application(),USER_SPACE_APPLICATION,&b)==USER_SPACE_OK;
   if (pass) {held_x=user_space_borrow(a,&x);pass=held_x;}
   if (pass) {held_y=user_space_borrow(b,&y);pass=held_y;}
   if (pass) {
@@ -106,7 +107,7 @@ bool development_space_factory_run(void) {
     user_space_ref_t old=a;
     pass=user_space_return(x); held_x=!pass;
     if (pass) {pass=user_space_destroy(a)==USER_SPACE_OK;if(pass)a.generation=0;}
-    if (pass) pass=user_space_create(USER_SPACE_APPLICATION,&a)==USER_SPACE_OK;
+    if (pass) pass=user_space_create(development_application(),USER_SPACE_APPLICATION,&a)==USER_SPACE_OK;
     if (pass) {held_x=user_space_borrow(a,&x);pass=held_x;}
     if (pass) pass=a.generation!=old.generation &&
         x.space->space->root_physical==root &&

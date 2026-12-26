@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Validate one fixed trusted boot procedure; emit no executable metadata."""
 import argparse
+import sys
+sys.dont_write_bytecode=True
 from pathlib import Path
+from application_manifest import catalogue
 
 NAMES = ('none page page-run el1-svc el0-serial contexts context-fault '
          'context-cross context-alias mapping user-copy syscall ipc ipc-integration '
-         'space-factory processes watchdog pcie-dma msi-software msi-physical dma-owner dma-cache dma-edge '
+         'space-factory processes mixed-images watchdog pcie-dma msi-software msi-physical dma-owner dma-cache dma-edge '
          'dma-completion ep0-match ep0-late ep0-recovery out-stop cancellation '
          'route-fault disable-fault noops midi-out midi-wrap raw-out raw-in '
          'midi-in-stress midi-backpressure exact-dma-in exact-dma-out '
@@ -13,12 +16,13 @@ NAMES = ('none page page-run el1-svc el0-serial contexts context-fault '
 PHYSICAL = {'midi-out', 'midi-wrap', 'raw-out', 'raw-in', 'midi-in-stress',
             'exact-dma-in', 'exact-dma-out'}
 
-def configuration(name, app, context, port, cable, physical, duration):
-  if name not in NAMES or app not in ('console', 'diagnostic'):
+def configuration(name, catalogue_name, boot, context, port, cable, physical, duration):
+  members=catalogue(catalogue_name)
+  if name not in NAMES or boot not in ('console','none'):
     raise ValueError('unknown procedure or application')
   if context not in (0, 1) or (context and name != 'watchdog'):
     raise ValueError('context applies only to watchdog and must be 0 or 1')
-  if name == 'processes' and app != 'diagnostic':
+  if name == 'processes' and 'diagnostic' not in members:
     raise ValueError('process procedure requires the finite diagnostic application')
   if name in PHYSICAL:
     if not 1 <= port <= 4: raise ValueError('physical procedure requires port 1..4')
@@ -34,9 +38,14 @@ def configuration(name, app, context, port, cable, physical, duration):
   if duration != 30000 and name not in {'raw-in','raw-out','midi-in-stress',
       'exact-dma-in','exact-dma-out','foreground-profile'}:
     raise ValueError('duration is not configurable for this fixed procedure')
-  if name in {'foreground-profile','console-fault','console-watchdog',
-      'console-completion'} and app != 'console':
-    raise ValueError('selected console procedure requires APP=console')
+  console_procedures={'foreground-profile','console-fault','console-watchdog',
+                      'console-completion'}
+  if name in console_procedures and (boot!='console' or 'console' not in members):
+    raise ValueError('selected console procedure requires console boot policy')
+  if name not in console_procedures|{'none'} and boot!='none':
+    raise ValueError('fixed procedure requires BOOT=none')
+  if name=='mixed-images' and set(members)!={'console','diagnostic'}:
+    raise ValueError('mixed-images requires both ordinary application images')
   return '\n'.join([
       '// Generated fixed trusted development selection.', '#pragma once',
       'typedef enum { ' + ', '.join('DEV_'+n.upper().replace('-','_') for n in NAMES) + ' } development_procedure_t;',
@@ -53,7 +62,8 @@ def main():
   p=argparse.ArgumentParser(description=__doc__)
   p.add_argument('--output', required=True)
   p.add_argument('--procedure', default='none')
-  p.add_argument('--app', required=True)
+  p.add_argument('--catalogue', required=True)
+  p.add_argument('--boot',required=True)
   for field in ('context','port','cable','pa','duration'):
     p.add_argument('--'+field, default='30000' if field=='duration' else '0')
   a=p.parse_args()
@@ -64,7 +74,7 @@ def main():
       if not value or any(c not in '0123456789' for c in value):
         raise ValueError(field+' must be an unsigned decimal integer')
       values.append(int(value))
-    data=configuration(a.procedure,a.app,*values)
+    data=configuration(a.procedure,a.catalogue,a.boot,*values)
   except ValueError as error: p.error(str(error))
   target=Path(a.output)
   if not target.exists() or target.read_text()!=data:

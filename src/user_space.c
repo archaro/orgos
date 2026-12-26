@@ -28,9 +28,10 @@ static const struct {
   {__el0_stack1_bottom, __el0_stack1_top, __app_data1_start, __app_data1_end}
 };
 #if ORGOS_DEVELOPMENT
+static const application_t *serial_application;
 static user_space_t descriptions[2] = {
-  {.space = &spaces[0], .image = &application_image, .tables = refs[0]},
-  {.space = &spaces[1], .image = &application_image, .tables = refs[1]}
+  {.space = &spaces[0], .tables = refs[0]},
+  {.space = &spaces[1], .tables = refs[1]}
 };
 
 const user_space_t *user_space_static(unsigned int slot) {
@@ -86,7 +87,8 @@ bool user_space_reservations_valid(const kernel_layout_t *layout) {
 static bool owner_valid(const user_space_t *d, unsigned int owner) {
   user_backing_t stack, data;
   if (!linked_layout || !d || owner >= 2 ||
-      d->space != &spaces[owner] || d->image != &application_image ||
+      d->space != &spaces[owner] || (!application_catalogue_contains(serial_application) ||
+       d->image != &serial_application->image) ||
       d->tables != refs[owner] ||
       !linked_backing(backing[owner].stack_start, backing[owner].stack_end,
           EL0_STACK_BYTES, &stack) ||
@@ -154,14 +156,18 @@ bool user_space_owned(const user_space_t *d) {
 
 bool user_space_policy_valid(const user_space_t *d) {
   return kernel_layout_valid(linked_layout) && user_space_owned(d) &&
-      application_image_descriptor_valid(d->image);
+      application_image_valid(d->image);
 }
 
-bool user_space_init(const kernel_layout_t *layout) {
+bool user_space_init(const kernel_layout_t *layout,
+    const application_t *application) {
   if (linked_layout || !kernel_layout_valid(layout)) return false;
   linked_layout = layout;
 #if ORGOS_DEVELOPMENT
+  if (!application_catalogue_contains(application)) return false;
+  serial_application=application;
   for (unsigned int i = 0; i < 2; i++) {
+    descriptions[i].image=&application->image;
     for (unsigned int t = 0; t < KERNEL_USER_TABLES; t++) {
       paddr_t physical;
       if (!kernel_pointer_physical(pages[i][t], MMU_PAGE_SIZE, &physical))
@@ -181,7 +187,7 @@ bool user_space_init(const kernel_layout_t *layout) {
   return user_space_owned(&descriptions[0]) &&
       user_space_owned(&descriptions[1]);
 #else
-  return true;
+  (void)application;return true;
 #endif
 }
 

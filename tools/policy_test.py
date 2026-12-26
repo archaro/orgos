@@ -35,6 +35,6 @@ with tempfile.TemporaryDirectory(prefix="orgos-policy-") as directory:
     executable = str(Path(directory) / name)
     subprocess.run(cc + flags + ["-Wno-misleading-indentation",
         "-idirafter", "userspace/include", "-idirafter",
-        "obj/console/userspace/include", "-idirafter",
-        "obj/console/userspace"] + sources + ["-o", executable], check=True)
+        "obj/production/console-console/applications/console/include", "-idirafter",
+        "obj/production/console-console/applications/console"] + sources + ["-o", executable], check=True)
     subprocess.run([executable], check=True)

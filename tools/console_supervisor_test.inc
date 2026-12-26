@@ -1,3 +1,4 @@
+#include "process_reference_test.h"
 // Real supervisor + context/lifetime/grants/terminal; CPU/UART edges modeled.
 #include <stdarg.h>
 #include "console_session.h"
@@ -5,13 +6,15 @@ static bool reject_admission, reject_reset;
 static unsigned int degraded_notices, raw_reads;
 bool uart_try_getc(uint8_t *c) { raw_reads++; *c='h'; return true; }
 static process_result_t supervisor_admit(unsigned int slot,
+    const application_t *application,
     process_ref_t *created) {
   return reject_admission ? PROCESS_UNAVAILABLE :
-      el0_context_create_application(slot,created);
+      el0_context_create_application(slot,application,created);
 }
 process_result_t development_console_create(unsigned int slot,
+    const application_t *application,
     process_ref_t *created) {
-  return supervisor_admit(slot,created);
+  return supervisor_admit(slot,application,created);
 }
 static process_result_t supervisor_destroy(process_ref_t reference) {
   return reject_reset ? PROCESS_REJECTED : el0_context_destroy(reference);
@@ -23,6 +26,11 @@ static bool process_format(const char *text,const char *prefix) {
   return true;
 }
 void console_printf(const char *format, ...) {
+  if (fixed_mixed_script && process_format(format,"Mixed-image explicit")) {
+    va_list arguments;va_start(arguments,format);
+    assert(!memcmp(va_arg(arguments,const char *),"PASS",5));mixed_passes++;
+    va_end(arguments);return;
+  }
   if (!fixed_process_script) return;
   va_list args;va_start(args,format);
   if (process_format(format,"Process execution/destruction/reuse round")) {
@@ -151,9 +159,10 @@ static void supervisor_tests(void) {
     assert(console_session_previous(&previous) && previous.instance==old);
     // Actual admission scrubs all BSS/stack bytes and restores template data.
     for (size_t i=0;i<EL0_APP_DATA_BYTES;i++) {
-      size_t offset=application_image.data_start-application_image.writable.start;
-      unsigned char wanted=i>=offset && i-offset<application_image.data_size ?
-          ((const unsigned char *)application_image.data_template)[i-offset] : 0;
+      const application_image_t *image=el0_context_slot_space(0)->image;
+      size_t offset=image->data_start-image->writable.start;
+      unsigned char wanted=i>=offset && i-offset<image->data_size ?
+          ((const unsigned char *)image->data_template)[i-offset] : 0;
       assert(((unsigned char
           *)el0_context_slot_space(0)->writable.alias)[i]==wanted);
     }
@@ -164,14 +173,14 @@ static void supervisor_tests(void) {
         midi_policy_authority_authorized(0) && system_msi_authority_authorized(0) &&
         usb_hardware_authority_authorized(0) && midi_provision_authority_authorized(0));
     assert(el0_context_syscall_complete(0,0,0));
-    assert((el0_context_create_application(1, NULL) == PROCESS_OK));
+    assert((el0_context_create_application(1,test_application(), NULL) == PROCESS_OK));
     claim(1);assert(!usb_policy_authority_authorized(1) &&
         !system_irq_authority_authorized(1) && !memory_observation_authority_authorized(1));
     assert(el0_context_syscall_complete(1,0,0));
   }
   // Required grants deny a partial console without disturbing a peer owner.
   for (unsigned int bit=1;bit<=128;bit<<=1) {
-    supervisor_fresh();assert((el0_context_create_application(1,
+    supervisor_fresh();assert((el0_context_create_application(1,test_application(),
         NULL) == PROCESS_OK));
     assert(supervisor_grant(bit,1));
     uint64_t peer=info(1).instance;
@@ -192,7 +201,7 @@ static void supervisor_tests(void) {
   supervisor_fresh();supervisor_running();counter+=2000000;
   trap=FAULT;uint64_t retained=info(0).instance;supervisor_tick();
   supervisor_tick();assert(session.phase==SESSION_PACE);
-  assert((el0_context_create_application(1, NULL) == PROCESS_OK));
+  assert((el0_context_create_application(1,test_application(), NULL) == PROCESS_OK));
   assert(memory_observation_authority_grant(test_reference(1)));
   counter=session.next_start;supervisor_tick();supervisor_tick();
   assert(session.phase==SESSION_DEGRADED && session.process.instance>retained
@@ -205,7 +214,7 @@ static void supervisor_tests(void) {
   assert(el0_context_terminate(original));
   rx_empty=true;el0_context_reclaim_step();
   assert(native_retire(original));
-  assert((el0_context_create_application(0, &replacement) == PROCESS_OK));
+  assert((el0_context_create_application(0,test_application(), &replacement) == PROCESS_OK));
   assert(usb_policy_authority_grant(replacement));
   assert(terminal_request_grant(replacement));
   terminal_step();
@@ -221,7 +230,7 @@ static void supervisor_tests(void) {
   claim(0);assert(usb_policy_authority_authorized(0));
   assert(el0_context_syscall_complete(0,0,0));
   // Peer service claims prevent startup without counting a failed admission.
-  supervisor_fresh();assert((el0_context_create_application(1,
+  supervisor_fresh();assert((el0_context_create_application(1,test_application(),
       NULL) == PROCESS_OK));claim(1);
   console_session_boot(true);supervisor_tick();
   assert(session.attempts==0 && info(0).state==EL0_CONTEXT_EMPTY);
@@ -230,7 +239,7 @@ static void supervisor_tests(void) {
   // A competing claim prevents entry/cancellation; cancellation is retried
   // only after quiescence, with no replacement or interpreter fallback.
   supervisor_fresh();supervisor_running();
-  assert((el0_context_create_application(1,
+  assert((el0_context_create_application(1,test_application(),
       NULL) == PROCESS_OK));claim(1);supervisor_tick();
   assert(session.phase==SESSION_DEGRADED && session.cancel_pending);
   assert(el0_context_syscall_complete(1,0,0));supervisor_tick();

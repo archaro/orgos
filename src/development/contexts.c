@@ -1,3 +1,4 @@
+#include "development.h"
 #include "el0_diag_owner.h"
 #include "development_procedures.h"
 #include "el0_context_diag.h"
@@ -21,7 +22,7 @@ void development_contexts(unsigned int variant) {
   for (unsigned int bad = 0; bad < rounds; bad++) {
     bool owned[2] = {false, false};
     for (unsigned int id = 0; id < 2; id++) {
-      owned[id] = el0_context_diag_create(id,
+      owned[id] = el0_context_diag_create(id,development_application(),
           id == bad ? variant : EL0_CONTEXT_DIAG_NORMAL,
           diagnostic_created(id));
       pass &= owned[id];

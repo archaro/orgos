@@ -26,7 +26,7 @@
 #include "el0_context.h"
 #include "console_session.h"
 #include "application_image.h"
-#include "application.identity.h"
+#include "application.build.h"
 #include "kernel_map.h"
 #include "foreground_timing.h"
 #include "terminal.h"
@@ -48,7 +48,8 @@ static void kernel_memory_report(void) {
   uint64_t data = (uintptr_t)__kernel_data_bytes;
   uint64_t reserved = (uintptr_t)__image_phys_end -
       (uintptr_t)__image_phys_start;
-  console_printf("\nEmbedded application: %s\n", EMBEDDED_APPLICATION_NAME);
+  console_printf("\nEmbedded application catalogue: %u images\n",
+      application_catalogue_count());
   console_puts("\nKernel memory:\n");
   memory_value("Code used        ", code);
   memory_value("Data used        ", data);
@@ -64,25 +65,28 @@ static void kernel_memory_report(void) {
       KERNEL_UPPER_TABLE_CAPACITY + 2U*ORGOS_DEVELOPMENT * KERNEL_USER_TABLES + 1);
   memory_value("Active upper tables", KERNEL_UPPER_BASE_TABLES + blocks);
   memory_value("Reservation overhead", reserved - code - data);
-  memory_value("Application code", application_image.text.end -
-      application_image.text.start);
-  memory_value("Application constants", application_image.constants.end -
-      application_image.constants.start);
-  memory_value("Application template", application_image.data_size);
-  memory_value("Application BSS", application_image.bss.end -
-      application_image.bss.start);
-  memory_value("Application text capacity", EL0_APP_TEXT_BYTES);
-  memory_value("Application constants capacity", EL0_APP_RODATA_BYTES);
-  memory_value("Application writable capacity", EL0_APP_DATA_BYTES);
-  memory_value("Application immutable backing",
-      application_image.text.mapping_end - application_image.text.start +
-      application_image.constants.mapping_end -
-      application_image.constants.start);
+  uint64_t payloads=0;
+  for (unsigned int n=0;n<application_catalogue_count();n++) {
+    const application_t *application=application_catalogue_at(n);
+    const application_image_t *image=&application->image;
+    console_printf("  Image %s (selector %u):\n",application->name,
+        (unsigned int)application->selector);
+    memory_value("code",image->text.end-image->text.start);
+    memory_value("constants",image->constants.end-image->constants.start);
+    memory_value("template",image->data_size);
+    memory_value("BSS",image->bss.end-image->bss.start);
+    memory_value("payload",image->payload_size);
+    payloads+=image->payload_size;
+  }
+  uint64_t storage=(uintptr_t)__application_storage_end-
+      (uintptr_t)__application_storage_start;
+  memory_value("Aggregate image storage",storage);
+  memory_value("Inter-image padding",storage-payloads);
   memory_value("Linked legacy private data", EL0_CONTEXT_COUNT *
       (EL0_APP_DATA_BYTES));
   memory_value("Linked legacy user stacks", EL0_CONTEXT_COUNT *
       (EL0_STACK_TOP - EL0_STACK_VA));
-  memory_value("Application descriptor", sizeof(application_image));
+  memory_value("Application descriptor", application_catalogue_count()*sizeof(application_t));
   page_stats_t pages;
   if (!page_get_stats(&pages)) {
     console_puts("  Runtime allocation statistics unavailable.\n");
@@ -518,8 +522,7 @@ void main(void) {
   // Snapshot kernel-owned RAM after boot allocations. Downstream USB
   // enumeration and further allocations occur in the foreground loop.
   kernel_memory_report();
-  console_session_boot(EMBEDDED_APPLICATION_IS_CONSOLE &&
-      (!ORGOS_DEVELOPMENT || development_console_autostart()));
+  console_session_boot(APPLICATION_BOOT_CONSOLE);
   for (;;) {
     kernel_observe(&kernel_foreground_observation);
     foreground_timing_token_t sample = foreground_timing_begin();

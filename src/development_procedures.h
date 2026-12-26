@@ -27,3 +27,5 @@ void development_midiout(uint32_t generation, unsigned int cable);
 void development_midiwrap(uint32_t generation, unsigned int cable);
 
 void development_processes(void);
+
+bool development_mixed_images_step(void);

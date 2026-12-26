@@ -51,7 +51,8 @@ static const mmu_address_space_t idle = {.root_physical=0x1000};
 static const mmu_address_space_t upper = {.table_count=12};
 kernel_observation_t kernel_foreground_observation = {0xffff800000123400ULL,
   0xffff800000200000ULL};
-const application_image_t application_image = {
+static const application_t fixture_application={.selector=APPLICATION_DIAGNOSTIC,
+  .name="diagnostic",.image={.identity={{0x52,0x19,0xa3}},
   .text={.start=EL0_APP_TEXT_VA,.end=EL0_APP_TEXT_VA+5000,
     .mapping_end=EL0_APP_TEXT_VA+8192,.capacity_end=EL0_APP_TEXT_TOP},
   .constants={.start=EL0_APP_RODATA_VA,.end=EL0_APP_RODATA_VA+400,
@@ -59,8 +60,16 @@ const application_image_t application_image = {
   .data_start=EL0_APP_DATA_VA,.data_size=24,
   .bss={EL0_APP_DATA_VA+24,EL0_APP_DATA_VA+444},
   .writable={EL0_APP_DATA_VA,EL0_APP_DATA_TOP},
-  .stack={EL0_STACK_VA,EL0_STACK_TOP},.payload_size=12288};
-bool application_image_valid(void) { return available; }
+  .stack={EL0_STACK_VA,EL0_STACK_TOP},.payload_size=12288}};
+bool application_image_valid(const application_image_t *image) {
+  return available && image==&fixture_application.image;
+}
+const application_t *application_catalogue_lookup(application_selector_t selector) {
+  return selector==APPLICATION_DIAGNOSTIC ? &fixture_application : NULL;
+}
+const application_t *application_image_owner(const application_image_t *image) {
+  return application_image_valid(image) ? &fixture_application : NULL;
+}
 bool fdt_get_info(fdt_info_t *i) { *i=metadata; return available; }
 bool fdt_get_pcie_dma(fdt_pcie_dma_t *i) { parses++; *i=dma; return available; }
 uint64_t fdt_original_address(void) { return 0x100; }
@@ -270,7 +279,7 @@ static uint64_t diagnostic_instance=100;
 const user_space_t *el0_context_slot_space(unsigned int id) {
   static user_space_t descriptions[2];
   if (id>=2 || contexts[id].state==EL0_CONTEXT_EMPTY) return NULL;
-  descriptions[id].image=&application_image;
+  descriptions[id].image=&test_application()->image;
   descriptions[id].stack.alias=diagnostic_stacks[id];
   descriptions[id].writable.alias=diagnostic_data[id];
   return &descriptions[id];
@@ -302,15 +311,19 @@ static bool diagnostic_start(unsigned int id,el0_workload_t workload,
   return true;
 }
 process_result_t el0_context_create_diagnostic(unsigned int id,
+    const application_t *application,
     const exception_frame_t *frame,process_ref_t *created) {
-  if (!el0_context_empty(id)) return PROCESS_REJECTED;
+  if (application!=&fixture_application || !el0_context_empty(id))
+    return PROCESS_REJECTED;
   if (!diagnostic_start(id,EL0_WORKLOAD_DIAGNOSTIC,frame)) return PROCESS_FAILED;
   if (created) *created=test_reference(id);
   return PROCESS_OK;
 }
 process_result_t el0_context_create_application(unsigned int id,
+    const application_t *application,
     process_ref_t *created) {
-  if (!el0_context_empty(id)) return PROCESS_REJECTED;
+  if (application!=&fixture_application || !el0_context_empty(id))
+    return PROCESS_REJECTED;
   exception_frame_t frame={.sp=EL0_STACK_TOP,.sp_el0=EL0_STACK_TOP};
   frame.x[8]=SYSCALL_NOP;
   if (!diagnostic_start(id,EL0_WORKLOAD_APPLICATION,&frame)) return PROCESS_FAILED;
@@ -547,8 +560,8 @@ static void wire_shapes(void) {
     {17,0,48,1},
     {18,0,104,0},
     {19,0,136,1},
-    {20,0,152,0},
-    {21,8,112,1},
+    {20,0,192,0},
+    {21,8,152,1},
     {22,0,48,0},
     {23,8,48,3},
     {24,0,104,0},
@@ -591,7 +604,7 @@ static void wire_shapes(void) {
   transfer(23,req,8,48,SYSCALL_EINVAL);
   put32(req,41);transfer(3,req,8,32,SYSCALL_EINVAL);
   put32(req,3);transfer(8,req,8,248,SYSCALL_EINVAL);
-  put32(req,5);transfer(21,req,8,112,SYSCALL_EINVAL);
+  put32(req,5);transfer(21,req,8,152,SYSCALL_EINVAL);
   put32(req,2);put64(req+8,5);transfer(11,req,16,112,SYSCALL_EINVAL);
   end();begin(1);
   for(size_t i=0;i<sizeof(shapes)/sizeof(shapes[0]);i++)if(shapes[i].access)
@@ -682,8 +695,11 @@ static void client_shapes(void) {
   forced_length=103;assert(orgos_system_get_mapping_registers().call.bad_reply);forced_length=0;
   corrupt=4;corruption=1;assert(orgos_system_get_mapping_registers().call.bad_reply);corrupt=-1;
   { orgos_system_application_layout_result_t r=orgos_system_get_application_layout();
-    assert(!r.call.status && !r.call.bad_reply); }
-  forced_length=151;assert(orgos_system_get_application_layout().call.bad_reply);forced_length=0;
+    assert(!r.call.status && !r.call.bad_reply);
+    if (r.result==IPC_SYSTEM_AVAILABLE)
+      assert(r.info.application_selector==APPLICATION_DIAGNOSTIC &&
+          !memcmp(r.info.image_identity,fixture_application.image.identity.bytes,32)); }
+  forced_length=191;assert(orgos_system_get_application_layout().call.bad_reply);forced_length=0;
   corrupt=4;corruption=1;assert(orgos_system_get_application_layout().call.bad_reply);corrupt=-1;
   corrupt=151;corruption=0xff;assert(orgos_system_get_application_layout().call.bad_reply);corrupt=-1;
   { orgos_system_audit_result_t r=orgos_system_get_audit();

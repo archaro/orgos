@@ -89,9 +89,9 @@ SECTIONS {
     __rodata_start = .;
     *(.rodata .rodata.*)
     . = ALIGN(4096);
-    __app_payload_start = .;
-    KEEP(*(.app.payload))
-    __app_payload_end = .;
+    __application_storage_start = .;
+    INCLUDE catalogue.payload.ld
+    __application_storage_end = .;
     __rodata_content_end = .;
     . = ALIGN(4096);
     __rodata_end = .;
@@ -153,11 +153,11 @@ SECTIONS {
   __kernel_code_bytes = ABSOLUTE(
       (__bootstrap_content_end - ADDR(.bootstrap)) +
       (__text_content_end - ADDR(.text)) +
-      (__el0_content_end - ADDR(.el0_text)) + __app_code_bytes);
+      (__el0_content_end - ADDR(.el0_text)) + __applications_code_bytes);
   __kernel_data_bytes = ABSOLUTE(
       (__rodata_content_end - ADDR(.rodata)) -
-      (__app_payload_end - __app_payload_start) +
-      __app_constants_bytes + __app_template_bytes +
+      __applications_payload_bytes +
+      __applications_constants_bytes + __applications_template_bytes +
       (__data_content_end - ADDR(.data)) +
       (__bss_content_end - ADDR(.bss)) + SIZEOF(.boot_tables) +
       SIZEOF(.stack) + SIZEOF(.user_stacks) + SIZEOF(.user_data));
@@ -208,10 +208,7 @@ SECTIONS {
          __app_data0_start >= __el0_stack1_top,
          "Physical section order")
   ASSERT(__el0_text_end - __el0_text_start == 4096, "EL0 code size")
-  ASSERT((__app_payload_start & 4095) == 0, "Application payload alignment")
-  ASSERT(__app_payload_end - __app_payload_start ==
-         __app_immutable_bytes + __app_template_bytes,
-         "Application payload extent")
+  INCLUDE catalogue.assert.ld
   ASSERT(SIZEOF(.stack) == 16384, "Kernel stack capacity")
   ASSERT(EL0_CONTEXT_COUNT == 2 && EL0_STACK_BYTES == 4096 &&
          SIZEOF(.user_stacks) == EL0_CONTEXT_COUNT * EL0_STACK_BYTES &&

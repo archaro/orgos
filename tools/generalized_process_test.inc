@@ -1,4 +1,6 @@
+#include "process_reference_test.h"
 #include "process_space.h"
+#include "user_memory.h"
 extern user_space_ref_t native_process_space(unsigned int);
 static bool fail_attachment, fail_entry;
 extern bool __real_user_space_attach(user_space_ref_t,process_ref_t,
@@ -39,7 +41,7 @@ static void failed_process(process_result_t expected) {
     memcpy(peer_saved_data,peer_space->writable.alias,sizeof(peer_saved_data));
     memcpy(peer_saved_stack,peer_space->stack.alias,sizeof(peer_saved_stack));
   }
-  assert(el0_context_create_application(0,&output)==expected);
+  assert(el0_context_create_application(0,test_application(),&output)==expected);
   assert(output.slot==7 && output.instance==99 && el0_context_empty(0));
   assert(native_process_sequence()==sequence && policy_enabled==old_usb &&
       midi_enabled==old_midi && msi_enabled==old_msi);
@@ -59,11 +61,11 @@ static void generalized_process_tests(void) {
   page_stats_t baseline=factory_stats();
   masked=true;failed_process(PROCESS_UNAVAILABLE);masked=false;
   user_space_ref_t untouched={7,99};
-  assert(user_space_create((user_space_contents_t)9,&untouched)==USER_SPACE_REJECTED &&
+  assert(user_space_create(test_application(),(user_space_contents_t)9,&untouched)==USER_SPACE_REJECTED &&
       untouched.slot==7 && untouched.generation==99);
   exception_frame_t diagnostic={.elr=0x90000,.sp=EL0_STACK_TOP,.sp_el0=EL0_STACK_TOP};
   process_ref_t zeroed;
-  assert(el0_context_create_diagnostic(0,&diagnostic,&zeroed)==PROCESS_OK);
+  assert(el0_context_create_diagnostic(0,test_application(),&diagnostic,&zeroed)==PROCESS_OK);
   const user_space_t *zero_space=el0_context_space(zeroed);
   for (unsigned int n=0;n<EL0_APP_DATA_BYTES;n++)assert(!zero_space->writable.alias[n]);
   for (unsigned int n=0;n<EL0_STACK_BYTES;n++)assert(!zero_space->stack.alias[n]);
@@ -77,7 +79,7 @@ static void generalized_process_tests(void) {
   fail_attachment=false;fail_entry=true;failed_process(PROCESS_FAILED);fail_entry=false;
   factory_injection_clear();
   process_ref_t retained_peer;
-  assert(el0_context_create_application(1,&retained_peer)==PROCESS_OK);
+  assert(el0_context_create_application(1,test_application(),&retained_peer)==PROCESS_OK);
   assert(usb_policy_authority_grant(retained_peer) &&
       usb_hardware_authority_grant(retained_peer) &&
       memory_observation_authority_grant(retained_peer) &&
@@ -98,12 +100,12 @@ static void generalized_process_tests(void) {
   assert(el0_context_syscall_complete(1,0,0));
   assert(native_retire(retained_peer));
   user_space_ref_t a,b;
-  assert(user_space_create(USER_SPACE_APPLICATION,&a)==USER_SPACE_OK && user_space_create(USER_SPACE_APPLICATION,&b)==USER_SPACE_OK);
+  assert(user_space_create(test_application(),USER_SPACE_APPLICATION,&a)==USER_SPACE_OK && user_space_create(test_application(),USER_SPACE_APPLICATION,&b)==USER_SPACE_OK);
   failed_process(PROCESS_UNAVAILABLE);
   assert(user_space_destroy(a)==USER_SPACE_OK && user_space_destroy(b)==USER_SPACE_OK);
   process_ref_t first,peer;
-  assert(el0_context_create_application(0,&first)==PROCESS_OK);
-  assert(el0_context_create_application(1,&peer)==PROCESS_OK);
+  assert(el0_context_create_application(0,test_application(),&first)==PROCESS_OK);
+  assert(el0_context_create_application(1,test_application(),&peer)==PROCESS_OK);
   const user_space_t *x=el0_context_space(first),*y=el0_context_space(peer);
   assert(x && y && x->image==y->image && x->tables!=y->tables &&
       x->writable.alias!=y->writable.alias && x->stack.alias!=y->stack.alias);
@@ -113,12 +115,12 @@ static void generalized_process_tests(void) {
   assert(user_space_destroy(original_space)==USER_SPACE_REJECTED);
   assert(!user_space_return((user_space_borrow_t){original_space,1,x}));
   process_ref_t unchanged_output={9,88};
-  assert(el0_context_create_application(0,&unchanged_output)==PROCESS_REJECTED);
+  assert(el0_context_create_application(0,test_application(),&unchanged_output)==PROCESS_REJECTED);
   assert(unchanged_output.slot==9 && unchanged_output.instance==88);
   assert(el0_context_destroy(first)==PROCESS_REJECTED && el0_context_live(first));
   assert(!mmu_activate_address_space(x->space));
   assert(mmu_activate_process_space(first));
-  assert(el0_context_create_application(0,NULL)==PROCESS_REJECTED);
+  assert(el0_context_create_application(0,test_application(),NULL)==PROCESS_REJECTED);
   assert(mmu_restore_kernel_space());
   trap=CALL;assert(el0_context_resume(first));
   el0_syscall_request_t request;assert(el0_context_syscall_begin(0,&request));
@@ -138,7 +140,7 @@ static void generalized_process_tests(void) {
   assert(el0_context_destroy(first)==PROCESS_OK && el0_context_empty(0));
   for (unsigned int n=0;n<16;n++) {
     process_ref_t current;
-    assert(el0_context_create_application(0,&current)==PROCESS_OK);
+    assert(el0_context_create_application(0,test_application(),&current)==PROCESS_OK);
     const user_space_t *space=el0_context_space(current);
     assert(current.instance>first.instance && space->space->root_physical==root &&
         space->writable.physical.start==data_pa && space->stack.physical.start==stack_pa);
@@ -183,7 +185,7 @@ static void generalized_process_release_failure(void) {
   factory_injection_clear();
   page_stats_t baseline=factory_stats();
   process_ref_t process;
-  assert(el0_context_create_application(0,&process)==PROCESS_OK);
+  assert(el0_context_create_application(0,test_application(),&process)==PROCESS_OK);
   user_space_ref_t owner=native_process_space(0);
   observe_irqs=true;kernel_irq_arm();trap=FAULT;
   assert(el0_context_resume(process));observe_irqs=false;
@@ -197,16 +199,93 @@ static void generalized_process_release_failure(void) {
       retained.space_allocated && retained.lifetime==EL0_INSTANCE_TERMINATED);
   assert(el0_context_get_fault(process,&after) && !memcmp(&before,&after,sizeof(before)));
   assert(el0_context_destroy(process)==PROCESS_CORRUPT &&
-      el0_context_create_application(0,NULL)==PROCESS_REJECTED &&
+      el0_context_create_application(0,test_application(),NULL)==PROCESS_REJECTED &&
       user_space_destroy(owner)==USER_SPACE_CORRUPT && !mmu_activate_process_space(process));
   assert(native_process_sequence()==sequence && !el0_context_empty(0));
   page_stats_t held=factory_stats();
   assert(held.allocated_pages==baseline.allocated_pages+8 && mmu_kernel_valid());
   factory_injection_clear();
   process_ref_t peer;
-  assert(el0_context_create_application(1,&peer)==PROCESS_OK);
+  assert(el0_context_create_application(1,test_application(),&peer)==PROCESS_OK);
   assert(native_retire(peer));
   page_stats_t final=factory_stats();assert(!memcmp(&held,&final,sizeof(held)));
   puts("Process release invariant: exact terminated record/evidence retained, 8 pages quarantined, peer allocation/release safe PASS");
 }
 #endif
+
+void mixed_image_tests(void) {
+  factory_injection_clear();
+  page_stats_t before=factory_stats();
+  const application_t *console=application_catalogue_lookup(APPLICATION_CONSOLE);
+  const application_t *diagnostic=application_catalogue_lookup(APPLICATION_DIAGNOSTIC);
+  process_ref_t unchanged={7,99};
+  application_t foreign=*console;
+  uint64_t sequence=native_process_sequence();
+  assert(el0_context_create_application(0,NULL,&unchanged)==PROCESS_REJECTED &&
+      el0_context_create_application(0,&foreign,&unchanged)==PROCESS_REJECTED &&
+      unchanged.slot==7 && unchanged.instance==99 &&
+      native_process_sequence()==sequence);
+  process_ref_t selected[2];
+  assert(el0_context_create_application(0,diagnostic,&selected[0])==PROCESS_OK &&
+      el0_context_create_application(1,console,&selected[1])==PROCESS_OK);
+  const user_space_t *spaces[2]={el0_context_space(selected[0]),
+      el0_context_space(selected[1])};
+  for (unsigned int id=0;id<2;id++) {
+    const user_space_t *space=spaces[id],*peer=spaces[1U-id];
+    const application_image_t *image=space->image;
+    unsigned char byte=0,changed[19],peer_before[19];
+    memset(changed,0xa0+id,sizeof(changed));
+    memcpy(peer_before,peer->writable.alias+4090,sizeof(peer_before));
+    assert(user_memory_copy_from(id,&byte,image->constants.start,1) &&
+        byte==image->constants.backing[0] &&
+        byte!=peer->image->constants.backing[0]);
+    assert(user_memory_copy_to(id,image->writable.start+4090,changed,sizeof(changed)) &&
+        !memcmp(space->writable.alias+4090,changed,sizeof(changed)) &&
+        !memcmp(peer->writable.alias+4090,peer_before,sizeof(peer_before)));
+    byte=0xaa;
+    const vaddr_t denied[]={image->text.start,image->constants.end,
+        (uintptr_t)image->data_template,(uintptr_t)peer->image->constants.backing,
+        (uintptr_t)peer->writable.alias,peer->writable.physical.start};
+    for (unsigned int n=0;n<sizeof(denied)/sizeof(denied[0]);n++) {
+      assert(!user_memory_copy_from(id,&byte,denied[n],1) && byte==0xaa);
+      assert(!user_memory_copy_to(id,denied[n],&byte,1));
+    }
+    user_space_t substituted=*space;substituted.image=peer->image;
+    assert(!user_space_owned(&substituted) && !kernel_user_valid(&substituted));
+    assert(!usb_policy_authority_grant((process_ref_t){id,selected[1U-id].instance}));
+  }
+  assert(native_retire(selected[0]) && native_retire(selected[1]));
+  fixed_mixed_script=true;application_status=0;rx_empty=true;
+  extern bool development_mixed_images_step(void);
+  bool finished=false;
+  for (unsigned int step=0;!finished && step<1000;step++) {
+    counter+=1000;el0_context_reclaim_step();
+    uint64_t entries=native_entries;
+    finished=development_mixed_images_step();
+    assert(native_entries-entries<=1); // Hardware service opportunity each step.
+  }
+  assert(finished && mixed_passes==1 && el0_context_empty(0) && el0_context_empty(1));
+  fixed_mixed_script=false;application_status=-7;
+  process_ref_t first,replacement;
+  assert(el0_context_create_application(0,diagnostic,&first)==PROCESS_OK);
+  observe_irqs=true;kernel_irq_arm();trap=FAULT;
+  assert(el0_context_resume(first));observe_irqs=false;
+  el0_context_fault_t historical;
+  assert(el0_context_get_fault(first,&historical));
+  static kernel_irq_record_t irq[2],later[2];
+  assert(kernel_irq_read(irq));
+  paddr_t root=info(0).address_space_root;
+  assert(el0_context_destroy(first)==PROCESS_OK);
+  assert(el0_context_create_application(0,console,&replacement)==PROCESS_OK);
+  const user_space_t *space=el0_context_space(replacement);
+  assert(space->image==&console->image && info(0).address_space_root==root &&
+      memcmp(space->image->identity.bytes,historical.evidence.image.bytes,32) &&
+      !memcmp(historical.evidence.image.bytes,diagnostic->image.identity.bytes,32));
+  assert(!memcmp(space->writable.alias,console->image.data_template,console->image.data_size));
+  forbid_inspection=native_forbid_live_audit=true;
+  assert(kernel_irq_read(later) && !memcmp(irq,later,sizeof(irq)));
+  forbid_inspection=native_forbid_live_audit=false;
+  assert(native_retire(replacement));
+  page_stats_t after=factory_stats();assert(!memcmp(&before,&after,sizeof(before)));
+  puts("Mixed images: actual stepped coordinator, selected templates/mappings, PA reuse and historical image identity PASS");
+}

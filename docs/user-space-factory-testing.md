@@ -11,11 +11,11 @@ output directory. A successful host build is not hardware acceptance.
 Build and boot each selection separately:
 
 ```sh
-make -j4 APP=diagnostic FIRMWARE=development DIAG=space-factory profile
-make APP=diagnostic FIRMWARE=development DIAG=space-factory userspace-check
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=space-factory profile
+make CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=space-factory userspace-check
 ```
 
-Use `obj/development/diagnostic/kernel8.img`. There are **no console
+Use `obj/development/diagnostic-none/kernel8.img`. There are **no console
 commands**: the trusted procedure runs automatically at boot. Require:
 
 - Two runtime spaces, identical virtual geometry and shared immutable text.
@@ -34,25 +34,26 @@ ordinary process or exposes an application-selected mapping operation.
 Repeat with the real console payload:
 
 ```sh
-make -j4 APP=console FIRMWARE=development DIAG=space-factory profile
-make APP=console FIRMWARE=development DIAG=space-factory userspace-check
+make -j4 CATALOG=console BOOT=none FIRMWARE=development DIAG=space-factory profile
+make CATALOG=console BOOT=none FIRMWARE=development DIAG=space-factory userspace-check
 ```
 
-Use `obj/development/console/kernel8.img`. Again, **no console commands**;
-the same automatic outcomes are required. This selection does not start
-the interactive console. Record the `Full MMU audit, 8 calls, empty/two
-runtime spaces us` pair from both boots. Divide by eight for mean cost;
-repeat boots under the same USB setup to assess variation.
+Use `obj/development/console-none/kernel8.img`. Again, **no console
+commands**; the same automatic outcomes are required. This selection does
+not start the interactive console. Record the `Full MMU audit, 8 calls,
+empty/two runtime spaces us` pair from both boots. Divide by eight for mean
+cost; repeat boots under the same USB setup to assess variation.
 
 ## Production console and recovery
 
 ```sh
-make -j4 APP=console FIRMWARE=production
-make APP=console FIRMWARE=production userspace-check
+make -j4 CATALOG=console BOOT=console FIRMWARE=production
+make CATALOG=console BOOT=console FIRMWARE=production userspace-check
 ```
 
-Boot `obj/console/kernel8.img`. Ordinary admission must use an
-allocator-backed process space. At the protected console prompt enter:
+Boot `obj/production/console-console/kernel8.img`. Ordinary admission must
+use an allocator-backed process space. At the protected console prompt
+enter:
 
 ```text
 el0ctx status 0
@@ -84,8 +85,8 @@ rapid-exit cutoff while testing ordinary replacement.
 ## Foreground overhead without runtime spaces
 
 ```sh
-make -j4 APP=console FIRMWARE=development DIAG=foreground-profile profile
-make APP=console FIRMWARE=development DIAG=foreground-profile userspace-check
+make -j4 CATALOG=console BOOT=console FIRMWARE=development DIAG=foreground-profile profile
+make CATALOG=console BOOT=console FIRMWARE=development DIAG=foreground-profile userspace-check
 ```
 
 Boot the development console image. Use the same console commands above;
@@ -100,18 +101,19 @@ serial diagnostic roots.
 ## Remaining matrix and interruption coverage
 
 ```sh
-make -j4 APP=diagnostic FIRMWARE=production profile
-make APP=diagnostic FIRMWARE=production userspace-check
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=production profile
+make CATALOG=diagnostic BOOT=none FIRMWARE=production userspace-check
 ```
 
-Boot `obj/diagnostic/kernel8.img` for passive production initialization and
-selection/isolation checks. It has no automatic application admission or
-console interpreter, so **no console commands apply**.
+Boot `obj/production/diagnostic-none/kernel8.img` for passive production
+initialization and selection/isolation checks. It has no automatic
+application admission or console interpreter, so **no console commands
+apply**.
 
 ```sh
-make -j4 APP=diagnostic FIRMWARE=development DIAG=watchdog \
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=watchdog \
   DIAG_CONTEXT=1 profile
-make -j4 APP=console FIRMWARE=development DIAG=console-watchdog profile
+make -j4 CATALOG=console BOOT=console FIRMWARE=development DIAG=console-watchdog profile
 ```
 
 Boot each separately. Both run automatically: **no console commands**.
@@ -122,7 +124,8 @@ retained exact-instance evidence in the second. Use the
 fault, containment and supervisor-fault coverage if broad regression
 acceptance is needed. Those procedures remain unchanged in purpose.
 
-Run linked-image checks after completing the four selected matrix builds:
+Run linked-image checks after completing the six catalogue/firmware matrix
+builds:
 
 ```sh
 python3 tools/image_boundary_test.py

@@ -133,7 +133,7 @@ static bool ownership_valid(unsigned int id) {
       ctx->info.physical_stack == space->stack.physical.start &&
       ctx->info.physical_data == space->writable.physical.start &&
       ctx->info.virtual_stack == space->image->stack.start &&
-      application_image_descriptor_valid(space->image) &&
+      application_image_valid(space->image) &&
       (ctx->info.workload == EL0_WORKLOAD_DIAGNOSTIC ||
        ctx->info.workload == EL0_WORKLOAD_APPLICATION);
 }
@@ -245,10 +245,11 @@ static bool initial_state_valid(const user_space_t *space,
       (frame->spsr & ~0xf0000000ULL) == 0U;
 }
 
-static process_result_t create(unsigned int id,
+static process_result_t create(unsigned int id, const application_t *application,
     const exception_frame_t *initial, el0_workload_t workload,
     unsigned int fixture, process_ref_t *created) {
-  if (id >= EL0_CONTEXT_COUNT || !el0_context_empty(id) || creation.active ||
+  if (!application_catalogue_contains(application) ||
+      id >= EL0_CONTEXT_COUNT || !el0_context_empty(id) || creation.active ||
       !el0_context_foreground_quiescent() ||
       (!ORGOS_DEVELOPMENT &&
        (workload != EL0_WORKLOAD_APPLICATION || fixture)) || fixture > 3 ||
@@ -267,7 +268,7 @@ static process_result_t create(unsigned int id,
   creation.active = true;
   creation.process = (process_ref_t){id,last_instance+1};
   creation.owner = (user_space_ref_t){0};
-  user_space_result_t result = user_space_create(workload == EL0_WORKLOAD_APPLICATION ?
+  user_space_result_t result = user_space_create(application,workload == EL0_WORKLOAD_APPLICATION ?
       USER_SPACE_APPLICATION : USER_SPACE_DIAGNOSTIC,&creation.owner);
   const user_space_t *description = NULL;
   bool attached = false;
@@ -292,7 +293,7 @@ static process_result_t create(unsigned int id,
           fixture == 2 ? syscall_diag_bad_fault : console_completion_fixture);
     }
 #endif
-    if (!application_image_descriptor_valid(image) ||
+    if (!application_image_valid(image) ||
         !kernel_user_instruction_valid(description,prepared.elr,&checked) ||
         (prepared.sp & 15U)) {
       result = USER_SPACE_FAILED; goto rollback;
@@ -342,29 +343,34 @@ done:
 
 #if ORGOS_DEVELOPMENT
 process_result_t el0_context_create_diagnostic(unsigned int slot,
+    const application_t *application,
     const exception_frame_t *initial, process_ref_t *created) {
-  return create(slot,initial,EL0_WORKLOAD_DIAGNOSTIC,0,created);
+  return create(slot,application,initial,EL0_WORKLOAD_DIAGNOSTIC,0,created);
 }
 #endif
 process_result_t el0_context_create_application(unsigned int slot,
+    const application_t *application,
     process_ref_t *created) {
   foreground_timing_token_t timing = foreground_timing_begin();
-  process_result_t result = create(slot,NULL,EL0_WORKLOAD_APPLICATION,0,created);
+  process_result_t result = create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,0,created);
   foreground_timing_end(FOREGROUND_CREATE,timing);
   return result;
 }
 #if ORGOS_DEVELOPMENT
 process_result_t el0_context_create_watchdog_fixture(unsigned int slot,
+    const application_t *application,
     process_ref_t *created) {
-  return create(slot,NULL,EL0_WORKLOAD_APPLICATION,1,created);
+  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,1,created);
 }
 process_result_t el0_context_create_console_fault_fixture(unsigned int slot,
+    const application_t *application,
     process_ref_t *created) {
-  return create(slot,NULL,EL0_WORKLOAD_APPLICATION,2,created);
+  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,2,created);
 }
 process_result_t el0_context_create_console_completion_fixture(unsigned int slot,
+    const application_t *application,
     process_ref_t *created) {
-  return create(slot,NULL,EL0_WORKLOAD_APPLICATION,3,created);
+  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,3,created);
 }
 #endif
 

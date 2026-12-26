@@ -1,3 +1,4 @@
+#include "development.h"
 #include "el0_diag_owner.h"
 #include "process_limits.h"
 #include "console_output.h"
@@ -242,7 +243,7 @@ static bool prepare(el0_context_state_t state) {
   if (!reset_all())
     return false;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    bool ok = el0_context_diag_create(id, state ==
+    bool ok = el0_context_diag_create(id,development_application(), state ==
         EL0_CONTEXT_FAULTED ?
         EL0_CONTEXT_DIAG_FAULT : EL0_CONTEXT_DIAG_NORMAL,
             diagnostic_created(id));
@@ -277,7 +278,7 @@ static void inactive(void) {
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     reject(id, EL0_STACK_VA, PAGE_BYTES, "inactive lifecycle");
     reject(id, EL0_APP_DATA_VA, 1, "inactive data");
-    reject(id, application_image.constants.start, 1, "inactive constants");
+    reject(id, development_application()->image.constants.start, 1, "inactive constants");
   }
 }
 
@@ -285,7 +286,7 @@ static bool prepare_application(void) {
   if (!reset_all())
     return false;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    bool ok = (el0_context_create_application(id,
+    bool ok = (el0_context_create_application(id,development_application(),
         diagnostic_created(id)) == PROCESS_OK);
     check(ok, "admit test-owned application", id);
     if (!ok)
@@ -303,7 +304,7 @@ static bool prepare_application(void) {
 static void application_positive(void) {
   positive(); // Existing full-stack and guarded partial transfers.
   snapshot();
-  const application_image_t *a = &application_image;
+  const application_image_t *a = &development_application()->image;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     for (size_t i = 0; i < DATA_BYTES; i++)
       expected_data[id][i] = (unsigned char)(0x27U + id * 71U + i * 13U);
@@ -362,7 +363,7 @@ static void application_positive(void) {
 }
 
 static void application_negative(void) {
-  const application_image_t *a = &application_image;
+  const application_image_t *a = &development_application()->image;
   snapshot();
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     const struct { vaddr_t va; size_t size; const char *name; } cases[] = {
@@ -438,7 +439,7 @@ static void application_tests(void) {
   phase = "application READY";
   if (!prepare_application())
     return;
-  const application_image_t *a = &application_image;
+  const application_image_t *a = &development_application()->image;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     if (a->data_size)
       check(user_memory_copy_from(id, observed, a->data_start, a->data_size) &&
@@ -451,7 +452,7 @@ static void application_tests(void) {
   }
   snapshot();
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    check(!(el0_context_create_application(id,
+    check(!(el0_context_create_application(id,development_application(),
         diagnostic_created(id)) == PROCESS_OK),
         "occupied application admission rejected transactionally", id);
     unchanged();
@@ -465,7 +466,7 @@ static void application_tests(void) {
     memset(el0_context_slot_space(id)->writable.alias, 0x6b, DATA_BYTES);
     snapshot();
     check(diagnostic_retire(id) &&
-        el0_context_diag_create(id,
+        el0_context_diag_create(id,development_application(),
             EL0_CONTEXT_DIAG_NORMAL, diagnostic_created(id)),
         "application-to-diagnostic reuse", id);
     check(filled(el0_context_slot_space(id)->writable.alias, DATA_BYTES, 0),
@@ -479,7 +480,7 @@ static void application_tests(void) {
     reject(id, a->writable.start, 1, "diagnostic loses data authority");
     memset(el0_context_slot_space(id)->writable.alias, 0x93, DATA_BYTES);
     check(diagnostic_retire(id) &&
-        (el0_context_create_application(id,
+        (el0_context_create_application(id,development_application(),
         diagnostic_created(id)) == PROCESS_OK),
         "application reuse restores copy authority", id);
     el0_context_get_info(id, &saved_info[id]);
@@ -501,7 +502,7 @@ static void application_tests(void) {
 static void diagnostic_identity(unsigned int id) {
   if (!reset_all())
     return;
-  bool ok = el0_context_diag_create(id,
+  bool ok = el0_context_diag_create(id,development_application(),
       EL0_CONTEXT_DIAG_NORMAL, diagnostic_created(id));
   for (unsigned int n = 0; ok && n < EL0_CONTEXT_SLICES; n++)
     ok = el0_context_diag_resume(diagnostic_reference(id));
@@ -515,7 +516,7 @@ static void diagnostic_identity(unsigned int id) {
   exception_frame_t initial = {.elr = (uintptr_t)__el0_text_start,
     .sp = EL0_STACK_TOP, .sp_el0 = EL0_STACK_TOP, .spsr = 0xa0000000ULL};
   ok = diagnostic_retire(id) &&
-      (el0_context_create_diagnostic(id, &initial,
+      (el0_context_create_diagnostic(id,development_application(), &initial,
       diagnostic_created(id)) == PROCESS_OK);
   check(ok, "destroy completed owner before fresh creation", id);
   if (!ok)
@@ -530,7 +531,7 @@ static void diagnostic_identity(unsigned int id) {
       "generic instance has no inherited diagnostic verdict", id);
   check(!el0_context_diag_resume(diagnostic_reference(id)),
       "diagnostic resume refuses generic workload", id);
-  check(!(el0_context_create_diagnostic(id, &initial,
+  check(!(el0_context_create_diagnostic(id,development_application(), &initial,
       diagnostic_created(id)) == PROCESS_OK), "live start refused", id);
   el0_context_get_info(id, &after);
   check(el0_diag_same_context(&before, &after),
@@ -542,7 +543,7 @@ static void diagnostic_identity(unsigned int id) {
       "mechanism reset invalidates diagnostic association", id);
   if (!ok)
     return;
-  ok = el0_context_diag_create(id,
+  ok = el0_context_diag_create(id,development_application(),
       EL0_CONTEXT_DIAG_FAULT, diagnostic_created(id));
   check(ok && el0_context_diag_get_info(id, &diagnostic) &&
       diagnostic.applicable && diagnostic.fault_test && !diagnostic.passed &&
@@ -578,7 +579,7 @@ static void run_test(void) {
     goto cleanup;
   inactive();
   snapshot();
-  if (!el0_context_diag_create(0,
+  if (!el0_context_diag_create(0,development_application(),
       EL0_CONTEXT_DIAG_NORMAL, diagnostic_created(0))) {
     check(false, "restart after reset", 0);
     goto cleanup;

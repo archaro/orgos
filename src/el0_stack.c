@@ -15,7 +15,7 @@ bool el0_stack_probe(const user_space_t *space, const user_space_t *peer,
   if (!probe) return false;
   *probe = (el0_stack_probe_t){.checked = true};
   if (!user_space_owned(space) || (peer && !user_space_owned(peer)) ||
-      !application_image_descriptor_valid(space->image) ||
+      !application_image_valid(space->image) ||
       (peer && space->space == peer->space) ||
       mmu_current_root() != space->space->root_physical)
     return false;

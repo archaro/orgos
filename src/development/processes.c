@@ -1,3 +1,4 @@
+#include "development.h"
 #include "el0_diag_owner.h"
 #include "development_procedures.h"
 #include "execution_watchdog_diag.h"
@@ -63,7 +64,7 @@ void development_processes(void) {
     audit_us[0]+=timer_now_us()-began;
     began=timer_now_us();
     for (unsigned int slot=0;slot<2;slot++)
-      pass &= el0_context_create_application(slot,diagnostic_created(slot))==PROCESS_OK;
+      pass &= el0_context_create_application(slot,development_application(),diagnostic_created(slot))==PROCESS_OK;
     create_us+=timer_now_us()-began;
     if (!pass) break;
     const user_space_t *a=el0_context_space(diagnostic_reference(0));
@@ -90,7 +91,7 @@ void development_processes(void) {
     if (!pass) break;
     stale=diagnostic_reference(0);
     began=timer_now_us();pass &= retire(0);destroy_us+=timer_now_us()-began;
-    pass &= el0_context_create_console_fault_fixture(0,diagnostic_created(0))==PROCESS_OK;
+    pass &= el0_context_create_console_fault_fixture(0,development_application(),diagnostic_created(0))==PROCESS_OK;
     if (!pass) break;
     // Owned fault in A must preserve the terminated independent B and return
     // through the same trusted continuation used by ordinary application exit.

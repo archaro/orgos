@@ -1,4 +1,5 @@
 #include <orgos/system.h>
+#include <string.h>
 #include <orgos/ipc.h>
 
 static uint64_t get64(const unsigned char *p) {
@@ -756,6 +757,10 @@ orgos_system_application_layout_result_t orgos_system_get_application_layout(voi
   r.info.stack_copy = get64(reply + 128);
   r.info.payload_bytes = get64(reply + 136);
   r.info.stack_occupied_known = get64(reply + 144);
+  r.info.application_selector=get64(reply+152);
+  memcpy(r.info.image_identity,reply+160,32);
+  if (r.info.application_selector<1 || r.info.application_selector>2)
+    return (orgos_system_application_layout_result_t){.call=bad()};
   if (r.info.stack_occupied_known > 1U)
     return (orgos_system_application_layout_result_t){.call = bad()};
   if (r.info.text_copy || r.info.text_occupied > r.info.text_mapped ||
@@ -802,6 +807,10 @@ orgos_system_application_region_result_t orgos_system_get_application_region(uin
   r.info.bss_start = get64(reply + 88);
   r.info.bss_end = get64(reply + 96);
   r.info.occupied_known = get64(reply + 104);
+  r.info.application_selector=get64(reply+112);
+  memcpy(r.info.image_identity,reply+120,32);
+  if (r.info.application_selector<1 || r.info.application_selector>2)
+    return (orgos_system_application_region_result_t){.call=bad()};
   if (r.info.index > 4U ||
       r.info.occupied_known > 1U ||
       r.info.index != index)

@@ -14,29 +14,31 @@ listed=re.search(r'SUPPORTED_DIAGNOSTICS := (.*)',make_text).group(1).split()
 assert set(listed)==set(NAMES)
 
 for name in NAMES:
-  configuration(name,'diagnostic' if name=='processes' else 'console',0,
+  configuration(name,'both' if name=='mixed-images' else ('diagnostic' if name=='processes' else 'console'),
+                'console' if name in ('foreground-profile','console-fault','console-watchdog','console-completion') else 'none',0,
                 3 if name in PHYSICAL else 0,0,
                 0x1000000 if name.startswith('exact-dma-') else 0,30000)
-invalid=[('unknown','console',0,0,0,0,30000),
-         ('page','console',0,3,0,0,30000),
-         ('raw-in','console',0,0,0,0,30000),
-         ('page','console',1,0,0,0,30000),
-         ('raw-in','console',0,3,1,0,30000),
-         ('exact-dma-in','console',0,3,0,4097,30000),
-         ('foreground-profile','diagnostic',0,0,0,0,30000),
-         ('page','console',0,0,0,0,60001)]
+invalid=[('unknown','console','none',0,0,0,0,30000),
+         ('page','console','none',0,3,0,0,30000),
+         ('raw-in','console','none',0,0,0,0,30000),
+         ('page','console','none',1,0,0,0,30000),
+         ('raw-in','console','none',0,3,1,0,30000),
+         ('exact-dma-in','console','none',0,3,0,4097,30000),
+         ('foreground-profile','diagnostic','console',0,0,0,0,30000),
+         ('page','console','none',0,0,0,0,60001)]
 for args in invalid:
   try: configuration(*args)
   except ValueError: pass
   else: raise AssertionError(args)
 for name in ('console-fault','console-watchdog','console-completion'):
-  try: configuration(name,'diagnostic',0,0,0,0,30000)
+  try: configuration(name,'diagnostic','none',0,0,0,0,30000)
   except ValueError: pass
   else: raise AssertionError(name)
 with tempfile.TemporaryDirectory(prefix='orgos-development-') as directory:
   work=Path(directory)
+  (work/'application.build.h').write_text('#pragma once\n#define DEVELOPMENT_TEST_SELECTOR APPLICATION_CONSOLE\n')
   for name in ['none','raw-in','raw-out','exact-dma-in','exact-dma-out']:
-    (work/'development_selection.h').write_text(configuration(name,'console',0,
+    (work/'development_selection.h').write_text(configuration(name,'console','none',0,
         0 if name=='none' else 3,0,0x1000000 if name.startswith('exact-dma-') else 0,30000))
     executable=work/'coordinator'
     subprocess.run(shlex.split(os.environ.get('CC','cc'))+[
@@ -47,10 +49,12 @@ with tempfile.TemporaryDirectory(prefix='orgos-development-') as directory:
         '-o',str(executable)],check=True)
     subprocess.run([str(executable)],check=True)
 with tempfile.TemporaryDirectory(prefix='orgos-development-context-') as directory:
-  executable=str(Path(directory)/'contexts')
+  work=Path(directory)
+  (work/'application.build.h').write_text('#pragma once\n#define DEVELOPMENT_TEST_SELECTOR APPLICATION_DIAGNOSTIC\n')
+  executable=str(work/'contexts')
   subprocess.run(shlex.split(os.environ.get('CC','cc'))+[
       '-std=gnu17','-O2','-Wall','-Wextra','-Werror','-DORGOS_DEVELOPMENT=1',
-      '-idirafter','src','tools/development_context_test.c',
+      '-I'+str(work),'-idirafter','src','tools/development_context_test.c',
       'src/development/contexts.c','-o',executable],check=True)
   subprocess.run([executable],check=True)
 print('All named configurations and invalid parameter/environment cases PASS')
