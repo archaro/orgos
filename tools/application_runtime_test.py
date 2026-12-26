@@ -173,7 +173,7 @@ def main(ram_only=False, boot_only=False):
         "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
         "-Wl,--gc-sections", "-Isrc", "-I" + str(work),
         "src/application_image.c", "src/kernel_map.c", "tools/user_space_test.c", "src/user_space_factory.c", "src/page.c", "src/el0_stack.c", "src/mmu_tables.c",
-        "src/kernel_user_code.c", "src/el0_context.c", "src/user_memory.c",
+        "src/kernel_user_code.c", "tools/process_context_test.c", "src/user_memory.c",
         "src/execution_watchdog.c",
         "src/instance_resources.c", "src/midi_resources.c",
         "src/midi_provision_authority.c", "src/instance_authority.c",
@@ -182,12 +182,15 @@ def main(ram_only=False, boot_only=False):
         "tools/kernel_ram_test.c" if ram_only else "tools/application_capacity_test.c",
         str(backing), "-o",
         str(executable)]
+    capacity_command += ["src/kernel_roots.c","src/user_space_registry.c",
+        "src/user_space_probe.c","src/development/foreground_timing.c"]
     run(capacity_command)
     run([str(executable)])
     if ram_only:
       return
-    # Production retains the hierarchy but excludes diagnostic RX leaves.
-    run(capacity_command + ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=0"])
+    # Production constructs factory hierarchies without diagnostic RX leaves.
+    run([x for x in capacity_command if x != "src/development/foreground_timing.c"] +
+        ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=0"])
     run([str(executable)])
     production_factory = work / "production-factory-check"
     production_command = [
@@ -195,9 +198,8 @@ def main(ram_only=False, boot_only=False):
         if x == "tools/application_capacity_test.c" else
         str(production_factory) if x == str(executable) else x
         for x in capacity_command]
-    run(production_command + ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=0",
-        "-DRUNTIME_FACTORY_TEST", "src/kernel_roots.c",
-        "src/user_space_registry.c", "src/user_space_probe.c"])
+    run([x for x in production_command if x != "src/development/foreground_timing.c"] +
+        ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=0", "-DRUNTIME_FACTORY_TEST"])
     run([str(production_factory)])
     # Same checked payload and mapping setup, with modeled transitions/RX
     # boundaries to exercise actual lifetime and resource-owner code.
@@ -226,20 +228,27 @@ def main(ram_only=False, boot_only=False):
         "src/memory_observation_authority.c", "src/system_authority.c",
         "src/ipc_console.c", "common/format.c", "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
         str(backing), "-o", str(lifetime)]
+    lifetime_command += ["src/kernel_roots.c","src/user_space_registry.c",
+        "src/user_space_probe.c"]
     run(lifetime_command)
     run([str(lifetime)])
     factory = work / "runtime-space-check"
     factory_command = [str(factory) if x == str(lifetime) else x
                        for x in lifetime_command]
-    run(factory_command + ["-DRUNTIME_FACTORY_TEST", "src/kernel_roots.c",
-        "src/user_space_registry.c", "src/user_space_probe.c",
-        "src/development/space_factory.c", "src/development/el0_diag_support.c",
+    factory_command += ["-DRUNTIME_FACTORY_TEST",
+        "src/development/space_factory.c", "src/development/processes.c",
+        "src/development/el0_diag_support.c",
         "-Wl,--wrap=page_alloc",
         "-Wl,--wrap=page_alloc_run", "-Wl,--wrap=page_free_run",
         "-Wl,--wrap=mmu_space_init", "-Wl,--wrap=mmu_space_link_table",
         "-Wl,--wrap=mmu_space_map", "-Wl,--wrap=mmu_space_seal",
         "-Wl,--wrap=kernel_user_build", "-Wl,--wrap=kernel_user_valid",
-        "-Wl,--wrap=mmu_register_user_space"])
+        "-Wl,--wrap=mmu_register_user_space",
+        "-Wl,--wrap=user_space_attach",
+        "-Wl,--wrap=kernel_user_instruction_valid"]
+    run(factory_command)
+    run([str(factory)])
+    run(factory_command+["-DPROCESS_RELEASE_FAILURE_TEST"])
     run([str(factory)])
     native_lifetime = work / "midi-session-lifetime-check"
     run(cc + ["-DMIDI_NATIVE_LIFETIME"] + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
@@ -263,6 +272,7 @@ def main(ram_only=False, boot_only=False):
         "src/ipc_midi_policy.c", "src/ipc_system_msi_policy.c",
         "src/memory_observation_authority.c", "src/system_authority.c",
         "src/ipc_console.c", "common/format.c", "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
+        "src/kernel_roots.c","src/user_space_registry.c","src/user_space_probe.c",
         "tools/midi_native_lifetime.c", "src/midi_ports.c", "src/midi_port_io.c",
         "src/midi_input.c", "src/midi_usb_bridge.c", "src/midi_stream.c", "src/usb_midi.c",
         str(backing), "-o", str(native_lifetime)])

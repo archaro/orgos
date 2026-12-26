@@ -14,8 +14,13 @@ static inline process_ref_t diagnostic_reference(unsigned int slot) {
 static inline process_ref_t *diagnostic_created(unsigned int slot) {
   return slot < EL0_CONTEXT_COUNT ? &diagnostic_processes[slot] : NULL;
 }
-static inline bool diagnostic_reset(unsigned int slot) {
-  if (!el0_context_reset(diagnostic_reference(slot))) return false;
-  diagnostic_processes[slot] = (process_ref_t){slot, 0};
+static inline bool diagnostic_retire(unsigned int slot) {
+  process_ref_t process = diagnostic_reference(slot);
+  if (!process.instance) return el0_context_empty(slot);
+  if (!el0_context_associated(process) || !el0_context_terminate(process))
+    return false;
+  el0_context_reclaim_step();
+  if (el0_context_destroy(process) != PROCESS_OK) return false;
+  diagnostic_processes[slot] = (process_ref_t){slot,0};
   return true;
 }

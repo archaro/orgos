@@ -28,7 +28,7 @@ static display_t unavailable(console_command_output_t output,
 }
 static const char *execution_state(uint64_t n) {
   static const char *const names[] = {"EMPTY", "READY", "RUNNING", "YIELDED",
-    "EXITED", "FAULTED", "SYSCALL", "INTERRUPTED"};
+    "EXITED", "FAULTED", "SYSCALL", "INTERRUPTED", "QUARANTINED"};
   return n < 8 ? names[n] : "invalid";
 }
 static const char *reclamation(uint64_t n) {
@@ -411,6 +411,9 @@ static display_t show_context_mapping(console_command_output_t output, uint32_t 
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!text(output, "Context mapping (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
+  if (!formatted(output,"  process backing: %s%s\r\n",
+      r.info.space_allocated ? "allocated" : "none",
+      r.info.space_corrupt ? ", quarantined" : "")) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"id",
           (unsigned long long)r.info.id)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"instance",

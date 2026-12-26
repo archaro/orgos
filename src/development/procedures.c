@@ -46,15 +46,15 @@ bool development_console_autostart(void) {
       DEVELOPMENT_PROCEDURE == DEV_CONSOLE_WATCHDOG ||
       DEVELOPMENT_PROCEDURE == DEV_CONSOLE_COMPLETION;
 }
-bool development_console_start(process_ref_t expected,
+process_result_t development_console_create(unsigned int slot,
     process_ref_t *created) {
   if (DEVELOPMENT_PROCEDURE == DEV_CONSOLE_FAULT)
-    return el0_context_start_console_fault_fixture(expected, created);
+    return el0_context_create_console_fault_fixture(slot,created);
   if (DEVELOPMENT_PROCEDURE == DEV_CONSOLE_WATCHDOG)
-    return el0_context_start_watchdog_fixture(expected, created);
+    return el0_context_create_watchdog_fixture(slot,created);
   if (DEVELOPMENT_PROCEDURE == DEV_CONSOLE_COMPLETION)
-    return el0_context_start_console_completion_fixture(expected, created);
-  return el0_context_start_application(expected, created);
+    return el0_context_create_console_completion_fixture(slot,created);
+  return el0_context_create_application(slot,created);
 }
 static bool supervisor_probe(void) {
   if (DEVELOPMENT_PROCEDURE != DEV_CONSOLE_FAULT &&
@@ -323,7 +323,10 @@ static void profile(void) {
   if (terminal_get_info().state != TERMINAL_KERNEL) return;
   static const char *const names[] = {"USB/MIDI","reclamation","control",
     "console session","idle delay","resume/trap","IPC dispatch",
-    "full MMU audit"};
+    "full MMU audit","process creation","process destruction",
+    "process root selection","stack/peer probes","service claim admission"};
+  _Static_assert(sizeof(names)/sizeof(names[0])==FOREGROUND_TIMING_COUNT,
+      "Every measured foreground stage has a name");
   foreground_timing_info_t info; foreground_timing_read(&info);
   console_puts("Foreground timing frozen; nested rows overlap.\n");
   for (unsigned int i=0; i<FOREGROUND_TIMING_COUNT; i++) {
@@ -379,6 +382,9 @@ void development_step(void) {
   }
   // Existing procedures retain their own narrower admission requirements.
   switch (DEVELOPMENT_PROCEDURE) {
+    case DEV_PROCESSES:
+      development_processes();
+      break;
     case DEV_SPACE_FACTORY:
       development_space_factory();
       break;

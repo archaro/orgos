@@ -236,13 +236,15 @@ bool mmu_init(const physmem_map_t *memory) {
   };
   // NOLOAD backing is not firmware-initialized. Clear before sealing any
   // root that could expose it; no EL0 context can be live during mmu_init.
-  if (!user_space_static_init(&layout)) {
+  if (!user_space_init(&layout)) {
     unlock(f);
-    init_error = "MMU static user ownership";
+    init_error = "MMU linked layout or serial user ownership";
     return false;
   }
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
+#if ORGOS_DEVELOPMENT
+  for (unsigned int id = 0; id < 2; id++)
     memset(user_space_static(id)->writable.alias, 0, EL0_APP_DATA_BYTES);
+#endif
   ram = memory;
   init_error = "MMU bootstrap or table backing registration";
   if (!register_owned_tables()) {
@@ -256,24 +258,33 @@ bool mmu_init(const physmem_map_t *memory) {
     .state = MMU_SPACE_ACTIVE};
   init_error = "MMU mapping construction or kernel RAM coverage";
   bool ok = kernel_upper_build(&upper, upper_refs,
-      kernel_upper_table_count(memory, layout.kernel.end), memory, &layout) &&
-      kernel_user_build(user_space_static(0)) &&
+      kernel_upper_table_count(memory, layout.kernel.end), memory, &layout);
+#if ORGOS_DEVELOPMENT
+  ok = ok && kernel_user_build(user_space_static(0)) &&
       kernel_user_build(user_space_static(1));
+#endif
   if (!ok) {
     unlock(f);
     return false;
   }
   // Registration is part of structural validation, before publishing TTBR1.
   roots = (kernel_roots_t){
-    .spaces = {&idle, (mmu_address_space_t *)user_space_static(0)->space,
-      (mmu_address_space_t *)user_space_static(1)->space}, .active = &idle,
-    .owners = {NULL, user_space_static(0), user_space_static(1)}, .count = 3
+    .spaces = {&idle,
+#if ORGOS_DEVELOPMENT
+      (mmu_address_space_t *)user_space_static(0)->space,
+      (mmu_address_space_t *)user_space_static(1)->space
+#endif
+    }, .active = &idle,
+    .owners = {NULL,
+#if ORGOS_DEVELOPMENT
+      user_space_static(0), user_space_static(1)
+#endif
+    }, .count = KERNEL_PERMANENT_ROOTS
   };
   init_error = "MMU structural mapping validation";
   if (!registrations_valid() || !idle_valid() ||
       !kernel_upper_valid(&upper, ram, &layout) ||
-      !kernel_user_valid(user_space_static(0)) ||
-      !kernel_user_valid(user_space_static(1)) ||
+      !kernel_roots_users_valid(&roots,true) ||
       mmu_current_root() != idle.root_physical) {
     unlock(f);
     return false;
@@ -303,10 +314,6 @@ bool mmu_init(const physmem_map_t *memory) {
 
 const mmu_address_space_t *mmu_kernel_address_space(void) {
   return ready ? &idle : NULL;
-}
-
-const user_space_t *mmu_context_user_space(unsigned int id) {
-  return ready ? user_space_static(id) : NULL;
 }
 
 const mmu_address_space_t *mmu_high_address_space(void) {

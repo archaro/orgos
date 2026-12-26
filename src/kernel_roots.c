@@ -1,13 +1,15 @@
 #include "kernel_roots.h"
 #include "kernel_map.h"
+#include "el0_context.h"
 
 bool kernel_roots_valid(const kernel_roots_t *roots) {
-  if (!roots || !roots->active || roots->count < 3 ||
+  if (!roots || !roots->active || roots->count < KERNEL_PERMANENT_ROOTS ||
       roots->count > KERNEL_ROOT_CAPACITY || roots->owners[0] ||
-      roots->generations[0] || roots->generations[1] || roots->generations[2] ||
-      roots->owners[1] != user_space_static(0) ||
-      roots->owners[2] != user_space_static(1))
+      roots->generations[0])
     return false;
+  for (unsigned int n=1;n<KERNEL_PERMANENT_ROOTS;n++)
+    if (roots->generations[n] || roots->owners[n] != user_space_static(n-1) ||
+        roots->spaces[n] != user_space_static(n-1)->space) return false;
   bool active_owned = false;
   for (unsigned int i = 0; i < roots->count; i++) {
     const mmu_address_space_t *space = roots->spaces[i];
@@ -23,16 +25,15 @@ bool kernel_roots_valid(const kernel_roots_t *roots) {
   return active_owned;
 }
 
-bool kernel_roots_select(kernel_roots_t *roots,
-    const mmu_address_space_t *target, uint64_t generation, uint64_t borrow) {
-  if (!roots || !target || roots->count < 3 ||
+static bool select_registered(kernel_roots_t *roots,
+    const mmu_address_space_t *target, uint64_t generation) {
+  if (!roots || !target || roots->count < KERNEL_PERMANENT_ROOTS ||
       roots->count > KERNEL_ROOT_CAPACITY)
     return false;
-  bool admitted = false;
-  for (unsigned int i = 0; i < roots->count; i++)
-    if (roots->spaces[i] == target && roots->generations[i] == generation)
-      admitted = !generation ||
-          user_space_borrow_valid(target, generation, borrow);
+  bool admitted=false;
+  for (unsigned int i=0;i<roots->count;i++)
+    if (roots->spaces[i]==target && roots->generations[i]==generation)
+      admitted=true;
   if (!admitted)
     return false;
   uint64_t flags = kernel_root_lock();
@@ -51,6 +52,22 @@ bool kernel_roots_select(kernel_roots_t *roots,
   }
   kernel_root_unlock(flags);
   return true;
+}
+
+bool kernel_roots_select(kernel_roots_t *roots,
+    const mmu_address_space_t *target, uint64_t generation, uint64_t borrow) {
+  if (generation && !user_space_borrow_valid(target,generation,borrow))
+    return false;
+  return select_registered(roots,target,generation);
+}
+
+bool kernel_roots_select_process(kernel_roots_t *roots, process_ref_t process) {
+  user_space_ref_t owner;
+  // One exact authoritative lookup within this selection boundary. It
+  // checks the factory attachment and process metadata before any write;
+  // the common pre/post-switch full audits remain unchanged.
+  const user_space_t *space=el0_context_execution_space(process,&owner);
+  return space && select_registered(roots,space->space,owner.generation);
 }
 
 bool kernel_roots_users_valid(const kernel_roots_t *roots, bool full) {
@@ -93,11 +110,11 @@ bool kernel_roots_add(kernel_roots_t *roots, const user_space_t *d,
 
 bool kernel_roots_remove(kernel_roots_t *roots, const user_space_t *d,
     uint64_t generation) {
-  if (!roots || !d || !generation || roots->count < 3 ||
+  if (!roots || !d || !generation || roots->count < KERNEL_PERMANENT_ROOTS ||
       roots->count > KERNEL_ROOT_CAPACITY ||
       !user_space_retiring(d, generation) ||
       roots->active != roots->spaces[0]) return false;
-  unsigned int n = 3;
+  unsigned int n = KERNEL_PERMANENT_ROOTS;
   for (; n < roots->count; n++)
     if (roots->owners[n] == d && roots->generations[n] == generation) break;
   if (n == roots->count) return false;

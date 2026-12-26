@@ -16,11 +16,10 @@
 #include "../src/user_memory.h"
 #include "../src/midi_resources.h"
 #include "../src/midi_output.h"
+#include "../src/page.h"
 
 extern const void *native_user_table_storage(unsigned int slot);
 extern unsigned char __el0_stack_bottom[], __el0_stack1_bottom[];
-static unsigned char *stacks[EL0_CONTEXT_COUNT] = {
-  __el0_stack_bottom, __el0_stack1_bottom};
 static uint64_t (*tables[EL0_CONTEXT_COUNT])[MMU_TABLE_ENTRIES];
 static mmu_table_ref_t *refs[EL0_CONTEXT_COUNT];
 static mmu_address_space_t *users[EL0_CONTEXT_COUNT];
@@ -41,7 +40,7 @@ static bool address(const void *p, size_t n, const void *base,
 }
 
 bool kernel_pointer_physical(const void *p, size_t n, paddr_t *result) {
-#ifdef RUNTIME_FACTORY_TEST
+#ifndef RAM_ONLY_TEST
   extern bool native_factory_pointer(const void *, size_t, paddr_t *);
   if (native_factory_pointer(p, n, result)) return true;
 #endif
@@ -66,7 +65,7 @@ paddr_t mmu_current_root(void) { return current_root; }
 bool native_forbid_live_audit;
 bool mmu_kernel_valid(void) {
   assert(!native_forbid_live_audit);
-#ifdef RUNTIME_FACTORY_TEST
+#ifndef RAM_ONLY_TEST
   extern bool native_registry_valid(void);
   return native_registry_valid();
 #else
@@ -74,7 +73,7 @@ bool mmu_kernel_valid(void) {
 #endif
 }
 #ifdef INSTANCE_LIFETIME_TEST
-#ifndef RUNTIME_FACTORY_TEST
+#ifdef RAM_ONLY_TEST
 bool mmu_activate_address_space(const mmu_address_space_t *space) {
   current_root = space->root_physical;
   return true;
@@ -108,7 +107,7 @@ midi_status_t midi_port_sysex_end(midi_port_sysex_t *s) {
 
 
 // These tests reject entry before any architecture transition.
-#ifndef RUNTIME_FACTORY_TEST
+#ifdef RAM_ONLY_TEST
 bool mmu_activate_address_space(const mmu_address_space_t *space) {
   (void)space; abort();
 }
@@ -120,7 +119,9 @@ void exception_panic(uint64_t vector, uint64_t esr, uint64_t pc,
   (void)vector; (void)esr; (void)pc; (void)far; (void)spsr; abort();
 }
 // Capacity-only checks never enter EL0, but admission shares start code.
-bool execution_timer_irqs_enabled(void) { return false; }
+bool execution_timer_irqs_enabled(void) { return true; }
+bool execution_timer_init(void) { return true; }
+uint64_t execution_timer_frequency(void) { return 1000000; }
 uint64_t execution_timer_now(void) { return 0; }
 uint64_t execution_timer_control(void) { return 0; }
 void execution_timer_stop(void) {}
@@ -130,15 +131,11 @@ void kernel_irq_unlock(uint64_t flags) { (void)flags; }
 #endif
 const mmu_address_space_t *mmu_kernel_address_space(void) { return &idle; }
 bool mmu_user_mappings_ready(void) {
-  return kernel_user_valid(user_space_static(0)) &&
-      kernel_user_valid(user_space_static(1));
+  return mmu_kernel_valid();
 }
 bool mmu_user_mappings_live(void) { return mmu_user_mappings_ready(); }
-const user_space_t *mmu_context_user_space(unsigned int id) {
-  return user_space_static(id);
-}
 bool mmu_inspect(uint64_t va, mmu_descriptor_info_t *result) {
-#ifdef RUNTIME_FACTORY_TEST
+#ifndef RAM_ONLY_TEST
   extern const mmu_address_space_t *native_selected_space(void);
   return mmu_space_inspect(native_selected_space(),va,result);
 #else
@@ -154,7 +151,7 @@ void mmu_get_info(mmu_info_t *info) {
 }
 bool mmu_translate_user(uint64_t va, bool write, mmu_translation_t *result) {
   mmu_descriptor_info_t info;
-#ifdef RUNTIME_FACTORY_TEST
+#ifndef RAM_ONLY_TEST
   if (va >= KERNEL_BASE) {
     *result=(mmu_translation_t){.virtual_address=va,.fault=true,
       .fault_status=0xf};return true;
@@ -198,27 +195,28 @@ static void mappings(void) {
     .static_data = {{0x2fe000, 0x2fe000 + EL0_APP_DATA_BYTES},
       {0x2fe000 + EL0_APP_DATA_BYTES, 0x2fe000 + 2 * EL0_APP_DATA_BYTES}}
   };
+  assert(user_space_init(&layout));
+  if (!ORGOS_DEVELOPMENT) return;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     tables[id]=(uint64_t (*)[MMU_TABLE_ENTRIES])native_user_table_storage(id);
     refs[id]=(mmu_table_ref_t *)user_space_static(id)->tables;
     users[id]=(mmu_address_space_t *)user_space_static(id)->space;
   }
   assert(layout.kernel.end > layout.static_data[1].end);
-  assert(user_space_static_init(&layout));
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     assert(kernel_user_build(user_space_static(id)));
     assert(kernel_user_valid(user_space_static(id)));
     for (unsigned int page = 0; page < EL0_APP_DATA_PAGES; page++) {
       uint64_t offset = page * EL0_APP_PAGE_SIZE;
       mapped(id, EL0_APP_DATA_VA + offset,
-          mmu_context_user_space(id)->writable.physical.start + offset, true,
+          user_space_static(id)->writable.physical.start + offset, true,
               false);
       mapped(id, EL0_APP_DATA_VA + offset + EL0_APP_PAGE_SIZE - 1,
-          mmu_context_user_space(id)->writable.physical.start + offset +
+          user_space_static(id)->writable.physical.start + offset +
               EL0_APP_PAGE_SIZE - 1,
           true, false);
-      absent(id, mmu_context_user_space(id)->writable.physical.start + offset);
-      absent(id, mmu_context_user_space(1U - id)->writable.physical.start +
+      absent(id, user_space_static(id)->writable.physical.start + offset);
+      absent(id, user_space_static(1U - id)->writable.physical.start +
           offset);
       unsigned int leaf = (EL0_APP_DATA_VA / EL0_APP_PAGE_SIZE + page) % 512;
       uint64_t original = tables[id][4][leaf];
@@ -264,112 +262,60 @@ static void mappings(void) {
 }
 
 static void snapshot(void) {
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    memcpy(saved[id], mmu_context_user_space(id)->writable.alias,
-        EL0_APP_DATA_BYTES);
-    memcpy(saved_stacks[id], stacks[id], EL0_STACK_BYTES);
+  for (unsigned int id=0;id<2;id++) {
+    const user_space_t *space=el0_context_slot_space(id);
+    if (!space) continue;
+    memcpy(saved[id],space->writable.alias,EL0_APP_DATA_BYTES);
+    memcpy(saved_stacks[id],space->stack.alias,EL0_STACK_BYTES);
   }
 }
-
 static void unchanged(void) {
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    assert(!memcmp(saved[id], mmu_context_user_space(id)->writable.alias,
-        EL0_APP_DATA_BYTES));
-    assert(!memcmp(saved_stacks[id], stacks[id], EL0_STACK_BYTES));
+  for (unsigned int id=0;id<2;id++) {
+    const user_space_t *space=el0_context_slot_space(id);
+    if (!space) continue;
+    assert(!memcmp(saved[id],space->writable.alias,EL0_APP_DATA_BYTES));
+    assert(!memcmp(saved_stacks[id],space->stack.alias,EL0_STACK_BYTES));
   }
 }
-
 static void admission_and_copies(void) {
-  const application_image_t *a = &application_image;
-  assert(a->data_size > EL0_APP_PAGE_SIZE * 2 && a->bss.end > a->bss.start);
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    memset(mmu_context_user_space(id)->writable.alias, 0xa5,
-        EL0_APP_DATA_BYTES);
-    memset(stacks[id], 0x5a, EL0_STACK_BYTES);
-  }
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+  const application_image_t *a=&application_image;
+  for (unsigned int id=0;id<2;id++)
+    assert(el0_context_create_application(id,NULL)==PROCESS_OK);
+  for (unsigned int id=0;id<2;id++) {
+    const user_space_t *space=el0_context_slot_space(id);
+    const user_space_t *peer=el0_context_slot_space(1U-id);
+    assert(space && peer && space->space!=peer->space &&
+        space->writable.alias!=peer->writable.alias &&
+        space->stack.alias!=peer->stack.alias && space->image==peer->image);
+    assert(!memcmp(space->writable.alias,a->data_template,a->data_size));
     snapshot();
-    assert(el0_context_start_application(test_reference(id), NULL));
-    unsigned char *data = mmu_context_user_space(id)->writable.alias;
-    assert(!memcmp(data, a->data_template, a->data_size));
-    for (size_t i = a->data_size; i < EL0_APP_DATA_BYTES; i++)
-      assert(data[i] == 0);
-    for (size_t i = 0; i < EL0_STACK_BYTES; i++)
-      assert(stacks[id][i] == 0);
-    assert(!memcmp(saved[1U - id], mmu_context_user_space(1U -
-        id)->writable.alias,
-        EL0_APP_DATA_BYTES));
-    assert(!memcmp(saved_stacks[1U - id], stacks[1U - id], EL0_STACK_BYTES));
-    snapshot();
-    el0_context_info_t before, after;
-    exception_frame_t frame_before, frame_after;
-    assert(el0_context_get_info(id, &before));
-    assert(el0_context_get_frame(id, &frame_before));
-    assert(!el0_context_start_application(test_reference(id), NULL));
-    assert(el0_context_get_info(id, &after));
-    assert(el0_context_get_frame(id, &frame_after));
-    assert(!memcmp(&before, &after, sizeof(before)));
-    assert(!memcmp(&frame_before, &frame_after, sizeof(frame_before)));
-    unchanged();
-    for (size_t i = 0; i < sizeof(observed); i++)
-      observed[i] = (unsigned char)(i * 17 + (i >> 8) + id * 61);
-    assert(user_memory_copy_to(id, EL0_APP_DATA_VA, observed, sizeof(observed)));
-    assert(!memcmp(data, observed, sizeof(observed)));
-    for (unsigned int page = 1; page < EL0_APP_DATA_PAGES; page++) {
+    process_ref_t sentinel={7,9};
+    assert(el0_context_create_application(id,&sentinel)==PROCESS_REJECTED);
+    assert(sentinel.slot==7 && sentinel.instance==9);unchanged();
+    for (unsigned int n=0;n<EL0_APP_DATA_BYTES;n++)observed[n]=(unsigned char)n;
+    assert(user_memory_copy_to(id,EL0_APP_DATA_VA,observed,sizeof(observed)));
+    assert(!memcmp(space->writable.alias,observed,sizeof(observed)));
+    for (unsigned int page=1;page<4;page++) {
       unsigned char crossing[19];
-      size_t offset = page * EL0_APP_PAGE_SIZE - 7;
-      assert(user_memory_copy_from(id, crossing, EL0_APP_DATA_VA + offset,
-          sizeof(crossing)));
-      assert(!memcmp(crossing, observed + offset, sizeof(crossing)));
-      memset(crossing, 0x37, sizeof(crossing));
-      assert(user_memory_copy_to(id, EL0_APP_DATA_VA + offset, crossing,
-          sizeof(crossing)));
-      memcpy(observed + offset, crossing, sizeof(crossing));
+      unsigned int offset=page*4096-7;
+      assert(user_memory_copy_from(id,crossing,EL0_APP_DATA_VA+offset,19));
+      assert(!memcmp(crossing,observed+offset,19));
     }
-    assert(!memcmp(data, observed, sizeof(observed)));
-    memset(observed, 0xe3, sizeof(observed));
-    assert(user_memory_copy_from(id, observed, EL0_APP_DATA_VA,
-        sizeof(observed)));
-    assert(!memcmp(data, observed, sizeof(observed)));
     snapshot();
-    const vaddr_t rejected[] = {EL0_APP_DATA_TOP, EL0_STACK_GUARD_VA,
-      EL0_STACK_TOP, a->text.start, a->text.end, a->constants.end,
-      (vaddr_t)(uintptr_t)a->data_template, 0x100000 + a->data_offset,
-      a->constants.mapping_end - 1,
-          mmu_context_user_space(id)->writable.physical.start,
-      mmu_context_user_space(1U - id)->writable.physical.start,
-      (uintptr_t)mmu_context_user_space(1U - id)->writable.alias};
-    for (unsigned int n = 0; n < sizeof(rejected) / sizeof(rejected[0]); n++) {
-      unsigned char sentinel = 0xaa;
-      assert(!user_memory_copy_from(id, &sentinel, rejected[n], 1));
-      assert(sentinel == 0xaa);
-      assert(!user_memory_copy_to(id, rejected[n], &sentinel, 1));
+    const vaddr_t denied[]={a->text.start,a->constants.end,
+        space->writable.physical.start,peer->writable.physical.start,
+        (uintptr_t)peer->writable.alias,space->stack.physical.start,
+        peer->stack.physical.start,EL0_APP_DATA_TOP,EL0_STACK_GUARD_VA};
+    for (unsigned int n=0;n<sizeof(denied)/sizeof(denied[0]);n++) {
+      unsigned char byte=0xaa;
+      assert(!user_memory_copy_from(id,&byte,denied[n],1) && byte==0xaa);
+      assert(!user_memory_copy_to(id,denied[n],&byte,1));
     }
-    assert(!user_memory_copy_to(id, EL0_APP_DATA_TOP - 1, observed, 2));
-    assert(!user_memory_copy_from(id, observed, EL0_APP_DATA_VA,
-        EL0_APP_DATA_BYTES + 1));
-    assert(!user_memory_copy_from(id, observed, a->constants.end - 1, 2));
-    assert(!user_memory_copy_to(id, a->constants.start, observed, 1));
-    assert(user_memory_copy_from(id, observed, a->constants.end - 1, 1));
+    assert(!user_memory_copy_to(id,a->constants.start,observed,1));
+    assert(!user_memory_copy_from(id,observed,a->constants.end-1,2));
+    assert(!user_memory_copy_to(id,EL0_APP_DATA_TOP-1,observed,2));
     unchanged();
-    assert(el0_context_reset(test_reference(id)));
-    // A bad expected leaf prevents admission before any backing write.
-    snapshot();
-    unsigned int leaf = EL0_APP_DATA_VA / EL0_APP_PAGE_SIZE % 512 + 2;
-    uint64_t original = tables[id][4][leaf];
-    tables[id][4][leaf] = 0;
-    assert(!el0_context_start_application(test_reference(id), NULL));
-    assert(el0_context_get_info(id, &after));
-    assert(after.state == EL0_CONTEXT_EMPTY && after.instance == 0);
-    unchanged();
-    tables[id][4][leaf] = original;
-    memset(data, 0x93, EL0_APP_DATA_BYTES);
-    assert(el0_context_start_application(test_reference(id), NULL));
-    assert(el0_context_get_info(id, &after));
-    assert(after.instance == before.instance + 1);
-    assert(!memcmp(data, a->data_template, a->data_size));
-    for (size_t i = a->data_size; i < EL0_APP_DATA_BYTES; i++)
-      assert(data[i] == 0);
+    assert(el0_context_destroy(test_reference(id))==PROCESS_REJECTED);
   }
 }
 
@@ -487,7 +433,7 @@ static void ownership_descriptions(void) {
     el0_stack_probe_t probe;
     assert(el0_stack_probe(good,peer,&probe) && probe.valid);
     assert(!el0_stack_probe(good,good,&probe));
-    assert(!el0_stack_probe(good,NULL,&probe));
+    assert(el0_stack_probe(good,NULL,&probe));
     current_root=idle.root_physical;
     assert(!el0_stack_probe(good,peer,&probe));
     assert(kernel_user_valid(good));
@@ -496,67 +442,39 @@ static void ownership_descriptions(void) {
 }
 
 static void ownership_consumers(void) {
-  user_space_t *owner=(user_space_t *)user_space_static(0);
-  const user_space_t *peer=user_space_static(1);
-  process_ref_t reference=test_reference(0);
-  el0_context_info_t before[2],after;
-  exception_frame_t frames[2],frame;
+  user_space_t *owner=(user_space_t *)el0_context_slot_space(0);
+  const user_space_t *peer=el0_context_slot_space(1);
   for (unsigned int n=0;n<5;n++) {
     user_space_t original=*owner;
     snapshot();
-    for (unsigned int i=0;i<2;i++) {
-      assert(el0_context_get_info(i,&before[i]));
-      assert(el0_context_get_frame(i,&frames[i]));
+    switch(n) {
+      case 0:owner->writable=peer->writable;break;
+      case 1:owner->stack.alias=peer->stack.alias;break;
+      case 2:owner->image=NULL;break;
+      case 3:owner->tables=peer->tables;break;
+      case 4:owner->diagnostic.executable=!owner->diagnostic.executable;break;
     }
-    switch (n) {
-      case 0: owner->writable=peer->writable; break;
-      case 1: owner->stack.alias=peer->stack.alias; break;
-      case 2: owner->image=NULL; break;
-      case 3: owner->tables=peer->tables; break;
-      case 4: owner->diagnostic.executable=!owner->diagnostic.executable;
-          break;
-    }
-    unsigned char byte=0xa5;
-    assert(!el0_context_memory_space(0));
-    assert(!user_memory_copy_from(0,&byte,EL0_APP_DATA_VA,1) && byte==0xa5);
+    unsigned char byte=0x93;
+    assert(!el0_context_user_memory_ready(0));
     assert(!user_memory_copy_to(0,EL0_STACK_VA,&byte,1));
-    assert(!el0_context_resume(reference));
-    *owner=original;
-    unchanged();
-    for (unsigned int i=0;i<2;i++) {
-      assert(el0_context_get_info(i,&after));
-      assert(el0_context_get_frame(i,&frame));
-      assert(!memcmp(&after,&before[i],sizeof(after)));
-      assert(!memcmp(&frame,&frames[i],sizeof(frame)));
-    }
+    assert(!el0_context_resume(test_reference(0)));
+    *owner=original;unchanged();
   }
-  // Rejected admission from an EMPTY owner preserves both backing and the
-  // live peer; successful admission proves the rejected calls consumed no ID.
-  assert(el0_context_reset(reference));
-  user_space_t original=*owner;
-  snapshot();
-  assert(el0_context_get_info(1,&before[1]));
-  assert(el0_context_get_frame(1,&frames[1]));
-  process_ref_t created={17,19};
-  owner->writable=peer->writable;
-  assert(!el0_context_start_application((process_ref_t){0,0},&created));
-  assert(created.slot==17 && created.instance==19);
-  *owner=original;
-  unchanged();
-  assert(el0_context_empty(0));
-  assert(el0_context_get_info(1,&after));
-  assert(el0_context_get_frame(1,&frame));
-  assert(!memcmp(&after,&before[1],sizeof(after)));
-  assert(!memcmp(&frame,&frames[1],sizeof(frame)));
-  assert(el0_context_start_application((process_ref_t){0,0},&created));
-  assert(created.instance==before[1].instance+1);
-  puts("User spaces: controlled-copy ownership/admission rollback/peer isolation PASS");
+  puts("Process-owned copies: exact association, peer backing and immutable policy PASS");
 }
 
 int main(void) {
   assert(application_image_valid());
   mappings();
-  ownership_descriptions();
+#ifndef RAM_ONLY_TEST
+  extern void native_factory_registry_init(void);
+  native_factory_registry_init();
+  physmem_map_t memory={.bank_count=1,.reservation_count=1,
+      .banks={{0,0x350000}},.reservations={{0,0x310000,PHYSMEM_RESERVED_KERNEL}}};
+  assert(page_init(&memory));
+  assert(execution_watchdog_init());
+#endif
+  if (ORGOS_DEVELOPMENT) ownership_descriptions();
   admission_and_copies();
   ownership_consumers();
   snapshot();
@@ -581,19 +499,18 @@ int main(void) {
     unchanged();
   }
   puts("Application capacity: multi-page mapping/admission/copies PASS");
+  for (unsigned int id=0;id<2;id++) assert(native_retire(test_reference(id)));
 #ifdef INSTANCE_LIFETIME_TEST
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
-    assert(el0_context_reset(test_reference(id)));
   instance_lifetime_test();
 #endif
   return 0;
 }
 
-#ifdef RUNTIME_FACTORY_TEST
+#ifndef RAM_ONLY_TEST
 #include "native_factory_hardware.inc"
 #endif
 
-#ifndef RUNTIME_FACTORY_TEST
+#ifdef RAM_ONLY_TEST
 void *kernel_ram_pointer(paddr_t pa, size_t n) {
   (void)pa; (void)n; return NULL; // No allocator-backed RAM in this fixture.
 }

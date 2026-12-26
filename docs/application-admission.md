@@ -1,115 +1,142 @@
-# Trusted application admission
+# Process creation and address-space ownership
 
-`el0_context_start_application(expected, created)` admits the sole embedded
-static image
-into either of the two existing slots. It accepts no image, entry, stack
-or backing argument. `el0_context_start(expected, initial, created)`
-remains the trusted
-diagnostic-frame interface with its original diagnostic-page PC and stack
-restrictions. Both use one admission mechanism and the existing lifecycle,
-assembly transition, roots and syscall dispatcher.
+`el0_context_create_application(slot, created)` constructs the singleton
+embedded application in an EMPTY process slot. Capacity remains two, with
+one execution context per process. No image, entry, backing, mapping or
+public process-control capability is accepted. Creation and destruction
+are trusted foreground operations; there is no scheduler or runtime loader.
 
-`expected` is a kernel-private process reference. Instance zero requires
-the selected slot to be EMPTY; a nonzero instance must match the retained
-old association before any reuse check or side effect. Fully reclaimed
-EXITED replacement therefore names the expected old process explicitly.
-On success, optional `created` receives the fresh exact reference. Rejection
-preserves that output as well as all existing process state. The reference
-does not grant authority.
+The process record owns an exact factory reference and its canonical
+space description. The factory retains the matching process slot/instance
+as a resource attachment, without duplicating process lifecycle state or
+its allocation ledger. The nonzero process instance is the sole process
+identity. Factory generations and diagnostic borrow tokens remain internal
+resource identities. Observation pointers never authorize root selection.
 
-## Identity and transaction boundary
+## Transactional creation
 
-The mechanism records NONE, DIAGNOSTIC or APPLICATION in read-only info
-snapshots. NONE belongs to an EMPTY reset slot. Workload identity persists
-through the instance's lifecycle and never comes from its current user PC.
-The private slot pins its authoritative per-space description. That object
-binds the selected image, static root, registered tables and private stack
-and writable backing. Diagnostic workloads retain their own workload
-authority despite the application content mapped in the same space.
-Backing is checked before resume and controlled-copy access; the entry
-callback validates the association again under the selected root. No
-separate mutable image association is stored in the context.
+Creation validates EMPTY, workload policy, identity availability, watchdog
+and IRQ readiness for APPLICATION, foreground quiescence, idle TTBR0 and
+the full MMU environment. It then constructs/registers a complete factory
+space, attaches it to the prospective process identity, prepares the frame,
+checks its intended executable leaf and audits complete mappings again.
+Only then is the record published READY with its fresh boot-unique
+instance. IRQ masking prevents observers from seeing a partially published
+record. No fallible preparation remains after publication.
 
-Admission requires EMPTY or fully reclaimed EXITED, a nonzero instance number,
-no active transition or foreground service claim, no conflicting serial
-EL0 execution, healthy sealed mappings and idle TTBR0. Complete backing
-extents and the application descriptor/entry mapping are validated before
-any persistent slot or private-memory write. The existing exact MMU audit
-checks the entire root topology against the embedded image and static
-backing. Entry inspection additionally checks its intended physical RX leaf.
+`PROCESS_OK` is zero. `PROCESS_REJECTED` means an ineligible request;
+`PROCESS_UNAVAILABLE` means identity, allocator or factory capacity is
+unavailable. `PROCESS_FAILED` denotes a recoverable construction/preparation
+failure. `PROCESS_CORRUPT` denotes an ownership, mapping or release invariant
+failure. Compare results explicitly. Optional output references change only
+on success.
 
-Diagnostic input frames are copied locally before scrubbing, including when
-the trusted input aliases old private backing. Application frames are built
-locally from trusted metadata. Rejection changes neither slot, saved frame,
-fault evidence, private pages, peer nor instance counter. After the first
-scrub write, all remaining work is deterministic and non-failing. READY is
-published only after memory and frame preparation.
+Recoverable failure destroys the unpublished candidate through the same
+factory release path. The EMPTY target, process counter, peer private
+resources, existing grants, policies, allocator counts and registered set
+remain unchanged. A successfully constructed but rejected candidate can
+consume a factory generation; it never consumes a process instance.
+Uncertain rollback quarantines its record/resources and blocks reuse rather
+than claiming an EMPTY slot or successful reclamation.
 
-The authoritative start path also checks the [resource reclamation
-barrier](instance-lifetime.md), before any revocation or backing write.
-Pending or blocked cleanup rejects direct replacement as well as explicit
-reset. Failed admission never terminates a live application or publishes
-new authority. Successful replacement cannot inherit the old grants.
+The factory initializes the stack once, clears the full writable capacity
+and restores initialized application data at its logical offset. Application
+admission does not repeat that work. The initial frame has the checked
+image entry, aligned stack top in SP/SP_EL0 and zero GPRs, LR and NZCV.
+DAIF is inherited from the separately trusted EL1 continuation at first entry.
 
-## Initial state and memory
+Development-only `el0_context_create_diagnostic()` copies its trusted frame
+before allocation, restricts PC to the linked diagnostic RX content and
+validates stack/SPSR. It selects the factory's diagnostic initialization
+contract: entirely zero writable data without copying the application
+template. No second scrub or template copy is performed. Named APPLICATION
+fault/watchdog/completion fixtures remain absent from production. Workload
+identity cannot be acquired by branching to a particular PC.
 
-The initial application frame has descriptor entry PC, SP and SP_EL0 at the
-exclusive stack top, sixteen-byte stack alignment, EL0t, zero GPRs including
-LR, and zero NZCV. The first transition inherits DAIF from the trusted EL1
-continuation in the existing way. Zero LR does not supply termination.
+## Selection, memory and evidence
 
-Application admission clears all four private data pages and the stack page,
-then copies exactly the initialised-data template to its writable-region
-offset through trusted high aliases. Descriptor, source, destination,
-capacity and BSS relationships are validated first. BSS, alignment gaps and
-unused writable capacity remain zero. No user VA is dereferenced at EL1.
+`mmu_activate_process_space(reference)` resolves a live exact process and
+its attached factory generation. The root selector resolves that
+association once within the selection boundary before the existing
+pre/post-switch full MMU audits. `mmu_activate_address_space()` cannot
+select runtime roots by raw pointer. Diagnostic selection instead requires
+a current transient factory borrow; process attachment refuses outstanding
+borrows and prevents new diagnostic borrows or external return/destruction
+of its backing.
 
-Diagnostic admission clears the same complete extents without copying the
-template. Serial `el0` retains its context-0 ownership exclusion and scrub
-rules. Reset discards identity, image association, frame and fault state;
-it need not erase backing immediately. Every subsequent successful start
-scrubs all private user-accessible backing before READY.
+Explicit foreground entry, the complete saved frame, trusted EL1 return,
+owned synchronous/IRQ exceptions, watchdog policy, idle restoration and
+copied-IPC claims retain their existing boundaries. Entry probes the actual
+selected stack even when there is no peer. Where another process exists,
+its real ownership and physical stack alias are checked; no linked static
+space is treated as a fictitious peer process. Complete descriptor audits
+continue to check private/table aliases, guards and permissions.
 
-Text and constants remain immutable firmware-loaded storage. Admission
-changes no tables and needs no new TLB or instruction-cache maintenance.
-Each context retains its five-page root and 4 KiB stack. Its contiguous
-private writable reservation is 16 KiB. Admission checks complete backing
-extents and stack/data non-overlap before writing any byte.
+Controlled copies resolve the process's actual immutable image and backing,
+including across private data pages. APPLICATION admits writable data,
+stack and constant content under the existing access rules; DIAGNOSTIC
+remains stack-only. An EMPTY slot has no process space. Current mapping
+observations explicitly report allocated/quarantined backing. Historical
+fault, timeout, IRQ and supervisor records remain copied values; destruction
+or physical/root/metadata reuse does not reinterpret their attribution.
 
-## Exceptions, copies and IRQ observations
+## Termination, reclamation and destruction
 
-General `svc #0` is available to both workload types through the existing
-owned trap, foreground service claim and dispatcher. Diagnostic yield/exit
-classification requires DIAGNOSTIC identity before applying all existing
-syndrome, range and exact-site restrictions. An application cannot acquire
-diagnostic SVC authority by branching into shared diagnostic instructions;
-an unadmitted diagnostic SVC follows ordinary owned fault containment.
+The lifecycle is EMPTY, creation, admitted execution, termination,
+authoritative resource reclamation, destruction, EMPTY. Creation never
+replaces a retained process. Replacement means successful destruction
+followed by independent fresh creation; a later creation failure leaves
+that slot empty and is not a transactional replacement failure.
 
-This is software admission policy. Both executable regions remain mapped
-in each root, so identity is not hardware isolation between those regions.
+Termination immediately revokes matching instance authority and preserves
+frames, signed completion, evidence and space attachment. The existing
+resource owner performs bounded foreground reconciliation, including the
+terminal receive epoch and original-generation MIDI resources/sessions.
+PENDING/BLOCKED never permits destruction or replacement.
 
-Controlled copies retain READY/YIELDED/SYSCALL ownership and idle TTBR0
-requirements. Applications admit their stack and full private writable
-capacity in both directions, plus actual constant content for reads only.
-Diagnostics remain stack-only; text, padding and template aliases reject.
-See [controlled memory](user-memory.md). IPC/syscall handlers continue to use
-the same copy API.
+`el0_context_destroy(reference)` requires the exact terminated process,
+COMPLETE stored and authoritative resource status, no execution,
+continuation, serial diagnostic or service claim, actual idle TTBR0 and
+finalized captured fault/timeout evidence. It audits ownership and mapping
+integrity before release. The process remains attached while the factory
+withdraws registry eligibility, unconditionally invalidates old translations
+and releases the independent allocation ledger in reverse order. EMPTY is
+published only after complete successful factory destruction.
 
-IRQ verification recognises the diagnostic page or actual application
-executable content, excluding application page padding/capacity. It checks
-the intended PA, page descriptor, RO access, AF, PXN, executable UXN state,
-WB/shareability and the established processor/vector/stack/dispatch state.
-Retrospective verification walks the recorded TTBR0's static root rather
-than consulting a current workload. The immutable image and sealed roots
-outlive reset/reuse; no live workload identity is needed for this mapping
-observation. A diagnostic-region IRQ PC grants no diagnostic SVC authority.
+Recoverable refusal preserves the exact record, attachment, evidence and
+pages. Ownership/release corruption marks the retained record unusable;
+uncertain factory pages remain quarantined. Retained fault/timeout evidence
+remains readable. There is no live-reset or detach/re-attach bypass.
+Development coordinators explicitly terminate their own exact workloads,
+run ordinary reclamation and destroy them.
 
-## Console inspection
+## Console and remaining static provisioning
 
-EL0 `el0ctx status [0|1]` reports identity, state and completion; raw roots
-and architectural evidence require low-level observation authority.
-Automatic supervision calls native admission/reset only after authoritative
-cleanup and retains previous evidence before reset. Fixed `contexts`,
-`syscall`, `ipc-integration` and watchdog procedures exercise trusted
-execution under their declared preconditions. No UART command admits,
-steps or resets a context; there is no general executable loader.
+Automatic console startup uses normal process creation. The supervisor
+assigns eight independent grants, requests terminal ownership and explicitly
+executes the admitted instance. On completion it copies previous-instance
+evidence, waits for authoritative reclamation, destroys the process and
+applies restart pacing before fresh creation. Admission/allocation failure
+causes retained degraded status; no static fallback exists. Partial grant
+failure terminates/revokes the candidate and keeps cleanup barriers intact.
+
+Production registers only idle plus occupied factory spaces. It contains no
+static user table storage or static user mappings. Development retains the
+two linked roots used by the separate serial EL0 test and its explicit
+peer-alias probe. Their linked private reservations remain in both builds;
+retiring those reservations and the separate legacy diagnostic is deferred.
+They are never ordinary process backing or a console fallback.
+
+See [the factory](user-space-factory.md), [instance
+resources](instance-lifetime.md) and [physical process
+acceptance](process-creation-testing.md).
+
+For the current Cortex-A72/O2 build, the normal production creation helper
+has a 464-byte individual compiler frame; process destruction has 80 bytes.
+Development creation has 480 bytes and the fixed two-process procedure
+1,584 bytes. These exclude callees and are not measured total stack peaks.
+Production diagnostic/console linked reservations currently end at
+`0x1f5000`/`0x201000`, requiring one/two protected 2 MiB blocks. Include
+these counts and registered occupancy in timing comparisons. Physical
+latency is reported by the target procedure and foreground profile; it has
+not been established by native fixtures.

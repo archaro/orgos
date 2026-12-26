@@ -16,10 +16,6 @@ static void print_el0_memory_fault(const char *name,
 }
 
 void development_el0(void) {
-  if (el0_context_owns_stack(0)) {
-    console_puts("EL0 stack is owned by el0ctx; exit or reset it first.\n");
-    return;
-  }
   el0_test_result_t result = {0};
   bool passed = el0_test_run(&result);
   console_puts("EL0 execution test: ");

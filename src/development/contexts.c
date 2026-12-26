@@ -21,7 +21,7 @@ void development_contexts(unsigned int variant) {
   for (unsigned int bad = 0; bad < rounds; bad++) {
     bool owned[2] = {false, false};
     for (unsigned int id = 0; id < 2; id++) {
-      owned[id] = el0_context_diag_start(diagnostic_reference(id),
+      owned[id] = el0_context_diag_create(id,
           id == bad ? variant : EL0_CONTEXT_DIAG_NORMAL,
           diagnostic_created(id));
       pass &= owned[id];
@@ -37,7 +37,7 @@ void development_contexts(unsigned int variant) {
             state.state != EL0_CONTEXT_YIELDED)
           continue;
         unsigned int peer = 1U-id;
-        const user_space_t *peer_space = mmu_context_user_space(peer);
+        const user_space_t *peer_space = el0_context_slot_space(peer);
         el0_context_get_info(peer, &before);
         el0_context_get_frame(peer, &frame);
         memcpy(peer_stack, peer_space->stack.alias, sizeof(peer_stack));
@@ -66,7 +66,7 @@ void development_contexts(unsigned int variant) {
             (unsigned long long)fault.frame.elr,
             (unsigned long long)fault.frame.esr,
             (unsigned long long)fault.frame.far);
-      if (owned[id]) pass &= diagnostic_reset(id);
+      if (owned[id]) pass &= diagnostic_retire(id);
     }
     if (!pass) break;
   }

@@ -30,16 +30,15 @@ bool el0_diag_contexts_empty(void) {
 bool el0_diag_same_context(const el0_context_info_t *a,const el0_context_info_t *b) {
   return !memcmp(a,b,sizeof(*a));
 }
-const user_space_t *mmu_context_user_space(unsigned int id) {
+const user_space_t *el0_context_slot_space(unsigned int id) {
   static user_space_t descriptions[2];
-  if (id>=2) return NULL;
+  if (id>=2 || slots[id].execution.state==EL0_CONTEXT_EMPTY) return NULL;
   descriptions[id].stack.alias=stacks[id];
   descriptions[id].writable.alias=data[id];
   return &descriptions[id];
 }
-bool el0_context_diag_start(process_ref_t expected,el0_context_diag_variant_t
+bool el0_context_diag_create(unsigned int id,el0_context_diag_variant_t
     v, process_ref_t *created) {
-  unsigned int id = expected.slot;
   assert(id<2 && slots[id].execution.state==EL0_CONTEXT_EMPTY);
   variant[id]=v;entries[id]=0;starts++;
   slots[id]=(el0_context_diag_info_t){.applicable=true,
@@ -78,10 +77,13 @@ bool el0_context_get_fault(process_ref_t reference,el0_context_fault_t *fault)
   unsigned int id = reference.slot;
   *fault=(el0_context_fault_t){0};return slots[id].execution.state==EL0_CONTEXT_FAULTED;
 }
-bool el0_context_reset(process_ref_t reference) {
+process_result_t el0_context_destroy(process_ref_t reference) {
   unsigned int id = reference.slot;
-  if (!el0_context_associated(reference)) return false;
-  slots[id].execution=(el0_context_info_t){0};resets++;return true;
+  if (!el0_context_associated(reference) ||
+      slots[id].execution.lifetime!=EL0_INSTANCE_TERMINATED ||
+      slots[id].execution.reclamation!=INSTANCE_RECLAIM_COMPLETE)
+    return PROCESS_REJECTED;
+  slots[id].execution=(el0_context_info_t){0};resets++;return PROCESS_OK;
 }
 static void fresh(void) {
   memset(slots,0,sizeof(slots));used=starts=resets=0;output[0]=0;
@@ -108,3 +110,11 @@ int main(void) {
 bool el0_context_instance_live(unsigned int id, uint64_t instance) {
   return el0_context_associated((process_ref_t){id, instance});
 }
+
+bool el0_context_terminate(process_ref_t reference) {
+  if (!el0_context_associated(reference)) return false;
+  slots[reference.slot].execution.lifetime=EL0_INSTANCE_TERMINATED;
+  slots[reference.slot].execution.reclamation=INSTANCE_RECLAIM_COMPLETE;
+  return true;
+}
+void el0_context_reclaim_step(void) { }

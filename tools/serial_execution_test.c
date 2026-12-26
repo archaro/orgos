@@ -5,7 +5,7 @@
 #include "kernel_status.h"
 extern void exception_irq_entry(exception_frame_t *, vaddr_t);
 void native_serial_evidence_test(void) {
-  const user_space_t *space=mmu_context_user_space(0);
+  const user_space_t *space=user_space_static(0);
   assert(mmu_activate_address_space(space->space));
   exception_frame_t kernel={.spsr=5,.elr=0x410300,.sp=0x183fd0};
   el0_test_begin(&kernel);

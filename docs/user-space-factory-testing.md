@@ -51,8 +51,8 @@ make -j4 APP=console FIRMWARE=production
 make APP=console FIRMWARE=production userspace-check
 ```
 
-Boot `obj/console/kernel8.img`. Ordinary admission must still use the static
-space. At the protected console prompt enter:
+Boot `obj/console/kernel8.img`. Ordinary admission must use an
+allocator-backed process space. At the protected console prompt enter:
 
 ```text
 el0ctx status 0
@@ -76,7 +76,7 @@ irq
 ```
 
 Require a fresh console instance, signed previous completion, ordinary
-static-space operation and unchanged retained IRQ evidence. Repeat after
+allocator-backed operation and unchanged retained IRQ evidence. Repeat after
 waiting at least two seconds using `exit` and Ctrl-D as described in
 [console recovery](console-supervisor.md). Do not trigger the intentional
 rapid-exit cutoff while testing ordinary replacement.
@@ -94,7 +94,8 @@ run the matched bidirectional [MIDI workload](midi-testing.md) during the
 `irq` display recovery/evidence and allow frozen timing rows to print under
 kernel terminal ownership. Compare with the accepted baseline using the
 same board, image selection, device and traffic. Rows overlap; do not add
-them. No runtime spaces are registered in this ordinary-console profile.
+them. The ordinary console owns one runtime space; development also retains the
+serial diagnostic roots.
 
 ## Remaining matrix and interruption coverage
 
@@ -126,3 +127,7 @@ Run linked-image checks after completing the four selected matrix builds:
 ```sh
 python3 tools/image_boundary_test.py
 ```
+
+Normal process ownership, explicit destruction/recreation and console
+resource cleanup are covered by the [process
+schedule](process-creation-testing.md).

@@ -7,6 +7,7 @@
 #include "development_config.h"
 #include "string.h"
 #include "kernel_roots.h"
+#include "process_space.h"
 
 _Static_assert(PAGE_SIZE == MMU_PAGE_SIZE && EL0_APP_DATA_BYTES == 4*PAGE_SIZE &&
     EL0_STACK_BYTES == PAGE_SIZE && KERNEL_USER_TABLES == 5U &&
@@ -19,6 +20,7 @@ typedef struct { paddr_t address; unsigned int pages; } acquisition_t;
 typedef struct {
   factory_state_t state;
   uint64_t generation, borrow;
+  process_ref_t process;
   acquisition_t ledger[USER_SPACE_ALLOCATIONS];
   unsigned int acquired;
   mmu_address_space_t space;
@@ -132,13 +134,13 @@ bool user_space_borrow_valid(const mmu_address_space_t *space,
     factory_record_t *r = &records[n];
     if (space == &r->space)
       return r->state == REGISTERED && r->generation == generation &&
-          r->borrow == token && user_space_owned(&r->description);
+          !r->process.instance && r->borrow == token && user_space_owned(&r->description);
   }
   return false;
 }
 bool user_space_lease_valid(user_space_borrow_t b) {
   factory_record_t *r = resolve(b.owner);
-  return r && b.space == &r->description && b.token && b.token == r->borrow &&
+  return r && !r->process.instance && b.space == &r->description && b.token && b.token == r->borrow &&
       user_space_owned(&r->description);
 }
 bool user_space_retiring(const user_space_t *d, uint64_t gen) {
@@ -164,7 +166,10 @@ static user_space_result_t release(factory_record_t *r,
     for (unsigned int n = 0; n < roots->count; n++)
       if (roots->spaces[n] == &r->space) unregistered = false;
   if (!unregistered || !idle_quiescent() || r->borrow ||
-      el0_context_space_attached(&r->description) || !mmu_kernel_valid()) {
+      (r->process.instance ?
+       !el0_context_release_space(r->process,
+           (user_space_ref_t){(unsigned int)(r-records),r->generation}) :
+       el0_context_space_attached(&r->description)) || !mmu_kernel_valid()) {
     r->state = QUARANTINED; return USER_SPACE_CORRUPT;
   }
   // Never use supplied descriptions or mutable table refs to free pages.
@@ -188,10 +193,15 @@ static user_space_result_t release(factory_record_t *r,
   kernel_root_unlock(flags);
   return result;
 }
-user_space_result_t user_space_create(user_space_ref_t *created) {
-  if (!created || constructing || !idle_quiescent()) return USER_SPACE_REJECTED;
-  if (!user_space_boot_layout() || last_generation == UINT64_MAX ||
-      !mmu_kernel_valid()) return USER_SPACE_UNAVAILABLE;
+user_space_result_t user_space_create(user_space_contents_t contents,
+    user_space_ref_t *created) {
+  if (!created || constructing || !idle_quiescent() ||
+      (contents != USER_SPACE_APPLICATION && contents != USER_SPACE_DIAGNOSTIC) ||
+      (contents == USER_SPACE_DIAGNOSTIC && !ORGOS_DEVELOPMENT))
+    return USER_SPACE_REJECTED;
+  if (!user_space_boot_layout() || last_generation == UINT64_MAX)
+    return USER_SPACE_UNAVAILABLE;
+  if (!mmu_kernel_valid()) return USER_SPACE_CORRUPT;
   unsigned int slot = 0;
   for (; slot < USER_SPACE_FACTORY_CAPACITY; slot++)
     if (records[slot].state == FREE) break;
@@ -203,7 +213,9 @@ user_space_result_t user_space_create(user_space_ref_t *created) {
   for (unsigned int n = 0; n < USER_SPACE_ALLOCATIONS; n++) {
     unsigned int count = n ? 1 : 4;
     paddr_t pa;
-    if (!(n ? page_alloc(&pa) : page_alloc_run(4, 1, &pa))) goto failed;
+    if (!(n ? page_alloc(&pa) : page_alloc_run(4, 1, &pa))) {
+      result = USER_SPACE_UNAVAILABLE; goto failed;
+    }
     // Log successful acquisition before any validation, alias or access.
     uint64_t flags = kernel_root_lock();
     r->ledger[r->acquired] = (acquisition_t){pa, count};
@@ -228,8 +240,9 @@ user_space_result_t user_space_create(user_space_ref_t *created) {
   if (!user_space_policy_valid(&r->description)) goto failed;
   memset(data, 0, EL0_APP_DATA_BYTES); memset(stack, 0, EL0_STACK_BYTES);
   const application_image_t *image = &application_image;
-  memcpy(data + image->data_start - image->writable.start,
-      image->data_template, image->data_size);
+  if (contents == USER_SPACE_APPLICATION)
+    memcpy(data + image->data_start - image->writable.start,
+        image->data_template, image->data_size);
   if (!kernel_user_build(&r->description) ||
       !kernel_user_valid(&r->description)) goto failed;
   r->state = CONSTRUCTED;
@@ -240,12 +253,12 @@ user_space_result_t user_space_create(user_space_ref_t *created) {
   constructing = false; return USER_SPACE_OK;
 failed:
   if (result == USER_SPACE_CORRUPT) r->state = QUARANTINED;
-  else result = release(r, USER_SPACE_FAILED);
+  else result = release(r, result);
   constructing = false; return result;
 }
 bool user_space_borrow(user_space_ref_t owner, user_space_borrow_t *out) {
   factory_record_t *r = resolve(owner);
-  if (!out || !r || r->borrow || last_borrow == UINT64_MAX ||
+  if (!out || !r || r->process.instance || r->borrow || last_borrow == UINT64_MAX ||
       constructing || !idle_quiescent() || !user_space_owned(&r->description))
     return false;
   r->borrow = ++last_borrow;
@@ -258,14 +271,19 @@ bool user_space_return(user_space_borrow_t b) {
   if (r->space.state != MMU_SPACE_SEALED) return false;
   r->borrow = 0; return true;
 }
-user_space_result_t user_space_destroy(user_space_ref_t owner) {
+static user_space_result_t destroy(user_space_ref_t owner,
+    process_ref_t process) {
   if (owner.slot < USER_SPACE_FACTORY_CAPACITY && owner.generation &&
       records[owner.slot].generation == owner.generation &&
       records[owner.slot].state == QUARANTINED) return USER_SPACE_CORRUPT;
   factory_record_t *r = resolve(owner);
-  if (!r || constructing || r->borrow || !idle_quiescent() ||
+  if (!r || r->process.slot != process.slot ||
+      r->process.instance != process.instance ||
+      (process.instance && !el0_context_release_space(process,owner)) ||
+      constructing || r->borrow || !idle_quiescent() ||
       r->space.state == MMU_SPACE_ACTIVE ||
-      el0_context_space_attached(&r->description)) return USER_SPACE_REJECTED;
+      (!process.instance &&
+       el0_context_space_attached(&r->description))) return USER_SPACE_REJECTED;
   if (!user_space_policy_valid(&r->description) ||
       !kernel_user_valid(&r->description) || !mmu_kernel_valid())
     return USER_SPACE_CORRUPT;
@@ -274,4 +292,43 @@ user_space_result_t user_space_destroy(user_space_ref_t owner) {
     r->state = REGISTERED; return USER_SPACE_CORRUPT;
   }
   return release(r, USER_SPACE_OK);
+}
+
+user_space_result_t user_space_destroy(user_space_ref_t owner) {
+  return destroy(owner,(process_ref_t){0});
+}
+user_space_result_t user_space_destroy_process(user_space_ref_t owner,
+    process_ref_t process) {
+  return process.instance ? destroy(owner,process) : USER_SPACE_REJECTED;
+}
+bool user_space_attach(user_space_ref_t owner, process_ref_t process,
+    const user_space_t **out) {
+  factory_record_t *r = resolve(owner);
+  if (!out || !r || !process.instance || process.slot >= PROCESS_CAPACITY ||
+      r->process.instance || r->borrow || !idle_quiescent() ||
+      !el0_context_empty(process.slot) || !kernel_user_valid(&r->description) ||
+      !mmu_kernel_valid()) return false;
+  for (unsigned int n=0;n<USER_SPACE_FACTORY_CAPACITY;n++)
+    if (records[n].process.instance &&
+        records[n].process.slot == process.slot) return false;
+  r->process = process;
+  *out = &r->description;
+  return true;
+}
+const user_space_t *user_space_process_space(user_space_ref_t owner,
+    process_ref_t process) {
+  factory_record_t *r = resolve(owner);
+  return r && process.instance && r->process.slot == process.slot &&
+      r->process.instance == process.instance && user_space_owned(&r->description)
+      ? &r->description : NULL;
+}
+bool user_space_process_retiring(const user_space_t *space, uint64_t gen) {
+  for (unsigned int n=0;n<USER_SPACE_FACTORY_CAPACITY;n++) {
+    factory_record_t *r=&records[n];
+    if (space == &r->description)
+      return r->state == RETIRING && r->generation == gen &&
+          r->process.instance && !r->borrow &&
+          el0_context_release_space(r->process,(user_space_ref_t){n,gen});
+  }
+  return false;
 }

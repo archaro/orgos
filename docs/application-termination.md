@@ -77,26 +77,21 @@ diagnostic results and owned faults retain their distinct reporting.
 EXITED cannot resume or use controlled copies. Termination immediately
 revokes administrative and terminal permission, but does not imply resource
 release. Instance, completion reason/status,
-saved frame and execution observations remain until reset or successful
-start. Rejected starts preserve them.
+saved frame, execution observations and factory attachment remain until
+successful exact process destruction. Creation rejects any retained process,
+even after COMPLETE reclamation. Live destruction and any release with
+PENDING/BLOCKED resource ownership reject without revocation or detachment.
 
-Only after COMPLETE reclamation may serial `el0` reuse context 0's
-released stack and application-data extent while its EXITED record remains.
-That reuse does not change its retained frame or status. A saved SP does
-not promise that the old stack contents still exist. Controlled copies
-remain ineligible after reuse; trusted fixed diagnostics inspect the
-associated space backing only as test oracles.
+The separate serial EL0 diagnostic uses its own linked development backing;
+it cannot overwrite retained process pages. The process owner destroys the
+exact terminated/reclaimed instance before independently creating a fresh
+one. New creation clears private backing and restores application data
+through the factory, and publishes READY only after complete validation.
+A later allocation/admission failure legitimately leaves that slot EMPTY.
 
-Direct start from fully reclaimed EXITED assigns a fresh instance, clears old
-completion observations, scrubs all private backing, restores initialized
-data and publishes the deterministic READY frame. Reset clears retained
-observations without an immediate-scrub promise. FAULTED still requires
-explicit reset before restart. Diagnostic SVC admission is unchanged.
-
-Reset and direct start both reject outstanding resource reclamation before
-changing identity, evidence or backing. The application-independent
-[lifetime mechanism](instance-lifetime.md) owns revocation and bounded
-foreground cleanup; console reconciliation is not an enforcement boundary.
+The application-independent [lifetime mechanism](instance-lifetime.md) owns
+revocation and bounded foreground cleanup; console reconciliation is not an
+enforcement boundary. Diagnostic SVC admission is unchanged.
 
 ## Console inspection
 

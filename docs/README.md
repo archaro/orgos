@@ -8,9 +8,10 @@ planned application and operating-system work from implemented features.
 
 OrgOS boots core 0 of a Raspberry Pi 4B into a fixed higher-half AArch64
 EL1 kernel. TTBR1 supplies kernel code, data, stacks and MMIO mappings.
-TTBR0 selects an empty idle root or one of two static user-only context
-roots for diagnostic or application execution. Exceptions and IRQ handlers
-execute high; owned user faults return to a trusted high kernel continuation.
+TTBR0 selects an empty idle root or an exact process-owned allocator root.
+Development also retains separate linked serial-test roots. Exceptions and
+IRQ handlers execute high; owned user faults return to a trusted high
+kernel continuation.
 
 USB/MIDI drivers and service handlers run as privileged C in a serial
 foreground loop. Protected APPLICATION contexts use copied synchronous IPC
@@ -52,7 +53,8 @@ execution](higher-half-kernel.md)
 - [Ordinary C application startup](application-startup.md)
 - [Application-facing runtime interfaces](application-runtime.md)
 - [Freestanding headers, memory and formatting](freestanding-support.md)
-- [Trusted image-aware context admission](application-admission.md)
+- [Transactional process creation and destruction](application-admission.md)
+- [Generalized process physical acceptance](process-creation-testing.md)
 - [Normal application termination](application-termination.md)
 - [Authorized subsystem policy](subsystem-policy.md)
 - [USB and lower MIDI observation services](usb-midi-observations.md)

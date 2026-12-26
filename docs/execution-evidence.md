@@ -3,8 +3,9 @@
 Historical architectural observations are values. They do not own, pin,
 resolve or authorize access to a process, image descriptor, translation
 root, table page, private backing page or the contents of those pages.
-Ordinary processes still use static spaces. Factory test spaces can be
-released and reused without extending historical evidence lifetimes.
+Ordinary processes own allocator-backed factory spaces. Their destruction
+and subsequent physical/root/metadata reuse do not extend or reinterpret
+historical evidence lifetimes.
 
 ## Attribution and capture
 
@@ -23,18 +24,19 @@ metadata, including payload/layout and ELF digests. The descriptor and
 retained record contain the value, with explicit availability. This is an
 identity within the build environment, not a signature or authentication
 mechanism. DIAGNOSTIC-workload and SERIAL streams do not claim an
-application image. Named APPLICATION fault/watchdog fixtures retain their admitted
-image identity; diagnostic geometry and the inspected PC identify their
-actual execution site. No image catalogue is implemented.
+application image. Named APPLICATION fault/watchdog fixtures retain their
+admitted image identity; diagnostic geometry and the inspected PC identify
+their actual execution site. No image catalogue is implemented.
 
 The value record includes original machine registers, expected root,
 private physical extents, application stack/writable/text virtual extents,
 diagnostic code range/physical base/executable policy and instruction
 mapping evidence. EL1 records copy permanent kernel text/stack geometry.
-Expected executable content and PA are separate from inspection success, actual descriptors, decoded attributes
-and validation. An inspection can succeed with an UNMAPPED result. A
-failed inspection clears its descriptor and does not manufacture a
-successful translation or PA. Numeric zero alone never means unavailable.
+Expected executable content and PA are separate from inspection success,
+actual descriptors, decoded attributes and validation. An inspection can
+succeed with an UNMAPPED result. A failed inspection clears its descriptor
+and does not manufacture a successful translation or PA. Numeric zero alone
+never means unavailable.
 
 User instruction validation requires aligned actual executable content,
 the expected PA, PAGE/AP=3, AF, PXN, executable EL0, WB and inner

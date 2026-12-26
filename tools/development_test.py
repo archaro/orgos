@@ -14,7 +14,8 @@ listed=re.search(r'SUPPORTED_DIAGNOSTICS := (.*)',make_text).group(1).split()
 assert set(listed)==set(NAMES)
 
 for name in NAMES:
-  configuration(name,'console',0,3 if name in PHYSICAL else 0,0,
+  configuration(name,'diagnostic' if name=='processes' else 'console',0,
+                3 if name in PHYSICAL else 0,0,
                 0x1000000 if name.startswith('exact-dma-') else 0,30000)
 invalid=[('unknown','console',0,0,0,0,30000),
          ('page','console',0,3,0,0,30000),

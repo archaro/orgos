@@ -117,7 +117,7 @@ static bool reset(void) {
         el0_context_syscall_owned(id))
       check(el0_context_syscall_complete(id, SYSCALL_EINVAL, 0),
           "release test-owned claim", id);
-    bool done = diagnostic_reset(id);
+    bool done = diagnostic_retire(id);
     check(done, "reset test-owned context", id);
     ok &= done;
   }
@@ -129,8 +129,8 @@ static bool start(unsigned int id, const uint64_t args[6], const char *pc) {
     .sp_el0 = EL0_STACK_TOP, .spsr = 0xa0000000ULL};
   initial.x[8] = SYSCALL_IPC_CALL;
   memcpy(initial.x, args, 6 * sizeof(args[0]));
-  bool ok = el0_context_start(diagnostic_reference(id), &initial,
-      diagnostic_created(id));
+  bool ok = (el0_context_create_diagnostic(id, &initial,
+      diagnostic_created(id)) == PROCESS_OK);
   check(ok, "start dedicated trap context", id);
   return ok;
 }
@@ -348,8 +348,9 @@ static void arguments(unsigned int id) {
 static void invalid_memory(unsigned int id) {
   const uint64_t addresses[] = {0, EL0_STACK_VA - 1, EL0_STACK_TOP - 4,
     EL0_STACK_TOP, UINT64_MAX - 3, (uintptr_t)__el0_text_start,
-    mmu_context_user_space(id)->stack.physical.start,
-        mmu_context_user_space(1U - id)->stack.physical.start,
+    el0_context_slot_space(id)->stack.physical.start,
+        (el0_context_slot_space(1U-id) ?
+         el0_context_slot_space(1U-id)->stack.physical.start : 0),
     (uintptr_t)model, 0x80000, 0xfe000000, KERNEL_BASE + 0xfe000000,
     0x600000000,
     EL0_STACK_TOP + 4096};
@@ -525,8 +526,8 @@ static void service_cases(unsigned int id, uint64_t endpoint) {
   memset(model[peer_id], 0x5b, sizeof(model[peer_id]));
   check(user_memory_copy_to(peer_id, EL0_STACK_VA, model[peer_id],
       sizeof(model[peer_id])), "seed peer guards", id);
-  bool admitted = el0_context_start_application(diagnostic_reference(id),
-      diagnostic_created(id));
+  bool admitted = (el0_context_create_application(id,
+      diagnostic_created(id)) == PROCESS_OK);
   check(admitted, "actual APPLICATION admission", id);
   if (!admitted)
     return;
@@ -773,8 +774,8 @@ static void policy_cases(void) {
     return;
   case_name = "USB instance authority and SET";
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    bool admitted = el0_context_start_application(diagnostic_reference(id),
-        diagnostic_created(id));
+    bool admitted = (el0_context_create_application(id,
+        diagnostic_created(id)) == PROCESS_OK);
     check(admitted, "policy actual APPLICATION admission", id);
     if (!admitted)
       goto cleanup;
@@ -829,9 +830,9 @@ static void policy_cases(void) {
   check(!usb_policy_authority_grant(diagnostic_reference(1)),
       "YIELDED owner survives reconciliation", 1);
   old_instance = instances[0];
-  check(diagnostic_reset(0), "reset old owner after releasing claim", 0);
-  bool replaced = el0_context_start_application(diagnostic_reference(0),
-      diagnostic_created(0));
+  check(diagnostic_retire(0), "reset old owner after releasing claim", 0);
+  bool replaced = (el0_context_create_application(0,
+      diagnostic_created(0)) == PROCESS_OK);
   check(replaced, "actual replacement admission without reconciliation", 0);
   if (!replaced)
     goto cleanup;
@@ -879,17 +880,17 @@ static void policy_cases(void) {
   el0_context_get_frame(0, &retained_frame);
   check(memcmp(&terminated_frame, &retained_frame,
       sizeof(retained_frame)) == 0, "termination retains saved frame", 0);
-  check(el0_context_start_application(diagnostic_reference(0),
-      diagnostic_created(0)),
-      "direct replacement after completed reclamation", 0);
+  check(diagnostic_retire(0) &&
+      el0_context_create_application(0,diagnostic_created(0)) == PROCESS_OK,
+      "destruction then fresh creation after reclamation",0);
   el0_context_get_info(0, &replacement);
   instances[0] = replacement.instance;
   check(instances[0] > terminated_instance,
-      "direct replacement publishes fresh identity", 0);
+      "fresh creation publishes distinct identity", 0);
   if (!application_claim(0))
     goto cleanup;
   check(!usb_policy_authority_authorized(0),
-      "direct replacement does not inherit authority", 0);
+      "fresh creation does not inherit authority", 0);
   policy_transfer(0, 1, 1, 1, 0, false, SYSCALL_EACCES);
   finish_application_claim(0);
 cleanup:
@@ -953,10 +954,10 @@ static void memory_cases(void) {
       0, 1, REAL_TABLE, IPC_INVARIANT_NONE);
   if (!reset()) return;
   case_name = "memory information and instance authority";
-  if (!el0_context_start_application(diagnostic_reference(0),
-      diagnostic_created(0)) ||
-      !el0_context_start_application(diagnostic_reference(1),
-      diagnostic_created(1)))
+  if (!(el0_context_create_application(0,
+      diagnostic_created(0)) == PROCESS_OK) ||
+      !(el0_context_create_application(1,
+      diagnostic_created(1)) == PROCESS_OK))
     goto cleanup;
   el0_context_info_t owner;
   el0_context_get_info(0, &owner);
@@ -1058,8 +1059,8 @@ static void memory_cases(void) {
   check(el0_context_terminate((process_ref_t){0, owner.instance}) &&
       !memory_observation_authority_grant(diagnostic_reference(0)),
           "terminated instance denied", 0);
-  check(el0_context_start_application(diagnostic_reference(0),
-      diagnostic_created(0)), "fresh memory observer admission", 0);
+  check((el0_context_create_application(0,
+      diagnostic_created(0)) == PROCESS_OK), "fresh memory observer admission", 0);
   if (!application_claim(0)) goto cleanup;
   memory_transfer(0, IPC_MEMORY_STARTUP_ADDRESS, NULL, 0, 16, SYSCALL_EACCES, 0);
   finish_application_claim(0);
@@ -1075,10 +1076,10 @@ static void system_cases(void) {
   run("system denies DIAGNOSTIC workload", 0, diagnostic, SYSCALL_EACCES,
       0, 1, REAL_TABLE, IPC_INVARIANT_NONE);
   case_name = "system observations and independent controls";
-  if (!reset() || !el0_context_start_application(diagnostic_reference(0),
-      diagnostic_created(0)) ||
-      !el0_context_start_application(diagnostic_reference(1),
-          diagnostic_created(1))) goto cleanup;
+  if (!reset() || !(el0_context_create_application(0,
+      diagnostic_created(0)) == PROCESS_OK) ||
+      !(el0_context_create_application(1,
+          diagnostic_created(1)) == PROCESS_OK)) goto cleanup;
   if (!application_claim(0)) goto cleanup;
   information_transfer(0, 6, IPC_SYSTEM_CACHE, NULL, 0, 256,
       SYSCALL_OK, IPC_SYSTEM_CACHE_SIZE);
@@ -1101,10 +1102,10 @@ static void system_cases(void) {
   information_transfer(0, 6, IPC_SYSTEM_AUDIT_CONTROL, NULL, 0, 0,
       SYSCALL_EACCES, 0);
   finish_application_claim(0);
-  if (!reset() || !el0_context_start_application(diagnostic_reference(0),
-      diagnostic_created(0)) ||
-      !el0_context_start_application(diagnostic_reference(1),
-          diagnostic_created(1))) goto cleanup;
+  if (!reset() || !(el0_context_create_application(0,
+      diagnostic_created(0)) == PROCESS_OK) ||
+      !(el0_context_create_application(1,
+          diagnostic_created(1)) == PROCESS_OK)) goto cleanup;
   el0_context_info_t owner, peer;
   el0_context_get_info(0, &owner); el0_context_get_info(1, &peer);
   check(memory_observation_authority_grant(diagnostic_reference(0)) &&
@@ -1173,10 +1174,10 @@ cleanup:
 
 static void usb_midi_observation_cases(void) {
   case_name = "USB/MIDI observations";
-  if (!reset() || !el0_context_start_application(diagnostic_reference(0),
-      diagnostic_created(0)) ||
-      !el0_context_start_application(diagnostic_reference(1),
-          diagnostic_created(1))) goto cleanup;
+  if (!reset() || !(el0_context_create_application(0,
+      diagnostic_created(0)) == PROCESS_OK) ||
+      !(el0_context_create_application(1,
+          diagnostic_created(1)) == PROCESS_OK)) goto cleanup;
   if (!application_claim(0)) goto cleanup;
   information_transfer(0, 4, IPC_USB_RESOURCES, NULL, 0, 256,
       SYSCALL_OK, IPC_USB_RESOURCES_SIZE);
@@ -1193,10 +1194,10 @@ static void usb_midi_observation_cases(void) {
   // Synthetic results are not valid application continuations. The console
   // exits after the substituted startup error; obtain a fresh instance for
   // the granted phase rather than resuming that altered application.
-  if (!reset() || !el0_context_start_application(diagnostic_reference(0),
-      diagnostic_created(0)) ||
-      !el0_context_start_application(diagnostic_reference(1),
-          diagnostic_created(1))) goto cleanup;
+  if (!reset() || !(el0_context_create_application(0,
+      diagnostic_created(0)) == PROCESS_OK) ||
+      !(el0_context_create_application(1,
+          diagnostic_created(1)) == PROCESS_OK)) goto cleanup;
   check(memory_observation_authority_grant(diagnostic_reference(0)),
       "grant USB/MIDI observer", 0);
   if (!application_claim(0)) goto cleanup;

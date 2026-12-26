@@ -5,7 +5,7 @@ from pathlib import Path
 
 NAMES = ('none page page-run el1-svc el0-serial contexts context-fault '
          'context-cross context-alias mapping user-copy syscall ipc ipc-integration '
-         'space-factory watchdog pcie-dma msi-software msi-physical dma-owner dma-cache dma-edge '
+         'space-factory processes watchdog pcie-dma msi-software msi-physical dma-owner dma-cache dma-edge '
          'dma-completion ep0-match ep0-late ep0-recovery out-stop cancellation '
          'route-fault disable-fault noops midi-out midi-wrap raw-out raw-in '
          'midi-in-stress midi-backpressure exact-dma-in exact-dma-out '
@@ -18,6 +18,8 @@ def configuration(name, app, context, port, cable, physical, duration):
     raise ValueError('unknown procedure or application')
   if context not in (0, 1) or (context and name != 'watchdog'):
     raise ValueError('context applies only to watchdog and must be 0 or 1')
+  if name == 'processes' and app != 'diagnostic':
+    raise ValueError('process procedure requires the finite diagnostic application')
   if name in PHYSICAL:
     if not 1 <= port <= 4: raise ValueError('physical procedure requires port 1..4')
   elif port: raise ValueError('port applies only to physical procedures')

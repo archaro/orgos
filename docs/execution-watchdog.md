@@ -129,12 +129,12 @@ lifetime termination operation as other application deaths. Interruption
 itself preserves state separately from this policy; no resumable preemption
 is implemented. Liveness and controlled-copy checks reject INTERRUPTED.
 
-Timeout identity, original frame and timing remain until successful reset
-or replacement. `el0_context_get_timeout()` copies this evidence;
+Timeout identity, original frame and timing remain until successful process
+destruction. `el0_context_get_timeout()` copies this evidence;
 `el0_context_get_fault()` does not misclassify it as a synchronous fault.
 Resource reclamation remains foreground work. Terminal receive-epoch
-completion, pending/blocked cleanup and all reset/replacement barriers are
-unchanged. Death still establishes no hardware or DMA quiescence.
+completion, pending/blocked cleanup and process destruction barriers remain
+authoritative. Death still establishes no hardware or DMA quiescence.
 
 ## IRQ integrity
 
@@ -148,8 +148,9 @@ Unarmed timeout handling also checks the full expected continuation.
 
 IRQ records retain both interrupted and continuation frames, pre/post MMU
 observations and an explicit redirection flag. `irq` reports the distinction.
-Mapping inspection verifies the original interrupted code against its
-recorded static user root, independently of later reset/reuse. Existing
+Mapping inspection captures the original interrupted code under its exact
+authoritative process attachment. Retained reads use copied evidence after
+destruction and page/root reuse. Existing
 fatal unowned synchronous exceptions, SError, unexpected IRQ sources and
 kernel invariant handling remain fatal.
 
@@ -170,8 +171,8 @@ one-millisecond EL1 delivery probe with a 100 ms polling failure bound. The
 actual PPI handler must report an enabled expired comparator without
 redirecting EL1. Only then does it admit a peer and the named nontrapping
 fixture through APPLICATION execution. The procedure arms the IRQ observer
-before the EL1 probe and retains both EL1 and EL0 samples. Its USB grant exercises lifetime
-revocation without changing enumeration policy.
+before the EL1 probe and retains both EL1 and EL0 samples. Its USB grant
+exercises lifetime revocation without changing enumeration policy.
 
 The fixture is immutable code in the existing diagnostic RX page. It sets
 all GPRs and NZCV to known values and branches forever without any trap.
@@ -198,10 +199,14 @@ build parameters and execution requirements. Synthetic handler calls cannot
 establish involuntary hardware interruption. Failure of lower-EL delivery
 can require a manual reboot; this is not a whole-system watchdog.
 
-[bcm]: https://pip-assets.raspberrypi.com/categories/545-raspberry-pi-4-model-b/documents/RP-008248-DS-1-bcm2711-peripherals.pdf
-[timer]: https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Learn%20the%20Architecture/Generic%20Timer.pdf?revision=c710e7a7-9f52-4901-8c9d-91b19f44f9c7
-[gic]: https://documentation-service.arm.com/static/5f8ff21df86e16515cdbfafe
-[control]: https://support.arm.com/documentation/ddi0601/2023-06/AArch64-Registers/CNTP-CTL-EL0--Counter-timer-Physical-Timer-Control-Register
+[bcm]:
+https://pip-assets.raspberrypi.com/categories/545-raspberry-pi-4-model-b/documents/RP-008248-DS-1-bcm2711-peripherals.pdf
+[timer]:
+https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Learn%20the%20Architecture/Generic%20Timer.pdf?revision=c710e7a7-9f52-4901-8c9d-91b19f44f9c7
+[gic]:
+https://documentation-service.arm.com/static/5f8ff21df86e16515cdbfafe
+[control]:
+https://support.arm.com/documentation/ddi0601/2023-06/AArch64-Registers/CNTP-CTL-EL0--Counter-timer-Physical-Timer-Control-Register
 
 Historical architectural records follow the
 [execution evidence contract](execution-evidence.md). Original-space

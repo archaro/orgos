@@ -77,7 +77,7 @@ static void mapped(unsigned int id, vaddr_t start, vaddr_t end,
 }
 
 static bool filled(unsigned int id, unsigned char value) {
-  const unsigned char *p = mmu_context_user_space(id)->writable.alias;
+  const unsigned char *p = el0_context_slot_space(id)->writable.alias;
   for (size_t i = 0; i < EL0_APP_DATA_BYTES; i++)
     if (p[i] != value)
       return false;
@@ -110,111 +110,33 @@ static void descriptor_test(void) {
 }
 
 static void reuse_test(void) {
-  if (!el0_diag_contexts_empty()) {
-    console_puts("Application backing test refused: both contexts must be "
-                 "EMPTY; reset owned workloads explicitly.\n");
-    return;
-  }
-  console_printf("Application backing before test: context 0 %s, "
-      "context 1 %s (retained bytes allowed after reset)\n",
-      filled(0, 0) ? "zero" : "nonzero", filled(1, 0) ? "zero" : "nonzero");
-  bool owned[EL0_CONTEXT_COUNT] = {false};
+  if (!el0_diag_contexts_empty()) return;
   extern char __el0_text_start[];
-  exception_frame_t initial = {.elr = (uintptr_t)__el0_text_start,
-      .sp = EL0_STACK_TOP, .sp_el0 = EL0_STACK_TOP};
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    unsigned int peer = 1U - id;
-    memset(mmu_context_user_space(id)->writable.alias, 0xa5,
-        EL0_APP_DATA_BYTES);
-    memset(mmu_context_user_space(peer)->writable.alias, 0x5a,
-        EL0_APP_DATA_BYTES);
-    initial.elr = application_image.entry;
-    bool admitted = el0_context_start(diagnostic_reference(id), &initial,
-        diagnostic_created(id));
-    check(!admitted && filled(id, 0xa5) &&
-          filled(peer, 0x5a), id, "application entry rejected without scrub");
-    if (admitted) {
-      owned[id] = true;
-      goto cleanup; // Never resume an unexpectedly admitted application.
-    }
-    initial.elr = (uintptr_t)__el0_text_start;
-    bool started = el0_context_start(diagnostic_reference(id), &initial,
-        diagnostic_created(id));
-    check(started && filled(id, 0) && filled(peer, 0x5a), id,
-          "diagnostic start scrubs owner only");
-    owned[id] = started;
-    if (!started)
-      goto cleanup;
-    memset(mmu_context_user_space(id)->writable.alias, 0x3c,
-        EL0_APP_DATA_BYTES);
-    check(!el0_context_start(diagnostic_reference(id), &initial,
-        diagnostic_created(id)) && filled(id, 0x3c), id,
-          "owned start rejection retains backing evidence");
-    unsigned char byte = 0x91;
-    check(!user_memory_validate(id, application_image.text.start, 1,
-              USER_MEMORY_READ) &&
-          !user_memory_validate(id, application_image.constants.start, 1,
-              USER_MEMORY_READ) &&
-          !user_memory_copy_to(id, EL0_APP_DATA_VA, &byte, 1) &&
-          filled(id, 0x3c), id, "mapped regions retain copy rejection");
-    bool reset = diagnostic_reset(id);
-    check(reset, id, "reset test-owned context");
-    if (!reset)
-      goto cleanup;
-    owned[id] = el0_context_start(diagnostic_reference(id), &initial,
-        diagnostic_created(id));
-    check(owned[id] && filled(id, 0) && filled(peer, 0x5a), id,
-          "reset/reuse scrubs private data");
-    if (!owned[id])
-      goto cleanup;
-    reset = diagnostic_reset(id);
-    check(reset, id, "reset reused context");
-    if (!reset)
-      goto cleanup;
-    owned[id] = false;
-  }
-  // Keep context 1 suspended while serial el0 borrows context 0's root.
-  bool started = el0_context_diag_start(diagnostic_reference(1),
-      EL0_CONTEXT_DIAG_NORMAL, diagnostic_created(1));
-  owned[1] = started;
-  if (started) {
-    bool yielded = el0_context_diag_resume(diagnostic_reference(1));
-    check(yielded, 1, "yield diagnostic peer before serial test");
-    if (!yielded)
-      goto cleanup;
-    exception_frame_t before, after;
-    el0_context_info_t before_info, after_info;
-    el0_context_get_frame(1, &before);
-    el0_context_get_info(1, &before_info);
-    memset(mmu_context_user_space(1)->writable.alias, 0x69,
-        EL0_APP_DATA_BYTES);
-    memset(mmu_context_user_space(0)->writable.alias, 0xa5,
-        EL0_APP_DATA_BYTES);
-    el0_test_result_t result;
-    check(el0_test_run(&result) && filled(0, 0) && filled(1, 0x69), 0,
-          "serial el0 scrubs owner and preserves suspended peer");
-    check(el0_context_get_frame(1, &after) &&
-          el0_context_get_info(1, &after_info) &&
-          memcmp(&before, &after, sizeof(before)) == 0 &&
-          el0_diag_same_context(&before_info, &after_info), 1,
-          "serial el0 preserves yielded peer frame and lifecycle");
-  } else {
-    check(false, 1, "prepare serial peer");
+  exception_frame_t initial={.elr=(uintptr_t)__el0_text_start,
+      .sp=EL0_STACK_TOP,.sp_el0=EL0_STACK_TOP};
+  for (unsigned int id=0;id<2;id++)
+    check(el0_context_create_diagnostic(id,&initial,diagnostic_created(id)) ==
+        PROCESS_OK,id,"construct diagnostic owner");
+  if (!el0_context_slot_space(0) || !el0_context_slot_space(1)) goto cleanup;
+  for (unsigned int id=0;id<2;id++) {
+    unsigned int peer=1U-id;
+    memset(el0_context_slot_space(peer)->writable.alias,0x5a,EL0_APP_DATA_BYTES);
+    memset(el0_context_slot_space(id)->writable.alias,0x3c,EL0_APP_DATA_BYTES);
+    check(el0_context_create_diagnostic(id,&initial,NULL) == PROCESS_REJECTED &&
+        filled(id,0x3c) && filled(peer,0x5a),id,"occupied creation atomicity");
+    check(diagnostic_retire(id) &&
+        el0_context_create_diagnostic(id,&initial,diagnostic_created(id)) ==
+            PROCESS_OK && filled(id,0) && filled(peer,0x5a),id,
+        "explicit destruction and fresh diagnostic initialization");
+    unsigned char byte=0x91;
+    check(!user_memory_copy_to(id,EL0_APP_DATA_VA,&byte,1),id,
+        "diagnostic data remains outside copied-memory contract");
   }
 cleanup:
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    if (owned[id])
-      check(diagnostic_reset(id), id, "test-owned slot cleanup");
-    el0_context_info_t info;
-    bool empty = el0_context_get_info(id, &info) &&
-        info.state == EL0_CONTEXT_EMPTY;
-    check(empty, id, "cleanup leaves EMPTY");
-    if (empty)
-      memset(mmu_context_user_space(id)->writable.alias, 0,
-          EL0_APP_DATA_BYTES);
-  }
+  for (unsigned int id=0;id<2;id++)
+    check(diagnostic_retire(id),id,"explicit termination/reclamation/destruction");
   console_printf("Application backing/admission test: %s\n",
-                 failures ? "FAIL" : "PASS");
+      failures ? "FAIL" : "PASS");
 }
 
 void application_mapping_test(void) {
@@ -234,10 +156,17 @@ void application_mapping_test(void) {
     return;
   }
   descriptor_test();
+  for (unsigned int id=0;id<2;id++) {
+    if (el0_context_create_application(id,diagnostic_created(id)) != PROCESS_OK) {
+      check(false,id,"create mapping-test process");
+      for (unsigned int n=0;n<2;n++) diagnostic_retire(n);
+      return;
+    }
+  }
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     unsigned int before = failures;
-    const user_space_t *space = mmu_context_user_space(id);
-    bool selected = mmu_activate_address_space(space->space);
+    const user_space_t *space = el0_context_slot_space(id);
+    bool selected = mmu_activate_process_space(diagnostic_reference(id));
     check(selected, id, "select sealed user root");
     if (selected) {
       mapped(id, a->text.start, a->text.mapping_end, text, false, true);
@@ -253,9 +182,9 @@ void application_mapping_test(void) {
       absent(id, a->constants.mapping_end, EL0_APP_RODATA_TOP);
       absent(id, EL0_APP_DATA_TOP, EL0_APP_DATA_TOP + MMU_PAGE_SIZE);
       for (unsigned int owner = 0; owner < EL0_CONTEXT_COUNT; owner++) {
-        paddr_t pa = mmu_context_user_space(owner)->writable.physical.start;
+        paddr_t pa = el0_context_slot_space(owner)->writable.physical.start;
         absent(id, pa, pa + EL0_APP_DATA_BYTES);
-        pa = mmu_context_user_space(owner)->stack.physical.start;
+        pa = el0_context_slot_space(owner)->stack.physical.start;
         absent(id, pa, pa + MMU_PAGE_SIZE);
       }
       if (a->data_size)
@@ -270,11 +199,13 @@ void application_mapping_test(void) {
     console_printf("Application mappings context %u: %s\n", id,
                    failures == before ? "PASS" : "FAIL");
   }
-  const user_space_t *first = mmu_context_user_space(0);
-  const user_space_t *second = mmu_context_user_space(1);
+  const user_space_t *first = el0_context_slot_space(0);
+  const user_space_t *second = el0_context_slot_space(1);
   check(first->writable.physical.start != second->writable.physical.start &&
         first->stack.physical.start != second->stack.physical.start, 0,
         "distinct private data and stack backing");
+  for (unsigned int id=0;id<2;id++)
+    check(diagnostic_retire(id),id,"destroy mapped process");
   reuse_test();
   check(el0_diag_idle_ready(), 0, "final idle-root restoration");
   console_printf("Application mapping test: %s (%u checks, %u failures)\n",

@@ -1,6 +1,9 @@
 #pragma once
 #include "user_space_factory.h"
-#define KERNEL_ROOT_CAPACITY (3U + USER_SPACE_FACTORY_CAPACITY)
+#include "process_space.h"
+#include "development_config.h"
+#define KERNEL_PERMANENT_ROOTS (1U + 2U*ORGOS_DEVELOPMENT)
+#define KERNEL_ROOT_CAPACITY (KERNEL_PERMANENT_ROOTS + USER_SPACE_FACTORY_CAPACITY)
 typedef struct {
   mmu_address_space_t *spaces[KERNEL_ROOT_CAPACITY], *active;
   const user_space_t *owners[KERNEL_ROOT_CAPACITY]; // Idle has no user owner.
@@ -11,6 +14,7 @@ bool kernel_roots_valid(const kernel_roots_t *roots);
 bool kernel_roots_users_valid(const kernel_roots_t *roots, bool full);
 bool kernel_roots_select(kernel_roots_t *roots,
     const mmu_address_space_t *space, uint64_t generation, uint64_t borrow);
+bool kernel_roots_select_process(kernel_roots_t *roots, process_ref_t process);
 bool kernel_roots_add(kernel_roots_t *roots, const user_space_t *owner,
     uint64_t generation);
 bool kernel_roots_remove(kernel_roots_t *roots, const user_space_t *owner,

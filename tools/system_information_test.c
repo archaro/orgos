@@ -267,60 +267,55 @@ static exception_frame_t diagnostic_frames[2];
 static unsigned char diagnostic_stacks[2][EL0_STACK_BYTES];
 static unsigned char diagnostic_data[2][EL0_APP_DATA_BYTES];
 static uint64_t diagnostic_instance=100;
-const user_space_t *mmu_context_user_space(unsigned int id) {
+const user_space_t *el0_context_slot_space(unsigned int id) {
   static user_space_t descriptions[2];
-  if (id>=2) return NULL;
+  if (id>=2 || contexts[id].state==EL0_CONTEXT_EMPTY) return NULL;
   descriptions[id].image=&application_image;
   descriptions[id].stack.alias=diagnostic_stacks[id];
   descriptions[id].writable.alias=diagnostic_data[id];
   return &descriptions[id];
 }
 const user_space_t *el0_context_memory_space(unsigned int id) {
-  return el0_context_user_memory_ready(id) ? mmu_context_user_space(id) : NULL;
+  return el0_context_user_memory_ready(id) ? el0_context_slot_space(id) : NULL;
 }
-bool el0_context_reset(process_ref_t reference) {
+process_result_t el0_context_destroy(process_ref_t reference) {
   unsigned int id = reference.slot;
-  if (!(reference.instance ? el0_context_associated(reference) :
-      el0_context_empty(id))) return false;
-  if(id>=2 || claim>=0)return false;
+  if (!el0_context_associated(reference) || claim>=0 ||
+      contexts[id].lifetime!=EL0_INSTANCE_TERMINATED ||
+      contexts[id].reclamation!=INSTANCE_RECLAIM_COMPLETE)
+    return PROCESS_REJECTED;
   system_authority_revoke(id,contexts[id].instance);
   memory_observation_authority_revoke(id,contexts[id].instance);
   usb_policy_authority_revoke(id,contexts[id].instance);
   contexts[id]=(el0_context_info_t){0};
   diagnostic_frames[id]=(exception_frame_t){0};
-  return true;
+  return PROCESS_OK;
 }
 static bool diagnostic_start(unsigned int id,el0_workload_t workload,
     const exception_frame_t *frame) {
-  if(id>=2 || claim>=0 || (contexts[id].state!=EL0_CONTEXT_EMPTY &&
-      !(contexts[id].lifetime==EL0_INSTANCE_TERMINATED &&
-        contexts[id].reclamation==INSTANCE_RECLAIM_COMPLETE)))return false;
+  if(id>=2 || claim>=0 || contexts[id].state!=EL0_CONTEXT_EMPTY)return false;
   contexts[id]=(el0_context_info_t){.state=EL0_CONTEXT_READY,.workload=workload,
     .instance=++diagnostic_instance,.lifetime=EL0_INSTANCE_LIVE,
-    .address_space_ok=true,.stack_mapping={.checked=true,.valid=true}};
+    .space_allocated=true,.address_space_ok=true,.stack_mapping={.checked=true,.valid=true}};
   diagnostic_frames[id]=*frame;
   memset(diagnostic_stacks[id],0,sizeof(diagnostic_stacks[id]));
   return true;
 }
-bool el0_context_start(process_ref_t expected,const exception_frame_t *frame,
-    process_ref_t *created) {
-  unsigned int id = expected.slot;
-  if (!(expected.instance ? el0_context_associated(expected) :
-      el0_context_empty(id))) return false;
-  bool ok=diagnostic_start(id,EL0_WORKLOAD_DIAGNOSTIC,frame);
-  if (ok && created) *created=test_reference(id);
-  return ok;
+process_result_t el0_context_create_diagnostic(unsigned int id,
+    const exception_frame_t *frame,process_ref_t *created) {
+  if (!el0_context_empty(id)) return PROCESS_REJECTED;
+  if (!diagnostic_start(id,EL0_WORKLOAD_DIAGNOSTIC,frame)) return PROCESS_FAILED;
+  if (created) *created=test_reference(id);
+  return PROCESS_OK;
 }
-bool el0_context_start_application(process_ref_t expected, process_ref_t
-    *created) {
-  unsigned int id = expected.slot;
-  if (!(expected.instance ? el0_context_associated(expected) :
-      el0_context_empty(id))) return false;
+process_result_t el0_context_create_application(unsigned int id,
+    process_ref_t *created) {
+  if (!el0_context_empty(id)) return PROCESS_REJECTED;
   exception_frame_t frame={.sp=EL0_STACK_TOP,.sp_el0=EL0_STACK_TOP};
   frame.x[8]=SYSCALL_NOP;
-  bool ok=diagnostic_start(id,EL0_WORKLOAD_APPLICATION,&frame);
-  if (ok && created) *created=test_reference(id);
-  return ok;
+  if (!diagnostic_start(id,EL0_WORKLOAD_APPLICATION,&frame)) return PROCESS_FAILED;
+  if (created) *created=test_reference(id);
+  return PROCESS_OK;
 }
 bool el0_context_resume(process_ref_t reference) {
   unsigned int id = reference.slot;
@@ -544,7 +539,7 @@ static void wire_shapes(void) {
     {9,8,40,2},
     {10,0,40,2},
     {11,16,104,0},
-    {12,16,152,1},
+    {12,16,168,1},
     {13,16,88,1},
     {14,16,88,1},
     {15,16,88,1},
@@ -951,3 +946,5 @@ int main(int argc,char **argv) {
 #include "supervisor_protocol_test.inc"
 
 #include "execution_evidence_protocol_test.inc"
+
+void el0_context_reclaim_step(void) { }

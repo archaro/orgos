@@ -39,6 +39,7 @@ typedef enum {
   EL0_CONTEXT_EXITED,
   EL0_CONTEXT_FAULTED,
   EL0_CONTEXT_SYSCALL, // Quiescent, outstanding request; cannot resume.
+  EL0_CONTEXT_QUARANTINED, // Uncertain resources; never reusable.
   EL0_CONTEXT_INTERRUPTED // Saved IRQ state; policy runs after trusted return.
 } el0_context_state_t;
 
@@ -73,6 +74,8 @@ typedef struct {
   paddr_t physical_data;
   el0_stack_probe_t stack_mapping;
   bool address_space_ok;
+  bool space_allocated;
+  bool space_corrupt; // Ownership/release failure; retained record cannot reuse.
   uint64_t address_space_root;
   uint64_t entered_root;  // Actual TTBR0 read at the assembly entry callback.
   uint64_t trapped_root; // Actual TTBR0 on the owned synchronous exception.
@@ -101,36 +104,37 @@ bool el0_context_get_timeout(process_ref_t reference,
 bool el0_context_handle_interrupt(exception_frame_t *frame,
     exception_frame_t *expected_continuation);
 
-// Admission targets: zero instance requires EMPTY; nonzero requires the
-// exact retained association. Optional created output changes only on success.
-// Two static slots, foreground only. The trusted caller supplies initial
-// GPRs, a linked user-code PC, aligned private-stack SP and EL0t/NZCV.
-// DAIF is inherited from the trusted EL1 continuation on first entry.
-// Start accepts EMPTY/fully reclaimed EXITED, clears private backing;
-// it copies the frame but does not restore application template data.
-// No allocation or loading occurs.
-// Each successful start has a unique nonzero instance, never reused after
-// reset. Exhaustion rejects start. Instance is observation, not authority.
-bool el0_context_start(process_ref_t expected,
+typedef enum {
+  PROCESS_OK = USER_SPACE_OK, PROCESS_REJECTED = USER_SPACE_REJECTED,
+  PROCESS_UNAVAILABLE = USER_SPACE_UNAVAILABLE, PROCESS_FAILED = USER_SPACE_FAILED,
+  PROCESS_CORRUPT = USER_SPACE_CORRUPT
+} process_result_t;
+
+// Trusted transactional creation targets EMPTY only. Factory initializes
+// private data/stack once. No process, PID or output is published on failure.
+// Diagnostic creation preserves its distinct zero-data/frame contract and
+// is absent from production. APPLICATION uses the singleton checked image.
+process_result_t el0_context_create_diagnostic(unsigned int slot,
     const exception_frame_t *initial, process_ref_t *created);
-// Sole trusted static image; zero GPRs/NZCV/LR, descriptor entry and stack
-// top. Clears the full private extents, then restores only initialised data.
-// All validation precedes mutation; no arbitrary image/frame arguments.
-bool el0_context_start_application(process_ref_t expected,
+process_result_t el0_context_create_application(unsigned int slot,
     process_ref_t *created);
 bool el0_context_resume(process_ref_t reference);
-// Reset discards this slot, its raw fault and any unclaimed request only
-// when resources permit reuse. Rejection never terminates or revokes it.
-// Call completion retains stack ownership in YIELDED; reset releases it.
-// No mutation during a transition or a claimed foreground request.
-// A zero-instance target succeeds only as an EMPTY, quiescent no-op.
-bool el0_context_reset(process_ref_t reference);
+// Exact terminated/reclaimed owner only, idle and outside every transition
+// and claim. Attachment and evidence remain until factory destruction succeeds.
+// CORRUPT quarantines the retained record; there is no live reset interface.
+process_result_t el0_context_destroy(process_ref_t reference);
+// Read-only authoritative space views, scoped to a bounded trusted operation.
+// Empty slots return NULL; observations never authorize root selection.
+const user_space_t *el0_context_space(process_ref_t reference);
+const user_space_t *el0_context_slot_space(unsigned int slot);
+// Private root-selection boundary, requiring a live exact process owner.
+const user_space_t *el0_context_execution_space(process_ref_t reference,
+    user_space_ref_t *owner);
 // Exact current instance, live execution and no kernel execution failures.
 // This is liveness, not a domain grant or a service-claim check.
 bool el0_context_instance_live(unsigned int id, uint64_t instance);
-// Trusted APPLICATION termination after restoring idle execution, with no
-// active transition/claim. Future watchdog policy can use this boundary
-// after interruption; this API does not itself interrupt or schedule EL0.
+// Trusted process termination after restoring idle execution, with no
+// active transition/claim. Does not itself interrupt or schedule EL0.
 // Preserves saved frame, records TRUSTED termination, revokes permissions.
 // Repeat for the same terminated instance is harmless; stale/peer IDs deny.
 bool el0_context_terminate(process_ref_t reference);
@@ -145,7 +149,6 @@ bool el0_context_get_frame(unsigned int id, exception_frame_t *frame);
 // Returns false (and clears the output) unless a fault record is retained.
 bool el0_context_get_fault(process_ref_t reference,
     el0_context_fault_t *fault);
-bool el0_context_owns_stack(unsigned int id);
 // Foreground admission: quiescent READY/YIELDED/SYSCALL, idle TTBR0,
 // and the slot's original immutable address space and private backing.
 bool el0_context_user_memory_ready(unsigned int id);
@@ -168,7 +171,7 @@ typedef struct {
 // validation; never retain a slot-only request across foreground boundaries.
 // One synchronous foreground service claim at a time. Begin requires an
 // outstanding request and admitted user-memory environment. While claimed,
-// reset/start/resume and another begin are rejected, including on the peer.
+// creation/destruction/resume and another begin reject, including the peer.
 bool el0_context_syscall_begin(unsigned int id, el0_syscall_request_t *call);
 bool el0_context_syscall_owned(unsigned int id);
 // Only the claimed context can complete, exactly once. Changes only x0/x1
@@ -177,8 +180,7 @@ bool el0_context_syscall_owned(unsigned int id);
 bool el0_context_syscall_complete(unsigned int id, int64_t status,
     uint64_t result);
 // APPLICATION only, same owned claim: SYSCALL -> EXITED, release once.
-// Retains the complete frame, diagnostic result and identity until reset/start.
-// Only fully reclaimed EXITED releases backing for the serial diagnostic.
+// Retains the complete frame, diagnostic result and identity until destruction.
 bool el0_context_syscall_exit(unsigned int id, int32_t status);
 bool el0_context_handle_exception(exception_frame_t *frame);
 
@@ -186,6 +188,6 @@ bool el0_context_handle_exception(exception_frame_t *frame);
 bool el0_context_capture_execution(const exception_frame_t *frame,
     execution_evidence_t *evidence);
 
-// Any retained context attachment blocks factory destruction. Future detach
-// belongs after original evidence finalization and resource reclamation.
+// Retained attachment blocks independent factory destruction. The private
+// process release path authorizes destruction without detaching early.
 bool el0_context_space_attached(const user_space_t *space);

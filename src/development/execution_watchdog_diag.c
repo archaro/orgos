@@ -80,14 +80,14 @@ void development_watchdog(unsigned int id) {
   if (!delivery_probe())
     return;
   unsigned int peer = 1U - id;
-  bool peer_owned = el0_context_start_application(diagnostic_reference(peer),
-      diagnostic_created(peer));
+  bool peer_owned = (el0_context_create_application(peer,
+      diagnostic_created(peer)) == PROCESS_OK);
   bool owned = peer_owned &&
-      el0_context_start_watchdog_fixture(diagnostic_reference(id),
-      diagnostic_created(id));
+      (el0_context_create_watchdog_fixture(id,
+      diagnostic_created(id)) == PROCESS_OK);
   if (!owned) {
     if (peer_owned)
-      diagnostic_reset(peer);
+      diagnostic_retire(peer);
     console_puts("Watchdog test: FAIL (fixture admission)\n");
     return;
   }
@@ -96,17 +96,17 @@ void development_watchdog(unsigned int id) {
   el0_context_get_info(id, &before);
   el0_context_get_info(peer, &peer_before);
   el0_context_get_frame(peer, &peer_frame);
-  memcpy(peer_data, mmu_context_user_space(peer)->writable.alias,
+  memcpy(peer_data, el0_context_slot_space(peer)->writable.alias,
       sizeof(peer_data));
-  memcpy(peer_stack, mmu_context_user_space(peer)->stack.alias,
+  memcpy(peer_stack, el0_context_slot_space(peer)->stack.alias,
       sizeof(peer_stack));
   if (!usb_policy_authority_grant(diagnostic_reference(id)) ||
       !memory_observation_authority_grant(diagnostic_reference(id)) ||
       !system_irq_authority_grant(diagnostic_reference(id)) ||
           !system_audit_authority_grant(diagnostic_reference(id)) ||
       !terminal_request_grant(diagnostic_reference(id))) {
-    diagnostic_reset(id);
-    diagnostic_reset(peer);
+    diagnostic_retire(id);
+    diagnostic_retire(peer);
     console_puts("Watchdog test: FAIL (grant setup)\n");
     return;
   }
@@ -149,15 +149,15 @@ void development_watchdog(unsigned int id) {
       !memory_observation_authority_grant(diagnostic_reference(id)) &&
       !system_irq_authority_grant(diagnostic_reference(id)) &&
           !system_audit_authority_grant(diagnostic_reference(id)) &&
-      !el0_context_resume(diagnostic_reference(id)) && !diagnostic_reset(id) &&
-      !el0_context_start_application(diagnostic_reference(id),
-          diagnostic_created(id)) && el0_context_owns_stack(id) &&
+      !el0_context_resume(diagnostic_reference(id)) && !diagnostic_retire(id) &&
+      !(el0_context_create_application(id,
+          diagnostic_created(id)) == PROCESS_OK) && (el0_context_slot_space(id) != NULL) &&
       terminal_get_info().state == TERMINAL_RECLAIM_PENDING &&
       el0_diag_same_context(&peer_before, &peer_after) &&
       !memcmp(&peer_frame, &peer_returned, sizeof(peer_frame)) &&
-      !memcmp(peer_data, mmu_context_user_space(peer)->writable.alias,
+      !memcmp(peer_data, el0_context_slot_space(peer)->writable.alias,
           sizeof(peer_data)) &&
-      !memcmp(peer_stack, mmu_context_user_space(peer)->stack.alias,
+      !memcmp(peer_stack, el0_context_slot_space(peer)->stack.alias,
           sizeof(peer_stack)) &&
       mmu_kernel_valid();
   el0_context_timeout_t retained;
@@ -194,7 +194,7 @@ void development_watchdog(unsigned int id) {
         (unsigned long long)(timeout.continued_at - timeout.execution.irq_at));
   else
     console_puts("Timeout timing unavailable.\n");
-  diagnostic_reset(peer);
+  diagnostic_retire(peer);
   // If entry/setup failed, never leave a live spin fixture waiting for a
   // terminal grant. Cancellation uses the same safe foreground lifetime.
   el0_context_terminate((process_ref_t){id, before.instance});

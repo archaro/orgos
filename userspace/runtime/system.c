@@ -409,7 +409,7 @@ orgos_system_context_result_t orgos_system_get_context(uint32_t id, uint64_t ins
   r.info.yields = get64(reply + 88);
   r.info.live_application = get64(reply + 96);
   if (r.info.id > 1U ||
-      r.info.state > 7U ||
+      r.info.state > 8U ||
       r.info.workload > 2U ||
       r.info.lifetime > 2U ||
       r.info.reclamation > 3U ||
@@ -470,7 +470,10 @@ orgos_system_context_mapping_result_t orgos_system_get_context_mapping(uint32_t 
       (instance && r.info.instance != instance))
     return (orgos_system_context_mapping_result_t){.call = bad()};
   r.info.switch_checked = get64(reply + 144);
-  if (r.info.switch_checked > 1)
+  r.info.space_allocated=get64(reply+152);
+  r.info.space_corrupt=get64(reply+160);
+  if (r.info.switch_checked > 1 || r.info.space_allocated > 1 ||
+      r.info.space_corrupt > 1)
     return (orgos_system_context_mapping_result_t){.call = bad()};
   if (!r.info.stack_checked && (r.info.stack_valid || r.info.read_pa || r.info.write_pa))
     return (orgos_system_context_mapping_result_t){.call = bad()};

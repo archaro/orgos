@@ -25,3 +25,5 @@ void development_dma_edge(void);
 void development_dma_status(void);
 void development_midiout(uint32_t generation, unsigned int cable);
 void development_midiwrap(uint32_t generation, unsigned int cable);
+
+void development_processes(void);

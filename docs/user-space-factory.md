@@ -2,29 +2,33 @@
 
 The kernel has a bounded construction owner for two runtime user spaces.
 They share the checked singleton application image and canonical user
-layout with the two static spaces. Each runtime space owns ten physical
-pages from the page allocator: one contiguous four-page writable run, one
-stack page and five separately acquired table pages. Metadata remains in
-fixed kernel storage. Registration does not create a process or grant
-execution, terminal, service or device authority.
+layout with the linked development serial-test spaces. Each runtime space
+owns ten physical pages from the page allocator: one contiguous four-page
+writable run, one stack page and five separately acquired table pages.
+Metadata remains in fixed kernel storage. Registration does not create a
+process or grant execution, terminal, service or device authority.
 
-Ordinary process admission, serial diagnostics and console supervision
-continue to use the two static descriptions and linked reservations.
-Neither process capacity nor the embedded image set has expanded.
+Ordinary processes and console supervision own factory spaces through exact
+process attachments. Only the separate development serial diagnostic uses
+linked backing. Process capacity and the embedded image set remain two
+records and one image; factory capacity remains two spaces.
 
 ## References, borrows and publication
 
-`user_space_create()` returns a `user_space_ref_t`: metadata slot and a
+`user_space_create(contents, created)` selects APPLICATION template data
+or the development-only zero-data DIAGNOSTIC contract, and returns a `user_space_ref_t`: metadata slot and a
 boot-unique nonzero generation. Outputs change only on success. Generation
 exhaustion rejects creation; failed unpublished candidates consume no
 process identity or published factory generation.
 
 `user_space_borrow()` creates one scoped read-only metadata borrow per
-space. Its handle contains the exact owner, an independently nonrepeating
-borrow token and the canonical description pointer. Returning a borrow
-requires the exact token, idle execution and an inactive space. Reusing a
-metadata slot or taking another borrow of the same generation cannot make
-an old borrow valid. Raw runtime metadata pointers do not authorize root
+unattached space. A process attachment refuses outstanding borrows and
+prevents diagnostic borrowing, external return and external destruction.
+Its handle contains the exact owner, an independently nonrepeating borrow
+token and the canonical description pointer. Returning a borrow requires
+the exact token, idle execution and an inactive space. Reusing a metadata
+slot or taking another borrow of the same generation cannot make an old
+borrow valid. Raw runtime metadata pointers do not authorize root
 selection; `mmu_activate_address_space()` accepts only permanent roots.
 `mmu_activate_borrowed_space()` checks the whole borrow and foreground
 quiescence before using the existing root-switch mechanism.
@@ -35,8 +39,9 @@ factory construction, mapping or destruction requests. Callers must not
 retain or dereference a borrowed pointer after returning it.
 
 The construction transaction is unpublished until complete. It acquires
-all resources, validates ownership and aliases, clears private data/stack,
-restores initialized data at its logical offset, prepares stable table
+all resources, validates ownership and aliases, clears private data/stack once,
+restores application data only under APPLICATION initialization, and
+prepares stable table
 references, and calls the existing init/link/map/seal builder. It then
 runs the exact independent policy audit and registration preflight.
 Only successful registration publishes the new factory reference.
@@ -79,11 +84,12 @@ the allocator search cursor need not be restored.
 
 ## Registered root set and validation
 
-The dense root registry has five entries of capacity: permanent idle,
-two static users and up to two factory users. Each user entry retains its
+The dense root registry contains idle and occupied factory spaces.
+Production capacity is three roots; development also registers its two
+permanent serial-test roots, for capacity five. Each user entry retains its
 canonical owner and exact generation. Only occupied entries are scanned.
-Boot initializes the three permanent entries before structural validation;
-hardware publication and external registry access follow successful checks.
+Boot initializes permanent entries before structural validation; hardware
+publication and external registry access follow successful checks.
 Registration validates ownership, complete sealed mappings, stable
 metadata and distinct object/root identity before publication. Duplicate
 registration, foreign descriptions, duplicate roots and malformed
@@ -95,7 +101,7 @@ builder-independent expected descriptor comparisons, zero holes,
 permissions, absent aliases and guards remain in force. Static spaces
 retain linker/storage provenance; runtime spaces add allocator and ledger
 provenance. Production runtime mappings exclude diagnostic executable
-leaves exactly as static production mappings do.
+leaves; production contains no static application hierarchies.
 
 The narrower already-audited synchronous-claim check still validates live
 hardware/root correspondence and every registered owner's metadata,
@@ -104,29 +110,34 @@ Root activation retains pre-write and post-write full checks and the
 existing fatal post-write invariant path. Runtime selection rejects
 execution transitions and active service claims.
 
-With no runtime spaces, the registered set remains three entries and the
-same two static hierarchies are audited. There are additional small
-registry/identity checks, but no scan of empty factory capacity in the
-ordinary registered-user loop. With two runtime spaces, each full audit
-adds two five-page hierarchies (5,120 descriptor words) plus ownership,
-allocation-bit, alias and cross-ledger checks. Ledger exclusivity has a
-bounded pairwise cost across at most seven acquisitions per runtime owner.
-No validation frequency is reduced.
+With no runtime spaces, production audits only idle/upper mappings;
+development also audits its two serial-test hierarchies. Normal production
+console execution registers one occupied user hierarchy. Each additional
+runtime owner adds a five-page hierarchy (2,560 descriptor words), exact
+process/generation checks, allocation-bit/alias and cross-ledger checks.
+Ledger exclusivity has bounded pairwise cost across seven acquisitions per
+runtime owner. No validation frequency is reduced and no proof is cached
+across established boundaries. See [process
+acceptance](process-creation-testing.md) for occupancy-matched target
+profiling.
 
 Upper-map audit work also follows the linked reservation's protected-block
-count. Both production selections currently use two protected 2 MiB
-blocks. Crossing a 2 MiB reservation boundary adds a protected L3 page
-(512 descriptor words) independently of the runtime registered set.
-Include this count when comparing firmware timing and footprint.
+count. Record each linked image end and protected-block count when
+comparing selections. Crossing a 2 MiB reservation boundary adds a
+protected L3 page (512 descriptor words) independently of the runtime
+registered set. Include this count when comparing firmware timing and
+footprint.
 
 ## Destruction and reuse
 
-`user_space_destroy()` first checks the exact generation, absence of any
-borrow, foreground quiescence, actual idle TTBR0, inactive state and no
-context attachment. `el0_context_space_attached()` counts any retained
-context pointer, including a terminated context. Merely terminating or
-revoking a process is insufficient. Current factory test spaces never
-attach to or execute as ordinary processes.
+`user_space_destroy()` checks the exact generation, no borrow or process
+attachment, foreground quiescence, actual idle TTBR0 and inactive state.
+The private process destruction path instead requires the process owner's
+exact release authorization. This accepts only a terminated/reclaimed
+process with finalized evidence, or its unpublished creation candidate.
+`el0_context_space_attached()` includes terminated and quarantined records.
+Attachment persists throughout release; there is no intermediate detach
+state that another caller can exploit.
 
 Ownership, complete mappings and live MMU state are preflighted before
 irreversible work. The owner then enters RETIRING, removing borrow
@@ -166,18 +177,15 @@ Historical [execution evidence](execution-evidence.md) remains copied
 values, independent of returned/reused table or backing pages. Factory
 registration and historical records do not pin one another.
 
-## Process integration boundary
+## Process attachment
 
-A future process owner must retain exact factory ownership/borrow state,
-attach it authoritatively, and coordinate selection through existing
-execution ownership. Before detaching it must finalize original-space
-fault/timeout/IRQ observations, restore the checked trusted continuation,
-complete any supervisor previous-instance copy, and satisfy all resource,
-terminal, DMA and service-claim reclamation barriers. Only then may the
-context attachment and borrow be released and factory destruction run.
-The factory does not accept a caller-supplied boolean as proof of these
-process obligations. No ordinary process admission, console migration or
-static reservation retirement is implemented by this factory.
+The [process owner](application-admission.md) retains the exact factory
+reference and canonical description. The factory records the matching
+process reference solely as its resource attachment. Process liveness,
+frames, termination and resource reclamation remain in their existing
+owners. Process execution cannot use a diagnostic borrow or raw runtime
+pointer as selection authority. Destruction keeps the process record until
+complete factory success, and corruption prevents later reuse.
 
 ## Verification
 
@@ -214,8 +222,6 @@ and ordinary foreground profiling are required to assess target overhead;
 native results do not establish hardware timing, barriers or cache effects.
 See the [physical acceptance schedule](user-space-factory-testing.md).
 
-The current Cortex-A72/O2 compiler reports individual frames of 144 bytes
-for creation, 96 for destruction, 208 for mapping probes and 528 for the
-fixed procedure. These exclude callees and are not measured total stack
-peaks. Large fixed-procedure preservation snapshots reside in development
+Compiler stack-usage files report individual frames, excluding callees and
+measured total peaks. Large preservation snapshots reside in development
 BSS, not the permanent 16 KiB execution stack or production firmware.

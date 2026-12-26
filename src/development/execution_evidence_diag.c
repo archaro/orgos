@@ -13,17 +13,17 @@ void development_evidence_faults(void) {
   }
   bool pass = true;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    const user_space_t *s = mmu_context_user_space(id);
+    extern char __el0_text_start[];
     for (unsigned int test = 0; pass && test < 4; test++) {
       vaddr_t target = test == 0 ? 0x810000000ULL : test == 1 ?
-          s->diagnostic.range.start + 1 : s->image->stack.start;
+          (uintptr_t)__el0_text_start + 1 : application_image.stack.start;
       exception_frame_t initial = {
         .elr = (uintptr_t)(test == 3 ? el0_evidence_bad_stack :
             el0_evidence_branch),
-        .sp = s->image->stack.end, .sp_el0 = s->image->stack.end};
+        .sp = application_image.stack.end, .sp_el0 = application_image.stack.end};
       initial.x[0] = target;
-      bool owned = el0_context_start(diagnostic_reference(id), &initial,
-          diagnostic_created(id));
+      bool owned = (el0_context_create_diagnostic(id, &initial,
+          diagnostic_created(id)) == PROCESS_OK);
       process_ref_t original = diagnostic_reference(id);
       pass &= owned && el0_context_resume(original) &&
           el0_context_get_fault(original, &retained);
@@ -37,7 +37,7 @@ void development_evidence_faults(void) {
             e->instruction.valid == (test == 3) &&
             (test == 3 ? retained.frame.sp == 3 : retained.frame.elr == target);
       }
-      if (owned) pass &= diagnostic_reset(id);
+      if (owned) pass &= diagnostic_retire(id);
       el0_context_fault_t absent;
       pass &= !el0_context_get_fault(original, &absent);
       console_printf("Invalid-address evidence slot %u case %u: %s\n",

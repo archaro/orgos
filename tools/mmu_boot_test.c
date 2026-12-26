@@ -73,7 +73,7 @@ void mmu_arch_replace(uint64_t value,bool high) {
     // Publication cannot happen before the registry and all hierarchies
     // have passed the real bootstrap structural checks.
     assert(!ready && !kernel_roots_current() &&
-        roots.count==3 && roots.active==&idle &&
+        roots.count==KERNEL_PERMANENT_ROOTS && roots.active==&idle &&
         kernel_roots_users_valid(&roots,true));
     hardware.ttbr1=value;upper_switches++;
   } else {hardware.ttbr0=value;lower_switches++;}
@@ -96,6 +96,12 @@ bool __wrap_kernel_roots_users_valid(const kernel_roots_t *r,bool full) {
   return __real_kernel_roots_users_valid(r,full);
 }
 uint64_t timer_now_us(void) {return 0;}
+// This boot-only fixture has no admitted process. Process fixtures link the
+// real context owner, factory and selector instead of this empty observation.
+const user_space_t *el0_context_execution_space(process_ref_t process,
+    user_space_ref_t *owner) {
+  (void)process;(void)owner;return NULL;
+}
 static bool same(const char *a,const char *b) {
   while(*a && *a==*b) {a++;b++;}
   return *a==*b;
@@ -134,9 +140,13 @@ int main(int argc,char **argv) {
   }
   if(!ok) {fprintf(stderr,"MMU boot failed: %s\n",mmu_init_error());return 1;}
   assert(upper_switches==1 && !lower_switches && !daif && registration_audits &&
-      roots.count==3 && kernel_roots_current()==&roots && mmu_kernel_valid());
+      roots.count==KERNEL_PERMANENT_ROOTS && kernel_roots_current()==&roots && mmu_kernel_valid());
+#if ORGOS_DEVELOPMENT
   assert(mmu_activate_address_space(user_space_static(0)->space));
   assert(mmu_current_root()==user_space_static(0)->space->root_physical);
   assert(mmu_restore_kernel_space() && lower_switches==2 && mmu_kernel_valid());
+#else
+  assert(mmu_restore_kernel_space() && !lower_switches && mmu_kernel_valid());
+#endif
   puts("MMU boot: actual initialization, 8 GiB RAM map, registry audit and static selection PASS");
 }

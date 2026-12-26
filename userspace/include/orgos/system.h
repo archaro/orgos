@@ -227,6 +227,7 @@ typedef struct {
   uint64_t result;
   uint64_t expected_daif;
   uint64_t switch_checked;
+  uint64_t space_allocated, space_corrupt;
 } orgos_system_context_mapping_t;
 typedef struct {
   orgos_system_call_t call;

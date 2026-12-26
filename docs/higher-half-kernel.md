@@ -31,14 +31,14 @@ The low bootstrap mapping is retired before C entry; its high alias and
 the high alias of user code are RO/XN. User code is executable only at EL0
 under a user root. See [page permissions](address-spaces.md#permissions).
 
-Kernel BSS, the kernel stack and user stack backing share the writable
-data segment; bootstrap tables have their own low RW segment. The two
-private application data extents and two user stack backing pages are
-distinct reservations, accessed by the kernel
-through high pointers and mapped at a common user VA in separate roots.
-The entire physical image, including NOLOAD storage, must end at or
-below 16 MiB. Active protected coverage rounds that end up to a 2 MiB
-boundary; the capacity is not an allocator reservation. Vector alignment is 2048 bytes with sixteen 128-byte slots.
+Kernel BSS, the kernel stack and user stack backing share the writable data
+segment; bootstrap tables have their own low RW segment. The two private
+application data extents and two user stack backing pages are distinct
+reservations, accessed by the kernel through high pointers and mapped at a
+common user VA in separate roots. The entire physical image, including
+NOLOAD storage, must end at or below 16 MiB. Active protected coverage
+rounds that end up to a 2 MiB boundary; the capacity is not an allocator
+reservation. Vector alignment is 2048 bytes with sixteen 128-byte slots.
 
 GNU's static large code model supports references from high C to the
 intentional low user-code and explicit physical linker symbols. It uses
@@ -122,24 +122,24 @@ its high alias RO/XN; it is not recycled or used as a runtime service.
 
 ## Normal operation
 
-The final upper hierarchy has fifty reserved pages, with exactly
-`10 + ceil(image_end / 2 MiB) + E` registered. E is the number of distinct
+The final upper hierarchy has fifty reserved pages, with exactly `10 +
+ceil(image_end / 2 MiB) + E` registered. E is the number of distinct
 partially populated RAM blocks outside the protected image prefix. Complete
 ordinary blocks use L2 leaves, including unions of adjacent banks. Partial
 leading/trailing blocks use L3 pages; holes stay unmapped. Shared boundary
 blocks are deduplicated, and protected blocks reuse their existing L3s.
 Inactive L3 capacity is zero and unlinked. The bound E <= 32 follows from
 two boundaries per bank and the 16-bank inventory limit. All storage is
-static BSS, independent of the page allocator. Runtime factory user
-spaces separately allocate five table pages each. Bootstrap upper capacity
-remains eighteen pages, plus
-three temporary lower pages. Each user root has
-five independent pages, including application leaves in the stack L3. The
-idle lower root is a separate empty page.
-All table descriptors and TTBR values contain PAs; software accesses
-entries through registered high CPU pointers. Admission checks validate
-both pointer/PA bindings and every expected descriptor, without retaining
-redundant page-table snapshots.
+static BSS, independent of the page allocator. Ordinary process spaces
+separately allocate five table pages each. Production has no static user
+table storage; development retains linked serial-test roots. Bootstrap
+upper capacity remains eighteen pages, plus three temporary lower pages.
+Each user root has five independent pages, including application leaves in
+the stack L3. The idle lower root is a separate empty page. All table
+descriptors and TTBR values contain PAs; software accesses entries through
+registered high CPU pointers. Admission checks validate both pointer/PA
+bindings and every expected descriptor, without retaining redundant
+page-table snapshots.
 
 Root switches hold DAIF, validate exact roots, MAIR/TCR/SCTLR, high VBAR,
 EL1h, actual high PC/SP and stack translation, then write TTBR0 with

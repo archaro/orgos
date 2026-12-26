@@ -1,13 +1,13 @@
 # Address spaces and address contracts
 
 The fixed higher-half [kernel](higher-half-kernel.md) uses TTBR1 for all
-ordinary EL1 memory. TTBR0 selects an empty idle root or one of two
-static user-only roots or a bounded factory-owned runtime root. Roots are
-physically distinct, sealed before activation and never edited while
-admitted. The [space factory](user-space-factory.md) constructs and
-releases private allocator-backed spaces; ordinary processes still use
-static provisioning. There is no general scheduler or virtual-memory
-manager.
+ordinary EL1 memory. TTBR0 selects an empty idle root or an exact
+process-owned factory root. Development retains separate static roots for
+the serial EL0 diagnostic. Roots are physically distinct, sealed before
+activation and never edited while admitted. The [space
+factory](user-space-factory.md) constructs and releases the private
+allocator-backed spaces used by ordinary processes. There is no general
+scheduler or virtual-memory manager.
 
 ## Mapping descriptions and static ownership
 
@@ -29,8 +29,11 @@ references and space object. Descriptions are populated once at boot and
 borrowed read-only afterward. Validation rejects substituted peer storage,
 incorrect aliases or physical extents, foreign image descriptors and
 incorrect table/root registration, even when supplied fields and actual
-leaf descriptors agree with one another. All backing remains linked;
-these checks grant no authority to arbitrary RAM or supplied descriptions.
+leaf descriptors agree with one another. These linked anchors apply to the
+separate development serial roots. Ordinary process backing instead has
+independent allocator-ledger provenance; see [process
+creation](application-admission.md). Neither kind grants authority to
+arbitrary RAM or supplied descriptions.
 
 `kernel_user_build()` and `kernel_user_valid()` consume that description.
 The validator derives every expected entry independently from trusted

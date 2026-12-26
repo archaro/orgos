@@ -5,7 +5,7 @@ Development procedures are selected at build time; the
 ownership contracts.
 
 Trusted EL1 foreground callers use `user_memory.h` to validate and copy
-buffers belonging to one of the two static execution contexts. The public
+buffers belonging to one of the two fixed-capacity process records. The public
 interface takes a trusted context ID and numeric `vaddr_t`, never a user
 C pointer. It returns `bool`: true for success, false for rejection.
 
@@ -61,8 +61,9 @@ rejects access to its peer as well as itself. The context owner checks its
 original space identity, root, stack VA and both private backing PAs.
 Application workloads retain their trusted image association. After the
 readiness check, a read-only context snapshot selects workload policy. The
-foreground, nonreentrant scope prevents intervening reset/reuse. The copy
-module retains no lifecycle snapshots or independent ownership flags.
+foreground, nonreentrant scope prevents intervening destruction/recreation.
+The copy module retains no lifecycle snapshots or independent ownership
+flags.
 
 Inside an already fully audited foreground service claim, readiness uses
 live hardware/root/registration and instance checks. The context owner
@@ -122,7 +123,7 @@ copies nothing and preserves the destination, all private backing,
 lifecycle, saved frames and translation roots. A successful call copies
 exactly the requested bytes and preserves surrounding destination bytes.
 Validation is an observation, not a durable capability: copies revalidate.
-The trusted caller must not reset/reuse a context between operations while
+The trusted caller must not destroy/recreate a process between operations while
 assuming its former identity remains live. Context instance IDs are
 observations, not durable user-memory handles.
 
@@ -142,8 +143,8 @@ on diagnostic/application reuse; occupied admission rejection preserves
 both contexts, saved frames and backing. Constant buffers cover the full
 32 KiB capacity without large automatic stack allocations.
 
-The fixed procedure releases only its own claims and resets its own
-contexts.
-It does not provide arbitrary memory access through the console. Use
-[context inspection](el0-contexts.md) and the [build guide](testing.md) for
-normal application entry and status observations.
+The fixed procedure releases only its own claims and explicitly terminates,
+reclaims and destroys its processes. It does not provide arbitrary memory
+access through the console. Use [context inspection](el0-contexts.md) and
+the [build guide](testing.md) for normal application entry and status
+observations.

@@ -134,6 +134,14 @@ checks; an unavailable device, interrupt route or allocator is not PASS.
   sharing, static preservation and allocator-baseline restoration. No
   ordinary process admission; print zero/two-runtime full-audit costs.
 
+- **`processes`**: APP=diagnostic, Idle, EMPTY, KERNEL terminal; create two
+  ordinary allocator-backed APPLICATION instances, alternate copied IPC,
+  verify independent backing/frames, contain an owned fault, destroy and
+  repeat eight rounds with exact physical-page reuse and accounting
+  restoration. Reports creation/destruction and zero/two-process audit
+  timings. Automatic procedure; no console commands. See
+  [physical process acceptance](process-creation-testing.md).
+
 - **`watchdog`**: Idle, EMPTY, KERNEL terminal, timer and IRQ delivery
   ready; Real EL1 timer delivery, nontrapping EL0 interruption,
   lifetime/authority/reuse gates, peer integrity; timeout evidence retained

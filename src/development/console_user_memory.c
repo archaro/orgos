@@ -59,8 +59,13 @@ static void snapshot(void) {
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     el0_context_get_info(id, &saved_info[id]);
     el0_context_get_frame(id, &saved_frame[id]);
-    memcpy(expected[id], mmu_context_user_space(id)->stack.alias, PAGE_BYTES);
-    memcpy(expected_data[id], mmu_context_user_space(id)->writable.alias,
+    const user_space_t *space=el0_context_slot_space(id);
+    if (!space) {
+      memset(expected[id],0,PAGE_BYTES); memset(expected_data[id],0,DATA_BYTES);
+      continue;
+    }
+    memcpy(expected[id], space->stack.alias, PAGE_BYTES);
+    memcpy(expected_data[id], el0_context_slot_space(id)->writable.alias,
         DATA_BYTES);
   }
 }
@@ -76,11 +81,16 @@ static void unchanged(void) {
     check(has_frame == (saved_info[id].state != EL0_CONTEXT_EMPTY) &&
         memcmp(&frame, &saved_frame[id], sizeof(frame)) == 0,
         "saved frame/fault preserved", id);
+    const user_space_t *space=el0_context_slot_space(id);
+    if (!space) {
+      check(now.state == EL0_CONTEXT_EMPTY,"empty slot has no backing",id);
+      continue;
+    }
     // Known test-owned storage, also checks inaccessible lifecycle states.
-    check(memcmp(expected[id], mmu_context_user_space(id)->stack.alias,
+    check(memcmp(expected[id], el0_context_slot_space(id)->stack.alias,
         PAGE_BYTES) == 0,
         "both backing pages preserved", id);
-    check(memcmp(expected_data[id], mmu_context_user_space(id)->writable.alias,
+    check(memcmp(expected_data[id], el0_context_slot_space(id)->writable.alias,
         DATA_BYTES) == 0, "both private data extents preserved", id);
   }
   roots_unchanged();
@@ -132,9 +142,9 @@ static void negative_ranges(void) {
       {EL0_APP_TEXT_VA, 1, "application executable mapping"},
       {EL0_APP_RODATA_VA, 1, "application constant mapping"},
       {EL0_APP_DATA_VA, 1, "application private data mapping"},
-      {mmu_context_user_space(id)->stack.physical.start, 1,
+      {el0_context_slot_space(id)->stack.physical.start, 1,
           "own physical alias"},
-      {mmu_context_user_space(1U - id)->stack.physical.start, 1,
+      {el0_context_slot_space(1U - id)->stack.physical.start, 1,
           "peer physical alias"},
       {KERNEL_BASE, 1, "kernel high base"},
       {(uintptr_t)expected, 1, "kernel high buffer"},
@@ -219,7 +229,7 @@ static bool reset_all(void) {
         el0_context_syscall_owned(id))
       check(el0_context_syscall_complete(id, SYSCALL_EINVAL, 0),
           "release test-owned claim", id);
-    bool reset = diagnostic_reset(id);
+    bool reset = diagnostic_retire(id);
     check(reset, "reset owned context", id);
     if (!reset)
       ok = false;
@@ -232,7 +242,7 @@ static bool prepare(el0_context_state_t state) {
   if (!reset_all())
     return false;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    bool ok = el0_context_diag_start(diagnostic_reference(id), state ==
+    bool ok = el0_context_diag_create(id, state ==
         EL0_CONTEXT_FAULTED ?
         EL0_CONTEXT_DIAG_FAULT : EL0_CONTEXT_DIAG_NORMAL,
             diagnostic_created(id));
@@ -275,8 +285,8 @@ static bool prepare_application(void) {
   if (!reset_all())
     return false;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    bool ok = el0_context_start_application(diagnostic_reference(id),
-        diagnostic_created(id));
+    bool ok = (el0_context_create_application(id,
+        diagnostic_created(id)) == PROCESS_OK);
     check(ok, "admit test-owned application", id);
     if (!ok)
       return false;
@@ -375,15 +385,15 @@ static void application_negative(void) {
       {EL0_STACK_GUARD_VA, 1, "stack guard"},
       {EL0_STACK_TOP, 1, "unmapped separation"},
       {(uintptr_t)a->data_template, 1, "privileged data template"},
-      {mmu_context_user_space(id)->writable.physical.start, 1,
+      {el0_context_slot_space(id)->writable.physical.start, 1,
           "own data physical alias"},
-      {mmu_context_user_space(1U - id)->writable.physical.start, 1,
+      {el0_context_slot_space(1U - id)->writable.physical.start, 1,
           "peer data physical alias"},
-      {mmu_context_user_space(id)->stack.physical.start, 1,
+      {el0_context_slot_space(id)->stack.physical.start, 1,
           "own stack physical alias"},
-      {mmu_context_user_space(1U - id)->stack.physical.start, 1,
+      {el0_context_slot_space(1U - id)->stack.physical.start, 1,
           "peer stack physical alias"},
-      {(uintptr_t)mmu_context_user_space(1U - id)->writable.alias, 1,
+      {(uintptr_t)el0_context_slot_space(1U - id)->writable.alias, 1,
           "peer high alias"},
       {KERNEL_BASE, 1, "privileged kernel VA"},
       {0x80000, 1, "privileged kernel PA"},
@@ -410,13 +420,13 @@ static void application_negative(void) {
     unchanged();
     for (unsigned int page = 0; page < EL0_APP_DATA_PAGES; page++) {
       uint64_t offset = page * EL0_APP_PAGE_SIZE;
-      reject(id, mmu_context_user_space(id)->writable.physical.start + offset,
+      reject(id, el0_context_slot_space(id)->writable.physical.start + offset,
           1,
              "own multi-page physical alias");
-      reject(id, mmu_context_user_space(1U - id)->writable.physical.start +
+      reject(id, el0_context_slot_space(1U - id)->writable.physical.start +
           offset, 1,
              "peer multi-page physical alias");
-      reject(id, (uintptr_t)mmu_context_user_space(1U - id)->writable.alias +
+      reject(id, (uintptr_t)el0_context_slot_space(1U - id)->writable.alias +
           offset, 1,
              "peer multi-page high alias");
     }
@@ -441,8 +451,8 @@ static void application_tests(void) {
   }
   snapshot();
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    check(!el0_context_start_application(diagnostic_reference(id),
-        diagnostic_created(id)),
+    check(!(el0_context_create_application(id,
+        diagnostic_created(id)) == PROCESS_OK),
         "occupied application admission rejected transactionally", id);
     unchanged();
   }
@@ -452,25 +462,25 @@ static void application_tests(void) {
   if (!prepare_application())
     return;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    memset(mmu_context_user_space(id)->writable.alias, 0x6b, DATA_BYTES);
+    memset(el0_context_slot_space(id)->writable.alias, 0x6b, DATA_BYTES);
     snapshot();
-    check(diagnostic_reset(id) &&
-        el0_context_diag_start(diagnostic_reference(id),
+    check(diagnostic_retire(id) &&
+        el0_context_diag_create(id,
             EL0_CONTEXT_DIAG_NORMAL, diagnostic_created(id)),
         "application-to-diagnostic reuse", id);
-    check(filled(mmu_context_user_space(id)->writable.alias, DATA_BYTES, 0),
+    check(filled(el0_context_slot_space(id)->writable.alias, DATA_BYTES, 0),
         "diagnostic reuse scrubs application data", id);
     el0_context_get_info(id, &saved_info[id]);
     el0_context_get_frame(id, &saved_frame[id]);
-    memcpy(expected[id], mmu_context_user_space(id)->stack.alias, PAGE_BYTES);
+    memcpy(expected[id], el0_context_slot_space(id)->stack.alias, PAGE_BYTES);
     memset(expected_data[id], 0, DATA_BYTES);
     unchanged(); // Refresh owner only; compare untouched peer snapshot.
     reject(id, a->constants.start, 1, "diagnostic loses constants authority");
     reject(id, a->writable.start, 1, "diagnostic loses data authority");
-    memset(mmu_context_user_space(id)->writable.alias, 0x93, DATA_BYTES);
-    check(diagnostic_reset(id) &&
-        el0_context_start_application(diagnostic_reference(id),
-        diagnostic_created(id)),
+    memset(el0_context_slot_space(id)->writable.alias, 0x93, DATA_BYTES);
+    check(diagnostic_retire(id) &&
+        (el0_context_create_application(id,
+        diagnostic_created(id)) == PROCESS_OK),
         "application reuse restores copy authority", id);
     el0_context_get_info(id, &saved_info[id]);
     el0_context_get_frame(id, &saved_frame[id]);
@@ -491,7 +501,7 @@ static void application_tests(void) {
 static void diagnostic_identity(unsigned int id) {
   if (!reset_all())
     return;
-  bool ok = el0_context_diag_start(diagnostic_reference(id),
+  bool ok = el0_context_diag_create(id,
       EL0_CONTEXT_DIAG_NORMAL, diagnostic_created(id));
   for (unsigned int n = 0; ok && n < EL0_CONTEXT_SLICES; n++)
     ok = el0_context_diag_resume(diagnostic_reference(id));
@@ -504,9 +514,10 @@ static void diagnostic_identity(unsigned int id) {
   uint64_t original = diagnostic.execution.instance;
   exception_frame_t initial = {.elr = (uintptr_t)__el0_text_start,
     .sp = EL0_STACK_TOP, .sp_el0 = EL0_STACK_TOP, .spsr = 0xa0000000ULL};
-  ok = el0_context_start(diagnostic_reference(id), &initial,
-      diagnostic_created(id));
-  check(ok, "generic start reuses EXITED slot directly", id);
+  ok = diagnostic_retire(id) &&
+      (el0_context_create_diagnostic(id, &initial,
+      diagnostic_created(id)) == PROCESS_OK);
+  check(ok, "destroy completed owner before fresh creation", id);
   if (!ok)
     return;
   el0_context_info_t before, after;
@@ -519,19 +530,19 @@ static void diagnostic_identity(unsigned int id) {
       "generic instance has no inherited diagnostic verdict", id);
   check(!el0_context_diag_resume(diagnostic_reference(id)),
       "diagnostic resume refuses generic workload", id);
-  check(!el0_context_start(diagnostic_reference(id), &initial,
-      diagnostic_created(id)), "live start refused", id);
+  check(!(el0_context_create_diagnostic(id, &initial,
+      diagnostic_created(id)) == PROCESS_OK), "live start refused", id);
   el0_context_get_info(id, &after);
   check(el0_diag_same_context(&before, &after),
       "refused diagnostic resume/start preserve instance and state", id);
-  ok = diagnostic_reset(id);
+  ok = diagnostic_retire(id);
   check(ok && el0_context_diag_get_info(id, &diagnostic) &&
       diagnostic.execution.state == EL0_CONTEXT_EMPTY &&
       !diagnostic.execution.instance && !diagnostic.applicable,
       "mechanism reset invalidates diagnostic association", id);
   if (!ok)
     return;
-  ok = el0_context_diag_start(diagnostic_reference(id),
+  ok = el0_context_diag_create(id,
       EL0_CONTEXT_DIAG_FAULT, diagnostic_created(id));
   check(ok && el0_context_diag_get_info(id, &diagnostic) &&
       diagnostic.applicable && diagnostic.fault_test && !diagnostic.passed &&
@@ -567,7 +578,7 @@ static void run_test(void) {
     goto cleanup;
   inactive();
   snapshot();
-  if (!el0_context_diag_start(diagnostic_reference(0),
+  if (!el0_context_diag_create(0,
       EL0_CONTEXT_DIAG_NORMAL, diagnostic_created(0))) {
     check(false, "restart after reset", 0);
     goto cleanup;

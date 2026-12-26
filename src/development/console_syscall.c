@@ -83,8 +83,8 @@ static bool start(unsigned int id, const char *program) {
     .sp = EL0_STACK_TOP, .sp_el0 = EL0_STACK_TOP, .spsr = 0xa0000000ULL};
   for (unsigned int reg = 2; reg < 31; reg++)
     initial.x[reg] = pattern(id, reg);
-  bool ok = el0_context_start(diagnostic_reference(id), &initial,
-      diagnostic_created(id));
+  bool ok = (el0_context_create_diagnostic(id, &initial,
+      diagnostic_created(id)) == PROCESS_OK);
   check(ok, "start test-owned context", id);
   if (!ok || program != syscall_diag_program)
     return ok;
@@ -102,7 +102,7 @@ static bool start(unsigned int id, const char *program) {
 static bool reset(void) {
   bool ok = true;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    bool done = diagnostic_reset(id);
+    bool done = diagnostic_retire(id);
     check(done, "reset test-owned slot", id);
     ok &= done;
   }
@@ -115,7 +115,7 @@ static void snapshot_check(unsigned int id, bool exited) {
   if (exited) {
     // Only the fixed test's verified exit site reaches this oracle.
     memcpy(snapshot, (const unsigned char
-        *)mmu_context_user_space(id)->stack.alias +
+        *)el0_context_slot_space(id)->stack.alias +
         (base - EL0_STACK_VA), sizeof(snapshot));
   } else {
     bool ok = user_memory_copy_from(id, snapshot, base, sizeof(snapshot));
@@ -136,7 +136,8 @@ static bool enter(unsigned int id, bool service) {
   exception_frame_t old_frame, new_frame;
   el0_context_get_info(peer, &before);
   bool old_valid = el0_context_get_frame(peer, &old_frame);
-  memcpy(peer_bytes, mmu_context_user_space(peer)->stack.alias,
+  const user_space_t *peer_space=el0_context_slot_space(peer);
+  if (peer_space) memcpy(peer_bytes, peer_space->stack.alias,
       sizeof(peer_bytes));
   bool ok = service ? syscall_resume(diagnostic_reference(id)) :
       el0_context_resume(diagnostic_reference(id));
@@ -144,8 +145,8 @@ static bool enter(unsigned int id, bool service) {
   bool new_valid = el0_context_get_frame(peer, &new_frame);
   check(el0_diag_same_context(&before, &after) && old_valid == new_valid &&
       memcmp(&old_frame, &new_frame, sizeof(old_frame)) == 0 &&
-      memcmp(peer_bytes, mmu_context_user_space(peer)->stack.alias,
-          sizeof(peer_bytes)) == 0,
+      (!peer_space || !memcmp(peer_bytes,peer_space->stack.alias,
+          sizeof(peer_bytes))),
       "peer lifecycle/frame/backing unchanged", id);
   check(ok, "bounded entry and foreground service", id);
   idle();
@@ -267,7 +268,7 @@ static bool lifecycle(void) {
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     el0_context_get_info(id, &info);
     check(info.state == EL0_CONTEXT_SYSCALL && info.yields == 0 &&
-        info.result == 0 && el0_context_owns_stack(id),
+        info.result == 0 && (el0_context_slot_space(id) != NULL),
         "pending request owns backing without cooperative yield", id);
     check(!el0_context_resume(diagnostic_reference(id)),
         "cannot resume incomplete call", id);
@@ -297,7 +298,7 @@ static bool lifecycle(void) {
   check(!el0_context_syscall_complete(1, SYSCALL_OK, 99),
       "wrong completion while peer also pending", 1);
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    check(!diagnostic_reset(id) &&
+    check(!diagnostic_retire(id) &&
         !el0_context_resume(diagnostic_reference(id)),
         "no reset/resume while service claim owned", id);
     check(user_memory_validate(id, EL0_STACK_VA, 1, USER_MEMORY_READ),
@@ -323,7 +324,7 @@ static bool lifecycle(void) {
       "NOP completion preserves all non-result frame fields", 1);
   if (!reset() || !start(0, syscall_diag_program) || !enter(0, false))
     return false;
-  check(diagnostic_reset(0), "reset unclaimed pending request", 0);
+  check(diagnostic_retire(0), "reset unclaimed pending request", 0);
   no_request(0);
   if (!start(0, syscall_diag_program))
     return false;

@@ -1,10 +1,10 @@
 # Serial EL0 diagnostic
 
-The trusted development `DIAG=el0-serial` procedure executes the dedicated low user program with context 0's user-only
-TTBR0 root, a private RW/XN stack and shared read-only executable code.
-Context 0 must not already own its stack. A READY, YIELDED, SYSCALL or
-FAULTED context excludes this serial diagnostic; context 1 has separate
-backing.
+The trusted development `DIAG=el0-serial` procedure executes the dedicated
+low user program with a permanently linked development TTBR0 root, private
+RW/XN stack and shared read-only executable code. It requires foreground
+quiescence. Its backing is independent of all allocator-backed processes;
+suspended and terminated processes keep their own pages throughout.
 
 The procedure has its own exact-site exception policy, separate from ordinary
 APPLICATION fault containment and cooperative context diagnostics. Only its

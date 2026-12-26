@@ -13,7 +13,7 @@ typedef enum {
 // work, input discard, context mutation or cleanup retries. It is safe at an
 // owned termination boundary and idempotent for the exact instance.
 void instance_resources_revoke(unsigned int id, uint64_t instance);
-// Observational barrier, including live owners before trusted reset. Only
+// Observational barrier for exact retained instance resources. Only
 // COMPLETE permits reuse; unknown hardware/DMA ownership must never return it.
 instance_reclaim_state_t instance_resources_status(unsigned int id,
     uint64_t instance);

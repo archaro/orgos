@@ -45,8 +45,8 @@ bool __wrap_mmu_space_inspect(const mmu_address_space_t *s,vaddr_t va,
 }
 static kernel_irq_record_t historical[2], readback[2];
 static void execution_evidence_tests(void) {
-  assert(el0_context_reset(test_reference(0)));
-  assert(el0_context_reset(test_reference(1)));
+  assert(native_retire(test_reference(0)));
+  assert(native_retire(test_reference(1)));
   kernel_irq_clear();
   assert(kernel_irq_read(readback) && !readback[0].observed &&
       !readback[1].observed);
@@ -55,11 +55,11 @@ static void execution_evidence_tests(void) {
   modeled_irq_source=GIC_IRQ_UART0;
   exception_irq_entry(&el1,0x410004);
   assert(inspections==before); // Unarmed path never inspects mappings.
-  assert(el0_context_start_application(test_reference(0),NULL));
+  assert((el0_context_create_application(0,NULL) == PROCESS_OK));
   observe_irqs=true;expect_unarmed_irq=true;trap=CALL;
   assert(el0_context_resume(test_reference(0)));
   expect_unarmed_irq=false;observe_irqs=false;
-  assert(el0_context_reset(test_reference(0)));
+  assert(native_retire(test_reference(0)));
   kernel_irq_arm();
   modeled_irq_source=1023;
   exception_irq_entry(&el1,0x410004);
@@ -73,7 +73,7 @@ static void execution_evidence_tests(void) {
       readback[0].verified && readback[0].sequence>spurious_token &&
       readback[0].execution.owner==EXECUTION_OWNER_KERNEL &&
       !readback[0].execution.process.instance);
-  assert(el0_context_start_application(test_reference(0),NULL));
+  assert((el0_context_create_application(0,NULL) == PROCESS_OK));
   process_ref_t original=test_reference(0);
   observe_irqs=true;trap=FAULT;
   assert(el0_context_resume(original));
@@ -93,7 +93,7 @@ static void execution_evidence_tests(void) {
       e->stack_pa==info(0).physical_stack && e->stack_valid);
   // Poison all borrowed source objects. A retained read must neither fetch
   // the original description nor walk any original root/backing/metadata.
-  user_space_t *description=(user_space_t *)mmu_context_user_space(0);
+  user_space_t *description=(user_space_t *)el0_context_slot_space(0);
   user_space_t saved_description=*description;
   description->image=(const application_image_t *)1;
   description->space=(const mmu_address_space_t *)1;
@@ -104,32 +104,27 @@ static void execution_evidence_tests(void) {
   el0_context_fault_t retained;
   assert(el0_context_get_fault(original,&retained));
   assert(!memcmp(&fault,&retained,sizeof(fault)));
-#ifndef RUNTIME_FACTORY_TEST
-  assert(mmu_activate_address_space(saved_description.space));
-#endif
-  assert(kernel_irq_read(readback)); // Historical copy ignores live regime.
+  assert(kernel_irq_read(readback));
   assert(!memcmp(historical,readback,sizeof(historical)));
-#ifndef RUNTIME_FACTORY_TEST
-  assert(mmu_restore_kernel_space());
-#endif
   forbid_inspection=false;native_forbid_live_audit=false;
   *description=saved_description;
-  assert(el0_context_reset(original));
-  assert(el0_context_start_application(test_reference(0),NULL));
+  assert(native_retire(original));
+  assert((el0_context_create_application(0,NULL) == PROCESS_OK));
   assert(!el0_context_get_fault(original,&retained));
   // Root/backing addresses are reused by a fresh exact instance. Historical
   // image/geometry remain values even if the current association changes.
+  saved_description=*description;
   application_image_t replacement=*description->image;
   replacement.identity.bytes[0]^=0xff;
   replacement.stack.start+=16;
   description->image=&replacement;
-  description->stack.physical=mmu_context_user_space(1)->stack.physical;
+  description->stack.physical=(kernel_range_t){0xdead000,0xdeae000};
   forbid_inspection=true;native_forbid_live_audit=true;
   assert(kernel_irq_read(readback));
   assert(!memcmp(historical,readback,sizeof(historical)));
   forbid_inspection=false;native_forbid_live_audit=false;*description=saved_description;
-  assert(el0_context_reset(test_reference(0)));
-  assert(el0_context_start_application(test_reference(0),NULL));
+  assert(native_retire(test_reference(0)));
+  assert((el0_context_create_application(0,NULL) == PROCESS_OK));
   kernel_irq_arm();trap=WATCHDOG;
   assert(el0_context_resume(test_reference(0)));
   el0_context_timeout_t timeout;
@@ -153,8 +148,8 @@ static void execution_evidence_tests(void) {
   assert(!memcmp(historical,readback,sizeof(historical)));
   forbid_inspection=false;native_forbid_live_audit=false;*description=saved_description;
   observe_irqs=false;
-  assert(el0_context_reset(test_reference(0)));
-  assert(el0_context_start_application(test_reference(0),NULL));
+  assert(native_retire(test_reference(0)));
+  assert((el0_context_create_application(0,NULL) == PROCESS_OK));
   trap=FAULT;invalid_user_frame=true;
   assert(el0_context_resume(test_reference(0)));
   invalid_user_frame=false;
@@ -163,11 +158,11 @@ static void execution_evidence_tests(void) {
       fault.evidence.captured && !fault.evidence.instruction.valid &&
       !fault.evidence.instruction.expected && !fault.evidence.stack_valid &&
       fault.evidence.finalized && fault.evidence.continuation_valid);
-  assert(el0_context_reset(test_reference(0)));
+  assert(native_retire(test_reference(0)));
   const uint64_t bad_pc[]={application_image.entry+1,
       application_image.stack.start,0x810000000ULL,application_image.entry};
   for (unsigned int n=0;n<4;n++) {
-    assert(el0_context_start_application(test_reference(0),NULL));
+    assert((el0_context_create_application(0,NULL) == PROCESS_OK));
     observe_irqs=true;kernel_irq_arm();
     invalid_user_frame=true;invalid_pc=bad_pc[n];
     invalid_sp=n==3 ? application_image.stack.end+16 : application_image.stack.end;
@@ -186,10 +181,10 @@ static void execution_evidence_tests(void) {
         fault.evidence.instruction.actual.kind==MMU_DESC_UNMAPPED);
     if (n==3) assert(fault.evidence.instruction.valid &&
         !fault.evidence.stack_valid && fault.evidence.stack_mapping_valid);
-    assert(el0_context_reset(test_reference(0)));
+    assert(native_retire(test_reference(0)));
   }
   observe_irqs=false;
-  assert(el0_context_start_application(test_reference(0),NULL));
+  assert((el0_context_create_application(0,NULL) == PROCESS_OK));
   fail_capture_inspection=true;
   assert(el0_context_resume(test_reference(0)));
   fail_capture_inspection=false;
@@ -200,7 +195,7 @@ static void execution_evidence_tests(void) {
       !fault.evidence.instruction.actual.physical_address &&
       !fault.evidence.instruction.actual.leaf_descriptor &&
       fault.evidence.finalized && fault.evidence.continuation_valid);
-  assert(el0_context_reset(test_reference(0)));
+  assert(native_retire(test_reference(0)));
   modeled_irq_source=GIC_IRQ_UART0;
   extern void native_serial_evidence_test(void);
   native_serial_evidence_test();

@@ -86,17 +86,21 @@ static void degrade(unsigned int reason) {
   static const char *const names[] = {"none", "admission", "required grant",
     "terminal request", "handover timeout", "cleanup timeout",
     "unexpected termination cutoff", "immediate completion loop",
-    "reset barrier", "execution check", "instance identity", "clock",
+    "destruction barrier", "execution check", "instance identity", "clock",
     "boot environment"};
   if (session.phase == SESSION_DEGRADED) return;
   session.degraded = reason;
   session.phase = SESSION_DEGRADED;
   notice_format("Console degraded: %s (%u), context %u instance %llu; "
-      "previous outcome %llu status-valid %llu status %d. "
+      "launch %u grants %llu/%llu; previous outcome %llu "
+      "status-valid %llu status %d. "
       "Automatic recovery stopped.\n",
       reason < sizeof(names)/sizeof(names[0]) ? names[reason] : "unknown",
       reason, session.process.slot,
       (unsigned long long)session.process.instance,
+      (unsigned int)session.launch,
+      (unsigned long long)session.assigned,
+      (unsigned long long)session.required,
       (unsigned long long)session.previous.outcome,
       (unsigned long long)session.previous.exit_valid,
       (int)session.previous.exit_status);
@@ -222,8 +226,11 @@ static console_session_launch_result_t admit(unsigned int id, uint64_t required,
       !el0_context_foreground_quiescent() ||
       !el0_context_empty(id))
     return CONSOLE_SESSION_INELIGIBLE;
-  if (!development_console_start((process_ref_t){id, 0}, process))
-    return CONSOLE_SESSION_ADMISSION_FAILED;
+  process_result_t result = development_console_create(id,process);
+  if (result != PROCESS_OK)
+    return result == PROCESS_UNAVAILABLE ? CONSOLE_SESSION_SPACE_UNAVAILABLE :
+        result == PROCESS_CORRUPT ? CONSOLE_SESSION_SPACE_CORRUPT :
+        CONSOLE_SESSION_ADMISSION_FAILED;
   if (!el0_context_associated(*process))
     return CONSOLE_SESSION_ADMISSION_FAILED;
 #define GRANT(bit, function, failure) \
@@ -310,9 +317,9 @@ static void reclaim(void) {
       degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_CLEANUP_TIMEOUT);
     return;
   }
-  // Capture evidence above before normal reset destroys the slot's record.
-  if (!el0_context_reset(session.process)) {
-    degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_RESET); return;
+  // Capture evidence above before destruction releases the slot's record.
+  if (el0_context_destroy(session.process) != PROCESS_OK) {
+    degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_DESTROY); return;
   }
   session.process.instance = 0;
   session.phase = SESSION_PACE;

@@ -85,7 +85,9 @@ The console suite includes editor boundaries, input replacement and shared
 dispatch. Memory and system suites call their own presentation handlers
 directly. The policy suite includes USB automatic-policy client decoding;
 the development suite includes foreground timing resets and accumulation.
-The application runtime suite covers image packaging, mappings, controlled
+The application runtime suite covers factory-backed process creation and
+destruction, attachment/admission rollback, retained/quarantined release
+failures, image packaging, mappings, controlled
 copies, lifetime, watchdog and supervision. It also exercises exact
 references, stale management requests, rejected-operation atomicity, blocked
 cleanup and replacement-safe coordination.
@@ -153,3 +155,7 @@ for capture, invalid PC/SP containment and retention across replacement.
 The [space-factory schedule](user-space-factory-testing.md) covers
 allocator-backed construction, runtime root registration, hardware probes,
 TLB invalidation before release, PA reuse and static-console recovery.
+
+The [process acceptance schedule](process-creation-testing.md) specifies
+the automatic two-process procedure, console replacement, resource cleanup
+and foreground profiling commands for allocator-backed normal execution.

@@ -274,7 +274,7 @@ snapshots.
 | 9 | IRQ_REQUEST | Action | 40 | Irq | Control |
 | 10 | IRQ_REQUEST_STATUS | Empty | 40 | Irq | Retained |
 | 11 | CONTEXT | Context | 104 | Public | Live |
-| 12 | CONTEXT_MAPPING | Context | 152 | Observe | Retained |
+| 12 | CONTEXT_MAPPING | Context | 168 | Observe | Retained |
 | 13 | CONTEXT_FAULT | Context | 88 | Observe | Retained |
 | 14 | CONTEXT_TIMEOUT | Context | 88 | Observe | Retained |
 | 15 | CONTEXT_DIAGNOSTIC | Context | 88 | Observe | Retained |
@@ -373,7 +373,7 @@ outcome (5), action (2), serial, reason (3).
 
 ### CONTEXT (11)
 
-id (1), instance, state (7), workload (2), lifetime (2), reclamation (3),
+id (1), instance, state (8), workload (2), lifetime (2), reclamation (3),
 termination (4), completion (2), exit_status (u32), resumptions, yields,
 live_application (1).
 
@@ -382,7 +382,7 @@ live_application (1).
 id (1), instance, virtual_stack, physical_stack, physical_data, root,
 stack_checked (1), stack_valid (1), read_pa, write_pa, space_ok (1),
 entered_root, trapped_root, restored_root, kernel_failures, result,
-expected_daif, switch_checked (1).
+expected_daif, switch_checked (1), space_allocated (1), space_corrupt (1).
 
 ### CONTEXT_FAULT (13)
 
@@ -693,3 +693,8 @@ a stale binding returns STALE without details. Page zero discovers entry
 and token, later pages must retain them. Each reply fits the unchanged
 256-byte copied transport. No request supplies a VA to inspect. Historical
 reads do not walk original user mappings or consult original metadata.
+
+Current process mapping observations distinguish allocated backing and
+quarantined ownership. EMPTY process slots have no allocator space; a
+zero-instance mapping query is accepted only for an EMPTY slot. A retained
+terminated process keeps its backing until successful exact destruction.

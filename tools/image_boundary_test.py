@@ -34,13 +34,18 @@ for environment in ('production','development'):
         [cross+'nm','-u',str(build/'kernel/xhci_completion.o')],text=True)
     assert not re.search(r'\b(cache_|dma_|mmio_|kernel_device_pointer|'
                          r'xhci_(read|write|probe))',completion_dependencies)
+    user_storage=subprocess.check_output(
+        [cross+'nm',str(build/'kernel/user_space.o')],text=True)
+    static_storage=re.findall(r'\b[bd] (pages|spaces|refs|descriptions)$',
+        user_storage,re.MULTILINE)
+    assert bool(static_storage)==(environment=='development'), (build,static_storage)
     if environment=='production':
       assert not any('/development/' in obj for obj in objects)
       assert symbols['__el0_content_end']==symbols['__el0_text_start']
       forbidden=[n for n in symbols if re.search(
         r'(^development_|_selftest$|^el0_test_|^el0_context_diag_|'
-        r'^el0_context_start_(watchdog|console_fault|console_completion)_fixture$|'
-        r'^console_completion_fixture$|^el0_context_start$|'
+        r'^el0_context_create_(watchdog|console_fault|console_completion)_fixture$|'
+        r'^console_completion_fixture$|^el0_context_create_diagnostic$|'
         r'^ipc_client_|^syscall_diag_|^ipc_diag_|'
         r'^in_stress|^foreground_timing_|^usb_midi_in_stress_|'
         r'^usb_dma_diag_|^usb_device_quiesce_(development|dma_diagnostic)$|'
@@ -58,7 +63,7 @@ for environment in ('production','development'):
       for name in ('development_prepare','development_step','xhci_route_fault_selftest',
                    'usb_midi_rx_owns_generation',
                    'midi_input_backpressure_selftest','usb_midi_in_stress_service',
-                   'application_mapping_test','el0_context_start_watchdog_fixture'):
+                   'application_mapping_test','el0_context_create_watchdog_fixture'):
         assert name in symbols,name
       assert symbols['__el0_content_end']>symbols['__el0_text_start']
     application_symbols = {'console_command_dispatch', 'console_editor_feed'}

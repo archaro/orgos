@@ -18,7 +18,8 @@ typedef struct {
 
 // Expected policy and ownership, independent of actual table descriptors.
 // Root identity is tables[0].physical; the selected object must match it.
-// Static provisioning is permanent; runtime views require a factory borrow.
+// Static provisioning is permanent; runtime views need exact process
+// attachment or a scoped diagnostic factory borrow.
 // No mutable admitted maps.
 typedef struct {
   const mmu_address_space_t *space;
@@ -28,9 +29,10 @@ typedef struct {
   user_diagnostic_mapping_t diagnostic;
 } user_space_t;
 
-// Static provisioning only. Storage and linker reservations remain permanent.
+// Pin the linked layout; development also provisions serial diagnostic roots.
+// Production retains reservations but has no static user mappings/tables.
 // The getter exposes read-only metadata; use it only after boot init.
-bool user_space_static_init(const kernel_layout_t *layout);
+bool user_space_init(const kernel_layout_t *layout);
 const user_space_t *user_space_static(unsigned int slot);
 // Validate against independent linked anchors or the factory allocation
 // ledger, including exclusivity. Self-consistent supplied fields are not proof.

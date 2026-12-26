@@ -16,17 +16,23 @@ typedef enum {
   USER_SPACE_FAILED, USER_SPACE_CORRUPT
 } user_space_result_t;
 
+typedef enum {
+  USER_SPACE_APPLICATION, // Zero private extents, restore image data template.
+  USER_SPACE_DIAGNOSTIC   // Development only: entirely zero private extents.
+} user_space_contents_t;
+
 // Foreground/idle/quiescent only. Outputs change only on success. Creates
 // and registers a complete space; no process identity, grant or execution.
-user_space_result_t user_space_create(user_space_ref_t *created);
-// One scoped borrow per space. Exact generation+token guards same-record
+user_space_result_t user_space_create(user_space_contents_t contents,
+    user_space_ref_t *created);
+// One scoped borrow per unattached space. Exact generation+token guards same-record
 // reuse AND repeated borrows of one generation. No stale pointer authority.
 bool user_space_borrow(user_space_ref_t owner, user_space_borrow_t *borrow);
 bool user_space_return(user_space_borrow_t borrow);
 // Rejects active/borrowed/attached/claimed spaces before any mutation.
 // CORRUPT means invariant failure: no unsafe pages are released; the record
-// is never silently recycled. Future process detach must follow evidence
-// finalization and resource reclamation, not merely termination/revocation.
+// is never silently recycled. Attached process release is private to the
+// process owner, after finalized evidence and authoritative reclamation.
 user_space_result_t user_space_destroy(user_space_ref_t owner);
 
 // MMU/construction-owner boundary, not process or observation authority.

@@ -34,7 +34,7 @@ static uint64_t pattern(unsigned int id, unsigned int reg) {
 // Fixed kernel alias, never the SP or a pointer supplied by EL0.
 static volatile uint64_t *diagnostic_stack(unsigned int id) {
   return (volatile uint64_t
-      *)((uintptr_t)mmu_context_user_space(id)->stack.alias +
+      *)((uintptr_t)el0_context_slot_space(id)->stack.alias +
       (EL0_STACK_TOP - EL0_STACK_VA) - EL0_CONTEXT_STACK_BYTES);
 }
 
@@ -62,9 +62,8 @@ el0_context_trap_t el0_context_classify_svc(el0_workload_t workload,
   return EL0_CONTEXT_TRAP_FAULT;
 }
 
-bool el0_context_diag_start(process_ref_t expected,
+bool el0_context_diag_create(unsigned int id,
     el0_context_diag_variant_t variant, process_ref_t *created) {
-  unsigned int id = expected.slot;
   if (id >= EL0_CONTEXT_COUNT || variant < EL0_CONTEXT_DIAG_NORMAL ||
       variant > EL0_CONTEXT_DIAG_ALIAS)
     return false;
@@ -77,14 +76,15 @@ bool el0_context_diag_start(process_ref_t expected,
   };
   for (unsigned int reg = 2U; reg < 31U; reg++)
     initial.x[reg] = pattern(id, reg);
-  if (!el0_context_start(expected, &initial, created))
+  if (!(el0_context_create_diagnostic(id, &initial, created) == PROCESS_OK))
     return false;
   // Admission and clearing belong to execution. Only the fixed payload's
   // target is initialized here, in that now-owned backing before entry.
   paddr_t fault_target;
   if (variant >= EL0_CONTEXT_DIAG_CROSS) {
     unsigned int target = variant == EL0_CONTEXT_DIAG_CROSS ? 1U - id : id;
-    fault_target = mmu_context_user_space(target)->stack.physical.start;
+    const user_space_t *target_space = el0_context_slot_space(target);
+    fault_target = target_space ? target_space->stack.physical.start : 0;
     diagnostic_stack(id)[EL0_CONTEXT_TARGET_OFFSET / 8] = fault_target;
   } else if (!kernel_pointer_physical(
       (const void *)&el0_test_kernel_canary, 1U, &fault_target)) {
@@ -95,7 +95,7 @@ bool el0_context_diag_start(process_ref_t expected,
   diagnostics[id] = (diagnostic_t){.variant = variant,
     .instance = execution.instance, .stack_ok = true,
     .fault_target = fault_target,
-    .alias_fault = kernel_user_alias_fault(mmu_context_user_space(id),
+    .alias_fault = kernel_user_alias_fault(el0_context_slot_space(id),
         fault_target)};
   return true;
 }
@@ -232,6 +232,14 @@ bool el0_context_diag_resume(process_ref_t reference) {
   exception_frame_t previous;
   if (!el0_context_get_frame(id, &previous))
     return false;
+  if (info.state == EL0_CONTEXT_READY && diag->variant == EL0_CONTEXT_DIAG_CROSS) {
+    const user_space_t *peer=el0_context_slot_space(1U-id);
+    if (!peer) return false;
+    diag->fault_target=peer->stack.physical.start;
+    diag->alias_fault=kernel_user_alias_fault(el0_context_space(reference),
+        diag->fault_target);
+    diagnostic_stack(id)[EL0_CONTEXT_TARGET_OFFSET/8]=diag->fault_target;
+  }
   bool resuming = info.state == EL0_CONTEXT_YIELDED;
   if (!el0_context_resume(reference))
     return false;

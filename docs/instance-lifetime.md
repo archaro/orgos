@@ -3,9 +3,10 @@
 The context owner separates execution state from instance liveness and
 resource reclamation. These are trusted, core-0 mechanisms shared by all
 application coordinators. Console execution consumes them; it does not own
-termination, cleanup or reuse eligibility. The two static contexts and
-nonzero boot-unique 64-bit identities are unchanged. Counter exhaustion
-rejects admission without mutation, including after reset.
+termination, cleanup or reuse eligibility. The two fixed-capacity process
+records retain nonzero boot-unique 64-bit identities and own
+allocator-backed spaces. Counter exhaustion rejects admission without
+mutation, including after destruction.
 
 ## Exact process references
 
@@ -28,16 +29,16 @@ These checks have separate meanings:
 - Resume checks execution state, original mappings, backing, watchdog and
   foreground ownership before entry. Syscall service establishes its own
   exclusive claim after exact-reference validation.
-- Reset and replacement separately require authoritative reclamation and
-  reuse eligibility. Exact identity or application death is insufficient.
+- Destruction and subsequent creation separately require authoritative
+  reclamation and EMPTY eligibility. Exact identity or application death is insufficient.
 
-Resume, syscall service, termination, reset, administrative grants and
-terminal assignment accept exact references. Invalid references reject
+Resume, syscall service, termination, destruction, administrative grants
+and terminal assignment accept exact references. Invalid references reject
 before revocation, stale-owner reconciliation or other persistent effects.
-Fault and timeout getters also require the expected association. Empty
-reset is an idempotent quiescent no-op; it cannot reset an occupant.
+Fault and timeout getters also require the expected association.
+Destruction rejects both empty slots and live processes.
 
-Slot-only info/frame enumeration, empty-slot selection and static backing
+Slot-only info/frame enumeration, empty-slot selection and scoped space
 observations remain legitimate. The immediate begin/complete/copy and
 endpoint paths use slots under the exact coordinator or synchronous claim;
 they are not delayed management requests. Existing domain, MIDI, USB and
@@ -46,11 +47,12 @@ ownership rules without an additional stored identity.
 
 The console supervisor stores its admitted reference. Fixed development
 coordinators retain references returned by their own admissions and clear
-them only after successful reset. They never adopt an unexpected occupant.
-Deferred IRQ-control work also retains an exact reference and revalidates
-live domain authority before execution. Historical architectural evidence
-is [captured by value](execution-evidence.md) under the original execution
-owner; a recorded root PA never supplies process authority.
+them only after successful destruction. They never adopt an unexpected
+occupant. Deferred IRQ-control work also retains an exact reference and
+revalidates live domain authority before execution. Historical
+architectural evidence is [captured by value](execution-evidence.md) under
+the original execution owner; a recorded root PA never supplies process
+authority.
 
 ## States and termination
 
@@ -90,23 +92,24 @@ fault frame, identity, image/backing associations and private bytes remain
 available while cleanup is outstanding. Application death is never proof
 that hardware or DMA has stopped.
 
-## Reuse barriers
+## Destruction and creation barriers
 
-Both `el0_context_reset()` and the common diagnostic/application admission
-path consult the resource barrier before mutation. A terminated instance
-must have COMPLETE reclamation, with no outstanding subsystem association.
-Live reset also requires no outstanding resources. A live terminal owner
-therefore cannot be silently reset: trusted cancellation initiates its
-termination and bounded reclamation first. Rejected reset or admission
-does not implicitly terminate, revoke, scrub, consume an identity, discard
-evidence or change a peer.
+`el0_context_destroy()` accepts an exact terminated process only after both
+stored and authoritative resource status are COMPLETE. It requires idle
+TTBR0, no active continuation, execution or service claim and finalized
+captured fault/timeout evidence. The attachment remains authoritative
+during factory unregistration, translation invalidation and ledger release.
+Only successful destruction publishes EMPTY. Recoverable rejection
+preserves metadata, evidence and backing; ownership/release corruption
+prevents reuse and retains uncertain resources. See [process
+creation](application-admission.md).
 
-Successful reset revokes remaining synchronous authority and clears the
-slot without an immediate scrub promise. Direct admission from fully
-reclaimed EXITED revokes old authority, scrubs backing and publishes a
-fresh identity only after all fallible validation. FAULTED still requires
-explicit reset. No replacement inherits grants. The serial `el0` test also
-treats unreclaimed EXITED backing as owned, preventing a scrub bypass.
+Creation targets EMPTY only. It never overwrites EXITED or FAULTED, even
+when resources are reclaimed. Replacement explicitly destroys the old
+process and then independently creates a fresh one. Failed fresh creation
+can therefore leave an empty slot; it cannot restore the destroyed process.
+Neither operation transfers old grants. Development teardown explicitly
+terminates, reclaims and destroys; there is no live-reset bypass.
 
 ## Foreground cleanup and subsystem integration
 
@@ -115,7 +118,7 @@ before selecting a terminal consumer. The console coordinator also calls
 it after execution/service. Calls during execution, serial diagnostics or
 any service claim do nothing. Each admitted call performs one bounded
 terminal step and USB stale-authority reconciliation, then refreshes the
-two terminated slots' reclamation observations. It never resets slots or
+two terminated slots' reclamation observations. It never destroys slots or
 discards their retained evidence.
 
 `instance_resources.c` contains explicit subsystem calls, without callback
@@ -161,7 +164,7 @@ Read-only USB observations need no grant. Terminal ownership cannot confer
 USB authority.
 
 The independent memory-observation grant uses the same trusted association
-and explicit termination/reset/replacement hooks. It permits endpoint 5's
+and explicit termination/destruction/creation hooks. It permits endpoint 5's
 address-bearing records, with no allocation or physical-access authority.
 It has no deferred resource cleanup. Public aggregates require no grant;
 see [memory information](memory-information.md).
@@ -172,7 +175,7 @@ immediately, without UART work. The association remains an outstanding
 resource until the normal discard step observes the required boundary and
 publishes KERNEL. Neither ordinary consumer may read during handover.
 Continuous receive traffic can postpone completion indefinitely, keeping
-reset, replacement and serial backing reuse unavailable. No timeout or
+process destruction and replacement unavailable. No timeout or
 automatic console recovery policy bypasses this boundary.
 
 Console reporting waits for both terminal return and completed instance
@@ -193,7 +196,7 @@ independent live-instance grants. The application resource owner revokes
 them alongside observation/IRQ/audit and terminal permissions. Revocation
 has no asynchronous policy resource to reclaim and does not restore
 subsystem configuration. Established policy persists independently of
-exit, fault, watchdog termination, reset and replacement. See
+exit, fault, watchdog termination, destruction and fresh creation. See
 [subsystem policy](subsystem-policy.md) for independent boot grants and control
 contracts. Terminal handover remains a separate reclamation barrier.
 
@@ -210,27 +213,28 @@ never transfers old request-owner permission. See
 
 ## Logical MIDI permissions
 
-The trusted MIDI resource table participates in revoke/status/step alongside
-terminal handover. Revocation marks exact owned rows pending without native
-work. At most one native session cancellation and one permission release are
-attempted per foreground step;
-failures retain pending or blocked rows, owner tuple and original handle.
-Both reset and direct replacement admission consult the production table,
-including resources owned by a still-live instance. Rejected reuse preserves
-permission, backing and evidence. Safely released output permissions do not
-pin a context merely because independent USB/output work continues.
-Provisioning authority is revoked independently. The
-[MIDI resource contract](midi-resources.md) defines original-generation
-retirement and native claim guards. The [MIDI I/O contract](midi-io.md)
-defines cancellation ordering, retained blocked reasons and the boundary
-between application permissions and continuing subsystem-owned output.
+The trusted MIDI resource table participates in revoke/status/step
+alongside terminal handover. Revocation marks exact owned rows pending
+without native work. At most one native session cancellation and one
+permission release are attempted per foreground step; failures retain
+pending or blocked rows, owner tuple and original handle. Exact destruction
+consults the production table after termination. Live destruction and
+PENDING/BLOCKED reclamation reject while preserving backing and evidence.
+Creation accepts EMPTY only. Safely released output permissions do not pin
+a context merely because independent USB/output work continues.
+Provisioning authority is revoked independently. The [MIDI resource
+contract](midi-resources.md) defines original-generation retirement and
+native claim guards. The [MIDI I/O contract](midi-io.md) defines
+cancellation ordering, retained blocked reasons and the boundary between
+application permissions and continuing subsystem-owned output.
 
 
 ## Automatic console consumer
 
 The [console supervisor](console-supervisor.md) consumes these mechanisms.
-It preserves signed completion and architectural evidence before reset,
-waits for native and terminal reclamation, then uses ordinary admission for
+It preserves signed completion and architectural evidence before destruction,
+waits for native and terminal reclamation, destroys the old process and
+uses ordinary factory-backed creation for
 a fresh identity and independent grants. Its recovery deadlines stop
 automation without modifying cleanup results or allowing unsafe reuse.
 Subsystem policies and accepted output survive; application opens and

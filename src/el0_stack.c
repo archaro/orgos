@@ -14,9 +14,9 @@ bool el0_stack_probe(const user_space_t *space, const user_space_t *peer,
     el0_stack_probe_t *probe) {
   if (!probe) return false;
   *probe = (el0_stack_probe_t){.checked = true};
-  if (!user_space_owned(space) || !user_space_owned(peer) ||
+  if (!user_space_owned(space) || (peer && !user_space_owned(peer)) ||
       !application_image_descriptor_valid(space->image) ||
-      space->space == peer->space ||
+      (peer && space->space == peer->space) ||
       mmu_current_root() != space->space->root_physical)
     return false;
   paddr_t backing = space->stack.physical.start;
@@ -40,8 +40,8 @@ bool el0_stack_probe(const user_space_t *space, const user_space_t *peer,
   if (!user_translation(space, top - 1U, backing + 4095U, false, false) ||
       !user_translation(space, top - 1U, backing + 4095U, true, false))
     return false;
-  const paddr_t aliases[] = {backing, peer->stack.physical.start};
-  for (unsigned int i = 0; i < 2U; i++) {
+  const paddr_t aliases[] = {backing, peer ? peer->stack.physical.start : 0};
+  for (unsigned int i = 0; i < (peer ? 2U : 1U); i++) {
     if (!mmu_inspect(aliases[i], &info) || info.kind != MMU_DESC_UNMAPPED)
       return false;
     for (unsigned int write_access = 0; write_access < 2U; write_access++) {

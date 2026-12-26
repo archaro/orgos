@@ -175,6 +175,7 @@ static uint64_t state(el0_context_state_t n) {
     case EL0_CONTEXT_FAULTED: return 5;
     case EL0_CONTEXT_SYSCALL: return 6;
     case EL0_CONTEXT_INTERRUPTED: return 7;
+    case EL0_CONTEXT_QUARANTINED: return 8;
   }
   return UINT64_MAX;
 }
@@ -424,6 +425,8 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
       v[15] = i->result; // result
       v[16] = i->expected_daif; // expected_daif
       v[17] = i->resumptions != 0; // switch_checked
+      v[18] = i->space_allocated;
+      v[19] = i->space_corrupt;
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_CONTEXT_FAULT: {
@@ -836,7 +839,8 @@ ipc_result_t ipc_system(unsigned int sender, uint64_t operation,
       (operation == IPC_SYSTEM_APPLICATION_REGION && index > 4) ||
       (operation == IPC_SYSTEM_FDT_DMA_CELL && index > FDT_MAX_DMA_CELLS + 8) ||
       (context_op && (index >= EL0_CONTEXT_COUNT ||
-       (operation != IPC_SYSTEM_CONTEXT && !obs_get64(request + 8)))))
+       (operation != IPC_SYSTEM_CONTEXT && !obs_get64(request + 8) &&
+        !(operation == IPC_SYSTEM_CONTEXT_MAPPING && el0_context_empty(index))))))
     return (ipc_result_t){SYSCALL_EINVAL, 0};
   if (operation == IPC_SYSTEM_FDT_DMA_CELL) {
     const fdt_pcie_dma_t *d = system_information_dma();

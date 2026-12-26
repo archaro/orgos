@@ -7,23 +7,27 @@
 #include "string.h"
 #include "syscall_abi.h"
 #include "application_image.h"
-#include "kernel_address.h"
 #include "kernel_user_code.h"
 #include "execution_timer.h"
 #include "execution_watchdog_diag.h"
+#include "process_space.h"
+#include "kernel_roots.h"
+#include "kernel_map.h"
+#include "foreground_timing.h"
 
 extern uint64_t el0_context_switch(void);
 
 // Persistent execution ownership, with no pointer into a transition stack.
 typedef struct {
   const user_space_t *space;
+  user_space_ref_t owner;
   exception_frame_t saved;
   el0_context_info_t info;
   el0_context_timeout_t timeout;
   el0_context_fault_t fault;
 } el0_slot_t;
 static el0_slot_t contexts[EL0_CONTEXT_COUNT];
-static uint64_t last_instance; // Never reused, including after reset.
+static uint64_t last_instance; // Never reused, including after destruction.
 
 // Borrowed only for the single explicit foreground transition.
 static el0_slot_t *active;
@@ -55,18 +59,13 @@ bool el0_context_live(process_ref_t reference) {
   return el0_context_instance_live(reference.slot, reference.instance);
 }
 
-static bool admission_target(process_ref_t expected) {
-  return expected.instance ? el0_context_associated(expected) :
-      el0_context_empty(expected.slot);
-}
-
-static bool reuse_allowed(const el0_slot_t *ctx, unsigned int id) {
-  return !ctx->info.instance ||
-      ((ctx->info.lifetime != EL0_INSTANCE_TERMINATED ||
-        ctx->info.reclamation == INSTANCE_RECLAIM_COMPLETE) &&
-       instance_resources_status(id, ctx->info.instance) ==
-           INSTANCE_RECLAIM_COMPLETE);
-}
+// One unpublished foreground transaction; this is not retained lifecycle
+// state or another allocation ledger. It authorizes exact rollback only.
+static struct {
+  bool active;
+  process_ref_t process;
+  user_space_ref_t owner;
+} creation;
 
 static void terminate(el0_slot_t *ctx, el0_termination_t reason) {
   ctx->info.lifetime = EL0_INSTANCE_TERMINATED;
@@ -86,7 +85,7 @@ bool el0_context_instance_live(unsigned int id, uint64_t instance) {
     return false;
   const el0_context_info_t *info = &contexts[id].info;
   return info->instance == instance && info->lifetime == EL0_INSTANCE_LIVE &&
-      !info->kernel_failures &&
+      !info->kernel_failures && !info->space_corrupt &&
       (info->state == EL0_CONTEXT_READY || info->state == EL0_CONTEXT_RUNNING ||
        info->state == EL0_CONTEXT_YIELDED || info->state == EL0_CONTEXT_SYSCALL);
 }
@@ -107,11 +106,12 @@ bool el0_context_terminate(process_ref_t reference) {
   uint64_t instance = reference.instance;
   if (!el0_context_associated(reference)) return false;
   if (id >= EL0_CONTEXT_COUNT || !instance ||
-      !el0_context_foreground_quiescent())
+      (!el0_context_foreground_quiescent() || creation.active))
     return false;
   el0_slot_t *ctx = &contexts[id];
   if (ctx->info.instance != instance ||
-      ctx->info.workload != EL0_WORKLOAD_APPLICATION)
+      (ctx->info.workload != EL0_WORKLOAD_APPLICATION &&
+       ctx->info.workload != EL0_WORKLOAD_DIAGNOSTIC))
     return false;
   if (ctx->info.lifetime == EL0_INSTANCE_TERMINATED)
     return true;
@@ -125,8 +125,9 @@ bool el0_context_terminate(process_ref_t reference) {
 
 static bool ownership_valid(unsigned int id) {
   const el0_slot_t *ctx = &contexts[id];
-  const user_space_t *space = mmu_context_user_space(id);
-  return space && ctx->space == space && user_space_owned(space) &&
+  const user_space_t *space = user_space_process_space(ctx->owner,
+      (process_ref_t){id,ctx->info.instance});
+  return !ctx->info.space_corrupt && space && ctx->space == space &&
       ctx->info.instance &&
       ctx->info.address_space_root == space->space->root_physical &&
       ctx->info.physical_stack == space->stack.physical.start &&
@@ -137,28 +138,36 @@ static bool ownership_valid(unsigned int id) {
        ctx->info.workload == EL0_WORKLOAD_APPLICATION);
 }
 
-bool el0_context_owns_stack(unsigned int id) {
-  if (id >= EL0_CONTEXT_COUNT)
-    return false;
-  el0_context_state_t state = contexts[id].info.state;
-  return state == EL0_CONTEXT_READY || state == EL0_CONTEXT_RUNNING ||
-      state == EL0_CONTEXT_YIELDED || state == EL0_CONTEXT_FAULTED ||
-      state == EL0_CONTEXT_SYSCALL ||
-      state == EL0_CONTEXT_INTERRUPTED ||
-      (state == EL0_CONTEXT_EXITED && !reuse_allowed(&contexts[id], id));
+// Read-only current ownership observation, never inferred from a slot's PA.
+const user_space_t *el0_context_space(process_ref_t reference) {
+  return el0_context_associated(reference) && ownership_valid(reference.slot)
+      ? contexts[reference.slot].space : NULL;
+}
+const user_space_t *el0_context_slot_space(unsigned int slot) {
+  process_ref_t reference;
+  return el0_context_reference(slot,&reference) ?
+      el0_context_space(reference) : NULL;
+}
+const user_space_t *el0_context_execution_space(process_ref_t reference,
+    user_space_ref_t *owner) {
+  const user_space_t *space = el0_context_space(reference);
+  if (!owner || !space || !el0_context_live(reference) || creation.active ||
+      !el0_context_foreground_quiescent()) return NULL;
+  *owner = contexts[reference.slot].owner;
+  return space;
 }
 
 bool el0_context_user_memory_ready(unsigned int id) {
   // The existing synchronous service claim pins sealed tables and rejects
   // lifecycle mutation. Recheck live state here; claim boundaries still
   // require the complete topology audit before admission and completion.
-  if (id >= EL0_CONTEXT_COUNT || active || kernel_return ||
+  if (id >= EL0_CONTEXT_COUNT || creation.active || active || kernel_return ||
       el0_test_active() || !mmu_enabled() ||
       !(servicing == &contexts[id] ? mmu_user_mappings_live() :
         mmu_user_mappings_ready()))
     return false;
   const el0_slot_t *ctx = &contexts[id];
-  const user_space_t *description = mmu_context_user_space(id);
+  const user_space_t *description = ctx->space;
   const mmu_address_space_t *space = description ? description->space : NULL;
   const mmu_address_space_t *kernel = mmu_kernel_address_space();
   return ctx->info.lifetime == EL0_INSTANCE_LIVE &&
@@ -174,7 +183,7 @@ const user_space_t *el0_context_memory_space(unsigned int id) {
   return el0_context_user_memory_ready(id) ? contexts[id].space : NULL;
 }
 
-bool el0_context_syscall_begin(unsigned int id, el0_syscall_request_t *call) {
+static bool syscall_begin(unsigned int id, el0_syscall_request_t *call) {
   if (!call || servicing || !el0_context_user_memory_ready(id) ||
       contexts[id].info.state != EL0_CONTEXT_SYSCALL)
     return false;
@@ -184,6 +193,13 @@ bool el0_context_syscall_begin(unsigned int id, el0_syscall_request_t *call) {
     call->arguments[i] = ctx->saved.x[i];
   servicing = ctx;
   return true;
+}
+
+bool el0_context_syscall_begin(unsigned int id, el0_syscall_request_t *call) {
+  foreground_timing_token_t timing=foreground_timing_begin();
+  bool begun=syscall_begin(id,call);
+  foreground_timing_end(FOREGROUND_CLAIM,timing);
+  return begun;
 }
 
 bool el0_context_syscall_owned(unsigned int id) {
@@ -229,147 +245,170 @@ static bool initial_state_valid(const user_space_t *space,
       (frame->spsr & ~0xf0000000ULL) == 0U;
 }
 
-static bool start(process_ref_t expected, const exception_frame_t *initial,
-    el0_workload_t workload, unsigned int fixture, process_ref_t *created) {
-  unsigned int id = expected.slot;
-  if (!admission_target(expected)) return false;
-  const user_space_t *description = mmu_context_user_space(id);
-  if (!description) return false;
-  if ((!ORGOS_DEVELOPMENT &&
-       (workload != EL0_WORKLOAD_APPLICATION || fixture)) ||
-      fixture > 3 || id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing ||
-      last_instance == UINT64_MAX ||
-      (contexts[id].info.state != EL0_CONTEXT_EMPTY &&
-       contexts[id].info.state != EL0_CONTEXT_EXITED) ||
-      !reuse_allowed(&contexts[id], id) ||
-      el0_test_active() || !mmu_enabled() || !mmu_user_mappings_ready() ||
-      (workload == EL0_WORKLOAD_DIAGNOSTIC &&
-       !initial_state_valid(description, initial)))
-    return false;
-  const mmu_address_space_t *space = description->space;
-  const mmu_address_space_t *kernel = mmu_kernel_address_space();
-  paddr_t physical = description->stack.physical.start;
-  paddr_t data_physical = description->writable.physical.start;
+static process_result_t create(unsigned int id,
+    const exception_frame_t *initial, el0_workload_t workload,
+    unsigned int fixture, process_ref_t *created) {
+  if (id >= EL0_CONTEXT_COUNT || !el0_context_empty(id) || creation.active ||
+      !el0_context_foreground_quiescent() ||
+      (!ORGOS_DEVELOPMENT &&
+       (workload != EL0_WORKLOAD_APPLICATION || fixture)) || fixture > 3 ||
+      (workload == EL0_WORKLOAD_DIAGNOSTIC && !initial))
+    return PROCESS_REJECTED;
+  if (last_instance == UINT64_MAX || !mmu_enabled() ||
+      (workload == EL0_WORKLOAD_APPLICATION &&
+       (!execution_watchdog_ready() || !execution_timer_irqs_enabled())))
+    return PROCESS_UNAVAILABLE;
+  const mmu_address_space_t *idle = mmu_kernel_address_space();
+  if (!idle || mmu_current_root() != idle->root_physical)
+    return PROCESS_REJECTED;
+  if (!mmu_user_mappings_ready()) return PROCESS_CORRUPT;
+  // Copy diagnostic input before allocating/reusing any private physical page.
+  exception_frame_t prepared = initial ? *initial : (exception_frame_t){0};
+  creation.active = true;
+  creation.process = (process_ref_t){id,last_instance+1};
+  creation.owner = (user_space_ref_t){0};
+  user_space_result_t result = user_space_create(workload == EL0_WORKLOAD_APPLICATION ?
+      USER_SPACE_APPLICATION : USER_SPACE_DIAGNOSTIC,&creation.owner);
+  const user_space_t *description = NULL;
+  bool attached = false;
+  if (result != USER_SPACE_OK) goto done;
+  if (!user_space_attach(creation.owner,creation.process,&description)) {
+    result = USER_SPACE_FAILED; goto rollback;
+  }
+  attached = true;
   paddr_t checked;
-  void *stack = description->stack.alias;
-  unsigned char *data = description->writable.alias;
-  if (!space || !kernel || space->state != MMU_SPACE_SEALED ||
-      physical == UINT64_MAX || data_physical == UINT64_MAX ||
-      !stack || !data ||
-      (physical >= data_physical ?
-       physical - data_physical < EL0_APP_DATA_BYTES :
-       data_physical - physical < EL0_STACK_BYTES) ||
-      !kernel_pointer_physical(stack, EL0_STACK_TOP - EL0_STACK_VA,
-                               &checked) || checked != physical ||
-      !kernel_pointer_physical(data, EL0_APP_DATA_BYTES,
-                               &checked) || checked != data_physical ||
-      mmu_current_root() != kernel->root_physical)
-    return false;
-
-  const application_image_t *image = NULL;
-  exception_frame_t prepared;
-  size_t offset = 0;
+  if (!description || !kernel_user_valid(description)) {
+    result = USER_SPACE_CORRUPT; goto rollback;
+  }
+  const application_image_t *image = description->image;
   if (workload == EL0_WORKLOAD_APPLICATION) {
-    image = description->image;
-    // mmu_user_mappings_ready above checks the entire immutable topology;
-    // this additionally binds the admitted entry to its intended RX leaf.
-    if (!application_image_descriptor_valid(image) ||
-        !kernel_user_instruction_valid(description, image->entry, &checked) ||
-        image->data_start < image->writable.start ||
-        image->data_start > image->writable.end ||
-        image->data_size > image->writable.end - image->data_start ||
-        image->data_offset > image->payload_size ||
-        image->data_size > image->payload_size - image->data_offset ||
-        (image->data_size && !kernel_pointer_physical(image->data_template,
-            image->data_size, &checked)) ||
-        (image->stack.end & 15U))
-      return false;
-    offset = (size_t)(image->data_start - image->writable.start);
-    prepared = (exception_frame_t){.elr = image->entry,
-        .sp = image->stack.end, .sp_el0 = image->stack.end};
+    prepared = (exception_frame_t){.elr=image->entry,
+        .sp=image->stack.end,.sp_el0=image->stack.end};
 #if ORGOS_DEVELOPMENT
     if (fixture) {
       extern const char execution_watchdog_spin[], syscall_diag_bad_fault[];
       extern const char console_completion_fixture[];
-      const char *entry = fixture == 1 ? execution_watchdog_spin :
-          fixture == 2 ? syscall_diag_bad_fault : console_completion_fixture;
-      if (!execution_watchdog_ready() ||
-          !kernel_user_instruction_valid(description,
-              (uintptr_t)entry, &checked))
-        return false;
-      prepared.elr = (uintptr_t)entry;
+      prepared.elr = (uintptr_t)(fixture == 1 ? execution_watchdog_spin :
+          fixture == 2 ? syscall_diag_bad_fault : console_completion_fixture);
     }
 #endif
+    if (!application_image_descriptor_valid(image) ||
+        !kernel_user_instruction_valid(description,prepared.elr,&checked) ||
+        (prepared.sp & 15U)) {
+      result = USER_SPACE_FAILED; goto rollback;
+    }
   } else {
-    // Copy first: a trusted diagnostic caller may supply a frame through
-    // its old backing alias. Scrubbing must not erase the input frame.
-    prepared = *initial;
+    if (!initial_state_valid(description,&prepared) ||
+        !kernel_user_instruction_valid(description,prepared.elr,&checked)) {
+      result = USER_SPACE_FAILED; goto rollback;
+    }
+    // The factory selected the distinct zero-data diagnostic contract;
+    // no repeat scrub or template copy is needed here.
   }
-  // Commit boundary: no fallible operation follows the first write.
-  if (contexts[id].info.instance)
-    instance_resources_revoke(id, contexts[id].info.instance);
-  memset(data, 0, EL0_APP_DATA_BYTES);
-  memset(stack, 0, EL0_STACK_TOP - EL0_STACK_VA);
-  if (image && image->data_size)
-    memcpy(data + offset, image->data_template, image->data_size);
-  el0_slot_t *ctx = &contexts[id];
-  ctx->space = description;
-  ctx->timeout = (el0_context_timeout_t){0};
-  ctx->fault = (el0_context_fault_t){0};
-  ctx->saved = prepared;
-  ctx->info = (el0_context_info_t){
-    .state = EL0_CONTEXT_READY, .workload = workload,
-    .instance = ++last_instance, .physical_data = data_physical,
-    .lifetime = EL0_INSTANCE_LIVE, .reclamation = INSTANCE_RECLAIM_NONE,
-    .virtual_stack = EL0_STACK_VA,
-    .physical_stack = physical, .address_space_root = space->root_physical
-  };
-  if (created) *created = (process_ref_t){id, ctx->info.instance};
-  return true;
+  if (!user_space_process_space(creation.owner,creation.process) ||
+      !kernel_user_valid(description) || !mmu_user_mappings_ready()) {
+    result = USER_SPACE_CORRUPT; goto rollback;
+  }
+  // No fallible preparation after this publication. IRQ observers cannot
+  // observe a partially copied process record or consume a provisional PID.
+  uint64_t flags = kernel_root_lock();
+  contexts[id] = (el0_slot_t){.owner=creation.owner,.space=description,
+      .saved=prepared,.info={.state=EL0_CONTEXT_READY,.workload=workload,
+        .instance=creation.process.instance,.lifetime=EL0_INSTANCE_LIVE,
+        .reclamation=INSTANCE_RECLAIM_NONE,.space_allocated=true,.virtual_stack=image->stack.start,
+        .physical_stack=description->stack.physical.start,
+        .physical_data=description->writable.physical.start,
+        .address_space_root=description->space->root_physical}};
+  last_instance = creation.process.instance;
+  if (created) *created = creation.process;
+  kernel_root_unlock(flags);
+  goto done;
+rollback: {
+    user_space_result_t released = attached ?
+        user_space_destroy_process(creation.owner,creation.process) :
+        user_space_destroy(creation.owner);
+    if (released != USER_SPACE_OK) {
+      // An uncertain candidate can never be reused or reported as EMPTY.
+      contexts[id] = (el0_slot_t){.owner=creation.owner,.space=description,
+          .info={.state=EL0_CONTEXT_QUARANTINED,.space_allocated=true,
+              .space_corrupt=true}};
+      result = USER_SPACE_CORRUPT;
+    }
+  }
+done:
+  creation.active = false;
+  return (process_result_t)result;
 }
 
 #if ORGOS_DEVELOPMENT
-bool el0_context_start(process_ref_t expected,
+process_result_t el0_context_create_diagnostic(unsigned int slot,
     const exception_frame_t *initial, process_ref_t *created) {
-  return start(expected, initial, EL0_WORKLOAD_DIAGNOSTIC, false, created);
+  return create(slot,initial,EL0_WORKLOAD_DIAGNOSTIC,0,created);
 }
 #endif
-
-bool el0_context_start_application(process_ref_t expected,
+process_result_t el0_context_create_application(unsigned int slot,
     process_ref_t *created) {
-  return start(expected, NULL, EL0_WORKLOAD_APPLICATION, false, created);
+  foreground_timing_token_t timing = foreground_timing_begin();
+  process_result_t result = create(slot,NULL,EL0_WORKLOAD_APPLICATION,0,created);
+  foreground_timing_end(FOREGROUND_CREATE,timing);
+  return result;
 }
-
-// Named development fixture only; no arbitrary entry/image/frame API.
 #if ORGOS_DEVELOPMENT
-bool el0_context_start_watchdog_fixture(process_ref_t expected,
+process_result_t el0_context_create_watchdog_fixture(unsigned int slot,
     process_ref_t *created) {
-  return start(expected, NULL, EL0_WORKLOAD_APPLICATION, true, created);
+  return create(slot,NULL,EL0_WORKLOAD_APPLICATION,1,created);
 }
-bool el0_context_start_console_fault_fixture(process_ref_t expected,
+process_result_t el0_context_create_console_fault_fixture(unsigned int slot,
     process_ref_t *created) {
-  return start(expected, NULL, EL0_WORKLOAD_APPLICATION, 2, created);
+  return create(slot,NULL,EL0_WORKLOAD_APPLICATION,2,created);
 }
-bool el0_context_start_console_completion_fixture(process_ref_t expected,
+process_result_t el0_context_create_console_completion_fixture(unsigned int slot,
     process_ref_t *created) {
-  return start(expected, NULL, EL0_WORKLOAD_APPLICATION, 3, created);
+  return create(slot,NULL,EL0_WORKLOAD_APPLICATION,3,created);
 }
 #endif
 
-bool el0_context_reset(process_ref_t reference) {
-  unsigned int id = reference.slot;
-  // Empty reset is an observational no-op, never a wildcard for an occupant.
-  if (!reference.instance) return el0_context_empty(id) &&
-      el0_context_foreground_quiescent();
-  if (!el0_context_associated(reference)) return false;
-  if (id >= EL0_CONTEXT_COUNT || !el0_context_foreground_quiescent() ||
-      contexts[id].info.state == EL0_CONTEXT_INTERRUPTED ||
-      !reuse_allowed(&contexts[id], id))
-    return false;
-  if (contexts[id].info.instance)
-    instance_resources_revoke(id, contexts[id].info.instance);
-  contexts[id] = (el0_slot_t){0};
-  return true;
+bool el0_context_release_space(process_ref_t process, user_space_ref_t owner) {
+  if (!process.instance || process.slot >= EL0_CONTEXT_COUNT ||
+      !el0_context_foreground_quiescent()) return false;
+  if (creation.active && el0_context_empty(process.slot))
+    return process.slot == creation.process.slot &&
+        process.instance == creation.process.instance &&
+        owner.slot == creation.owner.slot &&
+        owner.generation == creation.owner.generation;
+  if (!el0_context_associated(process)) return false;
+  const el0_slot_t *ctx = &contexts[process.slot];
+  const mmu_address_space_t *idle = mmu_kernel_address_space();
+  return !creation.active && !ctx->info.space_corrupt &&
+      ctx->owner.slot == owner.slot && ctx->owner.generation == owner.generation &&
+      ctx->info.lifetime == EL0_INSTANCE_TERMINATED &&
+      ctx->info.reclamation == INSTANCE_RECLAIM_COMPLETE &&
+      instance_resources_status(process.slot,process.instance) ==
+          INSTANCE_RECLAIM_COMPLETE &&
+      ctx->info.state != EL0_CONTEXT_RUNNING &&
+      ctx->info.state != EL0_CONTEXT_INTERRUPTED &&
+      (!ctx->fault.evidence.captured || ctx->fault.evidence.finalized) &&
+      (!ctx->timeout.evidence.captured || ctx->timeout.evidence.finalized) &&
+      idle && mmu_current_root() == idle->root_physical;
+}
+
+process_result_t el0_context_destroy(process_ref_t reference) {
+  if (!el0_context_associated(reference)) return PROCESS_REJECTED;
+  el0_slot_t *ctx = &contexts[reference.slot];
+  if (ctx->info.space_corrupt) return PROCESS_CORRUPT;
+  if (!el0_context_release_space(reference,ctx->owner)) return PROCESS_REJECTED;
+  if (!ownership_valid(reference.slot)) {
+    ctx->info.space_corrupt = true; return PROCESS_CORRUPT;
+  }
+  foreground_timing_token_t timing = foreground_timing_begin();
+  user_space_result_t result = user_space_destroy_process(ctx->owner,reference);
+  if (result == USER_SPACE_OK) {
+    uint64_t flags = kernel_root_lock();
+    *ctx = (el0_slot_t){0};
+    kernel_root_unlock(flags);
+  } else if (result == USER_SPACE_CORRUPT) ctx->info.space_corrupt = true;
+  foreground_timing_end(FOREGROUND_DESTROY,timing);
+  return (process_result_t)result;
 }
 
 bool el0_context_get_info(unsigned int id, el0_context_info_t *result) {
@@ -595,7 +634,8 @@ bool el0_context_resume(process_ref_t reference) {
   unsigned int id = reference.slot;
   if (!el0_context_associated(reference))
     return false;
-  if (id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing)
+  if (id >= EL0_CONTEXT_COUNT || creation.active || active ||
+      kernel_return || servicing)
     return false;
   el0_slot_t *ctx = &contexts[id];
   if ((ctx->info.state != EL0_CONTEXT_READY &&
@@ -605,19 +645,27 @@ bool el0_context_resume(process_ref_t reference) {
       (!execution_watchdog_ready() || !execution_timer_irqs_enabled() ||
        (ctx->saved.spsr & 0x80U) || ctx->info.resumptions == UINT64_MAX))
     return false;
-  if (!ownership_valid(id) ||
-      !mmu_activate_address_space(ctx->space->space))
+  if (!mmu_activate_process_space(reference))
     return false;
-  // The fixed provisioner still supplies two spaces. Explicitly enumerate
-  // other owners; the probe never infers ownership from a PA or binary ID.
-  for (unsigned int peer = 0; peer < EL0_CONTEXT_COUNT; peer++) {
-    if (peer == id) continue;
-    if (!el0_stack_probe(ctx->space, mmu_context_user_space(peer),
-            &ctx->info.stack_mapping)) {
-      if (!mmu_restore_kernel_space())
-        exception_panic(4, 0, ctx->saved.elr, 0, 5);
-      return false;
+  // Probe this real owner even when it is the sole process. Enumerate
+  // actual peers only; linked serial diagnostic spaces are not processes.
+  foreground_timing_token_t timing=foreground_timing_begin();
+  bool probed=false, valid=true;
+  for (unsigned int peer=0; peer<EL0_CONTEXT_COUNT; peer++) {
+    if (peer == id || !contexts[peer].owner.generation) continue;
+    if (!ownership_valid(peer) || !el0_stack_probe(ctx->space,
+            contexts[peer].space,&ctx->info.stack_mapping)) {
+      valid=false;break;
     }
+    probed=true;
+  }
+  if (!probed && valid)
+    valid=el0_stack_probe(ctx->space,NULL,&ctx->info.stack_mapping);
+  foreground_timing_end(FOREGROUND_PROBE,timing);
+  if (!valid) {
+    if (!mmu_restore_kernel_space())
+      exception_panic(4,0,ctx->saved.elr,0,5);
+    return false;
   }
   active = ctx;
   ctx->info.kernel_failures |= el0_context_switch();
@@ -646,7 +694,7 @@ bool el0_context_resume(process_ref_t reference) {
 bool el0_context_space_attached(const user_space_t *space) {
   if (!space) return false;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
-    if (contexts[id].info.instance && contexts[id].space == space)
+    if (contexts[id].owner.generation && contexts[id].space == space)
       return true;
   return false;
 }

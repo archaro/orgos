@@ -34,7 +34,7 @@ typedef struct {
   bool own_alias_test;
 } el0_context_diag_info_t;
 
-bool el0_context_diag_start(process_ref_t expected,
+bool el0_context_diag_create(unsigned int id,
     el0_context_diag_variant_t variant, process_ref_t *created);
 bool el0_context_diag_resume(process_ref_t reference);
 bool el0_context_diag_get_info(unsigned int id, el0_context_diag_info_t *info);

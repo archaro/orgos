@@ -5,11 +5,13 @@
 #include "process_limits.h"
 #include "user_space_factory.h"
 
-_Static_assert(PROCESS_CAPACITY == 2, "Static provisioning has two owners");
+// Two linked development roots serve the separate serial EL0 diagnostic.
+#if ORGOS_DEVELOPMENT
 static uint64_t pages[2][KERNEL_USER_TABLES][MMU_TABLE_ENTRIES]
     __attribute__((aligned(4096)));
 static mmu_table_ref_t refs[2][KERNEL_USER_TABLES];
 static mmu_address_space_t spaces[2];
+#endif
 static const kernel_layout_t *linked_layout;
 extern unsigned char __el0_stack_bottom[], __el0_stack_top[];
 extern unsigned char __el0_stack1_bottom[], __el0_stack1_top[];
@@ -25,6 +27,7 @@ static const struct {
   {__el0_stack_bottom, __el0_stack_top, __app_data0_start, __app_data0_end},
   {__el0_stack1_bottom, __el0_stack1_top, __app_data1_start, __app_data1_end}
 };
+#if ORGOS_DEVELOPMENT
 static user_space_t descriptions[2] = {
   {.space = &spaces[0], .image = &application_image, .tables = refs[0]},
   {.space = &spaces[1], .image = &application_image, .tables = refs[1]}
@@ -34,6 +37,11 @@ const user_space_t *user_space_static(unsigned int slot) {
   // Fields are complete only after the single boot initializer.
   return slot < 2 ? &descriptions[slot] : NULL;
 }
+#else
+const user_space_t *user_space_static(unsigned int slot) {
+  (void)slot; return NULL;
+}
+#endif
 
 static bool linked_backing(unsigned char *first, unsigned char *last,
     uint64_t bytes, user_backing_t *result) {
@@ -52,9 +60,12 @@ static bool same_range(kernel_range_t a, kernel_range_t b) {
   return a.start == b.start && a.end == b.end;
 }
 
+#if ORGOS_DEVELOPMENT
 static bool overlaps(kernel_range_t a, kernel_range_t b) {
   return a.start < b.end && b.start < a.end;
 }
+
+#endif
 
 bool user_space_reservations_valid(const kernel_layout_t *layout) {
   if (!layout) return false;
@@ -71,6 +82,7 @@ bool user_space_reservations_valid(const kernel_layout_t *layout) {
   return true;
 }
 
+#if ORGOS_DEVELOPMENT
 static bool owner_valid(const user_space_t *d, unsigned int owner) {
   user_backing_t stack, data;
   if (!linked_layout || !d || owner >= 2 ||
@@ -129,10 +141,14 @@ static bool owner_valid(const user_space_t *d, unsigned int owner) {
   return true;
 }
 
+#endif
+
 bool user_space_owned(const user_space_t *d) {
   if (!d) return false;
+#if ORGOS_DEVELOPMENT
   for (unsigned int i = 0; i < 2; i++)
     if (d->space == &spaces[i]) return owner_valid(d, i);
+#endif
   return user_space_factory_owned(d, linked_layout);
 }
 
@@ -141,9 +157,10 @@ bool user_space_policy_valid(const user_space_t *d) {
       application_image_descriptor_valid(d->image);
 }
 
-bool user_space_static_init(const kernel_layout_t *layout) {
+bool user_space_init(const kernel_layout_t *layout) {
   if (linked_layout || !kernel_layout_valid(layout)) return false;
   linked_layout = layout;
+#if ORGOS_DEVELOPMENT
   for (unsigned int i = 0; i < 2; i++) {
     for (unsigned int t = 0; t < KERNEL_USER_TABLES; t++) {
       paddr_t physical;
@@ -163,6 +180,9 @@ bool user_space_static_init(const kernel_layout_t *layout) {
   }
   return user_space_owned(&descriptions[0]) &&
       user_space_owned(&descriptions[1]);
+#else
+  return true;
+#endif
 }
 
 

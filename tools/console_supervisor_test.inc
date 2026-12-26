@@ -4,30 +4,44 @@
 static bool reject_admission, reject_reset;
 static unsigned int degraded_notices, raw_reads;
 bool uart_try_getc(uint8_t *c) { raw_reads++; *c='h'; return true; }
-static bool supervisor_admit(process_ref_t expected, process_ref_t *created) {
-  return !reject_admission && el0_context_start_application(expected, created);
+static process_result_t supervisor_admit(unsigned int slot,
+    process_ref_t *created) {
+  return reject_admission ? PROCESS_UNAVAILABLE :
+      el0_context_create_application(slot,created);
 }
-bool development_console_start(process_ref_t expected, process_ref_t *created)
-    {
-  return supervisor_admit(expected, created);
+process_result_t development_console_create(unsigned int slot,
+    process_ref_t *created) {
+  return supervisor_admit(slot,created);
 }
-static bool supervisor_reset(process_ref_t reference) {
-  return !reject_reset && el0_context_reset(reference);
+static process_result_t supervisor_destroy(process_ref_t reference) {
+  return reject_reset ? PROCESS_REJECTED : el0_context_destroy(reference);
 }
 void console_puts(const char *s) {(void)s;}
 void console_putc(char c) {(void)c;}
-void console_printf(const char *format, ...) {(void)format;}
+static bool process_format(const char *text,const char *prefix) {
+  while (*prefix) if (*text++!=*prefix++) return false;
+  return true;
+}
+void console_printf(const char *format, ...) {
+  if (!fixed_process_script) return;
+  va_list args;va_start(args,format);
+  if (process_format(format,"Process execution/destruction/reuse round")) {
+    assert(va_arg(args,unsigned int)==process_rounds++);
+    assert(!memcmp(va_arg(args,const char *),"PASS",5));
+  } else if (process_format(format,"Generalized processes:")) {
+    assert(!memcmp(va_arg(args,const char *),"PASS",5));process_passes++;
+  }
+  va_end(args);
+}
 static bool notice_blocked;
 bool uart_try_putc(uint8_t c) {
   if (notice_blocked) return false;
   if (c == '\n') degraded_notices++;
   return true;
 }
-#define el0_context_start_application supervisor_admit
-#define el0_context_reset supervisor_reset
+#define el0_context_destroy supervisor_destroy
 #include "../src/console_session.c"
-#undef el0_context_start_application
-#undef el0_context_reset
+#undef el0_context_destroy
 
 static void supervisor_tick(void) {
   el0_context_reclaim_step();
@@ -53,8 +67,8 @@ static void supervisor_fresh(void) {
       assert(el0_context_terminate((process_ref_t){id, old.instance}));
   }
   for (unsigned int n=0;n<8;n++) el0_context_reclaim_step();
-  assert(el0_context_reset(test_reference(0)) &&
-      el0_context_reset(test_reference(1)));
+  assert(native_retire(test_reference(0)) &&
+      native_retire(test_reference(1)));
   session=(__typeof__(session)){0};degraded_notices=0;notice_blocked=false;
   counter+=100000;
 }
@@ -96,7 +110,7 @@ static void supervisor_tests(void) {
   for (unsigned int mode=0;mode<6;mode++) {
     supervisor_fresh();supervisor_running();
     uint64_t old=info(0).instance;
-    memset(mmu_context_user_space(0)->writable.alias,0x51,EL0_APP_DATA_BYTES);
+    memset(el0_context_slot_space(0)->writable.alias,0x51,EL0_APP_DATA_BYTES);
     counter+=2000000;
     trap=mode==4 ? FAULT : mode==5 ? WATCHDOG : EXIT;
     application_status=mode==1 ? CONSOLE_EXIT_RESTART : mode==2 ? -7 :
@@ -141,7 +155,7 @@ static void supervisor_tests(void) {
       unsigned char wanted=i>=offset && i-offset<application_image.data_size ?
           ((const unsigned char *)application_image.data_template)[i-offset] : 0;
       assert(((unsigned char
-          *)mmu_context_user_space(0)->writable.alias)[i]==wanted);
+          *)el0_context_slot_space(0)->writable.alias)[i]==wanted);
     }
     claim(0);
     assert(usb_policy_authority_authorized(0) &&
@@ -150,15 +164,15 @@ static void supervisor_tests(void) {
         midi_policy_authority_authorized(0) && system_msi_authority_authorized(0) &&
         usb_hardware_authority_authorized(0) && midi_provision_authority_authorized(0));
     assert(el0_context_syscall_complete(0,0,0));
-    assert(el0_context_start_application(test_reference(1), NULL));
+    assert((el0_context_create_application(1, NULL) == PROCESS_OK));
     claim(1);assert(!usb_policy_authority_authorized(1) &&
         !system_irq_authority_authorized(1) && !memory_observation_authority_authorized(1));
     assert(el0_context_syscall_complete(1,0,0));
   }
   // Required grants deny a partial console without disturbing a peer owner.
   for (unsigned int bit=1;bit<=128;bit<<=1) {
-    supervisor_fresh();assert(el0_context_start_application(test_reference(1),
-        NULL));
+    supervisor_fresh();assert((el0_context_create_application(1,
+        NULL) == PROCESS_OK));
     assert(supervisor_grant(bit,1));
     uint64_t peer=info(1).instance;
     console_session_boot(true);supervisor_tick();
@@ -178,7 +192,7 @@ static void supervisor_tests(void) {
   supervisor_fresh();supervisor_running();counter+=2000000;
   trap=FAULT;uint64_t retained=info(0).instance;supervisor_tick();
   supervisor_tick();assert(session.phase==SESSION_PACE);
-  assert(el0_context_start_application(test_reference(1), NULL));
+  assert((el0_context_create_application(1, NULL) == PROCESS_OK));
   assert(memory_observation_authority_grant(test_reference(1)));
   counter=session.next_start;supervisor_tick();supervisor_tick();
   assert(session.phase==SESSION_DEGRADED && session.process.instance>retained
@@ -190,8 +204,8 @@ static void supervisor_tests(void) {
   process_ref_t original=session.process, replacement;
   assert(el0_context_terminate(original));
   rx_empty=true;el0_context_reclaim_step();
-  assert(el0_context_reset(original));
-  assert(el0_context_start_application((process_ref_t){0,0}, &replacement));
+  assert(native_retire(original));
+  assert((el0_context_create_application(0, &replacement) == PROCESS_OK));
   assert(usb_policy_authority_grant(replacement));
   assert(terminal_request_grant(replacement));
   terminal_step();
@@ -207,8 +221,8 @@ static void supervisor_tests(void) {
   claim(0);assert(usb_policy_authority_authorized(0));
   assert(el0_context_syscall_complete(0,0,0));
   // Peer service claims prevent startup without counting a failed admission.
-  supervisor_fresh();assert(el0_context_start_application(test_reference(1),
-      NULL));claim(1);
+  supervisor_fresh();assert((el0_context_create_application(1,
+      NULL) == PROCESS_OK));claim(1);
   console_session_boot(true);supervisor_tick();
   assert(session.attempts==0 && info(0).state==EL0_CONTEXT_EMPTY);
   assert(el0_context_syscall_complete(1,0,0));supervisor_tick();
@@ -216,8 +230,8 @@ static void supervisor_tests(void) {
   // A competing claim prevents entry/cancellation; cancellation is retried
   // only after quiescence, with no replacement or interpreter fallback.
   supervisor_fresh();supervisor_running();
-  assert(el0_context_start_application(test_reference(1),
-      NULL));claim(1);supervisor_tick();
+  assert((el0_context_create_application(1,
+      NULL) == PROCESS_OK));claim(1);supervisor_tick();
   assert(session.phase==SESSION_DEGRADED && session.cancel_pending);
   assert(el0_context_syscall_complete(1,0,0));supervisor_tick();
   assert(info(0).lifetime==EL0_INSTANCE_TERMINATED && !session.cancel_pending);
@@ -232,7 +246,7 @@ static void supervisor_tests(void) {
   assert(session.phase==SESSION_DEGRADED && session.attempts==1);
   assert(info(0).instance==old && !info(0).resumptions &&
       info(0).lifetime==EL0_INSTANCE_TERMINATED);
-  assert(!el0_context_reset(test_reference(0)));
+  assert(!(el0_context_destroy(test_reference(0)) == PROCESS_OK));
   rx_empty=true;supervisor_tick();
   assert(info(0).reclamation==INSTANCE_RECLAIM_COMPLETE &&
       session.phase==SESSION_DEGRADED); // Late cleanup cannot authorize retry.
@@ -240,7 +254,7 @@ static void supervisor_tests(void) {
   supervisor_fresh();supervisor_running();old=info(0).instance;
   counter+=2000000;rx_empty=false;trap=EXIT;supervisor_tick();
   assert(session.phase==SESSION_RECLAIM &&
-      !el0_context_reset(test_reference(0)));
+      !(el0_context_destroy(test_reference(0)) == PROCESS_OK));
   for (unsigned int n=0;n<3;n++) supervisor_tick();
   assert(info(0).instance==old && session.attempts==1);
   counter+=CONSOLE_RECOVERY_TIMEOUT_US;supervisor_tick();
@@ -250,7 +264,7 @@ static void supervisor_tests(void) {
   supervisor_fresh();supervisor_running();counter+=2000000;
   trap=EXIT;supervisor_tick();reject_reset=true;supervisor_tick();
   assert(session.phase==SESSION_DEGRADED && session.attempts==1 &&
-      session.degraded==IPC_SYSTEM_SUPERVISOR_DEGRADED_RESET);
+      session.degraded==IPC_SYSTEM_SUPERVISOR_DEGRADED_DESTROY);
   // Both unexpected failures and ordinary immediate completions are bounded.
   for (unsigned int kind=0;kind<3;kind++) {
     supervisor_fresh();supervisor_running();
@@ -285,7 +299,7 @@ static void supervisor_tests(void) {
   assert(el0_context_syscall_complete(0,0,0));
   midi_close_blocked=true;trap=EXIT;supervisor_tick();old=info(0).instance;
   assert(session.phase==SESSION_RECLAIM &&
-      !el0_context_reset(test_reference(0)));
+      !(el0_context_destroy(test_reference(0)) == PROCESS_OK));
   for (unsigned int n=0;n<3;n++) supervisor_tick();
   assert(info(0).instance==old && session.attempts==1);
   midi_close_blocked=false;supervisor_tick();supervisor_replacement(old);
@@ -297,7 +311,7 @@ static void supervisor_tests(void) {
   counter+=CONSOLE_RECOVERY_TIMEOUT_US;supervisor_tick();
   assert(session.phase==SESSION_DEGRADED &&
       session.degraded==IPC_SYSTEM_SUPERVISOR_DEGRADED_CLEANUP_TIMEOUT &&
-      info(0).instance==old && !el0_context_reset(test_reference(0)));
+      info(0).instance==old && !(el0_context_destroy(test_reference(0)) == PROCESS_OK));
   midi_close_blocked=false;supervisor_tick();supervisor_tick();
   assert(info(0).reclamation==INSTANCE_RECLAIM_COMPLETE &&
       session.phase==SESSION_DEGRADED && session.attempts==1);
@@ -316,7 +330,7 @@ static void supervisor_tests(void) {
   assert(el0_context_syscall_complete(0,0,0));
   trap=EXIT;supervisor_tick();old=info(0).instance;
   assert(session.phase==SESSION_RECLAIM &&
-      !el0_context_reset(test_reference(0)));
+      !(el0_context_destroy(test_reference(0)) == PROCESS_OK));
   midi_native_lifetime_progress();supervisor_tick();
   midi_native_lifetime_check();supervisor_replacement(old);
 #endif
