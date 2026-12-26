@@ -1,3 +1,4 @@
+#include "process_limits.h"
 #include "mmu.h"
 #include "kernel_map.h"
 #include "kernel_roots.h"

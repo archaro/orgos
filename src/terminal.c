@@ -29,7 +29,9 @@ static bool association_live(void) {
       el0_context_user_memory_ready(owner.context_id);
 }
 
-bool terminal_request_grant(unsigned int id) {
+bool terminal_request_grant(process_ref_t reference) {
+  unsigned int id = reference.slot;
+  if (!el0_context_associated(reference)) return false;
   el0_context_info_t info;
   if (owner.state != TERMINAL_KERNEL || !grant_eligible(id, &info))
     return false;
@@ -39,7 +41,7 @@ bool terminal_request_grant(unsigned int id) {
   return true;
 }
 
-void terminal_revoke(void) {
+static void terminal_revoke(void) {
   if (owner.state == TERMINAL_APPLICATION ||
       owner.state == TERMINAL_GRANT_PENDING)
     transition(TERMINAL_RECLAIM_PENDING);

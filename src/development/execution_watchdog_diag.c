@@ -1,3 +1,5 @@
+#include "el0_diag_owner.h"
+#include "process_limits.h"
 #include "execution_watchdog_diag.h"
 #include "execution_watchdog.h"
 #include "execution_timer.h"
@@ -77,11 +79,14 @@ void development_watchdog(unsigned int id) {
     return;
   kernel_irq_arm(); // Keep ordinary integrity auditing active for this test.
   unsigned int peer = 1U - id;
-  bool peer_owned = el0_context_start_application(peer);
-  bool owned = peer_owned && el0_context_start_watchdog_fixture(id);
+  bool peer_owned = el0_context_start_application(diagnostic_reference(peer),
+      diagnostic_created(peer));
+  bool owned = peer_owned &&
+      el0_context_start_watchdog_fixture(diagnostic_reference(id),
+      diagnostic_created(id));
   if (!owned) {
     if (peer_owned)
-      el0_context_reset(peer);
+      diagnostic_reset(peer);
     console_puts("Watchdog test: FAIL (fixture admission)\n");
     return;
   }
@@ -92,20 +97,21 @@ void development_watchdog(unsigned int id) {
   el0_context_get_frame(peer, &peer_frame);
   memcpy(peer_data, application_data_backing(peer), sizeof(peer_data));
   memcpy(peer_stack, el0_stack_backing(peer), sizeof(peer_stack));
-  if (!usb_policy_authority_grant(id) ||
-      !memory_observation_authority_grant(id) ||
-      !system_irq_authority_grant(id) || !system_audit_authority_grant(id) ||
-      !terminal_request_grant(id)) {
-    el0_context_reset(id);
-    el0_context_reset(peer);
+  if (!usb_policy_authority_grant(diagnostic_reference(id)) ||
+      !memory_observation_authority_grant(diagnostic_reference(id)) ||
+      !system_irq_authority_grant(diagnostic_reference(id)) ||
+          !system_audit_authority_grant(diagnostic_reference(id)) ||
+      !terminal_request_grant(diagnostic_reference(id))) {
+    diagnostic_reset(id);
+    diagnostic_reset(peer);
     console_puts("Watchdog test: FAIL (grant setup)\n");
     return;
   }
   // The accepted grant retains a real outstanding epoch association. Do not
   // reconcile until after the production reset/replacement gates are tested.
-  bool pass = el0_context_resume(id);
+  bool pass = el0_context_resume(diagnostic_reference(id));
   el0_context_timeout_t timeout;
-  pass &= el0_context_get_timeout(id, &timeout);
+  pass &= el0_context_get_timeout(diagnostic_reference(id), &timeout);
   el0_context_get_info(id, &after);
   el0_context_get_info(peer, &peer_after);
   el0_context_get_frame(peer, &peer_returned);
@@ -136,11 +142,13 @@ void development_watchdog(unsigned int id) {
       (execution_timer_control() & 3U) == 2U &&
       settled.timeouts == stopped.timeouts &&
       settled.stale_irqs == stopped.stale_irqs;
-  pass &= !usb_policy_authority_grant(id) &&
-      !memory_observation_authority_grant(id) &&
-      !system_irq_authority_grant(id) && !system_audit_authority_grant(id) &&
-      !el0_context_resume(id) && !el0_context_reset(id) &&
-      !el0_context_start_application(id) && el0_context_owns_stack(id) &&
+  pass &= !usb_policy_authority_grant(diagnostic_reference(id)) &&
+      !memory_observation_authority_grant(diagnostic_reference(id)) &&
+      !system_irq_authority_grant(diagnostic_reference(id)) &&
+          !system_audit_authority_grant(diagnostic_reference(id)) &&
+      !el0_context_resume(diagnostic_reference(id)) && !diagnostic_reset(id) &&
+      !el0_context_start_application(diagnostic_reference(id),
+          diagnostic_created(id)) && el0_context_owns_stack(id) &&
       terminal_get_info().state == TERMINAL_RECLAIM_PENDING &&
       el0_diag_same_context(&peer_before, &peer_after) &&
       !memcmp(&peer_frame, &peer_returned, sizeof(peer_frame)) &&
@@ -149,7 +157,7 @@ void development_watchdog(unsigned int id) {
       mmu_kernel_valid();
   el0_context_timeout_t retained;
   el0_context_info_t retained_info;
-  pass &= el0_context_get_timeout(id, &retained) &&
+  pass &= el0_context_get_timeout(diagnostic_reference(id), &retained) &&
       el0_context_get_info(id, &retained_info) &&
       !memcmp(&timeout, &retained, sizeof(timeout)) &&
       el0_diag_same_context(&after, &retained_info);
@@ -165,10 +173,10 @@ void development_watchdog(unsigned int id) {
         (unsigned long long)(timeout.continued_at - timeout.execution.irq_at));
   else
     console_puts("Timeout timing unavailable.\n");
-  el0_context_reset(peer);
+  diagnostic_reset(peer);
   // If entry/setup failed, never leave a live spin fixture waiting for a
   // terminal grant. Cancellation uses the same safe foreground lifetime.
-  el0_context_terminate(id, before.instance);
+  el0_context_terminate((process_ref_t){id, before.instance});
   // Retain timeout evidence. The outer foreground loop completes the normal
   // receive epoch and editor guard; the operator explicitly resets afterward.
   report();

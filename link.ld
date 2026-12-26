@@ -1,3 +1,4 @@
+#include "process_limits.h"
 #include "kernel_image_layout.h"
 #include "el0_layout.h"
 /*

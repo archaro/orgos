@@ -11,6 +11,28 @@ service.
 
 ## Execution and workload ownership
 
+Configured table capacity is `PROCESS_CAPACITY` in `process_limits.h`, with
+`EL0_CONTEXT_COUNT` retained as its internal context spelling. Application
+virtual addresses and capacities remain in `el0_layout.h`. Table capacity
+is still two; changing that definition alone is unsupported.
+
+Remaining static assumptions have distinct roles:
+
+- Retain single-core explicit execution, sealed mappings and exact audits.
+- Fixed application VAs, per-image capacities and exclusive domain grants
+  are bounded policy, independent of the number of processes.
+- Generalize the literal two-root registry, endpoint sender masks,
+  context-indexed cleanup/observations and public two-slot decoding before
+  increasing capacity.
+- Replace static private stack/data and user-table storage before retiring
+  their linker reservations and backing accessors.
+- Fixed pair diagnostics may continue selecting two test participants, but
+  `1 - id` does not describe general process relationships. The two IRQ
+  observation rows represent EL1/EL0 paths and are not process capacity.
+
+Trusted management uses [exact process references](instance-lifetime.md).
+Neither the slot number nor a reference supplies resource authority.
+
 `el0_context.c` owns the two execution slots, persistent raw frames,
 lifecycle, stack ownership, selected address spaces and trusted EL1
 return transitions. Its diagnostic initial frame comes from trusted kernel

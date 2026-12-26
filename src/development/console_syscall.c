@@ -1,3 +1,5 @@
+#include "el0_diag_owner.h"
+#include "process_limits.h"
 #include "console_output.h"
 #include "development_procedures.h"
 #include "el0_diag_support.h"
@@ -81,7 +83,8 @@ static bool start(unsigned int id, const char *program) {
     .sp = EL0_STACK_TOP, .sp_el0 = EL0_STACK_TOP, .spsr = 0xa0000000ULL};
   for (unsigned int reg = 2; reg < 31; reg++)
     initial.x[reg] = pattern(id, reg);
-  bool ok = el0_context_start(id, &initial);
+  bool ok = el0_context_start(diagnostic_reference(id), &initial,
+      diagnostic_created(id));
   check(ok, "start test-owned context", id);
   if (!ok || program != syscall_diag_program)
     return ok;
@@ -99,7 +102,7 @@ static bool start(unsigned int id, const char *program) {
 static bool reset(void) {
   bool ok = true;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    bool done = el0_context_reset(id);
+    bool done = diagnostic_reset(id);
     check(done, "reset test-owned slot", id);
     ok &= done;
   }
@@ -133,7 +136,8 @@ static bool enter(unsigned int id, bool service) {
   el0_context_get_info(peer, &before);
   bool old_valid = el0_context_get_frame(peer, &old_frame);
   memcpy(peer_bytes, el0_stack_backing(peer), sizeof(peer_bytes));
-  bool ok = service ? syscall_resume(id) : el0_context_resume(id);
+  bool ok = service ? syscall_resume(diagnostic_reference(id)) :
+      el0_context_resume(diagnostic_reference(id));
   el0_context_get_info(peer, &after);
   bool new_valid = el0_context_get_frame(peer, &new_frame);
   check(el0_diag_same_context(&before, &after) && old_valid == new_valid &&
@@ -234,7 +238,8 @@ static void no_request(unsigned int id) {
   check(!el0_context_syscall_begin(id, &call), "no request to claim", id);
   check(!el0_context_syscall_complete(id, SYSCALL_OK, 99),
       "no request to complete", id);
-  check(!syscall_service(id), "no request to service", id);
+  check(!syscall_service(diagnostic_reference(id)), "no request to service",
+      id);
   el0_context_get_info(id, &after);
   el0_context_get_frame(id, &new_frame);
   check(el0_diag_same_context(&before, &after) &&
@@ -248,8 +253,9 @@ static bool lifecycle(void) {
   no_request(1);
   no_request(EL0_CONTEXT_COUNT);
   no_request(UINT32_MAX);
-  check(!el0_context_resume(EL0_CONTEXT_COUNT) &&
-      !syscall_resume(UINT32_MAX), "invalid resume identities", 0);
+  check(!el0_context_resume(diagnostic_reference(EL0_CONTEXT_COUNT)) &&
+      !syscall_resume(diagnostic_reference(UINT32_MAX)),
+          "invalid resume identities", 0);
   if (!start(0, syscall_diag_program) || !start(1, syscall_diag_program) ||
       !enter(0, false) || !enter(1, false))
     return false;
@@ -260,8 +266,10 @@ static bool lifecycle(void) {
     check(info.state == EL0_CONTEXT_SYSCALL && info.yields == 0 &&
         info.result == 0 && el0_context_owns_stack(id),
         "pending request owns backing without cooperative yield", id);
-    check(!el0_context_resume(id), "cannot resume incomplete call", id);
-    check(!syscall_resume(id), "foreground wrapper cannot bypass pending",
+    check(!el0_context_resume(diagnostic_reference(id)),
+        "cannot resume incomplete call", id);
+    check(!syscall_resume(diagnostic_reference(id)),
+        "foreground wrapper cannot bypass pending",
         id);
     check(!el0_context_syscall_complete(id, SYSCALL_OK, 99),
         "unclaimed completion rejected", id);
@@ -286,7 +294,8 @@ static bool lifecycle(void) {
   check(!el0_context_syscall_complete(1, SYSCALL_OK, 99),
       "wrong completion while peer also pending", 1);
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    check(!el0_context_reset(id) && !el0_context_resume(id),
+    check(!diagnostic_reset(id) &&
+        !el0_context_resume(diagnostic_reference(id)),
         "no reset/resume while service claim owned", id);
     check(user_memory_validate(id, EL0_STACK_VA, 1, USER_MEMORY_READ),
         "claimed dispatch retains foreground copy environment", id);
@@ -303,14 +312,15 @@ static bool lifecycle(void) {
       "completion changes only x0/x1", 0);
   check(!el0_context_syscall_complete(0, SYSCALL_OK, 1),
       "duplicate completion rejected", 0);
-  check(syscall_service(1), "peer request remains independently serviceable",
+  check(syscall_service(diagnostic_reference(1)),
+      "peer request remains independently serviceable",
       1);
   el0_context_get_frame(1, &after);
   check(memcmp(&before[1], &after, sizeof(after)) == 0,
       "NOP completion preserves all non-result frame fields", 1);
   if (!reset() || !start(0, syscall_diag_program) || !enter(0, false))
     return false;
-  check(el0_context_reset(0), "reset unclaimed pending request", 0);
+  check(diagnostic_reset(0), "reset unclaimed pending request", 0);
   no_request(0);
   if (!start(0, syscall_diag_program))
     return false;
@@ -340,12 +350,13 @@ static bool faults(void) {
       el0_context_get_info(id, &info);
       check(info.state == EL0_CONTEXT_FAULTED && info.yields == 0 &&
           !info.kernel_failures && info.address_space_ok &&
-          el0_context_get_fault(id, &fault) &&
+          el0_context_get_fault(diagnostic_reference(id), &fault) &&
           fault.frame.elr == (uintptr_t)cases[n].pc &&
           fault.frame.esr == cases[n].syndrome,
           "unsupported SVC or unexpected fault contained", id);
       no_request(id);
-      check(!syscall_resume(id), "faulted context cannot resume", id);
+      check(!syscall_resume(diagnostic_reference(id)),
+          "faulted context cannot resume", id);
       if (!step(1U - id, 0))
         return false;
     }
@@ -388,7 +399,8 @@ void development_syscall(void) {
   if (mmu_current_root() != kernel->root_physical)
     check(mmu_restore_kernel_space(), "restore idle root after failure", 0);
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    if (el0_context_syscall_owned(id))
+    if (el0_context_associated(diagnostic_reference(id)) &&
+        el0_context_syscall_owned(id))
       check(el0_context_syscall_complete(id, SYSCALL_EINVAL, 0),
           "end test-owned service claim after failure", id);
   }

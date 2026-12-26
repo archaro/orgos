@@ -1,3 +1,4 @@
+#include "process_limits.h"
 #include "execution_watchdog.h"
 #include "execution_timer.h"
 #include "kernel_status.h"

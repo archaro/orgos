@@ -5,8 +5,7 @@
 #include "kernel_status.h"
 
 static struct {
-  unsigned int id;
-  uint64_t instance;
+  process_ref_t process;
   system_irq_outcome_t result;
 } request;
 static uint64_t serial;
@@ -19,15 +18,15 @@ system_irq_outcome_t system_irq_request(unsigned int id, uint32_t action) {
   if (serial == UINT64_MAX || !el0_context_get_info(id, &info) ||
       !system_irq_authority_authorized(id))
     return (system_irq_outcome_t){IPC_SYSTEM_CONTROL_FAILED, action, 0, 2};
-  request.id = id; request.instance = info.instance;
+  request.process = (process_ref_t){id, info.instance};
   request.result = (system_irq_outcome_t){IPC_SYSTEM_CONTROL_PENDING,
       action, ++serial, 0};
   return request.result;
 }
 system_irq_outcome_t system_irq_request_status(unsigned int id) {
   el0_context_info_t info;
-  if (!el0_context_get_info(id, &info) || request.id != id ||
-      request.instance != info.instance)
+  if (!el0_context_get_info(id, &info) || request.process.slot != id ||
+      request.process.instance != info.instance)
     return (system_irq_outcome_t){0};
   return request.result;
 }
@@ -35,8 +34,10 @@ void system_control_step(void) {
   if (request.result.outcome != IPC_SYSTEM_CONTROL_PENDING ||
       !el0_context_foreground_quiescent()) return;
   // No execution after revocation/replacement, even if the slot number matches.
-  if (!system_irq_authority_live(request.id, request.instance) ||
-      !el0_context_user_memory_ready(request.id)) {
+  if (!el0_context_live(request.process) ||
+      !system_irq_authority_live(request.process.slot,
+          request.process.instance) ||
+      !el0_context_user_memory_ready(request.process.slot)) {
     request.result.outcome = IPC_SYSTEM_CONTROL_CANCELED;
     request.result.reason = 2;
     return;

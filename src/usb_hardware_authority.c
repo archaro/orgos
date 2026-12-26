@@ -13,10 +13,10 @@ void usb_hardware_authority_step(void) {
   }
 }
 
-bool usb_hardware_authority_grant(unsigned int id) {
+bool usb_hardware_authority_grant(process_ref_t reference) {
   // Validate before stale cleanup, preserving rejected-grant observations.
   instance_authority_t proposed = {0};
-  if (!instance_authority_bind(&proposed, id))
+  if (!instance_authority_bind(&proposed, reference))
     return false;
   usb_hardware_authority_step();
   if (owner.instance)

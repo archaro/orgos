@@ -1,3 +1,4 @@
+#include "process_reference_test.h"
 // Fixed application/native MIDI procedure. USB, clock, CPU and UART edges modeled.
 #define main resource_regression_main
 #define orgos_ipc_call resource_test_ipc_call
@@ -75,19 +76,19 @@ static void freeze_checks(void) {
 int main(void) {
   for (unsigned int n=0;n<2;n++) contexts[n]=(el0_context_info_t){.instance=10+n,
     .state=EL0_CONTEXT_READY,.workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE};
-  assert(midi_provision_authority_grant(0));
+  assert(midi_provision_authority_grant(test_reference(0)));
   assert(orgos_midi_bind(1,0,1,0,0).valid && orgos_midi_bind(2,0,1,0,1).valid &&
       orgos_midi_bind(3,0,1,1,0).valid);
   uint64_t in=open_port(1),out=open_port(2),other=open_port(3);
   // Restricted observation never grants ownership or consumes input.
   assert(orgos_midi_resource_readiness(in).call.status==SYSCALL_EACCES);
   policy("port verify start 1 10 auto");assert(!verifier.pin.id);
-  assert(memory_observation_authority_grant(0));
+  assert(memory_observation_authority_grant(test_reference(0)));
   assert(orgos_midi_resource_readiness(in).info.ready);
   memory_observation_authority_revoke(0,10);
-  sender=1;assert(memory_observation_authority_grant(1));
+  sender=1;assert(memory_observation_authority_grant(test_reference(1)));
   assert(orgos_midi_resource_readiness(in).call.status==SYSCALL_EACCES);
-  memory_observation_authority_revoke(1,11);sender=0;assert(memory_observation_authority_grant(0));
+  memory_observation_authority_revoke(1,11);sender=0;assert(memory_observation_authority_grant(test_reference(0)));
   // Full protocol shape and initialized reply checks through the real handler.
   begin(0);unsigned char q[256]={0},reply[80];obs_put64(q,in);
   for (size_t n=0;n<=257;n++) if (n!=8)
@@ -178,7 +179,7 @@ int main(void) {
     pattern(n&127);clock_us=generator.due;steps(1);drain_output();
   }
   assert(generator.state==COMPLETE && verifier.observed==300 && !verifier.mismatches);
-  assert(memory_observation_authority_grant(0));
+  assert(memory_observation_authority_grant(test_reference(0)));
   assert(captured[1]==300*4);
   for (unsigned int n=0;n<300;n++) assert(capture[1][n*4+1]==0xbe &&
       capture[1][n*4+2]==0x67 && capture[1][n*4+3]==(n&127));

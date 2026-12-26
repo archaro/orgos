@@ -9,23 +9,23 @@ void system_authority_step(void) {
   instance_authority_reconcile(&audit_owner);
   instance_authority_reconcile(&msi_owner);
 }
-static bool grant(instance_authority_t *owner, unsigned int id) {
+static bool grant(instance_authority_t *owner, process_ref_t reference) {
   instance_authority_t proposed = {0};
-  if (!instance_authority_bind(&proposed, id)) return false;
+  if (!instance_authority_bind(&proposed, reference)) return false;
   // A valid candidate retains the existing group reconciliation boundary.
   system_authority_step();
   if (owner->instance) return false;
   *owner = proposed;
   return true;
 }
-bool system_irq_authority_grant(unsigned int id) {
-  return grant(&irq_owner, id);
+bool system_irq_authority_grant(process_ref_t reference) {
+  return grant(&irq_owner, reference);
 }
-bool system_audit_authority_grant(unsigned int id) {
-  return grant(&audit_owner, id);
+bool system_audit_authority_grant(process_ref_t reference) {
+  return grant(&audit_owner, reference);
 }
-bool system_msi_authority_grant(unsigned int id) {
-  return grant(&msi_owner, id);
+bool system_msi_authority_grant(process_ref_t reference) {
+  return grant(&msi_owner, reference);
 }
 bool system_msi_authority_authorized(unsigned int id) {
   return instance_authority_live(&msi_owner, id) && ipc_application_eligible(id);

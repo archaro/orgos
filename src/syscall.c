@@ -61,7 +61,9 @@ static syscall_outcome_t dispatch(unsigned int caller,
   }
 }
 
-bool syscall_service(unsigned int id) {
+bool syscall_service(process_ref_t reference) {
+  if (!el0_context_associated(reference)) return false;
+  unsigned int id = reference.slot;
   el0_syscall_request_t call;
   // Claim with idle TTBR0 and expired transition pointers before dispatch.
   if (!el0_context_syscall_begin(id, &call))
@@ -78,14 +80,16 @@ bool syscall_service(unsigned int id) {
   return true;
 }
 
-bool syscall_resume(unsigned int id) {
+bool syscall_resume(process_ref_t reference) {
+  if (!el0_context_associated(reference)) return false;
+  unsigned int id = reference.slot;
   foreground_timing_token_t sample = foreground_timing_begin();
-  bool resumed = el0_context_resume(id);
+  bool resumed = el0_context_resume(reference);
   foreground_timing_end(FOREGROUND_RESUME, sample);
   if (!resumed)
     return false;
   el0_context_info_t info;
   if (!el0_context_get_info(id, &info))
     return false;
-  return info.state != EL0_CONTEXT_SYSCALL || syscall_service(id);
+  return info.state != EL0_CONTEXT_SYSCALL || syscall_service(reference);
 }

@@ -1,3 +1,4 @@
+#include "process_limits.h"
 #include "application_image.h"
 #include "kernel_address.h"
 

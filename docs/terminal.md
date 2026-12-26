@@ -20,7 +20,11 @@ Initial zero state is KERNEL, without a recovery guard.
 `terminal_get_info()` returns a copied state/context/instance snapshot and
 a transition serial, wrapping modulo 2^64. No mutable record escapes.
 
-`terminal_request_grant(id)` accepts a request, not a completed grant.
+`terminal_request_grant(reference)` accepts a request, not a completed grant.
+The context owner validates the exact slot/instance association before any
+ownership mutation. Stale and zero-instance requests cannot adopt a new
+occupant. External cancellation uses `terminal_instance_revoke(slot,
+instance)`; the unconditional transition helper is private to the terminal.
 It requires KERNEL, a trusted APPLICATION with a nonzero current instance,
 READY or YIELDED state, no kernel execution failures, and its valid
 existing user-memory environment. The context owner additionally supplies

@@ -1,3 +1,4 @@
+#include "process_reference_model.h"
 // Production service, caches, grants, deferred control, clients and EL0
 // presentation. Hardware and context/claim observations are modeled here.
 #include <assert.h>
@@ -90,13 +91,16 @@ bool el0_context_user_memory_ready(unsigned int id) {
       contexts[id].lifetime==EL0_INSTANCE_LIVE;
 }
 bool el0_context_syscall_owned(unsigned int id) { return claim==(int)id; }
-bool el0_context_get_fault(unsigned int id,el0_context_fault_t *f) {
+bool el0_context_get_fault(process_ref_t reference,el0_context_fault_t *f) {
+  unsigned int id = reference.slot;
   *f=(el0_context_fault_t){.context_id=id,.far_valid=true,
     .frame={.elr=0x800010100,.sp=EL0_STACK_TOP,.esr=0x96000004,
       .spsr=0x200,.far=0xface0000,.x={0xdeadbeefcafebabeULL}}};
   return available;
 }
-bool el0_context_get_timeout(unsigned int id,el0_context_timeout_t *t) {
+bool el0_context_get_timeout(process_ref_t reference,el0_context_timeout_t *t)
+    {
+  unsigned int id = reference.slot;
   (void)id;
   *t=(el0_context_timeout_t){.interrupted={.elr=0x800010200,
       .sp_el0=EL0_STACK_TOP,.spsr=0x200,.x={0xdeadbeefcafebabeULL}},
@@ -257,7 +261,10 @@ static unsigned char diagnostic_data[2][EL0_APP_DATA_BYTES];
 static uint64_t diagnostic_instance=100;
 void *el0_stack_backing(unsigned int id) {return id<2?diagnostic_stacks[id]:NULL;}
 void *application_data_backing(unsigned int id) {return id<2?diagnostic_data[id]:NULL;}
-bool el0_context_reset(unsigned int id) {
+bool el0_context_reset(process_ref_t reference) {
+  unsigned int id = reference.slot;
+  if (!(reference.instance ? el0_context_associated(reference) :
+      el0_context_empty(id))) return false;
   if(id>=2 || claim>=0)return false;
   system_authority_revoke(id,contexts[id].instance);
   memory_observation_authority_revoke(id,contexts[id].instance);
@@ -278,15 +285,29 @@ static bool diagnostic_start(unsigned int id,el0_workload_t workload,
   memset(diagnostic_stacks[id],0,sizeof(diagnostic_stacks[id]));
   return true;
 }
-bool el0_context_start(unsigned int id,const exception_frame_t *frame) {
-  return diagnostic_start(id,EL0_WORKLOAD_DIAGNOSTIC,frame);
+bool el0_context_start(process_ref_t expected,const exception_frame_t *frame,
+    process_ref_t *created) {
+  unsigned int id = expected.slot;
+  if (!(expected.instance ? el0_context_associated(expected) :
+      el0_context_empty(id))) return false;
+  bool ok=diagnostic_start(id,EL0_WORKLOAD_DIAGNOSTIC,frame);
+  if (ok && created) *created=test_reference(id);
+  return ok;
 }
-bool el0_context_start_application(unsigned int id) {
+bool el0_context_start_application(process_ref_t expected, process_ref_t
+    *created) {
+  unsigned int id = expected.slot;
+  if (!(expected.instance ? el0_context_associated(expected) :
+      el0_context_empty(id))) return false;
   exception_frame_t frame={.sp=EL0_STACK_TOP,.sp_el0=EL0_STACK_TOP};
   frame.x[8]=SYSCALL_NOP;
-  return diagnostic_start(id,EL0_WORKLOAD_APPLICATION,&frame);
+  bool ok=diagnostic_start(id,EL0_WORKLOAD_APPLICATION,&frame);
+  if (ok && created) *created=test_reference(id);
+  return ok;
 }
-bool el0_context_resume(unsigned int id) {
+bool el0_context_resume(process_ref_t reference) {
+  unsigned int id = reference.slot;
+  if (!el0_context_associated(reference)) return false;
   if(id>=2 || claim>=0 || (contexts[id].state!=EL0_CONTEXT_READY &&
       contexts[id].state!=EL0_CONTEXT_YIELDED))return false;
   // The console exits after its startup syscall receives a substituted error.
@@ -314,7 +335,9 @@ bool el0_context_syscall_complete(unsigned int id,int64_t status,uint64_t result
   diagnostic_frames[id].x[1]=status?0:result;
   contexts[id].state=EL0_CONTEXT_YIELDED;claim=-1;return true;
 }
-bool el0_context_terminate(unsigned int id,uint64_t instance) {
+bool el0_context_terminate(process_ref_t reference) {
+  unsigned int id = reference.slot;
+  uint64_t instance = reference.instance;
   if(claim>=0 || id>=2 || contexts[id].instance!=instance)return false;
   if(contexts[id].lifetime==EL0_INSTANCE_TERMINATED)return true;
   if(!el0_context_instance_live(id,instance))return false;
@@ -328,7 +351,8 @@ bool el0_context_terminate(unsigned int id,uint64_t instance) {
   return true;
 }
 uint64_t mmu_current_root(void) {return idle.root_physical;}
-bool syscall_service(unsigned int id) {(void)id;abort();}
+bool syscall_service(process_ref_t reference) {
+  unsigned int id = reference.slot;(void)id;abort();}
 __attribute__((noreturn)) void exception_panic(uint64_t v,uint64_t e,
     uint64_t pc,uint64_t far,uint64_t pstate) {
   (void)v;(void)e;(void)pc;(void)far;(void)pstate;abort();
@@ -348,9 +372,9 @@ static void begin(unsigned int id) {
 }
 static void end(void) {assert(claim>=0);contexts[claim].state=EL0_CONTEXT_YIELDED;claim=-1;}
 static void grants(void) {
-  assert(memory_observation_authority_grant(0));
-  assert(system_irq_authority_grant(0));
-  assert(system_audit_authority_grant(0));
+  assert(memory_observation_authority_grant(test_reference(0)));
+  assert(system_irq_authority_grant(test_reference(0)));
+  assert(system_audit_authority_grant(test_reference(0)));
 }
 static void put32(unsigned char *p,uint32_t v) {
   for(unsigned int i=0;i<4;i++)p[i]=v>>(8*i);
@@ -444,14 +468,14 @@ static void controls(void) {
   begin(0);assert(orgos_system_get_irq_request_status().info.outcome==3);
   assert(orgos_system_request_irq(1).info.outcome==1);end();
   system_authority_revoke(0,5);system_control_step();assert(arms==before+1);
-  assert(system_irq_authority_grant(0));assert(system_audit_authority_grant(0));
+  assert(system_irq_authority_grant(test_reference(0)));assert(system_audit_authority_grant(test_reference(0)));
   begin(0);assert(orgos_system_get_irq_request_status().info.outcome==5);
   assert(orgos_system_request_irq(1).info.outcome==1);end();
   contexts[0].lifetime=EL0_INSTANCE_TERMINATED;system_control_step();
   assert(arms==before+1);system_authority_revoke(0,5);
   contexts[0].instance=7;contexts[0].lifetime=EL0_INSTANCE_LIVE;
   begin(0);assert(orgos_system_request_irq(1).call.status==SYSCALL_EACCES);end();
-  assert(system_irq_authority_grant(0));assert(system_audit_authority_grant(0));
+  assert(system_irq_authority_grant(test_reference(0)));assert(system_audit_authority_grant(test_reference(0)));
   system_authority_revoke(0,5); // Stale revocation cannot clear replacement.
   begin(0);assert(orgos_system_get_irq_request_status().info.outcome==0);
   assert(orgos_system_set_audit_control(1).info.active);
@@ -464,17 +488,17 @@ static void controls(void) {
   assert(orgos_system_get_audit().info.total_us==66);
   assert(orgos_system_set_audit_control(1).info.active);end();
   system_authority_revoke(0,7);assert(audit.active); // Global lifetime unchanged.
-  assert(system_audit_authority_grant(1));
+  assert(system_audit_authority_grant(test_reference(1)));
   begin(1);assert(!orgos_system_set_audit_control(2).info.active);end();
   system_authority_revoke(1,6);
-  assert(system_irq_authority_grant(0));assert(system_audit_authority_grant(0));
+  assert(system_irq_authority_grant(test_reference(0)));assert(system_audit_authority_grant(test_reference(0)));
   // Replacement receives a fresh grant before the old request can run.
   begin(0);assert(orgos_system_request_irq(1).info.outcome==1);end();
   system_authority_revoke(0,7);contexts[0].instance=9;
-  assert(system_irq_authority_grant(0));assert(system_audit_authority_grant(0));
+  assert(system_irq_authority_grant(test_reference(0)));assert(system_audit_authority_grant(test_reference(0)));
   system_control_step();assert(arms==before+1);
   memory_observation_authority_revoke(0,5);
-  assert(memory_observation_authority_grant(0));
+  assert(memory_observation_authority_grant(test_reference(0)));
   begin(0);assert(orgos_system_get_irq_request_status().info.outcome==0);
   uint64_t observed=orgos_system_get_context(1,0).info.instance;end();
   contexts[1].instance=10; // Separate foreground admission between requests.
@@ -754,7 +778,7 @@ static void command(handler_t handler,const char *args,size_t limit) {
 }
 static void presentation(void) {
   memory_observation_authority_revoke(0,5);
-  assert(memory_observation_authority_grant(0));
+  assert(memory_observation_authority_grant(test_reference(0)));
   const struct { handler_t handler; const char *args; } commands[] = {
     {console_system_fdt, ""},
     {console_system_fdt, "dma"},
@@ -814,16 +838,16 @@ static void presentation(void) {
   end();
 }
 static void independent(void) {
-  assert(memory_observation_authority_grant(0));begin(0);
+  assert(memory_observation_authority_grant(test_reference(0)));begin(0);
   assert(!orgos_system_get_cache_registers().call.status);
   assert(orgos_system_request_irq(1).call.status==SYSCALL_EACCES);
   assert(orgos_system_set_audit_control(1).call.status==SYSCALL_EACCES);end();
   memory_observation_authority_revoke(0,5);
-  assert(system_irq_authority_grant(0));begin(0);
+  assert(system_irq_authority_grant(test_reference(0)));begin(0);
   assert(orgos_system_get_cache_registers().call.status==SYSCALL_EACCES);
   assert(orgos_system_set_audit_control(1).call.status==SYSCALL_EACCES);end();
   system_authority_revoke(0,5);
-  assert(system_audit_authority_grant(0));begin(0);
+  assert(system_audit_authority_grant(test_reference(0)));begin(0);
   assert(orgos_system_get_cache_registers().call.status==SYSCALL_EACCES);
   assert(orgos_system_request_irq(1).call.status==SYSCALL_EACCES);end();
   system_authority_revoke(0,5);
@@ -835,7 +859,7 @@ static void msi_policy_route(void) {
   begin(0);
   assert(orgos_system_set_msi_mode(false).call.status==SYSCALL_EACCES);
   end();
-  assert(mode_writes==count && system_msi_authority_grant(0));
+  assert(mode_writes==count && system_msi_authority_grant(test_reference(0)));
   begin(0);
   unsigned char q[8]={0},reply[IPC_SYSTEM_SET_MSI_MODE_SIZE];
   memset(reply,0xa5,sizeof(reply));

@@ -1,3 +1,4 @@
+#include "process_reference_model.h"
 // Fixed procedure: real registry, native handles/retirement/input/output,
 // trusted resource table, IPC, clients and console. USB/context edges modeled.
 #include <assert.h>
@@ -212,14 +213,17 @@ int main(void) {
     .state=EL0_CONTEXT_READY,.workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE};
   orgos_midi_key_t key={.root=1,.hub=3,.vendor=0x1234,.product=0x5678,.cable=0,.direction=0};
   assert(orgos_midi_define(1,0,&key).call.status==SYSCALL_EACCES);
-  assert(memory_observation_authority_grant(0) && midi_policy_authority_grant(0) &&
-      usb_hardware_authority_grant(0) && usb_policy_authority_grant(0) &&
-      system_msi_authority_grant(0) && system_irq_authority_grant(0) &&
-      system_audit_authority_grant(0));
+  assert(memory_observation_authority_grant(test_reference(0)) &&
+      midi_policy_authority_grant(test_reference(0)) &&
+      usb_hardware_authority_grant(test_reference(0)) &&
+          usb_policy_authority_grant(test_reference(0)) &&
+      system_msi_authority_grant(test_reference(0)) &&
+          system_irq_authority_grant(test_reference(0)) &&
+      system_audit_authority_grant(test_reference(0)));
   assert(orgos_midi_define(1,0,&key).call.status==SYSCALL_EACCES);
   memory_observation_authority_revoke(0,10);midi_policy_authority_revoke(0,10);
   usb_hardware_authority_revoke(0,10);usb_policy_authority_revoke(0,10);system_authority_revoke(0,10);
-  assert(midi_provision_authority_grant(0));malformed();
+  assert(midi_provision_authority_grant(test_reference(0)));malformed();
   // Provision all 32 native endpoints using real generation-qualified binding.
   for (uint32_t id=1;id<=32;id++) {
     orgos_midi_definition_result_t r=orgos_midi_bind(id,0,generation,(id-1)%16,id>16);
@@ -405,7 +409,7 @@ int main(void) {
   // Replacement instances cannot use old IDs/grants; old cleanup is harmless.
   sender=0;midi_provision_authority_revoke(0,10);contexts[0].instance=12;
   assert(orgos_midi_remove(1,get(1).serial).call.status==SYSCALL_EACCES);
-  assert(midi_provision_authority_grant(0));midi_provision_authority_revoke(0,10);
+  assert(midi_provision_authority_grant(test_reference(0)));midi_provision_authority_revoke(0,10);
   input=open_port(1);
   assert(input!=retired_id && orgos_midi_close(retired_id).result==IPC_MIDI_STALE);
   assert(inspect(input,IPC_MIDI_OK).id==input);

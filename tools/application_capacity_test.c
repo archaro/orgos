@@ -1,3 +1,5 @@
+#include "process_reference_test.h"
+#include "process_limits.h"
 // Focused host check of actual mapping, admission and controlled-copy code.
 // Only hardware/root and trusted address conversion boundaries are modeled.
 // The temporary linked fixture supplies a real multi-page data template.
@@ -222,7 +224,7 @@ static void admission_and_copies(void) {
   }
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     snapshot();
-    assert(el0_context_start_application(id));
+    assert(el0_context_start_application(test_reference(id), NULL));
     unsigned char *data = application_data_backing(id);
     assert(!memcmp(data, a->data_template, a->data_size));
     for (size_t i = a->data_size; i < EL0_APP_DATA_BYTES; i++)
@@ -237,7 +239,7 @@ static void admission_and_copies(void) {
     exception_frame_t frame_before, frame_after;
     assert(el0_context_get_info(id, &before));
     assert(el0_context_get_frame(id, &frame_before));
-    assert(!el0_context_start_application(id));
+    assert(!el0_context_start_application(test_reference(id), NULL));
     assert(el0_context_get_info(id, &after));
     assert(el0_context_get_frame(id, &frame_after));
     assert(!memcmp(&before, &after, sizeof(before)));
@@ -282,19 +284,19 @@ static void admission_and_copies(void) {
     assert(!user_memory_copy_to(id, a->constants.start, observed, 1));
     assert(user_memory_copy_from(id, observed, a->constants.end - 1, 1));
     unchanged();
-    assert(el0_context_reset(id));
+    assert(el0_context_reset(test_reference(id)));
     // A bad expected leaf prevents admission before any backing write.
     snapshot();
     unsigned int leaf = EL0_APP_DATA_VA / EL0_APP_PAGE_SIZE % 512 + 2;
     uint64_t original = tables[id][4][leaf];
     tables[id][4][leaf] = 0;
-    assert(!el0_context_start_application(id));
+    assert(!el0_context_start_application(test_reference(id), NULL));
     assert(el0_context_get_info(id, &after));
     assert(after.state == EL0_CONTEXT_EMPTY && after.instance == 0);
     unchanged();
     tables[id][4][leaf] = original;
     memset(data, 0x93, EL0_APP_DATA_BYTES);
-    assert(el0_context_start_application(id));
+    assert(el0_context_start_application(test_reference(id), NULL));
     assert(el0_context_get_info(id, &after));
     assert(after.instance == before.instance + 1);
     assert(!memcmp(data, a->data_template, a->data_size));
@@ -331,7 +333,7 @@ int main(void) {
   puts("Application capacity: multi-page mapping/admission/copies PASS");
 #ifdef INSTANCE_LIFETIME_TEST
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
-    assert(el0_context_reset(id));
+    assert(el0_context_reset(test_reference(id)));
   instance_lifetime_test();
 #endif
   return 0;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "process_ref.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -20,8 +22,7 @@ typedef struct {
 // Kernel-private, core-0 foreground policy. No allocation, input reads or
 // presentation. Request success means pending, not granted. Replacing an
 // association requires revoke plus completed reclamation first.
-bool terminal_request_grant(unsigned int id);
-void terminal_revoke(void); // Also cancels a pending grant; idempotent.
+bool terminal_request_grant(process_ref_t reference);
 // Exact-instance lifetime hooks. Revocation does no RX work. Association
 // remains a resource until the existing bounded receive-epoch step finishes.
 void terminal_instance_revoke(unsigned int id, uint64_t instance);

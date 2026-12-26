@@ -16,6 +16,12 @@ for `foreground-profile` and the three fixed supervisor probes below.
 
 ## Trusted boot policy
 
+Admission returns a kernel-private exact process reference retained by the
+supervisor. Grant assignment, terminal handover, entry, cancellation,
+evidence reads and reset use that same association. An unexpected slot
+replacement causes degraded recovery without adopting or revoking the new
+occupant. Ordinary EL0 observation records and commands are unchanged.
+
 `src/console_boot_policy.h` requires all eight independent grants on each
 new console instance. Observation bits describe policy, not authority:
 

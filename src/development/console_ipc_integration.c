@@ -1,3 +1,5 @@
+#include "el0_diag_owner.h"
+#include "process_limits.h"
 #include "development_procedures.h"
 #include "console_output.h"
 #include "ipc_client_diag.h"
@@ -158,7 +160,8 @@ static bool start(unsigned int id, unsigned int fault_count) {
     .sp = EL0_STACK_TOP, .sp_el0 = EL0_STACK_TOP, .spsr = 0xa0000000ULL};
   for (unsigned int reg = 0; reg < 31; reg++)
     initial.x[reg] = pattern(id, reg);
-  bool ok = el0_context_start(id, &initial);
+  bool ok = el0_context_start(diagnostic_reference(id), &initial,
+      diagnostic_created(id));
   if (ok) {
     make_image(id);
     ok = user_memory_copy_to(id, EL0_STACK_VA, image, sizeof(image));
@@ -179,7 +182,7 @@ static bool enter(unsigned int id) {
   bool old_valid = el0_context_get_frame(peer, &old_frame);
   memcpy(peer_page, el0_stack_backing(peer), sizeof(peer_page));
   steps++;
-  bool ok = syscall_resume(id); // Sole request service/entry path.
+  bool ok = syscall_resume(diagnostic_reference(id)); // Sole request service/entry path.
   el0_context_get_info(peer, &after);
   bool new_valid = el0_context_get_frame(peer, &new_frame);
   bool preserved = el0_diag_same_context(&before, &after) &&
@@ -317,7 +320,8 @@ static bool step(unsigned int id, bool fault) {
   if (fault) {
     el0_context_fault_t record;
     check(info.result == 0 && frame.elr == (uintptr_t)ipc_client_fault &&
-        frame.esr == 0xf2000000ULL && el0_context_get_fault(id, &record) &&
+        frame.esr == 0xf2000000ULL &&
+            el0_context_get_fault(diagnostic_reference(id), &record) &&
         record.context_id == id && !record.far_valid &&
         memcmp(&record.frame, &frame, sizeof(frame)) == 0,
         "owned BRK site/syndrome/fault identity", id);
@@ -350,11 +354,12 @@ static bool step(unsigned int id, bool fault) {
 static bool reset(void) {
   bool ok = true;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    if (el0_context_syscall_owned(id)) {
+    if (el0_context_associated(diagnostic_reference(id)) &&
+        el0_context_syscall_owned(id)) {
       check(false, "unexpected claim at diagnostic cleanup", id);
       ok &= el0_context_syscall_complete(id, SYSCALL_EINVAL, 0);
     }
-    bool cleared = el0_context_reset(id);
+    bool cleared = diagnostic_reset(id);
     check(cleared, "reset only test-owned context", id);
     ok &= cleared;
   }
@@ -427,16 +432,17 @@ static bool fault_isolation(unsigned int bad) {
   if (!step(bad, true))
     return false;
   el0_context_fault_t fault, retained;
-  el0_context_get_fault(bad, &fault);
+  el0_context_get_fault(diagnostic_reference(bad), &fault);
   memcpy(peer_page, el0_stack_backing(bad), sizeof(peer_page));
-  check(!syscall_resume(bad), "faulted client cannot resume", bad);
-  check(el0_context_get_fault(bad, &retained) &&
+  check(!syscall_resume(diagnostic_reference(bad)),
+      "faulted client cannot resume", bad);
+  check(el0_context_get_fault(diagnostic_reference(bad), &retained) &&
       memcmp(&fault.frame, &retained.frame, sizeof(fault.frame)) == 0 &&
       memcmp(peer_page, el0_stack_backing(bad), sizeof(peer_page)) == 0,
       "refused resume preserves fault and backing", bad);
   if (!step(peer, false) || !step(peer, false))
     return false;
-  check(el0_context_get_fault(bad, &retained) &&
+  check(el0_context_get_fault(diagnostic_reference(bad), &retained) &&
       memcmp(&fault.frame, &retained.frame, sizeof(fault.frame)) == 0,
       "fault record retained while peer continues IPC", bad);
   console_printf("  Client %u: contained BRK after 2 verified calls; "
@@ -445,8 +451,9 @@ static bool fault_isolation(unsigned int bad) {
   exception_frame_t frame;
   el0_context_get_info(peer, &before);
   memcpy(peer_page, el0_stack_backing(peer), sizeof(peer_page));
-  bool ok = el0_context_reset(bad) &&
-      !el0_context_get_fault(bad, &retained) && start(bad, 0);
+  bool ok = diagnostic_reset(bad) &&
+      !el0_context_get_fault(diagnostic_reference(bad), &retained) &&
+          start(bad, 0);
   check(ok, "fault reset and fresh IPC reuse", bad);
   el0_context_get_info(peer, &after);
   el0_context_get_frame(peer, &frame);

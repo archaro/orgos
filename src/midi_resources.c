@@ -1,3 +1,4 @@
+#include "process_limits.h"
 #include "midi_resources.h"
 #include "ipc_application.h"
 #include "midi_output.h"

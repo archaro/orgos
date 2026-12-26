@@ -1,5 +1,7 @@
 #pragma once
 
+#include "process_ref.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -11,14 +13,15 @@ typedef struct {
 } instance_authority_t;
 
 // Bind only an empty record to a quiescent, healthy READY/YIELDED application.
-// Reads the boot-unique instance from the context owner, never from EL0.
+// Validates the supplied exact reference with the context owner before
+// reconciliation or mutation; never accepts identity supplied by EL0.
 bool instance_authority_bind(instance_authority_t *association,
-    unsigned int id);
+    process_ref_t reference);
 // Ordinary single-domain grant: validate the candidate before reconciling
 // stale ownership, then bind only if no live owner remains. Domains with
 // additional cleanup use bind/reconcile at their own explicit boundary.
 bool instance_authority_grant(instance_authority_t *association,
-    unsigned int id);
+    process_ref_t reference);
 // Foreground-only stale association detection; never changes the record.
 // Includes mapping readiness as well as exact instance liveness.
 bool instance_authority_stale(const instance_authority_t *association);

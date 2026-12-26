@@ -1,3 +1,4 @@
+#include "process_limits.h"
 #include "el0_context_diag.h"
 #include "el0_context_policy.h"
 #include "el0_test.h"
@@ -58,8 +59,9 @@ el0_context_trap_t el0_context_classify_svc(el0_workload_t workload,
   return EL0_CONTEXT_TRAP_FAULT;
 }
 
-bool el0_context_diag_start(unsigned int id,
-    el0_context_diag_variant_t variant) {
+bool el0_context_diag_start(process_ref_t expected,
+    el0_context_diag_variant_t variant, process_ref_t *created) {
+  unsigned int id = expected.slot;
   if (id >= EL0_CONTEXT_COUNT || variant < EL0_CONTEXT_DIAG_NORMAL ||
       variant > EL0_CONTEXT_DIAG_ALIAS)
     return false;
@@ -72,7 +74,7 @@ bool el0_context_diag_start(unsigned int id,
   };
   for (unsigned int reg = 2U; reg < 31U; reg++)
     initial.x[reg] = pattern(id, reg);
-  if (!el0_context_start(id, &initial))
+  if (!el0_context_start(expected, &initial, created))
     return false;
   // Admission and clearing belong to execution. Only the fixed payload's
   // target is initialized here, in that now-owned backing before entry.
@@ -210,7 +212,9 @@ static void check_fault_test(unsigned int id, const el0_context_info_t *info,
       info->address_space_ok && info->stack_mapping.valid;
 }
 
-bool el0_context_diag_resume(unsigned int id) {
+bool el0_context_diag_resume(process_ref_t reference) {
+  if (!el0_context_associated(reference)) return false;
+  unsigned int id = reference.slot;
   el0_context_info_t info;
   if (!el0_context_get_info(id, &info) ||
       info.workload != EL0_WORKLOAD_DIAGNOSTIC)
@@ -223,13 +227,13 @@ bool el0_context_diag_resume(unsigned int id) {
   if (!el0_context_get_frame(id, &previous))
     return false;
   bool resuming = info.state == EL0_CONTEXT_YIELDED;
-  if (!el0_context_resume(id))
+  if (!el0_context_resume(reference))
     return false;
   if (!el0_context_get_info(id, &info))
     return false;
   if (info.state == EL0_CONTEXT_FAULTED) {
     el0_context_fault_t fault;
-    if (!el0_context_get_fault(id, &fault))
+    if (!el0_context_get_fault(reference, &fault))
       return false;
     check_fault_test(id, &info, &fault, &previous);
     return true;

@@ -7,14 +7,16 @@
 void development_prepare(void);
 bool development_msi_boot_enabled(void);
 bool development_console_autostart(void);
-bool development_console_start(unsigned int id);
+bool development_console_start(process_ref_t expected,
+    process_ref_t *created);
 void development_step(void);
 #else
 static inline void development_prepare(void) { }
 static inline bool development_msi_boot_enabled(void) { return true; }
 static inline bool development_console_autostart(void) { return false; }
-static inline bool development_console_start(unsigned int id) {
-  return el0_context_start_application(id);
+static inline bool development_console_start(process_ref_t expected,
+    process_ref_t *created) {
+  return el0_context_start_application(expected, created);
 }
 static inline void development_step(void) { }
 #endif

@@ -2,12 +2,14 @@
 #include "el0_context.h"
 
 bool instance_authority_bind(instance_authority_t *association,
-    unsigned int id) {
+    process_ref_t reference) {
+  unsigned int id = reference.slot;
   el0_context_info_t info;
-  if (!association || association->instance ||
+  if (!el0_context_associated(reference) || !association ||
+      association->instance ||
       !el0_context_foreground_quiescent() ||
       !el0_context_get_info(id, &info) ||
-      !el0_context_instance_live(id, info.instance) ||
+      !el0_context_live(reference) ||
       info.workload != EL0_WORKLOAD_APPLICATION ||
       (info.state != EL0_CONTEXT_READY && info.state != EL0_CONTEXT_YIELDED) ||
       !el0_context_user_memory_ready(id))
@@ -39,9 +41,9 @@ void instance_authority_reconcile(instance_authority_t *association) {
 }
 
 bool instance_authority_grant(instance_authority_t *association,
-    unsigned int id) {
+    process_ref_t reference) {
   instance_authority_t proposed = {0};
-  if (!association || !instance_authority_bind(&proposed, id))
+  if (!association || !instance_authority_bind(&proposed, reference))
     return false;
   instance_authority_reconcile(association);
   if (association->instance)

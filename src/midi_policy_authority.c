@@ -8,8 +8,8 @@ void midi_policy_authority_step(void) {
   instance_authority_reconcile(&owner);
 }
 
-bool midi_policy_authority_grant(unsigned int id) {
-  return instance_authority_grant(&owner, id);
+bool midi_policy_authority_grant(process_ref_t reference) {
+  return instance_authority_grant(&owner, reference);
 }
 
 void midi_policy_authority_revoke(unsigned int id, uint64_t instance) {

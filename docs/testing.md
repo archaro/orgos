@@ -86,8 +86,12 @@ dispatch. Memory and system suites call their own presentation handlers
 directly. The policy suite includes USB automatic-policy client decoding;
 the development suite includes foreground timing resets and accumulation.
 The application runtime suite covers image packaging, mappings, controlled
-copies, lifetime, watchdog and supervision. The RAM suite reuses its checked
-image fixture for physical mapping and allocator bounds.
+copies, lifetime, watchdog and supervision. It also exercises exact
+references, stale management requests, rejected-operation atomicity, blocked
+cleanup and replacement-safe coordination.
+Native-only inclusion of the real context owner tests instance exhaustion
+without exposing a firmware counter setter or admission hook. The RAM suite
+reuses its checked image fixture for physical mapping and allocator bounds.
 
 Native fixtures can also run under address/undefined-behavior sanitizers:
 

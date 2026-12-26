@@ -1,3 +1,4 @@
+#include "process_limits.h"
 // Fixed final-map/allocator procedure, with modeled CPU-pointer/PA binding.
 #define main capacity_regression_main
 #define kernel_pointer_physical capacity_pointer_physical

@@ -1,3 +1,4 @@
+#include "process_limits.h"
 #include "ipc_internal.h"
 #include "ipc_application.h"
 #include "ipc_abi.h"
@@ -420,7 +421,8 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
     }
     case IPC_SYSTEM_CONTEXT_FAULT: {
       el0_context_fault_t f;
-      if (!el0_context_get_fault(index, &f)) return IPC_SYSTEM_ABSENT;
+      if (!el0_context_get_fault((process_ref_t){index, context->instance},
+          &f)) return IPC_SYSTEM_ABSENT;
       v[0] = index; // id
       v[1] = context->instance; // instance
       v[2] = f.far_valid; // far_valid
@@ -434,7 +436,8 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
     }
     case IPC_SYSTEM_CONTEXT_TIMEOUT: {
       el0_context_timeout_t t;
-      if (!el0_context_get_timeout(index, &t)) return IPC_SYSTEM_ABSENT;
+      if (!el0_context_get_timeout((process_ref_t){index, context->instance},
+          &t)) return IPC_SYSTEM_ABSENT;
       v[0] = index; // id
       v[1] = context->instance; // instance
       v[2] = t.interrupted.elr; // pc

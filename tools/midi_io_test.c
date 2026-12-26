@@ -1,3 +1,4 @@
+#include "process_reference_test.h"
 // Production I/O/session path. Context/USB completions modeled, native MIDI real.
 #define main midi_resource_regression_main
 #include "midi_resources_test.c"
@@ -110,7 +111,7 @@ static void invalid_requests(uint64_t input,uint64_t output,uint64_t session) {
 int main(void) {
   for (unsigned int n=0;n<2;n++) contexts[n]=(el0_context_info_t){.instance=10+n,
     .state=EL0_CONTEXT_READY,.workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE};
-  assert(midi_provision_authority_grant(0));
+  assert(midi_provision_authority_grant(test_reference(0)));
   assert(orgos_midi_bind(1,0,1,0,0).valid && orgos_midi_bind(2,0,1,0,1).valid &&
       orgos_midi_bind(3,0,1,1,1).valid && orgos_midi_bind(4,0,1,1,0).valid);
   second_device=true;assert(orgos_midi_bind(5,0,1000,0,1).valid);

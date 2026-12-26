@@ -46,14 +46,15 @@ bool development_console_autostart(void) {
       DEVELOPMENT_PROCEDURE == DEV_CONSOLE_WATCHDOG ||
       DEVELOPMENT_PROCEDURE == DEV_CONSOLE_COMPLETION;
 }
-bool development_console_start(unsigned int id) {
+bool development_console_start(process_ref_t expected,
+    process_ref_t *created) {
   if (DEVELOPMENT_PROCEDURE == DEV_CONSOLE_FAULT)
-    return el0_context_start_console_fault_fixture(id);
+    return el0_context_start_console_fault_fixture(expected, created);
   if (DEVELOPMENT_PROCEDURE == DEV_CONSOLE_WATCHDOG)
-    return el0_context_start_watchdog_fixture(id);
+    return el0_context_start_watchdog_fixture(expected, created);
   if (DEVELOPMENT_PROCEDURE == DEV_CONSOLE_COMPLETION)
-    return el0_context_start_console_completion_fixture(id);
-  return el0_context_start_application(id);
+    return el0_context_start_console_completion_fixture(expected, created);
+  return el0_context_start_application(expected, created);
 }
 static bool supervisor_probe(void) {
   if (DEVELOPMENT_PROCEDURE != DEV_CONSOLE_FAULT &&

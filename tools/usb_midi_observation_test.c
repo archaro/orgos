@@ -1,3 +1,4 @@
+#include "process_reference_model.h"
 // Fixed native protocol fixture. Contexts and hardware observations are modeled;
 // production handlers, live instance grant checks, codecs and presentation run here.
 #include <assert.h>
@@ -200,7 +201,7 @@ int main(void) {
   for (unsigned int i = 0;i<2;i++)contexts[i] = (el0_context_info_t){
     .instance = 10+i, .lifetime = EL0_INSTANCE_LIVE,
     .workload = EL0_WORKLOAD_APPLICATION, .state = EL0_CONTEXT_READY};
-  assert(memory_observation_authority_grant(0));
+  assert(memory_observation_authority_grant(test_reference(0)));
   shape(4, 24, 0, 56, false);
   assert(orgos_usb_get_hub_topology().info.downstream_ports==4);
   shape(4, 2, 0, 88, false);

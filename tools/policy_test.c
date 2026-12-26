@@ -1,3 +1,4 @@
+#include "process_reference_model.h"
 // Fixed native policy procedures: real handlers, grants, clients and EL0
 // presentation; context entry and subsystem/hardware outcomes are modeled.
 #include <assert.h>
@@ -250,24 +251,30 @@ static bool emit(const char *s,size_t n) {
 static void shared_authority_lifecycle(void) {
   el0_context_info_t original[2];memcpy(original,contexts,sizeof(original));
   instance_authority_t owner={0};
-  assert(instance_authority_grant(&owner,0));
+  assert(instance_authority_grant(&owner, test_reference(0)));
   instance_authority_t before=owner;
-  assert(!instance_authority_grant(&owner,1) && !memcmp(&owner,&before,sizeof(owner)));
+  assert(!instance_authority_grant(&owner, test_reference(1)) &&
+      !memcmp(&owner,&before,sizeof(owner)));
   contexts[0].instance++;
   assert(instance_authority_stale(&owner));
-  assert(!instance_authority_grant(&owner,2) && !memcmp(&owner,&before,sizeof(owner)));
+  assert(!instance_authority_grant(&owner, test_reference(2)) &&
+      !memcmp(&owner,&before,sizeof(owner)));
   claim=1;
   assert(!instance_authority_stale(&owner));
   instance_authority_reconcile(&owner);
-  assert(!instance_authority_grant(&owner,1) && !memcmp(&owner,&before,sizeof(owner)));
+  assert(!instance_authority_grant(&owner, test_reference(1)) &&
+      !memcmp(&owner,&before,sizeof(owner)));
   claim=-1;
   contexts[1].workload=EL0_WORKLOAD_DIAGNOSTIC;
-  assert(!instance_authority_grant(&owner,1) && !memcmp(&owner,&before,sizeof(owner)));
+  assert(!instance_authority_grant(&owner, test_reference(1)) &&
+      !memcmp(&owner,&before,sizeof(owner)));
   contexts[1].workload=EL0_WORKLOAD_APPLICATION;
   memory_unready[1]=true;
-  assert(!instance_authority_grant(&owner,1) && !memcmp(&owner,&before,sizeof(owner)));
+  assert(!instance_authority_grant(&owner, test_reference(1)) &&
+      !memcmp(&owner,&before,sizeof(owner)));
   memory_unready[1]=false;
-  assert(instance_authority_grant(&owner,1) && owner.context_id==1 &&
+  assert(instance_authority_grant(&owner, test_reference(1)) &&
+      owner.context_id==1 &&
       owner.instance==contexts[1].instance);
   instance_authority_t replacement=owner;
   instance_authority_revoke(&owner,before.context_id,before.instance);
@@ -279,14 +286,15 @@ static void shared_authority_lifecycle(void) {
   claim=-1;instance_authority_reconcile(&owner);
   assert(!owner.instance);
   memory_unready[1]=false;
-  assert(!instance_authority_stale(NULL) && !instance_authority_grant(NULL,0));
+  assert(!instance_authority_stale(NULL) && !instance_authority_grant(NULL,
+      test_reference(0)));
   instance_authority_reconcile(NULL);
   memcpy(contexts,original,sizeof(original));
 }
 
 static void independent_domains(void) {
   const struct {
-    bool (*grant)(unsigned int);
+    bool (*grant)(process_ref_t);
     bool (*authorized)(unsigned int);
   } domains[] = {
     {usb_policy_authority_grant,usb_policy_authority_authorized},
@@ -299,8 +307,8 @@ static void independent_domains(void) {
     {midi_provision_authority_grant,midi_provision_authority_authorized}
   };
   for (unsigned int i=0;i<sizeof(domains)/sizeof(domains[0]);i++) {
-    assert(domains[i].grant(i%2));
-    assert(!domains[i].grant(1-i%2));
+    assert(domains[i].grant(test_reference(i%2)));
+    assert(!domains[i].grant(test_reference(1-i%2)));
   }
   for (unsigned int id=0;id<2;id++) {
     claim=(int)id;contexts[id].state=EL0_CONTEXT_SYSCALL;
@@ -322,19 +330,21 @@ int main(void) {
   assert(orgos_midi_get_auto_detail().call.status==SYSCALL_EACCES);
   expect_denied();
   contexts[0].workload=EL0_WORKLOAD_DIAGNOSTIC;
-  assert(!midi_policy_authority_grant(0) && !system_msi_authority_grant(0));
+  assert(!midi_policy_authority_grant(test_reference(0)) &&
+      !system_msi_authority_grant(test_reference(0)));
   assert(orgos_midi_get_auto_status().call.status==SYSCALL_EACCES);
   contexts[0].workload=EL0_WORKLOAD_APPLICATION;
-  assert(memory_observation_authority_grant(0));
+  assert(memory_observation_authority_grant(test_reference(0)));
   assert(orgos_midi_get_auto_detail().last_generation==7);
   expect_denied();reset_grants();
-  assert(system_irq_authority_grant(0) && system_audit_authority_grant(0));
+  assert(system_irq_authority_grant(test_reference(0)) &&
+      system_audit_authority_grant(test_reference(0)));
   expect_denied();reset_grants();
-  assert(usb_policy_authority_grant(0));
+  assert(usb_policy_authority_grant(test_reference(0)));
   assert(orgos_usb_set_auto_enabled(false)==SYSCALL_OK && !usb_auto.enabled);
   assert(orgos_midi_set_auto_enabled(false).call.status==SYSCALL_EACCES);
   assert(orgos_system_set_msi_mode(false).call.status==SYSCALL_EACCES);reset_grants();
-  assert(midi_policy_authority_grant(0));
+  assert(midi_policy_authority_grant(test_reference(0)));
   assert(orgos_midi_set_auto_enabled(false).result==OBS_PRESENT);
   assert(orgos_midi_get_auto_detail().call.status==SYSCALL_EACCES);
   assert(!midi_auto.enabled && midi_auto.started==1 && midi_auto.output_started==1 &&
@@ -342,14 +352,15 @@ int main(void) {
   assert(orgos_system_set_msi_mode(false).call.status==SYSCALL_EACCES);
   assert(orgos_usb_set_auto_enabled(false)==SYSCALL_EACCES);
   sender=1;expect_denied();sender=0;reset_grants();
-  assert(system_msi_authority_grant(0));
+  assert(system_msi_authority_grant(test_reference(0)));
   assert(orgos_system_set_msi_mode(true).info.outcome==IPC_SYSTEM_MSI_ENABLED);
   assert(orgos_system_set_msi_mode(true).info.outcome==IPC_SYSTEM_MSI_REJECTED);
   assert(orgos_system_set_msi_mode(false).info.outcome==IPC_SYSTEM_MSI_DISABLED_VERIFIED);
   assert(orgos_system_set_msi_mode(false).info.outcome==IPC_SYSTEM_MSI_ALREADY_DISABLED);
   assert(orgos_midi_set_auto_enabled(true).call.status==SYSCALL_EACCES);
   assert(orgos_usb_set_auto_enabled(true)==SYSCALL_EACCES);
-  reset_grants();assert(midi_policy_authority_grant(0) && system_msi_authority_grant(0));
+  reset_grants();assert(midi_policy_authority_grant(test_reference(0)) &&
+      system_msi_authority_grant(test_reference(0)));
   malformed(7,IPC_MIDI_SET_AUTO_ENABLED,IPC_MIDI_SET_AUTO_ENABLED_SIZE);
   malformed(6,IPC_SYSTEM_SET_MSI_MODE,IPC_SYSTEM_SET_MSI_MODE_SIZE);
   available=false;
@@ -386,7 +397,8 @@ int main(void) {
   printf("Native EL0 output (modeled subsystem state):\n%s",output);
   {
     reset_grants();
-    assert(midi_policy_authority_grant(0) && system_msi_authority_grant(0));
+    assert(midi_policy_authority_grant(test_reference(0)) &&
+        system_msi_authority_grant(test_reference(0)));
     assert(orgos_midi_set_auto_enabled(true).result==OBS_PRESENT);
     assert(orgos_system_set_msi_mode(true).info.outcome==IPC_SYSTEM_MSI_ENABLED);
     uint64_t old=contexts[0].instance;

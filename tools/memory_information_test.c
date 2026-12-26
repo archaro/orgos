@@ -1,3 +1,4 @@
+#include "process_reference_model.h"
 // Focused production service/client/EL0 presentation check. Caller, FDT and
 // MMU observations are modeled; page accounting uses the real allocator.
 // No hardware IPC or AArch64 execution is claimed by this native fixture.
@@ -282,7 +283,7 @@ int main(int argc, char **argv) {
     contexts[id] = (el0_context_info_t){.instance = id + 1,
       .state = EL0_CONTEXT_READY, .lifetime = EL0_INSTANCE_LIVE,
       .workload = EL0_WORKLOAD_APPLICATION};
-  assert(memory_observation_authority_grant(0));
+  assert(memory_observation_authority_grant(test_reference(0)));
   orgos_memory_summary_result_t s = orgos_memory_get_summary();
   assert(!s.call.status && !s.call.bad_reply);
   assert(s.info.board_valid == available && s.info.arm_valid == available &&

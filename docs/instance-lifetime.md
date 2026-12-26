@@ -7,6 +7,50 @@ termination, cleanup or reuse eligibility. The two static contexts and
 nonzero boot-unique 64-bit identities are unchanged. Counter exhaustion
 rejects admission without mutation, including after reset.
 
+## Exact process references
+
+Kernel-private `process_ref_t` contains a table `slot` and its boot-unique
+`instance`. The instance is authoritative identity; the slot only selects
+storage. Slot zero is valid. Instance zero denotes no association and is
+never a wildcard for an occupied slot. A reference confers no authority.
+
+The context owner returns references from successful admission or through
+`el0_context_reference(slot, &reference)` for immediate inspection. Retain
+that value for later work: recapturing the current occupant would discard
+the expected identity. Checked slot lookup remains constant time.
+
+These checks have separate meanings:
+
+- `el0_context_associated(reference)` matches the retained instance,
+  including a terminated process awaiting cleanup or inspection.
+- `el0_context_live(reference)` additionally requires current liveness and
+  healthy execution state. It does not grant resources or permit entry.
+- Resume checks execution state, original mappings, backing, watchdog and
+  foreground ownership before entry. Syscall service establishes its own
+  exclusive claim after exact-reference validation.
+- Reset and replacement separately require authoritative reclamation and
+  reuse eligibility. Exact identity or application death is insufficient.
+
+Resume, syscall service, termination, reset, administrative grants and
+terminal assignment accept exact references. Invalid references reject
+before revocation, stale-owner reconciliation or other persistent effects.
+Fault and timeout getters also require the expected association. Empty
+reset is an idempotent quiescent no-op; it cannot reset an occupant.
+
+Slot-only info/frame enumeration, empty-slot selection and static backing
+observations remain legitimate. The immediate begin/complete/copy and
+endpoint paths use slots under the exact coordinator or synchronous claim;
+they are not delayed management requests. Existing domain, MIDI, USB and
+terminal records already retain slot/instance pairs and keep their native
+ownership rules without an additional stored identity.
+
+The console supervisor stores its admitted reference. Fixed development
+coordinators retain references returned by their own admissions and clear
+them only after successful reset. They never adopt an unexpected occupant.
+Deferred IRQ-control work also retains an exact reference and revalidates
+live domain authority before execution. Historical IRQ-root inspection
+still relies on permanent static roots; it is not process authority.
+
 ## States and termination
 
 Copied `el0_context_info_t` observations include:
@@ -30,7 +74,7 @@ the same while retaining the raw frame, ESR/FAR and fault PC. No privileged
 cleanup or UART discard runs in exception context. Unexpected execution
 probe failures also terminate any otherwise live instance after restoration.
 
-`el0_context_terminate(id, instance)` is a trusted APPLICATION cancellation
+`el0_context_terminate(reference)` is a trusted APPLICATION cancellation
 entry point. It requires the exact identity, foreground quiescence and idle
 root for a live instance. It records EXITED/TRUSTED and retains the saved
 frame; it does not claim normal completion or a fault. Repeating it for the
@@ -78,8 +122,8 @@ registration or generalized resource objects. Its status query is
 observational; only COMPLETE permits reuse. PENDING means more foreground
 work may progress. BLOCKED is reserved for a participating owner's retained
 unsafe/uncertain condition needing external progress or operator action;
-no currently implemented owner reports BLOCKED. Do not convert it to
-COMPLETE merely because retries or a timeout have expired.
+MIDI native-release or session failures can report BLOCKED. Do not convert
+it to COMPLETE merely because retries or a timeout have expired.
 
 Future resource owners must retain native records against `(id, instance)`:
 
@@ -91,13 +135,15 @@ Future resource owners must retain native records against `(id, instance)`:
 
 Add explicit revoke/status/step participation in this module. A subsystem
 with uncertain hardware ownership must retain its native records and keep
-reuse blocked. MIDI resource records and SysEx cleanup are not implemented.
+reuse blocked. MIDI resource and SysEx cleanup participate through their
+original-generation native ownership records.
 
 ## Domain authority and terminal ordering
 
 `instance_authority_t` supplies a narrowly shared trusted association.
-Binding reads context identity from the context owner and requires an empty
-record, a healthy READY/YIELDED APPLICATION and the existing mapping and
+Binding validates the supplied exact reference with the context owner and
+requires an empty record, a healthy READY/YIELDED APPLICATION and the
+existing mapping and
 foreground admission checks. Observational matching requires exact current
 liveness. Matching revocation is idempotent and cannot revoke a replacement.
 Shared grant/reconciliation helpers validate a candidate before clearing stale

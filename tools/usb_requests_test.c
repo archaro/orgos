@@ -1,3 +1,4 @@
+#include "process_reference_model.h"
 // Production USB request owner, protocol, clients and independent authority.
 // Cached topology, contexts, clock and hardware entry points are modeled.
 // Including the owner permits exhaustion injection without a firmware hook.
@@ -250,22 +251,22 @@ int main(void) {
     .state=EL0_CONTEXT_READY, .workload=EL0_WORKLOAD_APPLICATION,
     .instance=10+i, .lifetime=EL0_INSTANCE_LIVE};
   // Observation permission is independent and cannot submit or ACK.
-  assert(memory_observation_authority_grant(0));
+  assert(memory_observation_authority_grant(test_reference(0)));
   orgos_usb_request_target_t t = target(1);
   assert(orgos_usb_request_hub_refresh(&t).call.status == SYSCALL_EACCES);
   assert(!serial && !calls);
   memory_observation_authority_revoke(0, 10);
-  assert(usb_policy_authority_grant(0));
-  assert(midi_policy_authority_grant(0));
-  assert(system_irq_authority_grant(0));
-  assert(system_audit_authority_grant(0));
-  assert(system_msi_authority_grant(0));
+  assert(usb_policy_authority_grant(test_reference(0)));
+  assert(midi_policy_authority_grant(test_reference(0)));
+  assert(system_irq_authority_grant(test_reference(0)));
+  assert(system_audit_authority_grant(test_reference(0)));
+  assert(system_msi_authority_grant(test_reference(0)));
   assert(orgos_usb_request_hub_refresh(&t).call.status == SYSCALL_EACCES);
   assert(!serial && !calls);
   usb_policy_authority_revoke(0, 10);
   midi_policy_authority_revoke(0, 10);
   system_authority_revoke(0, 10);
-  assert(usb_hardware_authority_grant(0));
+  assert(usb_hardware_authority_grant(test_reference(0)));
   begin_claim(0);
   assert(!usb_policy_authority_authorized(0) &&
       !midi_policy_authority_authorized(0) &&
@@ -274,8 +275,8 @@ int main(void) {
       !system_audit_authority_authorized(0) &&
       !system_msi_authority_authorized(0));
   end_claim();
-  assert(!usb_hardware_authority_grant(1));
-  assert(memory_observation_authority_grant(1));
+  assert(!usb_hardware_authority_grant(test_reference(1)));
+  assert(memory_observation_authority_grant(test_reference(1)));
   malformed();
   uint64_t ids[5] = {0};
   for (uint32_t p = 1; p <= 4; p++) ids[p] = submit(p, IPC_USB_REQUEST_HUB);
@@ -379,11 +380,11 @@ int main(void) {
   i = inspect(1, ids[1], IPC_USB_REQUEST_CANCELLED, IPC_USB_REQUEST_AUTHORITY_LOST);
   assert(!i.owner_entered && i.requester_instance == old);
   assert(orgos_usb_acknowledge_request(1, ids[1]).call.status == SYSCALL_EACCES);
-  sender = 0; assert(usb_hardware_authority_grant(0));
+  sender = 0; assert(usb_hardware_authority_grant(test_reference(0)));
   // Synthetic injection inside a synchronous owner is not a Pi interleaving.
   ids[1] = submit(1, IPC_USB_REQUEST_HUB); die_in_owner = true; finish_one(1);
   assert(orgos_usb_inspect_request(1, ids[1]).call.status == SYSCALL_EACCES);
-  assert(usb_hardware_authority_grant(0));
+  assert(usb_hardware_authority_grant(test_reference(0)));
   usb_hardware_authority_revoke(0, old); // Cannot revoke replacement grant.
   sender = 1;
   i = inspect(1, ids[1], IPC_USB_REQUEST_COMPLETE, IPC_USB_REQUEST_SUCCESS);
@@ -411,7 +412,7 @@ int main(void) {
       !records[0].info.owner_entered);
   usb_hardware_authority_step(); // Repeated stale cleanup preserves evidence.
   contexts[0].state = EL0_CONTEXT_READY;
-  assert(usb_hardware_authority_grant(0));
+  assert(usb_hardware_authority_grant(test_reference(0)));
   // Strict client rejection of malformed fixed replies.
   for (size_t n = 0; n < 5; n++) {
     static const size_t offsets[] = {0, 8+3*8, 8+16*8, 8+20*8, 8+21*8};

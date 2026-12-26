@@ -53,7 +53,7 @@ static void supervisor_protocol(void) {
   assert(orgos_system_get_supervisor_fault(old_console).call.status==SYSCALL_EACCES);
   assert(orgos_system_get_supervisor_timeout(old_console).call.status==SYSCALL_EACCES);
   assert(orgos_system_get_supervisor_previous(old_console+1).result==IPC_SYSTEM_STALE);
-  end();assert(memory_observation_authority_grant(0));begin(0);
+  end();assert(memory_observation_authority_grant(test_reference(0)));begin(0);
   unsigned char request[8],reply[256];put64(request,old_console);
   const size_t sizes[]={208,160,80,96};
   for (uint64_t op=39;op<=42;op++) {

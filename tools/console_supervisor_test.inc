@@ -4,12 +4,15 @@
 static bool reject_admission, reject_reset;
 static unsigned int degraded_notices, raw_reads;
 bool uart_try_getc(uint8_t *c) { raw_reads++; *c='h'; return true; }
-static bool supervisor_admit(unsigned int id) {
-  return !reject_admission && el0_context_start_application(id);
+static bool supervisor_admit(process_ref_t expected, process_ref_t *created) {
+  return !reject_admission && el0_context_start_application(expected, created);
 }
-bool development_console_start(unsigned int id) { return supervisor_admit(id); }
-static bool supervisor_reset(unsigned int id) {
-  return !reject_reset && el0_context_reset(id);
+bool development_console_start(process_ref_t expected, process_ref_t *created)
+    {
+  return supervisor_admit(expected, created);
+}
+static bool supervisor_reset(process_ref_t reference) {
+  return !reject_reset && el0_context_reset(reference);
 }
 void console_puts(const char *s) {(void)s;}
 void console_putc(char c) {(void)c;}
@@ -47,10 +50,11 @@ static void supervisor_fresh(void) {
   for (unsigned int id=0;id<2;id++) {
     el0_context_info_t old=info(id);
     if (old.instance && old.lifetime==EL0_INSTANCE_LIVE)
-      assert(el0_context_terminate(id,old.instance));
+      assert(el0_context_terminate((process_ref_t){id, old.instance}));
   }
   for (unsigned int n=0;n<8;n++) el0_context_reclaim_step();
-  assert(el0_context_reset(0) && el0_context_reset(1));
+  assert(el0_context_reset(test_reference(0)) &&
+      el0_context_reset(test_reference(1)));
   session=(__typeof__(session)){0};degraded_notices=0;notice_blocked=false;
   counter+=100000;
 }
@@ -77,14 +81,14 @@ static void supervisor_replacement(uint64_t old) {
 }
 static bool supervisor_grant(unsigned int bit,unsigned int id) {
   switch (bit) {
-    case 1:return usb_policy_authority_grant(id);
-    case 2:return memory_observation_authority_grant(id);
-    case 4:return system_irq_authority_grant(id);
-    case 8:return system_audit_authority_grant(id);
-    case 16:return midi_policy_authority_grant(id);
-    case 32:return system_msi_authority_grant(id);
-    case 64:return usb_hardware_authority_grant(id);
-    case 128:return midi_provision_authority_grant(id);
+    case 1:return usb_policy_authority_grant(test_reference(id));
+    case 2:return memory_observation_authority_grant(test_reference(id));
+    case 4:return system_irq_authority_grant(test_reference(id));
+    case 8:return system_audit_authority_grant(test_reference(id));
+    case 16:return midi_policy_authority_grant(test_reference(id));
+    case 32:return system_msi_authority_grant(test_reference(id));
+    case 64:return usb_hardware_authority_grant(test_reference(id));
+    case 128:return midi_provision_authority_grant(test_reference(id));
   }
   abort();
 }
@@ -128,14 +132,15 @@ static void supervisor_tests(void) {
         midi_policy_authority_authorized(0) && system_msi_authority_authorized(0) &&
         usb_hardware_authority_authorized(0) && midi_provision_authority_authorized(0));
     assert(el0_context_syscall_complete(0,0,0));
-    assert(el0_context_start_application(1));
+    assert(el0_context_start_application(test_reference(1), NULL));
     claim(1);assert(!usb_policy_authority_authorized(1) &&
         !system_irq_authority_authorized(1) && !memory_observation_authority_authorized(1));
     assert(el0_context_syscall_complete(1,0,0));
   }
   // Required grants deny a partial console without disturbing a peer owner.
   for (unsigned int bit=1;bit<=128;bit<<=1) {
-    supervisor_fresh();assert(el0_context_start_application(1));
+    supervisor_fresh();assert(el0_context_start_application(test_reference(1),
+        NULL));
     assert(supervisor_grant(bit,1));
     uint64_t peer=info(1).instance;
     console_session_boot(true);supervisor_tick();
@@ -155,14 +160,37 @@ static void supervisor_tests(void) {
   supervisor_fresh();supervisor_running();counter+=2000000;
   trap=FAULT;uint64_t retained=info(0).instance;supervisor_tick();
   supervisor_tick();assert(session.phase==SESSION_PACE);
-  assert(el0_context_start_application(1));
-  assert(memory_observation_authority_grant(1));
+  assert(el0_context_start_application(test_reference(1), NULL));
+  assert(memory_observation_authority_grant(test_reference(1)));
   counter=session.next_start;supervisor_tick();supervisor_tick();
-  assert(session.phase==SESSION_DEGRADED && session.instance>retained &&
+  assert(session.phase==SESSION_DEGRADED && session.process.instance>retained
+      &&
       session.previous.instance==retained && session.previous.fault_valid &&
       session.launch==CONSOLE_SESSION_OBSERVATION_GRANT_FAILED);
+  // A delayed supervisor must neither execute nor revoke a new occupant.
+  supervisor_fresh();supervisor_running();
+  process_ref_t original=session.process, replacement;
+  assert(el0_context_terminate(original));
+  rx_empty=true;el0_context_reclaim_step();
+  assert(el0_context_reset(original));
+  assert(el0_context_start_application((process_ref_t){0,0}, &replacement));
+  assert(usb_policy_authority_grant(replacement));
+  assert(terminal_request_grant(replacement));
+  terminal_step();
+  el0_context_info_t replacement_before=info(0);
+  terminal_info_t terminal_before=terminal_get_info();
+  console_session_step();
+  el0_context_info_t replacement_after=info(0);
+  terminal_info_t terminal_after=terminal_get_info();
+  assert(session.phase==SESSION_DEGRADED && !session.cancel_pending);
+  assert(!memcmp(&replacement_before,&replacement_after,sizeof(replacement_before)));
+  assert(!memcmp(&terminal_before,&terminal_after,sizeof(terminal_before)));
+  assert(el0_context_live(replacement));
+  claim(0);assert(usb_policy_authority_authorized(0));
+  assert(el0_context_syscall_complete(0,0,0));
   // Peer service claims prevent startup without counting a failed admission.
-  supervisor_fresh();assert(el0_context_start_application(1));claim(1);
+  supervisor_fresh();assert(el0_context_start_application(test_reference(1),
+      NULL));claim(1);
   console_session_boot(true);supervisor_tick();
   assert(session.attempts==0 && info(0).state==EL0_CONTEXT_EMPTY);
   assert(el0_context_syscall_complete(1,0,0));supervisor_tick();
@@ -170,7 +198,8 @@ static void supervisor_tests(void) {
   // A competing claim prevents entry/cancellation; cancellation is retried
   // only after quiescence, with no replacement or interpreter fallback.
   supervisor_fresh();supervisor_running();
-  assert(el0_context_start_application(1));claim(1);supervisor_tick();
+  assert(el0_context_start_application(test_reference(1),
+      NULL));claim(1);supervisor_tick();
   assert(session.phase==SESSION_DEGRADED && session.cancel_pending);
   assert(el0_context_syscall_complete(1,0,0));supervisor_tick();
   assert(info(0).lifetime==EL0_INSTANCE_TERMINATED && !session.cancel_pending);
@@ -185,14 +214,15 @@ static void supervisor_tests(void) {
   assert(session.phase==SESSION_DEGRADED && session.attempts==1);
   assert(info(0).instance==old && !info(0).resumptions &&
       info(0).lifetime==EL0_INSTANCE_TERMINATED);
-  assert(!el0_context_reset(0));
+  assert(!el0_context_reset(test_reference(0)));
   rx_empty=true;supervisor_tick();
   assert(info(0).reclamation==INSTANCE_RECLAIM_COMPLETE &&
       session.phase==SESSION_DEGRADED); // Late cleanup cannot authorize retry.
   // Terminal reclamation blocks all reuse and is independently timeout-bound.
   supervisor_fresh();supervisor_running();old=info(0).instance;
   counter+=2000000;rx_empty=false;trap=EXIT;supervisor_tick();
-  assert(session.phase==SESSION_RECLAIM && !el0_context_reset(0));
+  assert(session.phase==SESSION_RECLAIM &&
+      !el0_context_reset(test_reference(0)));
   for (unsigned int n=0;n<3;n++) supervisor_tick();
   assert(info(0).instance==old && session.attempts==1);
   counter+=CONSOLE_RECOVERY_TIMEOUT_US;supervisor_tick();
@@ -236,7 +266,8 @@ static void supervisor_tests(void) {
   assert(midi_resources_open(0,1,42,55,&resource)==IPC_MIDI_OK);
   assert(el0_context_syscall_complete(0,0,0));
   midi_close_blocked=true;trap=EXIT;supervisor_tick();old=info(0).instance;
-  assert(session.phase==SESSION_RECLAIM && !el0_context_reset(0));
+  assert(session.phase==SESSION_RECLAIM &&
+      !el0_context_reset(test_reference(0)));
   for (unsigned int n=0;n<3;n++) supervisor_tick();
   assert(info(0).instance==old && session.attempts==1);
   midi_close_blocked=false;supervisor_tick();supervisor_replacement(old);
@@ -248,7 +279,7 @@ static void supervisor_tests(void) {
   counter+=CONSOLE_RECOVERY_TIMEOUT_US;supervisor_tick();
   assert(session.phase==SESSION_DEGRADED &&
       session.degraded==IPC_SYSTEM_SUPERVISOR_DEGRADED_CLEANUP_TIMEOUT &&
-      info(0).instance==old && !el0_context_reset(0));
+      info(0).instance==old && !el0_context_reset(test_reference(0)));
   midi_close_blocked=false;supervisor_tick();supervisor_tick();
   assert(info(0).reclamation==INSTANCE_RECLAIM_COMPLETE &&
       session.phase==SESSION_DEGRADED && session.attempts==1);
@@ -266,7 +297,8 @@ static void supervisor_tests(void) {
       &session_info,&denied,&valid)==IPC_MIDI_OK && accepted==sizeof(payload));
   assert(el0_context_syscall_complete(0,0,0));
   trap=EXIT;supervisor_tick();old=info(0).instance;
-  assert(session.phase==SESSION_RECLAIM && !el0_context_reset(0));
+  assert(session.phase==SESSION_RECLAIM &&
+      !el0_context_reset(test_reference(0)));
   midi_native_lifetime_progress();supervisor_tick();
   midi_native_lifetime_check();supervisor_replacement(old);
 #endif

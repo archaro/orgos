@@ -1,3 +1,4 @@
+#include "process_limits.h"
 #include "el0_diag_support.h"
 #include "el0_test.h"
 

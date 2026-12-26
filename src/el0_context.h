@@ -6,6 +6,15 @@
 #include "el0_stack.h"
 #include "instance_resources.h"
 #include "execution_watchdog.h"
+#include "process_ref.h"
+#include "process_limits.h"
+
+// Enumeration/construction only: captures the current nonzero association.
+// Retain the result across calls; never recapture to authorize a delayed act.
+bool el0_context_reference(unsigned int slot, process_ref_t *reference);
+bool el0_context_associated(process_ref_t reference);
+bool el0_context_live(process_ref_t reference);
+bool el0_context_empty(unsigned int slot);
 
 typedef enum {
   EL0_INSTANCE_NONE,
@@ -81,7 +90,8 @@ typedef struct {
   uint64_t continued_at; // Counter read after the assembly continuation.
 } el0_context_timeout_t;
 
-bool el0_context_get_timeout(unsigned int id, el0_context_timeout_t *timeout);
+bool el0_context_get_timeout(process_ref_t reference,
+    el0_context_timeout_t *timeout);
 // IRQ core calls only after timer dispatch/quiescence/EOI (with strict
 // unchanged-frame/MMU validation when the observer is armed). Consumes an
 // exact owned expiry once. Saves
@@ -89,6 +99,8 @@ bool el0_context_get_timeout(unsigned int id, el0_context_timeout_t *timeout);
 bool el0_context_handle_interrupt(exception_frame_t *frame,
     exception_frame_t *expected_continuation);
 
+// Admission targets: zero instance requires EMPTY; nonzero requires the
+// exact retained association. Optional created output changes only on success.
 // Two static slots, foreground only. The trusted caller supplies initial
 // GPRs, a linked user-code PC, aligned private-stack SP and EL0t/NZCV.
 // DAIF is inherited from the trusted EL1 continuation on first entry.
@@ -97,17 +109,20 @@ bool el0_context_handle_interrupt(exception_frame_t *frame,
 // No allocation or loading occurs.
 // Each successful start has a unique nonzero instance, never reused after
 // reset. Exhaustion rejects start. Instance is observation, not authority.
-bool el0_context_start(unsigned int id, const exception_frame_t *initial);
+bool el0_context_start(process_ref_t expected,
+    const exception_frame_t *initial, process_ref_t *created);
 // Sole trusted static image; zero GPRs/NZCV/LR, descriptor entry and stack
 // top. Clears the full private extents, then restores only initialised data.
 // All validation precedes mutation; no arbitrary image/frame arguments.
-bool el0_context_start_application(unsigned int id);
-bool el0_context_resume(unsigned int id);
+bool el0_context_start_application(process_ref_t expected,
+    process_ref_t *created);
+bool el0_context_resume(process_ref_t reference);
 // Reset discards this slot, its raw fault and any unclaimed request only
 // when resources permit reuse. Rejection never terminates or revokes it.
 // Call completion retains stack ownership in YIELDED; reset releases it.
 // No mutation during a transition or a claimed foreground request.
-bool el0_context_reset(unsigned int id);
+// A zero-instance target succeeds only as an EMPTY, quiescent no-op.
+bool el0_context_reset(process_ref_t reference);
 // Exact current instance, live execution and no kernel execution failures.
 // This is liveness, not a domain grant or a service-claim check.
 bool el0_context_instance_live(unsigned int id, uint64_t instance);
@@ -116,15 +131,18 @@ bool el0_context_instance_live(unsigned int id, uint64_t instance);
 // after interruption; this API does not itself interrupt or schedule EL0.
 // Preserves saved frame, records TRUSTED termination, revokes permissions.
 // Repeat for the same terminated instance is harmless; stale/peer IDs deny.
-bool el0_context_terminate(unsigned int id, uint64_t instance);
+bool el0_context_terminate(process_ref_t reference);
 // Bounded foreground reconciliation, independent of console/session policy.
 // Retains all instance/evidence/backing while PENDING or BLOCKED.
 void el0_context_reclaim_step(void);
 bool el0_context_get_info(unsigned int id, el0_context_info_t *info);
-// Read-only copies; no private mutable context or transient frame escapes.
+// Slot-only read-only enumeration; retain/check an exact reference for
+// observations that must belong to a particular process. No private mutable
+// context or transient frame escapes.
 bool el0_context_get_frame(unsigned int id, exception_frame_t *frame);
 // Returns false (and clears the output) unless a fault record is retained.
-bool el0_context_get_fault(unsigned int id, el0_context_fault_t *fault);
+bool el0_context_get_fault(process_ref_t reference,
+    el0_context_fault_t *fault);
 bool el0_context_owns_stack(unsigned int id);
 // Foreground admission: quiescent READY/YIELDED/SYSCALL, idle TTBR0,
 // and the slot's original immutable address space and private backing.
@@ -141,6 +159,8 @@ typedef struct {
   uint64_t arguments[6];
 } el0_syscall_request_t;
 
+// Immediate slot-only claim primitives, called after exact coordinator
+// validation; never retain a slot-only request across foreground boundaries.
 // One synchronous foreground service claim at a time. Begin requires an
 // outstanding request and admitted user-memory environment. While claimed,
 // reset/start/resume and another begin are rejected, including on the peer.

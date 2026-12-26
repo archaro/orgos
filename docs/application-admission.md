@@ -1,11 +1,21 @@
 # Trusted application admission
 
-`el0_context_start_application(id)` admits the sole embedded static image
+`el0_context_start_application(expected, created)` admits the sole embedded
+static image
 into either of the two existing slots. It accepts no image, entry, stack
-or backing argument. `el0_context_start(id, initial)` remains the trusted
+or backing argument. `el0_context_start(expected, initial, created)`
+remains the trusted
 diagnostic-frame interface with its original diagnostic-page PC and stack
 restrictions. Both use one admission mechanism and the existing lifecycle,
 assembly transition, roots and syscall dispatcher.
+
+`expected` is a kernel-private process reference. Instance zero requires
+the selected slot to be EMPTY; a nonzero instance must match the retained
+old association before any reuse check or side effect. Fully reclaimed
+EXITED replacement therefore names the expected old process explicitly.
+On success, optional `created` receives the fresh exact reference. Rejection
+preserves that output as well as all existing process state. The reference
+does not grant authority.
 
 ## Identity and transaction boundary
 

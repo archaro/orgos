@@ -1,3 +1,4 @@
+#include "process_limits.h"
 #include "el0_stack.h"
 #include "kernel_address.h"
 #include "kernel_user_code.h"

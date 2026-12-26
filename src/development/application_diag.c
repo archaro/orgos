@@ -1,3 +1,5 @@
+#include "el0_diag_owner.h"
+#include "process_limits.h"
 #include "application_diag.h"
 #include "application_image.h"
 #include "console_output.h"
@@ -125,7 +127,8 @@ static void reuse_test(void) {
     memset(application_data_backing(id), 0xa5, EL0_APP_DATA_BYTES);
     memset(application_data_backing(peer), 0x5a, EL0_APP_DATA_BYTES);
     initial.elr = application_image.entry;
-    bool admitted = el0_context_start(id, &initial);
+    bool admitted = el0_context_start(diagnostic_reference(id), &initial,
+        diagnostic_created(id));
     check(!admitted && filled(id, 0xa5) &&
           filled(peer, 0x5a), id, "application entry rejected without scrub");
     if (admitted) {
@@ -133,14 +136,16 @@ static void reuse_test(void) {
       goto cleanup; // Never resume an unexpectedly admitted application.
     }
     initial.elr = (uintptr_t)__el0_text_start;
-    bool started = el0_context_start(id, &initial);
+    bool started = el0_context_start(diagnostic_reference(id), &initial,
+        diagnostic_created(id));
     check(started && filled(id, 0) && filled(peer, 0x5a), id,
           "diagnostic start scrubs owner only");
     owned[id] = started;
     if (!started)
       goto cleanup;
     memset(application_data_backing(id), 0x3c, EL0_APP_DATA_BYTES);
-    check(!el0_context_start(id, &initial) && filled(id, 0x3c), id,
+    check(!el0_context_start(diagnostic_reference(id), &initial,
+        diagnostic_created(id)) && filled(id, 0x3c), id,
           "owned start rejection retains backing evidence");
     unsigned char byte = 0x91;
     check(!user_memory_validate(id, application_image.text.start, 1,
@@ -149,26 +154,28 @@ static void reuse_test(void) {
               USER_MEMORY_READ) &&
           !user_memory_copy_to(id, EL0_APP_DATA_VA, &byte, 1) &&
           filled(id, 0x3c), id, "mapped regions retain copy rejection");
-    bool reset = el0_context_reset(id);
+    bool reset = diagnostic_reset(id);
     check(reset, id, "reset test-owned context");
     if (!reset)
       goto cleanup;
-    owned[id] = el0_context_start(id, &initial);
+    owned[id] = el0_context_start(diagnostic_reference(id), &initial,
+        diagnostic_created(id));
     check(owned[id] && filled(id, 0) && filled(peer, 0x5a), id,
           "reset/reuse scrubs private data");
     if (!owned[id])
       goto cleanup;
-    reset = el0_context_reset(id);
+    reset = diagnostic_reset(id);
     check(reset, id, "reset reused context");
     if (!reset)
       goto cleanup;
     owned[id] = false;
   }
   // Keep context 1 suspended while serial el0 borrows context 0's root.
-  bool started = el0_context_diag_start(1, EL0_CONTEXT_DIAG_NORMAL);
+  bool started = el0_context_diag_start(diagnostic_reference(1),
+      EL0_CONTEXT_DIAG_NORMAL, diagnostic_created(1));
   owned[1] = started;
   if (started) {
-    bool yielded = el0_context_diag_resume(1);
+    bool yielded = el0_context_diag_resume(diagnostic_reference(1));
     check(yielded, 1, "yield diagnostic peer before serial test");
     if (!yielded)
       goto cleanup;
@@ -192,7 +199,7 @@ static void reuse_test(void) {
 cleanup:
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     if (owned[id])
-      check(el0_context_reset(id), id, "test-owned slot cleanup");
+      check(diagnostic_reset(id), id, "test-owned slot cleanup");
     el0_context_info_t info;
     bool empty = el0_context_get_info(id, &info) &&
         info.state == EL0_CONTEXT_EMPTY;

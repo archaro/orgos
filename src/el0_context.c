@@ -1,3 +1,4 @@
+#include "process_limits.h"
 #include "el0_context.h"
 #include "development_config.h"
 #include "el0_context_policy.h"
@@ -30,6 +31,35 @@ static el0_slot_t *active;
 static exception_frame_t *kernel_return;
 // Foreground-only service ownership, never a borrowed stack/frame pointer.
 static el0_slot_t *servicing;
+
+bool el0_context_empty(unsigned int slot) {
+  return slot < EL0_CONTEXT_COUNT &&
+      contexts[slot].info.state == EL0_CONTEXT_EMPTY &&
+      !contexts[slot].info.instance;
+}
+
+bool el0_context_reference(unsigned int slot, process_ref_t *reference) {
+  if (!reference) return false;
+  *reference = (process_ref_t){0};
+  if (slot >= EL0_CONTEXT_COUNT || !contexts[slot].info.instance)
+    return false;
+  *reference = (process_ref_t){slot, contexts[slot].info.instance};
+  return true;
+}
+
+bool el0_context_associated(process_ref_t reference) {
+  return reference.slot < EL0_CONTEXT_COUNT && reference.instance &&
+      contexts[reference.slot].info.instance == reference.instance;
+}
+
+bool el0_context_live(process_ref_t reference) {
+  return el0_context_instance_live(reference.slot, reference.instance);
+}
+
+static bool admission_target(process_ref_t expected) {
+  return expected.instance ? el0_context_associated(expected) :
+      el0_context_empty(expected.slot);
+}
 
 static bool reuse_allowed(const el0_slot_t *ctx, unsigned int id) {
   return !ctx->info.instance ||
@@ -73,7 +103,10 @@ void el0_context_reclaim_step(void) {
   }
 }
 
-bool el0_context_terminate(unsigned int id, uint64_t instance) {
+bool el0_context_terminate(process_ref_t reference) {
+  unsigned int id = reference.slot;
+  uint64_t instance = reference.instance;
+  if (!el0_context_associated(reference)) return false;
   if (id >= EL0_CONTEXT_COUNT || !instance ||
       !el0_context_foreground_quiescent())
     return false;
@@ -189,8 +222,10 @@ static bool initial_state_valid(const exception_frame_t *frame) {
       (frame->spsr & ~0xf0000000ULL) == 0U;
 }
 
-static bool start(unsigned int id, const exception_frame_t *initial,
-    el0_workload_t workload, unsigned int fixture) {
+static bool start(process_ref_t expected, const exception_frame_t *initial,
+    el0_workload_t workload, unsigned int fixture, process_ref_t *created) {
+  unsigned int id = expected.slot;
+  if (!admission_target(expected)) return false;
   if ((!ORGOS_DEVELOPMENT &&
        (workload != EL0_WORKLOAD_APPLICATION || fixture)) ||
       fixture > 3 || id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing ||
@@ -278,33 +313,44 @@ static bool start(unsigned int id, const exception_frame_t *initial,
     .virtual_stack = EL0_STACK_VA,
     .physical_stack = physical, .address_space_root = space->root_physical
   };
+  if (created) *created = (process_ref_t){id, ctx->info.instance};
   return true;
 }
 
 #if ORGOS_DEVELOPMENT
-bool el0_context_start(unsigned int id, const exception_frame_t *initial) {
-  return start(id, initial, EL0_WORKLOAD_DIAGNOSTIC, false);
+bool el0_context_start(process_ref_t expected,
+    const exception_frame_t *initial, process_ref_t *created) {
+  return start(expected, initial, EL0_WORKLOAD_DIAGNOSTIC, false, created);
 }
 #endif
 
-bool el0_context_start_application(unsigned int id) {
-  return start(id, NULL, EL0_WORKLOAD_APPLICATION, false);
+bool el0_context_start_application(process_ref_t expected,
+    process_ref_t *created) {
+  return start(expected, NULL, EL0_WORKLOAD_APPLICATION, false, created);
 }
 
 // Named development fixture only; no arbitrary entry/image/frame API.
 #if ORGOS_DEVELOPMENT
-bool el0_context_start_watchdog_fixture(unsigned int id) {
-  return start(id, NULL, EL0_WORKLOAD_APPLICATION, true);
+bool el0_context_start_watchdog_fixture(process_ref_t expected,
+    process_ref_t *created) {
+  return start(expected, NULL, EL0_WORKLOAD_APPLICATION, true, created);
 }
-bool el0_context_start_console_fault_fixture(unsigned int id) {
-  return start(id, NULL, EL0_WORKLOAD_APPLICATION, 2);
+bool el0_context_start_console_fault_fixture(process_ref_t expected,
+    process_ref_t *created) {
+  return start(expected, NULL, EL0_WORKLOAD_APPLICATION, 2, created);
 }
-bool el0_context_start_console_completion_fixture(unsigned int id) {
-  return start(id, NULL, EL0_WORKLOAD_APPLICATION, 3);
+bool el0_context_start_console_completion_fixture(process_ref_t expected,
+    process_ref_t *created) {
+  return start(expected, NULL, EL0_WORKLOAD_APPLICATION, 3, created);
 }
 #endif
 
-bool el0_context_reset(unsigned int id) {
+bool el0_context_reset(process_ref_t reference) {
+  unsigned int id = reference.slot;
+  // Empty reset is an observational no-op, never a wildcard for an occupant.
+  if (!reference.instance) return el0_context_empty(id) &&
+      el0_context_foreground_quiescent();
+  if (!el0_context_associated(reference)) return false;
   if (id >= EL0_CONTEXT_COUNT || !el0_context_foreground_quiescent() ||
       contexts[id].info.state == EL0_CONTEXT_INTERRUPTED ||
       !reuse_allowed(&contexts[id], id))
@@ -337,11 +383,13 @@ static bool fault_far_valid(uint64_t esr) {
       (esr & (1ULL << 10)) == 0;
 }
 
-bool el0_context_get_fault(unsigned int id, el0_context_fault_t *fault) {
+bool el0_context_get_fault(process_ref_t reference, el0_context_fault_t
+    *fault) {
+  unsigned int id = reference.slot;
   if (!fault)
     return false;
   *fault = (el0_context_fault_t){0};
-  if (id >= EL0_CONTEXT_COUNT)
+  if (!el0_context_associated(reference))
     return false;
   const el0_slot_t *ctx = &contexts[id];
   if (ctx->info.state != EL0_CONTEXT_FAULTED)
@@ -352,11 +400,13 @@ bool el0_context_get_fault(unsigned int id, el0_context_fault_t *fault) {
   return true;
 }
 
-bool el0_context_get_timeout(unsigned int id, el0_context_timeout_t *timeout) {
+bool el0_context_get_timeout(process_ref_t reference,
+    el0_context_timeout_t *timeout) {
+  unsigned int id = reference.slot;
   if (!timeout)
     return false;
   *timeout = (el0_context_timeout_t){0};
-  if (id >= EL0_CONTEXT_COUNT || contexts[id].info.termination !=
+  if (!el0_context_associated(reference) || contexts[id].info.termination !=
       EL0_TERMINATION_EXECUTION_TIMEOUT)
     return false;
   *timeout = contexts[id].timeout;
@@ -506,7 +556,10 @@ bool el0_context_handle_interrupt(exception_frame_t *frame,
   return true;
 }
 
-bool el0_context_resume(unsigned int id) {
+bool el0_context_resume(process_ref_t reference) {
+  unsigned int id = reference.slot;
+  if (!el0_context_associated(reference))
+    return false;
   if (id >= EL0_CONTEXT_COUNT || active || kernel_return || servicing)
     return false;
   el0_slot_t *ctx = &contexts[id];

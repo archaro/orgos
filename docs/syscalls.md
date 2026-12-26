@@ -77,9 +77,9 @@ EL1 faults and SError remain fatal.
 
 Kernel callers use [`syscall.h`](../src/syscall.h):
 
-- `syscall_resume(id)` performs one bounded context entry, then services
+- `syscall_resume(reference)` performs one bounded context entry, then services
   a captured call if present, and returns to its foreground caller.
-- `syscall_service(id)` services one already pending request without EL0
+- `syscall_service(reference)` services one already pending request without EL0
   entry. It returns false for no eligible request or an environment error.
   An ABI error such as ENOSYS is a successfully serviced request.
 
