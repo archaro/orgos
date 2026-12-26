@@ -14,6 +14,7 @@ void development_ipc(void);
 void ipc_client_integration(void);
 void development_watchdog(unsigned int id);
 void development_contexts(unsigned int variant);
+void development_evidence_faults(void);
 void development_pcie_dma(void);
 void development_msi_software(void);
 void development_msi_physical(void);

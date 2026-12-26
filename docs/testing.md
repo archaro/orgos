@@ -139,3 +139,7 @@ interrupt delivery, DMA/cache integrity, retirement, external MIDI receipt
 or target latency. Measure the relevant hardware path after changing it.
 Local MIDI acceptance, USB completion and external observation are separate.
 Timeout, cancellation or disconnect never establishes safe DMA reuse.
+
+The [execution evidence schedule](execution-evidence-testing.md) lists
+physical builds, exact console commands and automatic procedure outcomes
+for capture, invalid PC/SP containment and retention across replacement.

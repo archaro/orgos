@@ -236,3 +236,12 @@ Independent execution, memory, syscall and transport diagnostics must
 remain usable alongside application work.
 
 [placement]: higher-half-kernel.md#el0-code-and-data-placement
+
+Historical architectural records follow the
+[execution evidence contract](execution-evidence.md). Original-space
+inspection and exact owner/entry attribution happen before restoration
+and ownership loss. Retained reads use copied values, including mapping
+outcomes and trusted continuation evidence, without revisiting old user
+roots or backing. Invalid user PC/SP validation is evidence, not by itself
+a kernel failure. These records never replace live MMU validation or
+resource-reclamation barriers.

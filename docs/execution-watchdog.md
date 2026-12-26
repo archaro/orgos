@@ -169,8 +169,8 @@ configured timer and KERNEL terminal state. It first programs a fixed
 one-millisecond EL1 delivery probe with a 100 ms polling failure bound. The
 actual PPI handler must report an enabled expired comparator without
 redirecting EL1. Only then does it admit a peer and the named nontrapping
-fixture through APPLICATION execution. The procedure rearms the IRQ
-observer, replacing its previous samples. Its USB grant exercises lifetime
+fixture through APPLICATION execution. The procedure arms the IRQ observer
+before the EL1 probe and retains both EL1 and EL0 samples. Its USB grant exercises lifetime
 revocation without changing enumeration policy.
 
 The fixture is immutable code in the existing diagnostic RX page. It sets
@@ -202,3 +202,12 @@ can require a manual reboot; this is not a whole-system watchdog.
 [timer]: https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Learn%20the%20Architecture/Generic%20Timer.pdf?revision=c710e7a7-9f52-4901-8c9d-91b19f44f9c7
 [gic]: https://documentation-service.arm.com/static/5f8ff21df86e16515cdbfafe
 [control]: https://support.arm.com/documentation/ddi0601/2023-06/AArch64-Registers/CNTP-CTL-EL0--Counter-timer-Physical-Timer-Control-Register
+
+Historical architectural records follow the
+[execution evidence contract](execution-evidence.md). Original-space
+inspection and exact owner/entry attribution happen before restoration
+and ownership loss. Retained reads use copied values, including mapping
+outcomes and trusted continuation evidence, without revisiting old user
+roots or backing. Invalid user PC/SP validation is evidence, not by itself
+a kernel failure. These records never replace live MMU validation or
+resource-reclamation barriers.

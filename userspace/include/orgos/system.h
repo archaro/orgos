@@ -151,6 +151,8 @@ typedef struct {
   uint64_t continuation_sp;
   uint64_t continuation_pstate;
   uint64_t returned_ttbr0;
+  uint64_t owner, process_slot, process_instance, execution_entry, sequence;
+  uint64_t mapping_valid; // Handler, stack and interrupted PA bits 0..2.
 } orgos_system_irq_record_t;
 typedef struct {
   orgos_system_call_t call;
@@ -243,6 +245,7 @@ typedef struct {
   uint64_t pstate;
   uint64_t far;
   uint64_t ec;
+  uint64_t entry;
 } orgos_system_context_fault_t;
 typedef struct {
   orgos_system_call_t call;
@@ -778,6 +781,7 @@ typedef struct {
   uint64_t spsr;
   uint64_t far_valid;
   uint64_t far;
+  uint64_t entry;
 } orgos_system_supervisor_fault_t;
 typedef struct {
   orgos_system_call_t call;
@@ -804,3 +808,17 @@ typedef struct {
   orgos_system_supervisor_timeout_t info;
 } orgos_system_supervisor_timeout_result_t;
 orgos_system_supervisor_timeout_result_t orgos_system_get_supervisor_timeout(uint64_t instance);
+
+// Copied historical evidence. Discover page zero, then retain all returned
+// attribution words for later pages. STALE means discard the partial result.
+typedef struct {
+  uint64_t kind, index, instance, entry, token, page;
+  uint64_t words[IPC_EVIDENCE_PAGE_WORDS];
+} orgos_system_evidence_t;
+typedef struct {
+  orgos_system_call_t call;
+  uint32_t result;
+  orgos_system_evidence_t info;
+} orgos_system_evidence_result_t;
+orgos_system_evidence_result_t orgos_system_get_evidence(
+    orgos_system_evidence_t query);

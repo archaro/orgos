@@ -91,3 +91,12 @@ See [`exceptions.h`](../src/exceptions.h),
 [`exceptions.S`](../src/exceptions.S),
 [`exception_dispatch.c`](../src/exception_dispatch.c) and
 [`kernel_status.c`](../src/kernel_status.c).
+
+Historical architectural records follow the
+[execution evidence contract](execution-evidence.md). Original-space
+inspection and exact owner/entry attribution happen before restoration
+and ownership loss. Retained reads use copied values, including mapping
+outcomes and trusted continuation evidence, without revisiting old user
+roots or backing. Invalid user PC/SP validation is evidence, not by itself
+a kernel failure. These records never replace live MMU validation or
+resource-reclamation barriers.

@@ -55,9 +55,15 @@ bool kernel_pointer_physical(const void *p, size_t n, paddr_t *result) {
 }
 
 bool mmu_enabled(void) { return true; }
+#ifndef INSTANCE_LIFETIME_TEST
 bool el0_test_active(void) { return false; }
+#endif
 paddr_t mmu_current_root(void) { return current_root; }
-bool mmu_kernel_valid(void) { return current_root == idle.root_physical; }
+bool native_forbid_live_audit;
+bool mmu_kernel_valid(void) {
+  assert(!native_forbid_live_audit);
+  return current_root == idle.root_physical;
+}
 #ifdef INSTANCE_LIFETIME_TEST
 bool mmu_activate_address_space(const mmu_address_space_t *space) {
   current_root = space->root_physical;
@@ -123,6 +129,10 @@ bool mmu_inspect(uint64_t va, mmu_descriptor_info_t *result) {
     if (users[i]->root_physical == current_root)
       return mmu_space_inspect(users[i], va, result);
   return false;
+}
+void mmu_get_info(mmu_info_t *info) {
+  *info=(mmu_info_t){.ttbr0=mmu_current_root(),.tcr=MMU_TCR_DUAL_4K,
+      .mair=MMU_MAIR_DEVICE_NC_WB,.sctlr=0x81005,.ttbr1=0x220000};
 }
 bool mmu_translate_user(uint64_t va, bool write, mmu_translation_t *result) {
   mmu_descriptor_info_t info;

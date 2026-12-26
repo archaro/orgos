@@ -76,9 +76,9 @@ void development_watchdog(unsigned int id) {
     console_puts("Watchdog test refused: requires timer, idle, EMPTY slots and KERNEL terminal.\n");
     return;
   }
+  kernel_irq_arm(); // Capture the EL1 probe and subsequent EL0 expiry.
   if (!delivery_probe())
     return;
-  kernel_irq_arm(); // Keep ordinary integrity auditing active for this test.
   unsigned int peer = 1U - id;
   bool peer_owned = el0_context_start_application(diagnostic_reference(peer),
       diagnostic_created(peer));
@@ -166,10 +166,21 @@ void development_watchdog(unsigned int id) {
       el0_context_get_info(id, &retained_info) &&
       !memcmp(&timeout, &retained, sizeof(timeout)) &&
       el0_diag_same_context(&after, &retained_info);
-  // The process is terminated, but the original static description/tables
-  // still support production retrospective IRQ instruction inspection.
-  pass &= kernel_irq_read(irq_evidence) && irq_evidence[1].observed &&
+  // Historical proof is captured before timer redirection and remains a
+  // value after termination; reading never revisits the original space.
+  pass &= kernel_irq_read(irq_evidence) && irq_evidence[0].observed &&
+      irq_evidence[0].verified &&
+      irq_evidence[0].execution.owner == EXECUTION_OWNER_KERNEL &&
+      irq_evidence[1].observed &&
       irq_evidence[1].verified &&
+      irq_evidence[1].execution.process.instance == before.instance &&
+      irq_evidence[1].execution.process.slot == id &&
+      irq_evidence[1].execution.entry == timeout.execution.entry &&
+      irq_evidence[1].execution.instruction.valid &&
+      timeout.evidence.finalized && timeout.evidence.continuation_valid &&
+      timeout.evidence.process.instance == before.instance &&
+      timeout.evidence.machine.ttbr0 == after.address_space_root &&
+      timeout.evidence.returned_machine.ttbr0 == after.restored_root &&
       irq_evidence[1].mmu.ttbr0 == after.address_space_root;
   console_printf("Watchdog involuntary interruption: %s; context %u instance %llu\n",
       pass ? "PASS" : "FAIL", id, (unsigned long long)before.instance);

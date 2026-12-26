@@ -151,7 +151,7 @@ def check_inputs(objects, dependencies, output):
   public_headers |= {(output / "include" / name).resolve()
                      for name in ("syscall_abi.h", "ipc_abi.h",
                                   "console_abi.h", "time_abi.h", "usb_abi.h",
-                                  "memory_abi.h", "system_abi.h",
+                                  "memory_abi.h", "evidence_abi.h", "system_abi.h",
                                   "observation_abi.h", "midi_abi.h")}
   public_headers.add(Path("common/format.h").resolve())
   runtime_sources = {Path("userspace/runtime", name).resolve()
@@ -316,7 +316,11 @@ def embedding_sources(metadata, output):
     lines += [".global __app_" + name + "_bytes",
               ".set __app_" + name + "_bytes, " + str(value)]
   lines += ['.section .note.GNU-stack, "", %progbits', '']
-  initializer = ["{", "  .entry = " + hex(metadata["entry"]) + ","]
+  identity = hashlib.sha256(json.dumps(metadata, sort_keys=True,
+      separators=(",", ":")).encode()).digest()
+  initializer = ["{", "  .identity = {{" +
+      ",".join(hex(b) for b in identity) + "}},",
+      "  .entry = " + hex(metadata["entry"]) + ","]
   for field, key in (("text", "text"), ("constants", "rodata")):
     region = regions[key]
     initializer += ["  ." + field + " = {",

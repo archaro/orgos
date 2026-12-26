@@ -13,7 +13,7 @@ ownership contracts.
 Endpoint 6 is a fixed set of named system observations and two narrow
 control domains. Clients include `orgos/system.h`; commands parse and
 format in EL0. It offers no arbitrary register/address access, translation,
-page-table walk, native exception-frame transfer, test execution or
+page-table walk, caller-selected exception-frame access, test execution or
 hardware administration. Memory endpoint 5 and endpoints 1 through 4 are
 unchanged.
 
@@ -51,11 +51,13 @@ reconstructed from another counter or from retained evidence. Wraparound
 retains each source's semantics.
 
 IRQ records are copied through `kernel_irq_read()` under its existing IRQ
-mask and validation. They distinguish delivery source, dispatch/EOI
-completion, verified interrupted state and separately authorized watchdog
-continuation. No GPR array is published. Unexpected frame corruption still
-follows the existing fatal invariant path; a valid watchdog redirect is not
-a corruption. The service does not consume or clear IRQ records during
+mask. Historical verification is finalized at capture; live MMU audits
+remain at service admission/completion. Records distinguish delivery
+source, dispatch/EOI completion, verified interrupted state and separately
+authorized watchdog continuation. Compact summaries omit GPRs; authorized paged evidence
+contains the original and returned raw frames. Unexpected frame corruption
+still follows the existing fatal invariant path; a valid watchdog redirect
+is not a corruption. The service does not consume or clear IRQ records during
 observation.
 
 Context snapshots use `el0_context_get_info()` and the
@@ -268,12 +270,12 @@ snapshots.
 | 5 | CACHE | Empty | 64 | Public | Live |
 | 6 | CACHE_REGISTERS | Empty | 24 | Observe | Live |
 | 7 | IRQ | Empty | 112 | Public | Live |
-| 8 | IRQ_RECORD | Index | 200 | Observe | Retained |
+| 8 | IRQ_RECORD | Index | 248 | Observe | Retained |
 | 9 | IRQ_REQUEST | Action | 40 | Irq | Control |
 | 10 | IRQ_REQUEST_STATUS | Empty | 40 | Irq | Retained |
 | 11 | CONTEXT | Context | 104 | Public | Live |
 | 12 | CONTEXT_MAPPING | Context | 152 | Observe | Retained |
-| 13 | CONTEXT_FAULT | Context | 80 | Observe | Retained |
+| 13 | CONTEXT_FAULT | Context | 88 | Observe | Retained |
 | 14 | CONTEXT_TIMEOUT | Context | 88 | Observe | Retained |
 | 15 | CONTEXT_DIAGNOSTIC | Context | 88 | Observe | Retained |
 | 16 | TERMINAL | Empty | 48 | Public | Live |
@@ -300,8 +302,9 @@ snapshots.
 | 37 | MSI_REARM | Empty | 80 | Public | Live |
 | 39 | SUPERVISOR | Empty | 208 | Public | Live/retained |
 | 40 | SUPERVISOR_PREVIOUS | Instance64 | 160 | Public | Retained |
-| 41 | SUPERVISOR_FAULT | Instance64 | 80 | Observe | Retained |
+| 41 | SUPERVISOR_FAULT | Instance64 | 88 | Observe | Retained |
 | 42 | SUPERVISOR_TIMEOUT | Instance64 | 96 | Observe | Retained |
+| 43 | EVIDENCE | Six u64 | 256 | Observe | Retained |
 
 ## Complete reply field order
 
@@ -356,7 +359,9 @@ path (1), observed (1), complete (1), verified (1), source (u32),
 redirected (1), entry, handler, handler_pa, handler_sp, stack_pa,
 interrupted_pc, interrupted_pa, interrupted_sp, interrupted_pstate,
 count_before, count_after, vbar, ttbr0, ttbr1, continuation_pc,
-continuation_sp, continuation_pstate, returned_ttbr0.
+continuation_sp, continuation_pstate, returned_ttbr0, owner (3),
+process_slot (1), process_instance, execution_entry, sequence, mapping_valid
+(mask 7: handler/stack/interrupted PA bits).
 
 ### IRQ_REQUEST (9)
 
@@ -381,7 +386,7 @@ expected_daif, switch_checked (1).
 
 ### CONTEXT_FAULT (13)
 
-id (1), instance, far_valid (1), pc, sp, esr, pstate, far, ec (63).
+id (1), instance, far_valid (1), pc, sp, esr, pstate, far, ec (63), entry.
 
 ### CONTEXT_TIMEOUT (14)
 
@@ -547,8 +552,9 @@ record.
 IRQ record `path` echoes 0/1. Complete/verified/redirected are separate
 flags; count_before/after are retained dispatch totals. The interrupted
 fields always refer to entry, continuation fields to the selected return,
-and returned_ttbr0 to return regime. ESR/FAR and arbitrary GPRs are not IRQ
-evidence fields. Context mapping switch_checked distinguishes actual
+and returned_ttbr0 to return regime. Mapping validity bits distinguish
+unavailable PAs from numeric zero. Raw ESR/FAR and GPRs are available only
+in the authorized paged record; IRQ ESR/FAR are not fault syndromes. Context mapping switch_checked distinguishes actual
 entry/root evidence from an unentered context; stack_checked distinguishes
 translation evidence from an unprobed stack. Raw BAR values are unavailable
 without bars_valid. Context fault FAR is zero when far_valid is false.
@@ -662,7 +668,7 @@ reclamation, terminal, launch_result, required_grants, assigned_grants,
 fault_valid, timeout_valid, context_state, kernel_failures`.
 
 SUPERVISOR_FAULT fields: `context, instance, vector, pc, sp_el0, esr,
-spsr, far_valid, far`. Invalid FAR is zero. SUPERVISOR_TIMEOUT fields:
+spsr, far_valid, far, entry`. Invalid FAR is zero. SUPERVISOR_TIMEOUT fields:
 `context, instance, vector, pc, sp_el0, spsr, entry, started, deadline,
 irq_at, continued_at`. Watchdog IRQ observations do not fabricate ESR/FAR.
 
@@ -676,3 +682,14 @@ reply sizes, enum/boolean/mask bounds and signed encoding.
 contract](console-supervisor.md) defines phase/outcome encodings,
 independent grants, retained-record limits and recovery policy. Public
 metadata contains no architectural addresses.
+
+## Paged execution evidence (43)
+
+The [execution evidence contract](execution-evidence.md) specifies capture,
+retention and the six-page interface. `evidence_abi.h` defines field offsets
+and availability/validation flags. All pages require Observe permission.
+They bind kind/index/exact instance/execution entry/IRQ capture token/page;
+a stale binding returns STALE without details. Page zero discovers entry
+and token, later pages must retain them. Each reply fits the unchanged
+256-byte copied transport. No request supplies a VA to inspect. Historical
+reads do not walk original user mappings or consult original metadata.

@@ -45,22 +45,15 @@ check both physical aliases are absent. They never infer an owner or peer
 from a physical address. Fixed diagnostics inspect backing directly
 through these descriptions; there is no parallel slot-based backing API.
 
-## Retained observation limits
+## Retained observations
 
-User roots, descriptions, registrations and immutable images remain
-permanent. IRQ records retain a raw TTBR0 and interrupted PC, without a
-captured process/image association or self-contained mapping evidence.
-`kernel_irq_read()` resolves that root to its permanent description and
-inspects the existing original tables. It also compares retained kernel
-register observations against the live permanent kernel environment.
-
-Root destruction or reuse therefore requires replacing this retrospective
-lookup with evidence bound to the original execution before table release.
-Fault and timeout getters already require exact process references, and
-the supervisor copies previous-instance evidence before reset. Their saved
-addresses and frames do not retain old stack/data contents or authorize
-access to later backing. No destruction, root reuse or historical-evidence
-capture redesign is implemented.
+IRQ, fault and timeout evidence is captured by value under authoritative
+execution ownership. Historical reads do not resolve old root PAs or
+consult current user descriptions, tables, backing or image metadata.
+The [execution evidence contract](execution-evidence.md) defines exact
+attribution, validation, bounded retention and finalization before future
+space destruction. Static provisioning and live mapping validation remain
+independent requirements; dynamic allocation/release is not implemented.
 
 ## Meanings
 

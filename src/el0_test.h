@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "exceptions.h"
+#include "execution_evidence.h"
 #include "development_config.h"
 
 typedef enum {
@@ -50,7 +51,13 @@ bool el0_test_run(el0_test_result_t *result);
 // Shared stack admission checks for the two serial EL0 diagnostics.
 #if ORGOS_DEVELOPMENT
 bool el0_test_active(void);
+bool el0_test_capture_execution(const exception_frame_t *frame,
+    execution_evidence_t *evidence);
 #else
+static inline bool el0_test_capture_execution(
+    const exception_frame_t *frame, execution_evidence_t *evidence) {
+  (void)frame; (void)evidence; return false;
+}
 static inline bool el0_test_active(void) { return false; }
 #endif
 // Internal exception-dispatch hook. False means this trap is not owned.

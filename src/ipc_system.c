@@ -363,6 +363,13 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
       v[21] = r->continuation.sp; // continuation_sp
       v[22] = r->continuation.spsr; // continuation_pstate
       v[23] = r->returned_mmu.ttbr0; // returned_ttbr0
+      v[24] = r->execution.owner;
+      v[25] = r->execution.process.slot;
+      v[26] = r->execution.process.instance;
+      v[27] = r->execution.entry;
+      v[28] = r->sequence;
+      v[29] = r->handler_mapping_valid | r->stack_mapping_valid<<1 |
+          r->interrupted_mapping_valid<<2;
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_IRQ_REQUEST: {
@@ -423,8 +430,8 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
       el0_context_fault_t f;
       if (!el0_context_get_fault((process_ref_t){index, context->instance},
           &f)) return IPC_SYSTEM_ABSENT;
-      v[0] = index; // id
-      v[1] = context->instance; // instance
+      v[0] = f.evidence.process.slot; // id
+      v[1] = f.evidence.process.instance; // instance
       v[2] = f.far_valid; // far_valid
       v[3] = f.frame.elr; // pc
       v[4] = f.frame.sp; // sp
@@ -432,14 +439,15 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
       v[6] = f.frame.spsr; // pstate
       v[7] = f.far_valid ? f.frame.far : 0; // far
       v[8] = (f.frame.esr >> 26) & 63U; // ec
+      v[9] = f.evidence.entry;
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_CONTEXT_TIMEOUT: {
       el0_context_timeout_t t;
       if (!el0_context_get_timeout((process_ref_t){index, context->instance},
           &t)) return IPC_SYSTEM_ABSENT;
-      v[0] = index; // id
-      v[1] = context->instance; // instance
+      v[0] = t.evidence.process.slot; // id
+      v[1] = t.evidence.process.instance; // instance
       v[2] = t.interrupted.elr; // pc
       v[3] = t.interrupted.sp_el0; // sp
       v[4] = t.interrupted.spsr; // pstate
@@ -799,6 +807,8 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
 ipc_result_t ipc_system(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
+  if (operation == IPC_SYSTEM_EVIDENCE)
+    return ipc_execution_evidence(sender, request, length, reply, capacity);
   if (operation >= IPC_SYSTEM_SUPERVISOR &&
       operation <= IPC_SYSTEM_SUPERVISOR_TIMEOUT)
     return ipc_console_supervisor(sender, operation, request, length, reply, capacity);

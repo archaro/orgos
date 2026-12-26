@@ -226,6 +226,59 @@ static display_t show_irq(console_command_output_t output) {
   return DISPLAY_OK;
 }
 
+static display_t show_execution_evidence(console_command_output_t output,
+    uint64_t kind, uint64_t index, uint64_t instance,
+    uint64_t entry, uint64_t token) {
+  orgos_system_evidence_result_t r=orgos_system_get_evidence(
+      (orgos_system_evidence_t){.kind=kind,.index=index,.instance=instance,
+        .entry=entry,.token=token});
+  if (r.call.status || r.result!=IPC_SYSTEM_AVAILABLE)
+    return unavailable(output,r.call,r.result);
+  uint64_t flags=r.info.words[EVIDENCE_FLAGS];
+  if (!formatted(output,
+      "  captured owner/slot/instance/entry: %llu/%llu/%llu/%llu\r\n",
+      (unsigned long long)r.info.words[EVIDENCE_OWNER],
+      (unsigned long long)r.info.words[EVIDENCE_SLOT],
+      (unsigned long long)r.info.instance,
+      (unsigned long long)r.info.entry)) return DISPLAY_OUTPUT_ERROR;
+  if (!formatted(output,
+      "  capture/stack/continuation/final: %u/%u/%u/%u\r\n",
+      !!(flags&EVIDENCE_CAPTURED),!!(flags&EVIDENCE_STACK_VALID),
+      !!(flags&EVIDENCE_CONTINUATION_VALID),!!(flags&EVIDENCE_FINALIZED)))
+    return DISPLAY_OUTPUT_ERROR;
+  if (flags&EVIDENCE_IMAGE_AVAILABLE) {
+    if (!formatted(output,"  image digest (LE words): %016llx %016llx %016llx %016llx\r\n",
+        (unsigned long long)r.info.words[EVIDENCE_IMAGE],
+        (unsigned long long)r.info.words[EVIDENCE_IMAGE+1],
+        (unsigned long long)r.info.words[EVIDENCE_IMAGE+2],
+        (unsigned long long)r.info.words[EVIDENCE_IMAGE+3]))
+      return DISPLAY_OUTPUT_ERROR;
+  }
+  if (flags&EVIDENCE_EXPECTED) {
+    if (!formatted(output,"  expected instruction PA: %016llx\r\n",
+        (unsigned long long)r.info.words[EVIDENCE_EXPECTED_PA]))
+      return DISPLAY_OUTPUT_ERROR;
+  } else if (!text(output,"  expected instruction PA: unavailable\r\n"))
+    return DISPLAY_OUTPUT_ERROR;
+  if (!formatted(output,"  inspected/valid instruction: %u/%u\r\n",
+      !!(flags&EVIDENCE_INSPECTED),!!(flags&EVIDENCE_INSTRUCTION_VALID)))
+    return DISPLAY_OUTPUT_ERROR;
+  if (flags&EVIDENCE_INSPECTED) {
+    if (!formatted(output,"  inspected PA (kind follows): %016llx\r\n",
+        (unsigned long long)r.info.words[EVIDENCE_ACTUAL_PA]))
+      return DISPLAY_OUTPUT_ERROR;
+    orgos_system_evidence_t query=r.info; query.page=1;
+    r=orgos_system_get_evidence(query);
+    if (r.call.status || r.result!=IPC_SYSTEM_AVAILABLE)
+      return unavailable(output,r.call,r.result);
+    if (!formatted(output,"  descriptor/kind: %016llx/%llu\r\n",
+        (unsigned long long)r.info.words[EVIDENCE_LEAF-25],
+        (unsigned long long)(r.info.words[EVIDENCE_DESCRIPTOR_FLAGS-25]&3U)))
+      return DISPLAY_OUTPUT_ERROR;
+  }
+  return DISPLAY_OK;
+}
+
 static display_t show_irq_record(console_command_output_t output, uint32_t index) {
   orgos_system_irq_record_result_t r = orgos_system_get_irq_record(index);
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
@@ -247,15 +300,15 @@ static display_t show_irq_record(console_command_output_t output, uint32_t index
           (unsigned long long)r.info.entry)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  handler: 0x%016llx\r\n",
           (unsigned long long)r.info.handler)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  handler pa: 0x%016llx\r\n",
+  if ((r.info.mapping_valid & 1U) && !formatted(output, "  handler pa: 0x%016llx\r\n",
           (unsigned long long)r.info.handler_pa)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  handler sp: 0x%016llx\r\n",
           (unsigned long long)r.info.handler_sp)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  stack pa: 0x%016llx\r\n",
+  if ((r.info.mapping_valid & 2U) && !formatted(output, "  stack pa: 0x%016llx\r\n",
           (unsigned long long)r.info.stack_pa)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  interrupted pc: 0x%016llx\r\n",
           (unsigned long long)r.info.interrupted_pc)) return DISPLAY_OUTPUT_ERROR;
-  if (!formatted(output, "  interrupted pa: 0x%016llx\r\n",
+  if ((r.info.mapping_valid & 4U) && !formatted(output, "  interrupted pa: 0x%016llx\r\n",
           (unsigned long long)r.info.interrupted_pa)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  interrupted sp: 0x%016llx\r\n",
           (unsigned long long)r.info.interrupted_sp)) return DISPLAY_OUTPUT_ERROR;
@@ -279,7 +332,8 @@ static display_t show_irq_record(console_command_output_t output, uint32_t index
           (unsigned long long)r.info.continuation_pstate)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  returned ttbr0: 0x%016llx\r\n",
           (unsigned long long)r.info.returned_ttbr0)) return DISPLAY_OUTPUT_ERROR;
-  return DISPLAY_OK;
+  return show_execution_evidence(output,IPC_EVIDENCE_IRQ,index,
+      r.info.process_instance,r.info.execution_entry,r.info.sequence);
 }
 
 static display_t show_irq_request(console_command_output_t output, uint32_t action) {
@@ -423,7 +477,8 @@ static display_t show_context_fault(console_command_output_t output, uint32_t id
           (unsigned long long)r.info.far)) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  ec: 0x%016llx\r\n",
           (unsigned long long)r.info.ec)) return DISPLAY_OUTPUT_ERROR;
-  return DISPLAY_OK;
+  return show_execution_evidence(output,IPC_EVIDENCE_FAULT,id,instance,
+      r.info.entry,0);
 }
 
 static display_t show_context_timeout(console_command_output_t output, uint32_t id, uint64_t instance) {
@@ -451,7 +506,8 @@ static display_t show_context_timeout(console_command_output_t output, uint32_t 
           (unsigned long long)r.info.irq_at)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"continued at",
           (unsigned long long)r.info.continued_at)) return DISPLAY_OUTPUT_ERROR;
-  return DISPLAY_OK;
+  return show_execution_evidence(output,IPC_EVIDENCE_TIMEOUT,id,instance,
+      r.info.entry,0);
 }
 
 static display_t show_context_diagnostic(console_command_output_t output, uint32_t id, uint64_t instance) {
@@ -1316,6 +1372,9 @@ static console_command_result_t supervisor_previous(console_command_output_t out
       (unsigned long long)r.info.ended_at,(unsigned long long)r.info.fault_valid,
       (unsigned long long)r.info.timeout_valid)) return COMMAND_OUTPUT_ERROR;
   if (r.info.fault_valid) {
+    display_t detail=show_execution_evidence(out,
+        IPC_EVIDENCE_PREVIOUS_FAULT,r.info.context,instance,0,0);
+    if (detail!=DISPLAY_OK) return finish(detail);
     orgos_system_supervisor_fault_result_t f=orgos_system_get_supervisor_fault(instance);
     if (f.call.status || f.call.bad_reply || f.result != IPC_SYSTEM_AVAILABLE)
       return message(out,"Retained fault detail unavailable or restricted.\r\n");
@@ -1326,6 +1385,9 @@ static console_command_result_t supervisor_previous(console_command_output_t out
         (unsigned long long)f.info.far)) return COMMAND_OUTPUT_ERROR;
   }
   if (r.info.timeout_valid) {
+    display_t detail=show_execution_evidence(out,
+        IPC_EVIDENCE_PREVIOUS_TIMEOUT,r.info.context,instance,0,0);
+    if (detail!=DISPLAY_OK) return finish(detail);
     orgos_system_supervisor_timeout_result_t t=orgos_system_get_supervisor_timeout(instance);
     if (t.call.status || t.call.bad_reply || t.result != IPC_SYSTEM_AVAILABLE)
       return message(out,"Retained watchdog detail unavailable or restricted.\r\n");

@@ -12,7 +12,10 @@ typedef struct {
   const unsigned char *backing; // Trusted high alias, never a user VA.
 } application_immutable_t;
 
+typedef struct { unsigned char bytes[32]; } application_identity_t;
+
 typedef struct {
+  application_identity_t identity; // Build digest of payload and image layout.
   vaddr_t entry;
   application_immutable_t text, constants;
   vaddr_t data_start;

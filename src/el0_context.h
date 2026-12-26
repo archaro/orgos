@@ -8,6 +8,7 @@
 #include "execution_watchdog.h"
 #include "process_ref.h"
 #include "process_limits.h"
+#include "execution_evidence.h"
 
 // Enumeration/construction only: captures the current nonzero association.
 // Retain the result across calls; never recapture to authorize a delayed act.
@@ -81,12 +82,13 @@ typedef struct {
 typedef struct {
   exception_frame_t frame; // Includes raw ESR/FAR, fault PC and every GPR.
   bool far_valid;
-  unsigned int context_id;
+  execution_evidence_t evidence;
 } el0_context_fault_t;
 
 typedef struct {
   exception_frame_t interrupted; // IRQ ESR/FAR are NOT fault syndromes.
   execution_watchdog_event_t execution;
+  execution_evidence_t evidence;
   uint64_t continued_at; // Counter read after the assembly continuation.
 } el0_context_timeout_t;
 
@@ -179,3 +181,7 @@ bool el0_context_syscall_complete(unsigned int id, int64_t status,
 // Only fully reclaimed EXITED releases backing for the serial diagnostic.
 bool el0_context_syscall_exit(unsigned int id, int32_t status);
 bool el0_context_handle_exception(exception_frame_t *frame);
+
+// Exception/armed-IRQ only; copies the active authoritative owner by value.
+bool el0_context_capture_execution(const exception_frame_t *frame,
+    execution_evidence_t *evidence);

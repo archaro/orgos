@@ -100,3 +100,6 @@ endpoint-4 wire protocol and foreground ownership/latency limits.
 [Public MIDI resources](midi-resources.md) describes protected definition
 provisioning, independent grants, per-instance opens, retained native
 identity and application reclamation, with reusable EL0 client interfaces.
+
+[Retained execution evidence](execution-evidence.md) defines capture,
+identity, mapping proof and finalization before future space destruction.

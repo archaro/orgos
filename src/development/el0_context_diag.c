@@ -19,6 +19,8 @@ typedef struct {
   el0_context_diag_variant_t variant;
   uint64_t instance;
   uint64_t context_failures;
+  paddr_t fault_target;
+  unsigned int alias_fault;
   bool stack_ok;
   bool passed;
   bool fault_test_passed;
@@ -79,15 +81,22 @@ bool el0_context_diag_start(process_ref_t expected,
     return false;
   // Admission and clearing belong to execution. Only the fixed payload's
   // target is initialized here, in that now-owned backing before entry.
+  paddr_t fault_target;
   if (variant >= EL0_CONTEXT_DIAG_CROSS) {
     unsigned int target = variant == EL0_CONTEXT_DIAG_CROSS ? 1U - id : id;
-    diagnostic_stack(id)[EL0_CONTEXT_TARGET_OFFSET / 8] =
-        mmu_context_user_space(target)->stack.physical.start;
+    fault_target = mmu_context_user_space(target)->stack.physical.start;
+    diagnostic_stack(id)[EL0_CONTEXT_TARGET_OFFSET / 8] = fault_target;
+  } else if (!kernel_pointer_physical(
+      (const void *)&el0_test_kernel_canary, 1U, &fault_target)) {
+    fault_target = UINT64_MAX;
   }
   el0_context_info_t execution;
   el0_context_get_info(id, &execution);
   diagnostics[id] = (diagnostic_t){.variant = variant,
-    .instance = execution.instance, .stack_ok = true};
+    .instance = execution.instance, .stack_ok = true,
+    .fault_target = fault_target,
+    .alias_fault = kernel_user_alias_fault(mmu_context_user_space(id),
+        fault_target)};
   return true;
 }
 
@@ -168,19 +177,12 @@ static void check_fault_test(unsigned int id, const el0_context_info_t *info,
     const el0_context_fault_t *fault, const exception_frame_t *previous) {
   diagnostic_t *diag = &diagnostics[id];
   bool alias = diag->variant >= EL0_CONTEXT_DIAG_CROSS;
-  paddr_t target;
-  if (alias) {
-    unsigned int target_slot =
-        diag->variant == EL0_CONTEXT_DIAG_CROSS ? 1U - id : id;
-    target = mmu_context_user_space(target_slot)->stack.physical.start;
-  } else if (!kernel_pointer_physical(
-          (const void *)&el0_test_kernel_canary, 1U, &target)) {
-    target = UINT64_MAX;
-  }
+  // Expected fixture policy was captured at admission, not reconstructed
+  // from current peer backing or a historical root after the fault.
+  paddr_t target = diag->fault_target;
   const exception_frame_t *frame = &fault->frame;
   const char *site = alias ? el0_context_stack_read : el0_context_fault_read;
-  unsigned int alias_fault =
-      kernel_user_alias_fault(mmu_context_user_space(id), target);
+  unsigned int alias_fault = diag->alias_fault;
   bool expected = diag->variant != EL0_CONTEXT_DIAG_NORMAL &&
       info->resumptions == 2U && info->yields == 1U && info->result == 7U &&
       frame->elr == (uintptr_t)site &&
@@ -240,6 +242,12 @@ bool el0_context_diag_resume(process_ref_t reference) {
     if (!el0_context_get_fault(reference, &fault))
       return false;
     check_fault_test(id, &info, &fault, &previous);
+    diag->fault_test_passed &= fault.evidence.captured &&
+        fault.evidence.finalized && fault.evidence.continuation_valid &&
+        fault.evidence.owner == EXECUTION_OWNER_PROCESS &&
+        fault.evidence.process.slot == id &&
+        fault.evidence.process.instance == reference.instance &&
+        fault.evidence.entry == info.resumptions;
     return true;
   }
   exception_frame_t frame;

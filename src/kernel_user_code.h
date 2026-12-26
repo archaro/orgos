@@ -1,8 +1,10 @@
 #pragma once
-#include "mmu.h"
+#include "execution_evidence.h"
 
-// Inspect a captured static user root, independently of any live workload.
+// Inspect a live, authoritatively selected user space.
 // Actual application content only; diagnostic page behaviour is retained.
+void kernel_user_instruction_capture(const user_space_t *space,
+    vaddr_t pc, instruction_evidence_t *evidence);
 bool kernel_user_instruction_valid(const user_space_t *space,
     vaddr_t pc, paddr_t *physical);
 

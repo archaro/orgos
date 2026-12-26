@@ -98,7 +98,9 @@ checks; an unavailable device, interrupt route or allocator is not PASS.
   slices, 42 result, peer frame/data/stack preservation, deterministic
   reset
 
-- **`context-fault`**: Contained forbidden kernel-PA read, Idle and EMPTY;
+- **`context-fault`**: Contained forbidden kernel-PA read and fixed
+  unmapped/misaligned/non-executable PC and invalid SP evidence cases on
+  both slots, Idle and EMPTY;
   Both fault-owner choices, independent peer completion, fault evidence
   before reset
 

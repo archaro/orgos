@@ -20,6 +20,7 @@ typedef struct {
   exception_frame_t saved;
   el0_context_info_t info;
   el0_context_timeout_t timeout;
+  el0_context_fault_t fault;
 } el0_slot_t;
 static el0_slot_t contexts[EL0_CONTEXT_COUNT];
 static uint64_t last_instance; // Never reused, including after reset.
@@ -314,6 +315,7 @@ static bool start(process_ref_t expected, const exception_frame_t *initial,
   el0_slot_t *ctx = &contexts[id];
   ctx->space = description;
   ctx->timeout = (el0_context_timeout_t){0};
+  ctx->fault = (el0_context_fault_t){0};
   ctx->saved = prepared;
   ctx->info = (el0_context_info_t){
     .state = EL0_CONTEXT_READY, .workload = workload,
@@ -403,9 +405,7 @@ bool el0_context_get_fault(process_ref_t reference, el0_context_fault_t
   const el0_slot_t *ctx = &contexts[id];
   if (ctx->info.state != EL0_CONTEXT_FAULTED)
     return false;
-  fault->context_id = id;
-  fault->frame = ctx->saved;
-  fault->far_valid = fault_far_valid(ctx->saved.esr);
+  *fault = ctx->fault;
   return true;
 }
 
@@ -455,6 +455,22 @@ exception_frame_t *el0_context_enter(exception_frame_t *kernel) {
   return &ctx->saved;
 }
 
+bool el0_context_capture_execution(const exception_frame_t *frame,
+    execution_evidence_t *e) {
+  el0_slot_t *ctx = active;
+  if (!frame || !e || !ctx || !kernel_return ||
+      ctx->info.state != EL0_CONTEXT_RUNNING || (frame->spsr & 0x1fU) ||
+      !ownership_valid((unsigned int)(ctx - contexts)) ||
+      mmu_current_root() != ctx->space->space->root_physical) return false;
+  *e = (execution_evidence_t){
+      .owner = EXECUTION_OWNER_PROCESS,
+      .process = {(unsigned int)(ctx - contexts), ctx->info.instance},
+      .workload = ctx->info.workload, .entry = ctx->info.resumptions,
+      .image_available = ctx->info.workload == EL0_WORKLOAD_APPLICATION};
+  execution_evidence_capture(e, ctx->space, frame);
+  return e->captured;
+}
+
 bool el0_context_handle_exception(exception_frame_t *frame) {
   el0_slot_t *ctx = active;
   if (!ctx || ctx->info.state != EL0_CONTEXT_RUNNING || !kernel_return ||
@@ -498,6 +514,10 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
     // Ownership is established by RUNNING + live kernel continuation +
     // vector 8 + saved EL0t, not by the user PC, SP, or an expected site.
     // Keep the faulting PC unchanged for diagnosis; never return to it.
+    ctx->fault.frame = *frame;
+    ctx->fault.far_valid = fault_far_valid(frame->esr);
+    if (!el0_context_capture_execution(frame, &ctx->fault.evidence))
+      return false;
     ctx->info.state = EL0_CONTEXT_FAULTED;
     terminate(ctx, EL0_TERMINATION_FAULT);
   }
@@ -515,6 +535,8 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
       ctx->info.entered_root != ctx->info.restored_root;
   // The EL1 PC, mode, GPRs and original SP_EL0 come only from trusted
   // storage for this switch. Never retain that stack pointer after return.
+  if (ctx->info.state == EL0_CONTEXT_FAULTED)
+    execution_evidence_finalize(&ctx->fault.evidence, kernel_return);
   *frame = *kernel_return;
   kernel_return = NULL;
   active = NULL;
@@ -540,6 +562,9 @@ bool el0_context_handle_interrupt(exception_frame_t *frame,
       (kernel_return->spsr & 0x1fU) != 5U)
     exception_panic(frame->vector, frame->esr, frame->elr,
         frame->far, frame->spsr);
+  if (!el0_context_capture_execution(frame, &ctx->timeout.evidence))
+    exception_panic(frame->vector, frame->esr, frame->elr,
+        frame->far, frame->spsr);
   ctx->saved = *frame;
   ctx->timeout.interrupted = *frame;
   ctx->timeout.execution = event;
@@ -558,6 +583,7 @@ bool el0_context_handle_interrupt(exception_frame_t *frame,
       ctx->info.entered_root && ctx->info.restored_root != ctx->info.entered_root;
   // Same full trusted continuation as synchronous return. Original IRQ
   // state is retained separately; no synchronous syndrome is fabricated.
+  execution_evidence_finalize(&ctx->timeout.evidence, kernel_return);
   *expected_continuation = *kernel_return;
   *frame = *kernel_return;
   kernel_return = NULL;

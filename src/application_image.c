@@ -1,5 +1,6 @@
 #include "application_image.h"
 #include "kernel_address.h"
+#include "string.h"
 
 const application_image_t application_image =
 #include "application.image.inc"
@@ -31,7 +32,8 @@ bool application_image_descriptor_valid(const application_image_t *a) {
   uintptr_t first = (uintptr_t)__app_payload_start;
   uintptr_t end = (uintptr_t)__app_payload_end;
   paddr_t pa;
-  if (!a || end <= first ||
+  if (!a || memcmp(&a->identity, &application_image.identity,
+          sizeof(a->identity)) || end <= first ||
       end - first > EL0_APP_TEXT_BYTES + EL0_APP_RODATA_BYTES +
           EL0_APP_DATA_BYTES ||
       a->payload_size != end - first ||

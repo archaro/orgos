@@ -6,17 +6,20 @@
 #include "string.h"
 #include "kernel_user_code.h"
 #include "el0_context.h"
+#include "el0_test.h"
 
 extern char exception_vectors[], exception_sync_observed[];
 extern char exception_irq_el1_observed[], exception_irq_el0_observed[];
 extern char __text_start[], __text_end[], __stack_bottom[], __stack_top[];
 static bool armed[2];
+static uint64_t sequence;
 static kernel_irq_record_t samples[2];
 static kernel_observation_t sync_vector, sync_handler;
 static bool sync_seen;
 kernel_observation_t kernel_foreground_observation;
 static bool high_code(uint64_t pc);
 static bool stack(uint64_t sp);
+static bool actual(uint64_t va, paddr_t *pa, bool write);
 
 void exception_sync_entry(exception_frame_t *frame, vaddr_t pc) {
   if (pc != (uintptr_t)exception_sync_observed)
@@ -48,6 +51,8 @@ void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
     exception_panic(frame->vector, frame->esr, frame->elr,
         frame->far, frame->spsr);
   kernel_irq_record_t *r = &samples[path];
+  *r = (kernel_irq_record_t){.observed = true, .sequence = ++sequence};
+  if (sequence == UINT64_MAX) armed[0] = armed[1] = false;
   r->frame = *frame; r->entry = pc;
   kernel_observation_t o; kernel_observe(&o);
   r->handler = o.pc; r->sp = o.sp;
@@ -61,6 +66,62 @@ void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
       !high_code(r->handler) || !stack(r->sp))
     exception_panic(frame->vector, frame->esr, frame->elr,
         frame->far, frame->spsr);
+  r->handler_mapping_valid = actual(r->handler, &r->handler_pa, false);
+  r->stack_mapping_valid = actual(r->sp - 16, &r->stack_pa, true);
+  bool mapping_valid = r->handler_mapping_valid && r->stack_mapping_valid;
+  if (path) {
+    // Capture before dispatch can publish an expiry, and before owned
+    // watchdog redirection can restore idle/clear the running association.
+    bool owned = el0_context_capture_execution(frame, &r->execution) ||
+        el0_test_capture_execution(frame, &r->execution);
+    mapping_valid &= owned && r->execution.captured &&
+        r->execution.instruction.valid && r->execution.stack_valid &&
+        r->execution.stack_mapping_valid &&
+        r->execution.machine.ttbr0 == r->execution.root;
+    r->interrupted_mapping_valid = r->execution.instruction.valid;
+    if (r->interrupted_mapping_valid)
+      r->interrupted_pa = r->execution.instruction.expected_pa;
+  } else {
+    execution_evidence_t *e = &r->execution;
+    e->owner = EXECUTION_OWNER_KERNEL;
+    e->machine = r->mmu;
+    e->captured = true;
+    const mmu_address_space_t *idle = mmu_kernel_address_space();
+    if (idle) e->root = idle->root_physical;
+    e->text = (application_range_t){(uintptr_t)__text_start,
+        (uintptr_t)__text_end};
+    e->stack = (application_range_t){(uintptr_t)__stack_bottom,
+        (uintptr_t)__stack_top};
+    e->stack_valid = stack(frame->sp);
+    instruction_evidence_t *i = &e->instruction;
+    i->expected = high_code(frame->elr) &&
+        kernel_physical_address(frame->elr, 1, &i->expected_pa);
+    i->inspected = mmu_space_inspect(upper, frame->elr, &i->actual);
+    if (!i->inspected) i->actual = (mmu_descriptor_info_t){0};
+    const mmu_descriptor_info_t *a = &i->actual;
+    i->valid = i->expected && i->inspected && a->kind == MMU_DESC_PAGE &&
+        a->physical_address == i->expected_pa && a->access_permissions == 2 &&
+        a->access_flag && !a->pxn && a->uxn &&
+        a->attr_index == MMU_ATTR_NORMAL_WB &&
+        ((a->leaf_descriptor >> 8) & 3U) == 3U;
+    bool stack_expected = kernel_physical_address(e->stack.start, 1,
+        &e->stack_pa);
+    if (stack_expected)
+      e->stack_end = e->stack_pa + e->stack.end - e->stack.start;
+    e->stack_inspected = mmu_space_inspect(upper, e->stack.start,
+        &e->stack_descriptor);
+    if (!e->stack_inspected) e->stack_descriptor = (mmu_descriptor_info_t){0};
+    a = &e->stack_descriptor;
+    e->stack_mapping_valid = stack_expected && e->stack_inspected &&
+        a->kind == MMU_DESC_PAGE && a->physical_address == e->stack_pa &&
+        a->access_permissions == 0 && a->access_flag && a->pxn && a->uxn &&
+        a->attr_index == MMU_ATTR_NORMAL_WB &&
+        ((a->leaf_descriptor >> 8) & 3U) == 3U;
+    r->interrupted_mapping_valid = i->valid &&
+        actual(frame->elr, &r->interrupted_pa, false);
+    mapping_valid &= idle && e->stack_valid && e->stack_mapping_valid &&
+        r->mmu.ttbr0 == e->root && r->interrupted_mapping_valid;
+  }
   r->count_before = irq_count();
   r->source = irq_dispatch_observed(frame);
   r->count_after = irq_count();
@@ -97,12 +158,24 @@ void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
         r->vbar != kernel_read_vbar())
       exception_panic(frame->vector, frame->esr, frame->elr,
           frame->far, frame->spsr);
-    r->complete = r->observed = true; armed[path] = false;
+    r->execution.continuation = r->continuation;
+    r->execution.returned_machine = r->returned_mmu;
+    r->execution.continuation_valid = true; // Exact comparison above.
+    r->execution.finalized = true;
+    r->complete = true;
+    r->verified = mapping_valid && r->count_after == r->count_before + 1 &&
+        (r->source == GIC_IRQ_UART0 || r->source == GIC_IRQ_PCIE_MSI ||
+         r->source == GIC_IRQ_EXECUTION_TIMER);
+    armed[path] = false;
   }
 }
 void kernel_irq_arm(void) {
   uint64_t f = kernel_irq_lock();
-  memset(samples,0,sizeof(samples)); armed[0] = armed[1] = true;
+  memset(samples,0,sizeof(samples));
+  // Exhaustion cannot silently retarget an old multipart observation.
+  if (sequence != UINT64_MAX) {
+    armed[0] = armed[1] = true;
+  } else armed[0] = armed[1] = false;
   kernel_irq_unlock(f);
 }
 void kernel_irq_clear(void) {
@@ -130,53 +203,14 @@ static bool actual(uint64_t va, paddr_t *pa, bool write) {
 bool kernel_irq_read(kernel_irq_record_t records[2]) {
   if (!records) return false;
   uint64_t f = kernel_irq_lock();
-  bool valid = mmu_kernel_valid();
   memcpy(records,samples,sizeof(samples));
-  if (!valid) {
-    kernel_irq_unlock(f);
-    return false;
-  }
-  mmu_info_t live; mmu_get_info(&live);
-  for (unsigned int p = 0; p < 2; p++) {
-    kernel_irq_record_t *r = &records[p];
-    if (!r->observed) continue;
-    r->verified = valid && r->complete && r->frame.vector == (p ? 9U : 5U) &&
-        (r->frame.spsr & 0x3f) == (p ? 0U : 5U) &&
-        r->count_after == r->count_before+1 &&
-        (r->source == GIC_IRQ_UART0 || r->source == GIC_IRQ_PCIE_MSI ||
-         r->source == GIC_IRQ_EXECUTION_TIMER) &&
-        r->mmu.ttbr1 == live.ttbr1 && r->mmu.tcr == live.tcr &&
-        r->vbar == (uintptr_t)exception_vectors &&
-        r->mmu.mair == live.mair && r->mmu.sctlr == live.sctlr &&
-        high_code(r->handler) && stack(r->sp) &&
-        actual(r->handler,&r->handler_pa,false) &&
-        actual(r->sp-16,&r->stack_pa,true);
-    if (r->redirected)
-      r->verified &= p == 1 && r->source == GIC_IRQ_EXECUTION_TIMER &&
-          high_code(r->continuation.elr) && stack(r->continuation.sp) &&
-          (r->continuation.spsr & 0x1fU) == 5U &&
-          r->returned_mmu.ttbr0 ==
-              mmu_kernel_address_space()->root_physical;
-    if (p) {
-      const user_space_t *s = NULL;
-      for (unsigned int id = 0; id < 2; id++) {
-        const user_space_t *candidate = mmu_context_user_space(id);
-        if (candidate && candidate->space->root_physical == r->mmu.ttbr0)
-          s = candidate;
-      }
-      // Static roots and immutable images outlive context reset/reuse.
-      // Use the recorded root/PC, never the currently active workload.
-      r->verified &= s && kernel_user_instruction_valid(s, r->frame.elr,
-          &r->interrupted_pa) &&
-          r->frame.sp == r->frame.sp_el0 && !(r->frame.sp & 15) &&
-          r->frame.sp >= s->image->stack.start &&
-          r->frame.sp <= s->image->stack.end;
-    } else r->verified &= high_code(r->frame.elr) && stack(r->frame.sp) &&
-        r->mmu.ttbr0 == mmu_kernel_address_space()->root_physical &&
-        actual(r->frame.elr,&r->interrupted_pa,false);
-  }
-  kernel_irq_unlock(f); return valid;
+  // Live MMU audits belong to execution/service admission. Their current
+  // registrations may include objects that once supplied these records.
+  // Historical copying must not invoke them or revisit those objects.
+  kernel_irq_unlock(f);
+  return true;
 }
+
 bool kernel_sync_read(kernel_observation_t *v, kernel_observation_t *h) {
   if (!v || !h) return false;
   uint64_t f = kernel_irq_lock(); *v = sync_vector; *h = sync_handler;

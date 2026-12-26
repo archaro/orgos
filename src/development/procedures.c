@@ -73,17 +73,25 @@ static bool supervisor_probe(void) {
         (unsigned long long)status.short_chain,
         (unsigned long long)previous.instance);
     el0_context_fault_t f;
-    if (console_session_fault(previous.instance,&f))
+    if (console_session_fault(previous.instance,&f)) {
       console_printf("Retained sync fault PC %016llx ESR %016llx PSTATE %016llx\n",
           (unsigned long long)f.frame.elr, (unsigned long long)f.frame.esr,
           (unsigned long long)f.frame.spsr);
+      console_printf("Captured fault owner/instance/entry/final: %u/%llu/%llu/%u\n",
+          f.evidence.owner,(unsigned long long)f.evidence.process.instance,
+          (unsigned long long)f.evidence.entry,f.evidence.finalized);
+    }
     el0_context_timeout_t t;
-    if (console_session_timeout(previous.instance,&t))
+    if (console_session_timeout(previous.instance,&t)) {
       console_printf("Retained watchdog PC %016llx entry %llu deadline/IRQ %llu/%llu\n",
           (unsigned long long)t.interrupted.elr,
           (unsigned long long)t.execution.entry,
           (unsigned long long)t.execution.deadline,
           (unsigned long long)t.execution.irq_at);
+      console_printf("Captured timeout owner/instance/entry/final: %u/%llu/%llu/%u\n",
+          t.evidence.owner,(unsigned long long)t.evidence.process.instance,
+          (unsigned long long)t.evidence.entry,t.evidence.finalized);
+    }
   }
   finish("FINISHED; inspect retained supervisor evidence");
   return true;
@@ -388,6 +396,7 @@ void development_step(void) {
       break;
     case DEV_CONTEXT_FAULT:
       development_contexts(EL0_CONTEXT_DIAG_FAULT);
+      development_evidence_faults();
       break;
     case DEV_CONTEXT_CROSS:
       development_contexts(EL0_CONTEXT_DIAG_CROSS);

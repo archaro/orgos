@@ -299,7 +299,17 @@ orgos_system_irq_record_result_t orgos_system_get_irq_record(uint32_t index) {
   r.info.continuation_sp = get64(reply + 176);
   r.info.continuation_pstate = get64(reply + 184);
   r.info.returned_ttbr0 = get64(reply + 192);
-  if (r.info.path > 1U ||
+  r.info.owner = get64(reply + 200);
+  r.info.process_slot = get64(reply + 208);
+  r.info.process_instance = get64(reply + 216);
+  r.info.execution_entry = get64(reply + 224);
+  r.info.sequence = get64(reply + 232);
+  r.info.mapping_valid = get64(reply + 240);
+  if (r.info.owner > 3U || r.info.mapping_valid > 7U ||
+      r.info.process_slot > 1U || !r.info.sequence ||
+      (r.info.owner == 2 &&
+       (!r.info.process_instance || !r.info.execution_entry)) ||
+      r.info.path > 1U ||
       r.info.observed > 1U ||
       r.info.complete > 1U ||
       r.info.verified > 1U ||
@@ -493,7 +503,8 @@ orgos_system_context_fault_result_t orgos_system_get_context_fault(uint32_t id, 
   r.info.pstate = get64(reply + 56);
   r.info.far = get64(reply + 64);
   r.info.ec = get64(reply + 72);
-  if (r.info.id > 1U ||
+  r.info.entry = get64(reply + 80);
+  if (!r.info.entry || r.info.id > 1U ||
       r.info.far_valid > 1U ||
       r.info.ec > 63U ||
       r.info.id != id ||
@@ -1543,7 +1554,9 @@ orgos_system_supervisor_fault_result_t orgos_system_get_supervisor_fault(uint64_
   r.info.esr=get64(reply+48);
   r.info.spsr=get64(reply+56);
   r.info.far_valid=get64(reply+64);
-  r.info.far=get64(reply+72);
+  r.info.far=get64(reply+72);r.info.entry=get64(reply+80);
+  if (!r.info.entry)
+    return (orgos_system_supervisor_fault_result_t){.call=bad()};
   if (!r.info.far_valid && r.info.far)
     return (orgos_system_supervisor_fault_result_t){.call=bad()};
   return r;
@@ -1578,5 +1591,47 @@ orgos_system_supervisor_timeout_result_t orgos_system_get_supervisor_timeout(uin
   r.info.deadline=get64(reply+72);
   r.info.irq_at=get64(reply+80);
   r.info.continued_at=get64(reply+88);
+  return r;
+}
+
+orgos_system_evidence_result_t orgos_system_get_evidence(
+    orgos_system_evidence_t q) {
+  unsigned char request[48], reply[IPC_SYSTEM_EVIDENCE_SIZE];
+  put64(request,q.kind); put64(request+8,q.index);
+  put64(request+16,q.instance); put64(request+24,q.entry);
+  put64(request+32,q.token); put64(request+40,q.page);
+  orgos_system_call_t call=checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,
+      IPC_SYSTEM_EVIDENCE,request,sizeof(request),reply,sizeof(reply)),
+      sizeof(reply));
+  orgos_system_evidence_result_t r={.call=call};
+  if (call.status) return r;
+  uint64_t state=get64(reply);
+  if (state>IPC_SYSTEM_ABSENT || state==IPC_SYSTEM_END ||
+      (state && !zero(reply+8,sizeof(reply)-8)))
+    return (orgos_system_evidence_result_t){.call=bad()};
+  r.result=state;
+  if (state) return r;
+  r.info.kind=get64(reply+8); r.info.index=get64(reply+16);
+  r.info.instance=get64(reply+24); r.info.entry=get64(reply+32);
+  r.info.token=get64(reply+40); r.info.page=get64(reply+48);
+  if (r.info.kind!=q.kind || r.info.index!=q.index ||
+      r.info.page!=q.page || (q.instance && r.info.instance!=q.instance) ||
+      (q.entry && r.info.entry!=q.entry) || (q.token && r.info.token!=q.token))
+    return (orgos_system_evidence_result_t){.call=bad()};
+  for (unsigned int n=0; n<IPC_EVIDENCE_PAGE_WORDS; n++)
+    r.info.words[n]=get64(reply+56+8*n);
+  if (q.page==0 && (r.info.words[EVIDENCE_OWNER]>3 ||
+      r.info.words[EVIDENCE_INSTANCE]!=r.info.instance ||
+      r.info.words[EVIDENCE_ENTRY]!=r.info.entry ||
+      (q.kind && (r.info.words[EVIDENCE_OWNER]!=2 ||
+       r.info.words[EVIDENCE_SLOT]!=q.index)) ||
+      (r.info.words[EVIDENCE_FLAGS]&~1023ULL)))
+    return (orgos_system_evidence_result_t){.call=bad()};
+  if (q.page==5 && r.info.words[10]>1)
+    return (orgos_system_evidence_result_t){.call=bad()};
+  if (q.page==5)
+    for (unsigned int n=11; n<IPC_EVIDENCE_PAGE_WORDS; n++)
+      if (r.info.words[n])
+        return (orgos_system_evidence_result_t){.call=bad()};
   return r;
 }

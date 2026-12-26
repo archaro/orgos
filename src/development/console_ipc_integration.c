@@ -327,7 +327,8 @@ static bool step(unsigned int id, bool fault) {
     check(info.result == 0 && frame.elr == (uintptr_t)ipc_client_fault &&
         frame.esr == 0xf2000000ULL &&
             el0_context_get_fault(diagnostic_reference(id), &record) &&
-        record.context_id == id && !record.far_valid &&
+        record.evidence.process.slot == id &&
+        record.evidence.process.instance == diagnostic_reference(id).instance && !record.far_valid &&
         memcmp(&record.frame, &frame, sizeof(frame)) == 0,
         "owned BRK site/syndrome/fault identity", id);
   } else if (done) {
@@ -437,21 +438,21 @@ static bool fault_isolation(unsigned int bad) {
   }
   if (!step(bad, true))
     return false;
-  el0_context_fault_t fault, retained;
+  static el0_context_fault_t fault, retained;
   el0_context_get_fault(diagnostic_reference(bad), &fault);
   memcpy(peer_page, mmu_context_user_space(bad)->stack.alias,
       sizeof(peer_page));
   check(!syscall_resume(diagnostic_reference(bad)),
       "faulted client cannot resume", bad);
   check(el0_context_get_fault(diagnostic_reference(bad), &retained) &&
-      memcmp(&fault.frame, &retained.frame, sizeof(fault.frame)) == 0 &&
+      memcmp(&fault, &retained, sizeof(fault)) == 0 &&
       memcmp(peer_page, mmu_context_user_space(bad)->stack.alias,
           sizeof(peer_page)) == 0,
       "refused resume preserves fault and backing", bad);
   if (!step(peer, false) || !step(peer, false))
     return false;
   check(el0_context_get_fault(diagnostic_reference(bad), &retained) &&
-      memcmp(&fault.frame, &retained.frame, sizeof(fault.frame)) == 0,
+      memcmp(&fault, &retained, sizeof(fault)) == 0,
       "fault record retained while peer continues IPC", bad);
   console_printf("  Client %u: contained BRK after 2 verified calls; "
       "peer continues.\n", bad);

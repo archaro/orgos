@@ -115,3 +115,14 @@ el0_context_exit_resume:
 .global el0_context_program_end
 el0_context_program_end:
 .size el0_context_program, . - el0_context_program
+
+// Fixed evidence-only faults. Neither path accesses the current user stack.
+.global el0_evidence_branch
+el0_evidence_branch:
+  br x0
+  brk #0
+.global el0_evidence_bad_stack
+el0_evidence_bad_stack:
+  mov x0, #3
+  mov sp, x0
+  brk #0

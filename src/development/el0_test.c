@@ -28,6 +28,17 @@ static enum test_stage stage;
 // Points to the live continuation on the EL1 stack, never into EL0 memory.
 static exception_frame_t *kernel_context;
 static el0_test_result_t report;
+static uint64_t entries;
+
+bool el0_test_capture_execution(const exception_frame_t *frame,
+    execution_evidence_t *e) {
+  if (stage == TEST_IDLE || !kernel_context || !e || !frame ||
+      (frame->spsr & 0x1fU)) return false;
+  *e = (execution_evidence_t){.owner = EXECUTION_OWNER_SERIAL,
+      .entry = entries};
+  execution_evidence_capture(e, mmu_context_user_space(0), frame);
+  return e->captured;
+}
 
 // Validate the final high kernel and both user-only roots before entry.
 static bool mappings_ready(void) {
@@ -42,6 +53,7 @@ static paddr_t backing(const void *p) {
 void el0_test_begin(exception_frame_t *context) {
   kernel_context = context;
   stage = TEST_ENTERED;
+  entries++;
 }
 
 static uint64_t context_failures(const exception_frame_t *frame) {
@@ -196,7 +208,8 @@ bool el0_test_active(void) {
 }
 
 bool el0_test_run(el0_test_result_t *result) {
-  if (!result || stage != TEST_IDLE || el0_context_owns_stack(0))
+  if (!result || stage != TEST_IDLE || entries == UINT64_MAX ||
+      el0_context_owns_stack(0))
     return false;
 
   report = (el0_test_result_t){0};

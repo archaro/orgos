@@ -93,7 +93,9 @@ bool el0_context_user_memory_ready(unsigned int id) {
 bool el0_context_syscall_owned(unsigned int id) { return claim==(int)id; }
 bool el0_context_get_fault(process_ref_t reference,el0_context_fault_t *f) {
   unsigned int id = reference.slot;
-  *f=(el0_context_fault_t){.context_id=id,.far_valid=true,
+  *f=(el0_context_fault_t){.evidence={.owner=EXECUTION_OWNER_PROCESS,.process={id,reference.instance},
+      .entry=12,.captured=true,.finalized=true,
+      .instruction={.expected=true,.expected_pa=0}},.far_valid=true,
     .frame={.elr=0x800010100,.sp=EL0_STACK_TOP,.esr=0x96000004,
       .spsr=0x200,.far=0xface0000,.x={0xdeadbeefcafebabeULL}}};
   return available;
@@ -102,7 +104,8 @@ bool el0_context_get_timeout(process_ref_t reference,el0_context_timeout_t *t)
     {
   unsigned int id = reference.slot;
   (void)id;
-  *t=(el0_context_timeout_t){.interrupted={.elr=0x800010200,
+  *t=(el0_context_timeout_t){.evidence={.owner=EXECUTION_OWNER_PROCESS,
+      .process={id,reference.instance},.entry=12},.interrupted={.elr=0x800010200,
       .sp_el0=EL0_STACK_TOP,.spsr=0x200,.x={0xdeadbeefcafebabeULL}},
     .execution={.entry=12,.started=100,.deadline=110,.irq_at=111},.continued_at=112};
   return available;
@@ -131,10 +134,15 @@ void mmu_audit_start(void) {starts++;audit=(mmu_audit_info_t){.active=true};}
 void mmu_audit_stop(void) {stops++;audit.active=false;}
 void kernel_irq_arm(void) {assert(claim<0 && idle_valid);arms++;}
 void kernel_irq_clear(void) {assert(claim<0 && idle_valid);clears++;}
+static uint64_t irq_token=100;
+static bool irq_present=true;
 bool kernel_irq_read(kernel_irq_record_t r[2]) {
   memset(r,0,sizeof(kernel_irq_record_t)*2);
   for(unsigned int i=0;i<2;i++) r[i]=(kernel_irq_record_t){
-    .observed=true,.complete=true,.verified=true,.source=i?30:153,
+    .observed=irq_present,.sequence=irq_token,
+    .execution={.owner=i?EXECUTION_OWNER_PROCESS:EXECUTION_OWNER_KERNEL,
+      .process={0,i?5:0},.entry=i?12:0,.captured=true},
+    .complete=true,.verified=true,.source=i?30:153,
     .entry=0xffffff8000080000ULL,.handler=0xffffff8000081000ULL,
     .handler_pa=0x81000,.sp=0xffffff8000100000ULL,.stack_pa=0xffff0,
     .frame={.elr=0x800010300,.sp=EL0_STACK_TOP,.spsr=0x200,
@@ -398,6 +406,10 @@ static ipc_result_t transfer(uint64_t op,const unsigned char *request,
     size_t length,size_t capacity,int64_t expected) {
   unsigned char reply[258];memset(reply,0xa7,sizeof(reply));
   ipc_result_t r=ipc_system(sender,op,request,length,reply+1,capacity);
+  if (r.status!=expected) fprintf(stderr,
+      "operation %llu length %zu capacity %zu: status %lld expected %lld\n",
+      (unsigned long long)op,length,capacity,(long long)r.status,
+      (long long)expected);
   assert(r.status==expected && reply[0]==0xa7 && reply[257]==0xa7);
   if(expected) assert(!r.length);
   for(size_t i=r.length+1;i<sizeof(reply);i++) assert(reply[i]==0xa7);
@@ -528,12 +540,12 @@ static void wire_shapes(void) {
     {5,0,64,0},
     {6,0,24,1},
     {7,0,112,0},
-    {8,8,200,1},
+    {8,8,248,1},
     {9,8,40,2},
     {10,0,40,2},
     {11,16,104,0},
     {12,16,152,1},
-    {13,16,80,1},
+    {13,16,88,1},
     {14,16,88,1},
     {15,16,88,1},
     {16,0,48,0},
@@ -583,7 +595,7 @@ static void wire_shapes(void) {
   transfer(9,req,8,40,SYSCALL_EINVAL);
   transfer(23,req,8,48,SYSCALL_EINVAL);
   put32(req,41);transfer(3,req,8,32,SYSCALL_EINVAL);
-  put32(req,3);transfer(8,req,8,200,SYSCALL_EINVAL);
+  put32(req,3);transfer(8,req,8,248,SYSCALL_EINVAL);
   put32(req,5);transfer(21,req,8,112,SYSCALL_EINVAL);
   put32(req,2);put64(req+8,5);transfer(11,req,16,112,SYSCALL_EINVAL);
   end();begin(1);
@@ -891,6 +903,7 @@ static void msi_policy_route(void) {
 }
 
 static void supervisor_protocol(void);
+static void evidence_protocol(void);
 int main(int argc,char **argv) {
   if(argc>1 && !strcmp(argv[1],"unavailable"))available=false;
   if(argc>1 && !strcmp(argv[1],"unsupported"))dma.dma_cell_count=6;
@@ -929,10 +942,12 @@ int main(int argc,char **argv) {
     assert(orgos_system_get_fdt_dma_cell(40).result==IPC_SYSTEM_UNAVAILABLE);end();
   } else focused();
   client_shapes();controls();presentation();msi_policy_route();
-  if (argc==1) supervisor_protocol();
+  if (argc==1) {supervisor_protocol();evidence_protocol();}
   assert(parses==1);
   printf("System information: protocol/client/grants/deferred/profiling/commands PASS\n");
   return 0;
 }
 
 #include "supervisor_protocol_test.inc"
+
+#include "execution_evidence_protocol_test.inc"

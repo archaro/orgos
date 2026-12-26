@@ -48,8 +48,9 @@ The console supervisor stores its admitted reference. Fixed development
 coordinators retain references returned by their own admissions and clear
 them only after successful reset. They never adopt an unexpected occupant.
 Deferred IRQ-control work also retains an exact reference and revalidates
-live domain authority before execution. Historical IRQ-root inspection
-still relies on permanent static roots; it is not process authority.
+live domain authority before execution. Historical architectural evidence
+is [captured by value](execution-evidence.md) under the original execution
+owner; a recorded root PA never supplies process authority.
 
 ## States and termination
 

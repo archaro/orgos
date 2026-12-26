@@ -20,14 +20,15 @@ bool console_session_previous(console_supervisor_previous_t *p) {
 }
 bool console_session_fault(uint64_t instance,el0_context_fault_t *f) {
   assert(instance==old_console);
-  *f=(el0_context_fault_t){.context_id=0,.far_valid=true,
+  *f=(el0_context_fault_t){.evidence={.owner=EXECUTION_OWNER_PROCESS,.process={0,instance},.entry=1},.far_valid=true,
     .frame={.vector=8,.elr=0x800010000,.sp_el0=0x800000ff0,
       .esr=0xf2000000,.spsr=0x60000000,.far=0xdeadbeef}};
   return !supervisor_watchdog;
 }
 bool console_session_timeout(uint64_t instance,el0_context_timeout_t *t) {
   assert(instance==old_console);
-  *t=(el0_context_timeout_t){.interrupted={.vector=9,.elr=0x90000,
+  *t=(el0_context_timeout_t){.evidence={.owner=EXECUTION_OWNER_PROCESS,
+      .process={0,instance},.entry=1},.interrupted={.vector=9,.elr=0x90000,
       .sp_el0=EL0_STACK_TOP,.spsr=0x60000000},
     .execution={.instance=instance,.entry=1,.started=100,.deadline=110,.irq_at=111},
     .continued_at=112};
@@ -55,7 +56,7 @@ static void supervisor_protocol(void) {
   assert(orgos_system_get_supervisor_previous(old_console+1).result==IPC_SYSTEM_STALE);
   end();assert(memory_observation_authority_grant(test_reference(0)));begin(0);
   unsigned char request[8],reply[256];put64(request,old_console);
-  const size_t sizes[]={208,160,80,96};
+  const size_t sizes[]={208,160,88,96};
   for (uint64_t op=39;op<=42;op++) {
     size_t n=op==39 ? 0 : 8;
     unsigned int before=supervisor_reads;
@@ -87,7 +88,7 @@ static void supervisor_protocol(void) {
   assert(absent.status==0 && absent.length==160);
   for(size_t j=8;j<160;j++) assert(!reply[j]);
   supervisor_present=true;
-  transfer(43,NULL,0,256,SYSCALL_ENOSYS);
+  transfer(44,NULL,0,256,SYSCALL_ENOSYS);
   transfer(39+(1ULL<<32),NULL,0,256,SYSCALL_ENOSYS);
   // Presentation must distinguish proven absence from inability to query.
   command(console_system_supervisor, "previous",sizeof(rendered)-1);

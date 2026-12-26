@@ -90,15 +90,18 @@ ipc_result_t ipc_console_supervisor(unsigned int sender, uint64_t op,
       el0_context_fault_t f;
       if (!console_session_fault(instance,&f)) result = IPC_SYSTEM_ABSENT;
       else {
-        v[0]=p.context;v[1]=instance;v[2]=f.frame.vector;
+        v[0]=f.evidence.process.slot;v[1]=f.evidence.process.instance;
+        v[2]=f.frame.vector;
         v[3]=f.frame.elr;v[4]=f.frame.sp_el0;v[5]=f.frame.esr;
         v[6]=f.frame.spsr;v[7]=f.far_valid;v[8]=f.far_valid ? f.frame.far : 0;
+        v[9]=f.evidence.entry;
       }
     } else {
       el0_context_timeout_t t;
       if (!console_session_timeout(instance,&t)) result = IPC_SYSTEM_ABSENT;
       else {
-        v[0]=p.context;v[1]=instance;v[2]=t.interrupted.vector;
+        v[0]=t.evidence.process.slot;v[1]=t.evidence.process.instance;
+        v[2]=t.interrupted.vector;
         v[3]=t.interrupted.elr;v[4]=t.interrupted.sp_el0;
         v[5]=t.interrupted.spsr;v[6]=t.execution.entry;
         v[7]=t.execution.started;v[8]=t.execution.deadline;

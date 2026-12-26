@@ -32,11 +32,22 @@
 #include "midi_auto.h"
 #include "midi_abi.h"
 #include "system_abi.h"
+#include "kernel_status.h"
+#include "gic.h"
+#include "kernel_user_code.h"
 
 static uint64_t counter, compare;
 static int32_t application_status=-7;
 static void supervisor_tests(void);
+static void execution_evidence_tests(void);
 static bool masked, timer_enabled;
+static bool observe_irqs, invalid_user_frame, expect_unarmed_irq;
+static uint64_t invalid_pc=1, invalid_sp=3;
+static uint32_t modeled_irq_source=GIC_IRQ_UART0;
+static uint64_t modeled_irqs, inspections;
+extern bool native_forbid_live_audit;
+static bool forbid_inspection, fail_capture_inspection, inspection_failure;
+extern void exception_irq_entry(exception_frame_t *, vaddr_t);
 uint64_t execution_timer_frequency(void) { return 1000000; }
 uint64_t execution_timer_now(void) { return counter; }
 bool execution_timer_init(void) { timer_enabled = false; return true; }
@@ -99,10 +110,22 @@ el0_context_trap_t el0_context_classify_svc(el0_workload_t workload,
 
 extern exception_frame_t *el0_context_enter(exception_frame_t *kernel);
 uint64_t el0_context_switch(void) {
-  exception_frame_t kernel = {.spsr = 5};
+  exception_frame_t kernel = {.spsr = 5,.elr=0x410300,.sp=0x183fd0};
   masked = true; // Production assembly saves DAIF then masks before publish.
   exception_frame_t *saved = el0_context_enter(&kernel);
   exception_frame_t frame = *saved;
+  if (observe_irqs && trap!=WATCHDOG) {
+    frame.vector=9;
+    if (invalid_user_frame) {
+      frame.elr=invalid_pc;frame.sp=invalid_sp;frame.sp_el0=invalid_sp;
+    }
+    modeled_irq_source=GIC_IRQ_UART0;
+    exception_frame_t original=frame;
+    uint64_t before=inspections;
+    exception_irq_entry(&frame,0x410008);
+    assert(!memcmp(&frame,&original,sizeof(frame)));
+    if (expect_unarmed_irq) assert(inspections==before);
+  }
   if (trap == WATCHDOG || trap == STALE_EVENT) {
     execution_watchdog_info_t armed;
     execution_watchdog_read(&armed);
@@ -128,9 +151,17 @@ uint64_t el0_context_switch(void) {
           armed.execution.entry + (stale_case == 2)));
     }
     counter = compare;
-    execution_watchdog_irq(&frame);
+    bool redirected;
+    if (observe_irqs && trap==WATCHDOG) {
+      modeled_irq_source=GIC_IRQ_EXECUTION_TIMER;
+      exception_irq_entry(&frame,0x410008);
+      expected=kernel;
+      redirected=!memcmp(&frame,&kernel,sizeof(frame));
+    } else {
+      execution_watchdog_irq(&frame);
+      redirected=el0_context_handle_interrupt(&frame,&expected);
+    }
     assert(!timer_enabled);
-    bool redirected = el0_context_handle_interrupt(&frame, &expected);
     if (trap == WATCHDOG) {
       assert(redirected && !memcmp(&frame, &expected, sizeof(frame)));
       assert(!memcmp(&frame, &kernel, sizeof(frame)));
@@ -154,10 +185,15 @@ uint64_t el0_context_switch(void) {
     frame.x[n] = 0;
   if (trap == EXIT)
     frame.x[0] = (uint64_t)(int64_t)application_status;
+  if (invalid_user_frame) {
+    frame.elr=invalid_pc;frame.sp=invalid_sp;frame.sp_el0=invalid_sp;
+  }
   trapped = frame;
   if (trap == LATE_SYNC)
     counter = compare; // Synchronous selection/disarm wins a pending expiry.
+  inspection_failure=fail_capture_inspection;
   assert(el0_context_handle_exception(&frame));
+  inspection_failure=false;
   assert(!timer_enabled);
   assert(!memcmp(&frame, &kernel, sizeof(frame)));
   masked = false;
@@ -811,6 +847,7 @@ void instance_lifetime_test(void) {
   puts("Instance lifetime: exit/fault/authority/pending barriers/reuse PASS");
   puts("Execution watchdog: modeled IRQ races/timeout/continuation/lifetime PASS");
   supervisor_tests();
+  execution_evidence_tests();
   extern void process_identity_exhaustion_test(void);
   process_identity_exhaustion_test();
 }
@@ -818,3 +855,5 @@ void instance_lifetime_test(void) {
 uint64_t timer_now_us(void) {return counter;}
 
 #include "console_supervisor_test.inc"
+
+#include "execution_evidence_test.inc"

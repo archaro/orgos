@@ -107,16 +107,33 @@ static void supervisor_tests(void) {
     assert(console_session_previous(&previous) && previous.instance==old);
     assert(previous.exit_valid==(mode<4));
     assert(previous.exit_status==(mode<4 ? application_status : 0));
+    static el0_context_fault_t original_fault;
+    static el0_context_timeout_t original_timeout;
     if (mode==4) {
       el0_context_fault_t f;assert(console_session_fault(old,&f));
       assert(!memcmp(&f.frame,&trapped,sizeof(trapped)));
+      assert(f.evidence.process.instance==old && f.evidence.entry &&
+          f.evidence.finalized && f.evidence.continuation_valid);
+      original_fault=f;
     }
     if (mode==5) {
       el0_context_timeout_t t;assert(console_session_timeout(old,&t));
       assert(t.interrupted.esr==0xbaad && t.execution.instance==old);
       assert(!previous.fault_valid);
+      assert(t.evidence.process.instance==old && t.evidence.entry==
+          t.execution.entry && t.evidence.finalized &&
+          t.evidence.continuation_valid);
+      original_timeout=t;
     }
     supervisor_replacement(old);
+    if (mode==4) {
+      el0_context_fault_t f;assert(console_session_fault(old,&f));
+      assert(!memcmp(&f,&original_fault,sizeof(f)));
+    }
+    if (mode==5) {
+      el0_context_timeout_t t;assert(console_session_timeout(old,&t));
+      assert(!memcmp(&t,&original_timeout,sizeof(t)));
+    }
     assert(console_session_previous(&previous) && previous.instance==old);
     // Actual admission scrubs all BSS/stack bytes and restores template data.
     for (size_t i=0;i<EL0_APP_DATA_BYTES;i++) {
