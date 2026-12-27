@@ -36,8 +36,10 @@ static struct {
   unsigned int failure_count;
   console_session_launch_result_t launch;
   console_supervisor_previous_t previous;
-  el0_context_fault_t fault;
-  el0_context_timeout_t timeout;
+  union {
+    el0_context_fault_t fault;
+    el0_context_timeout_t timeout;
+  } evidence;
   char notice[384];
   unsigned int notice_size, notice_sent;
 } session;
@@ -127,8 +129,7 @@ static void remember(unsigned int outcome, uint64_t now,
     .required_grants = session.required, .assigned_grants = session.assigned,
     .terminal = terminal_get_info().state
   };
-  session.fault = (el0_context_fault_t){0};
-  session.timeout = (el0_context_timeout_t){0};
+  memset(&session.evidence,0,sizeof(session.evidence));
   if (!info) return;
   session.previous.termination = info->termination;
   session.previous.completion = info->completion_reason;
@@ -139,9 +140,11 @@ static void remember(unsigned int outcome, uint64_t now,
   session.previous.context_state = info->state;
   session.previous.kernel_failures = info->kernel_failures;
   session.previous.fault_valid = el0_context_get_fault(session.process,
-      &session.fault);
-  session.previous.timeout_valid = el0_context_get_timeout(session.process,
-      &session.timeout);
+      &session.evidence.fault);
+  // Getters clear absent outputs. Never let a timeout query erase a fault.
+  if (!session.previous.fault_valid)
+    session.previous.timeout_valid = el0_context_get_timeout(session.process,
+        &session.evidence.timeout);
 }
 // Keep the last executed instance's architectural evidence if replacement
 // setup fails. Status separately identifies the failed candidate and grant.
@@ -418,10 +421,10 @@ bool console_session_previous(console_supervisor_previous_t *p) {
 bool console_session_fault(uint64_t instance, el0_context_fault_t *f) {
   if (!f || instance != session.previous.instance || !session.previous.fault_valid)
     return false;
-  *f = session.fault; return true;
+  *f = session.evidence.fault; return true;
 }
 bool console_session_timeout(uint64_t instance, el0_context_timeout_t *t) {
   if (!t || instance != session.previous.instance || !session.previous.timeout_valid)
     return false;
-  *t = session.timeout; return true;
+  *t = session.evidence.timeout; return true;
 }

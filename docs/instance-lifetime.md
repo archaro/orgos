@@ -36,6 +36,10 @@ Resume, syscall service, termination, destruction, administrative grants
 and terminal assignment accept exact references. Invalid references reject
 before revocation, stale-owner reconciliation or other persistent effects.
 Fault and timeout getters also require the expected association.
+The process retains one termination-evidence record and the original saved
+frame. Fault and watchdog details share storage, selected by termination
+kind. Getters construct independent snapshots; the supervisor retains its
+own snapshot before destroying a completed process.
 Destruction rejects both empty slots and live processes.
 
 Slot-only info/frame enumeration, empty-slot selection and scoped space

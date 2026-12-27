@@ -23,8 +23,16 @@ typedef struct {
   user_space_ref_t owner;
   exception_frame_t saved;
   el0_context_info_t info;
-  el0_context_timeout_t timeout;
-  el0_context_fault_t fault;
+  // The termination kind selects the detail. The original trap/IRQ frame
+  // remains in saved; it cannot change after termination.
+  execution_evidence_t evidence;
+  union {
+    bool far_valid;
+    struct {
+      execution_watchdog_event_t execution;
+      uint64_t continued_at;
+    } timeout;
+  } detail;
 } el0_slot_t;
 static el0_slot_t contexts[EL0_CONTEXT_COUNT];
 static uint64_t last_instance; // Never reused, including after destruction.
@@ -393,8 +401,7 @@ bool el0_context_release_space(process_ref_t process, user_space_ref_t owner) {
           INSTANCE_RECLAIM_COMPLETE &&
       ctx->info.state != EL0_CONTEXT_RUNNING &&
       ctx->info.state != EL0_CONTEXT_INTERRUPTED &&
-      (!ctx->fault.evidence.captured || ctx->fault.evidence.finalized) &&
-      (!ctx->timeout.evidence.captured || ctx->timeout.evidence.finalized) &&
+      (!ctx->evidence.captured || ctx->evidence.finalized) &&
       idle && mmu_current_root() == idle->root_physical;
 }
 
@@ -450,7 +457,8 @@ bool el0_context_get_fault(process_ref_t reference, el0_context_fault_t
   const el0_slot_t *ctx = &contexts[id];
   if (ctx->info.state != EL0_CONTEXT_FAULTED)
     return false;
-  *fault = ctx->fault;
+  *fault = (el0_context_fault_t){.frame=ctx->saved,
+      .far_valid=ctx->detail.far_valid,.evidence=ctx->evidence};
   return true;
 }
 
@@ -463,7 +471,10 @@ bool el0_context_get_timeout(process_ref_t reference,
   if (!el0_context_associated(reference) || contexts[id].info.termination !=
       EL0_TERMINATION_EXECUTION_TIMEOUT)
     return false;
-  *timeout = contexts[id].timeout;
+  const el0_slot_t *ctx = &contexts[id];
+  *timeout = (el0_context_timeout_t){.interrupted=ctx->saved,
+      .execution=ctx->detail.timeout.execution,.evidence=ctx->evidence,
+      .continued_at=ctx->detail.timeout.continued_at};
   return true;
 }
 
@@ -559,9 +570,8 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
     // Ownership is established by RUNNING + live kernel continuation +
     // vector 8 + saved EL0t, not by the user PC, SP, or an expected site.
     // Keep the faulting PC unchanged for diagnosis; never return to it.
-    ctx->fault.frame = *frame;
-    ctx->fault.far_valid = fault_far_valid(frame->esr);
-    if (!el0_context_capture_execution(frame, &ctx->fault.evidence))
+    ctx->detail.far_valid = fault_far_valid(frame->esr);
+    if (!el0_context_capture_execution(frame, &ctx->evidence))
       return false;
     ctx->info.state = EL0_CONTEXT_FAULTED;
     terminate(ctx, EL0_TERMINATION_FAULT);
@@ -581,7 +591,7 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
   // The EL1 PC, mode, GPRs and original SP_EL0 come only from trusted
   // storage for this switch. Never retain that stack pointer after return.
   if (ctx->info.state == EL0_CONTEXT_FAULTED)
-    execution_evidence_finalize(&ctx->fault.evidence, kernel_return);
+    execution_evidence_finalize(&ctx->evidence, kernel_return);
   *frame = *kernel_return;
   kernel_return = NULL;
   active = NULL;
@@ -607,12 +617,11 @@ bool el0_context_handle_interrupt(exception_frame_t *frame,
       (kernel_return->spsr & 0x1fU) != 5U)
     exception_panic(frame->vector, frame->esr, frame->elr,
         frame->far, frame->spsr);
-  if (!el0_context_capture_execution(frame, &ctx->timeout.evidence))
+  if (!el0_context_capture_execution(frame, &ctx->evidence))
     exception_panic(frame->vector, frame->esr, frame->elr,
         frame->far, frame->spsr);
   ctx->saved = *frame;
-  ctx->timeout.interrupted = *frame;
-  ctx->timeout.execution = event;
+  ctx->detail.timeout.execution = event;
   ctx->info.trapped_root = mmu_current_root();
   ctx->info.state = EL0_CONTEXT_INTERRUPTED;
   if (!mmu_restore_kernel_space())
@@ -628,7 +637,7 @@ bool el0_context_handle_interrupt(exception_frame_t *frame,
       ctx->info.entered_root && ctx->info.restored_root != ctx->info.entered_root;
   // Same full trusted continuation as synchronous return. Original IRQ
   // state is retained separately; no synchronous syndrome is fabricated.
-  execution_evidence_finalize(&ctx->timeout.evidence, kernel_return);
+  execution_evidence_finalize(&ctx->evidence, kernel_return);
   *expected_continuation = *kernel_return;
   *frame = *kernel_return;
   kernel_return = NULL;
@@ -672,7 +681,7 @@ bool el0_context_resume(process_ref_t reference) {
   active = ctx;
   ctx->info.kernel_failures |= el0_context_switch();
   if (ctx->info.state == EL0_CONTEXT_INTERRUPTED)
-    ctx->timeout.continued_at = execution_timer_now();
+    ctx->detail.timeout.continued_at = execution_timer_now();
   if (ctx->info.workload == EL0_WORKLOAD_APPLICATION)
     execution_watchdog_leave(id, ctx->info.instance, ctx->info.resumptions);
   // Defensive restoration also covers an assembly return probe failure.
