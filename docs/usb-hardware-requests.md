@@ -11,6 +11,11 @@ QUEUED or RUNNING request. No controller resource is reserved by adoption;
 normal subsystem admission remains authoritative. This is a USB-specific
 facility, without an asynchronous IPC transport, scheduler or dynamic queue.
 
+Request storage uses native operation, state, outcome and result types.
+Enumeration stages and control results remain native observations until
+`ipc_usb_codec.h` encodes a reply. The same codec supplies enumeration
+and recovery conversions to the other USB observations.
+
 ## Owners and execution boundary
 
 | Operation | Owner | Request completion |

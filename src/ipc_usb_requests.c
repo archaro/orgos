@@ -1,7 +1,7 @@
 #include "ipc_internal.h"
 #include "el0_context.h"
 #include "ipc_abi.h"
-#include "usb_requests.h"
+#include "ipc_usb_codec.h"
 #include "usb_hardware_authority.h"
 #include "application_authority.h"
 #include "observation_wire.h"
@@ -52,9 +52,12 @@ ipc_result_t ipc_usb_requests(unsigned int sender, uint64_t operation,
         ((operation == IPC_USB_REQUEST_RECOVER || operation == IPC_USB_REQUEST_LIFECYCLE_REFRESH) &&
          (!target.generation || target.index == 4)))
       return (ipc_result_t){SYSCALL_EINVAL, 0};
-    usb_request_adoption_t adoption = usb_requests_submit(sender,
-        (uint32_t)(operation - IPC_USB_REQUEST_ENUMERATE + 1), &target);
-    v[0] = adoption.admission; v[1] = adoption.id; v[2] = port; v[3] = adoption.reason;
+    usb_request_operation_t native=operation==IPC_USB_REQUEST_ENUMERATE ?
+        USB_REQUEST_ENUMERATION : operation==IPC_USB_REQUEST_RECOVER ?
+        USB_REQUEST_RECOVERY : operation==IPC_USB_REQUEST_HUB_REFRESH ?
+        USB_REQUEST_HUB : USB_REQUEST_LIFECYCLE;
+    usb_request_adoption_t adoption=usb_requests_submit(sender,native,&target);
+    v[0] = ipc_usb_request_admission_code(adoption.admission); v[1] = adoption.id; v[2] = port; v[3] = adoption.reason;
     obs_publish(reply, size, OBS_PRESENT, v);
     if (adoption.id)
       usb_requests_submission_time(port, adoption.id, timer_now_us() - handler_started);
@@ -68,9 +71,9 @@ ipc_result_t ipc_usb_requests(unsigned int sender, uint64_t operation,
       v[3] = target.incarnation; v[4] = target.generation; v[5] = target.available;
     }
   } else if (operation == IPC_USB_REQUEST_ACKNOWLEDGE) {
-    uint32_t outcome;
+    usb_request_ack_t outcome;
     result = usb_requests_acknowledge(sender, port, id, &outcome);
-    v[0] = outcome; v[1] = id; v[2] = port;
+    v[0] = ipc_usb_request_ack_code(outcome); v[1] = id; v[2] = port;
   } else if (operation == IPC_USB_REQUEST_TIMING) {
     usb_request_timing_t i;
     result = usb_requests_timing(sender, port, id, &i);
@@ -84,9 +87,9 @@ ipc_result_t ipc_usb_requests(unsigned int sender, uint64_t operation,
         operation == IPC_USB_REQUEST_DISCOVER, &i);
     v[0] = i.id;
     v[1] = i.port;
-    v[2] = i.operation;
-    v[3] = i.state;
-    v[4] = i.outcome;
+    v[2] = ipc_usb_request_operation_code(i.operation);
+    v[3] = ipc_usb_request_state_code(i.state);
+    v[4] = ipc_usb_request_outcome_code(i.outcome);
     v[5] = i.requester_context;
     v[6] = i.requester_instance;
     v[7] = i.expected_epoch;
@@ -100,9 +103,9 @@ ipc_result_t ipc_usb_requests(unsigned int sender, uint64_t operation,
     v[15] = i.unacknowledged_displacements;
     v[16] = i.acknowledged;
     v[17] = i.owner_entered;
-    v[18] = i.subsystem_result;
-    v[19] = i.detail;
-    v[20] = i.progress;
+    v[18] = ipc_usb_request_subsystem_code(&i);
+    v[19] = ipc_usb_request_detail_code(&i);
+    v[20] = ipc_usb_request_progress_code(&i);
     v[21] = i.observed_index;
     v[22] = i.observed_incarnation;
     v[23] = i.observed_generation;

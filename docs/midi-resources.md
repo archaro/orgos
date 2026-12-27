@@ -23,6 +23,10 @@ handle and release that retention after safe close. Binding changes do
 not release retention. Native removal rejects retained definitions without
 consulting the public resource table.
 
+The resource owner retains native status, session and termination types.
+`ipc_midi_codec.h` converts them to public service values; wire layout and
+reply validity belong to the endpoint handlers.
+
 Native get/next/handle/lifecycle inspections can call `port_update`: binding
 changes retire accepted input into storage tagged by original open token,
 release the old cable permission and append a connection transition. This

@@ -2,7 +2,7 @@
 #include "ipc_abi.h"
 #include "el0_context.h"
 #include "midi_abi.h"
-#include "midi_resources.h"
+#include "ipc_midi_codec.h"
 #include "application_authority.h"
 #include "midi_ports.h"
 #include "midi_ports_internal.h"
@@ -80,27 +80,27 @@ ipc_result_t ipc_midi_ports(unsigned int sender, uint64_t operation,
       return (ipc_result_t){SYSCALL_EINVAL, 0};
     if (operation == IPC_MIDI_CLOSE) {
       midi_resource_result_t r;
-      result=midi_resources_close(sender, id, &r, &denied);
+      result=ipc_midi_resource_code(midi_resources_close(sender, id, &r, &denied));
       values[0]=r.id; values[1]=r.port; values[2]=r.duration_us;
     } else {
       midi_resource_info_t i;
-      result=midi_resources_inspect(sender, id,
-          operation == IPC_MIDI_RESOURCE_NEXT, &i, &denied);
+      result=ipc_midi_resource_code(midi_resources_inspect(sender, id,
+          operation == IPC_MIDI_RESOURCE_NEXT, &i, &denied));
       values[0]=i.id;
       values[1]=i.port;
       values[2]=i.serial;
       values[3]=i.generation;
-      values[4]=i.direction;
+      values[4]=ipc_midi_direction_code(i.direction);
       values[5]=i.cable;
       values[6]=i.root;
       values[7]=i.hub;
       values[8]=i.vendor;
       values[9]=i.product;
-      values[10]=i.state;
-      values[11]=i.native_status;
+      values[10]=ipc_midi_resource_state_code(i.state);
+      values[11]=ipc_midi_resource_code(i.native_status);
       values[12]=i.current_serial;
       values[13]=i.current_generation;
-      values[14]=i.current_binding;
+      values[14]=ipc_midi_binding_code(i.current_binding);
       values[15]=i.retired_depth;
       values[16]=i.queue_valid;
       values[17]=i.queue_depth;
@@ -131,7 +131,7 @@ ipc_result_t ipc_midi_ports(unsigned int sender, uint64_t operation,
     if (operation == IPC_MIDI_OPEN) {
       if (obs_get32(request+12)) return (ipc_result_t){SYSCALL_EINVAL, 0};
       midi_resource_result_t r;
-      result=midi_resources_open(sender, id, serial, obs_get32(request+8), &r);
+      result=ipc_midi_resource_code(midi_resources_open(sender, id, serial, obs_get32(request+8), &r));
       values[0]=r.id; values[1]=r.port; values[2]=r.duration_us;
     } else if (operation == IPC_MIDI_DEFINE_KEY || operation == IPC_MIDI_BIND_GENERATION) {
       // Creation is compare-with-absence; redefinition requires explicit clear.

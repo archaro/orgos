@@ -18,7 +18,7 @@ _Static_assert(USB_MANAGED_DEVICE_CAPACITY == 4 && USB_CHANGE_HISTORY_CAPACITY =
 _Static_assert(MIDI_INPUT_QUEUE_CAPACITY == 64 &&
     MIDI_OUTPUT_QUEUE_CAPACITY == 64 && USB_MIDI_RX_QUEUE_CAPACITY == 64 &&
     XHCI_BULK_IN_QUEUE_CAPACITY == 16, "Observation queue bounds");
-#include "usb_abi.h"
+#include "ipc_usb_codec.h"
 static uint64_t code_usb_speed_t(usb_speed_t value) {
   switch (value) {
     case USB_SPEED_UNKNOWN: return 0;
@@ -39,60 +39,6 @@ static uint64_t code_usb_device_state_t(usb_device_state_t value) {
     case USB_DEVICE_ACTIVE: return 4;
     case USB_DEVICE_DISCONNECTING: return 5;
     case USB_DEVICE_FAILED: return 6;
-  }
-  return UINT64_MAX;
-}
-static uint64_t code_usb_enum_result_t(usb_enum_result_t value) {
-  switch (value) {
-    case USB_ENUM_OK: return 0;
-    case USB_ENUM_NOT_READY: return 1;
-    case USB_ENUM_ALREADY_ATTEMPTED: return 2;
-    case USB_ENUM_PORT_FAILED: return 6;
-    case USB_ENUM_DEVICE_NOT_FOUND: return 7;
-    case USB_ENUM_UNSUPPORTED_SPEED: return 9;
-    case USB_ENUM_RESET_FAILED: return 10;
-    case USB_ENUM_SLOT_FAILED: return 11;
-    case USB_ENUM_PREPARE_FAILED: return 12;
-    case USB_ENUM_ADDRESS_FAILED: return 13;
-    case USB_ENUM_DESCRIPTOR_FAILED: return 14;
-    case USB_ENUM_MPS_FAILED: return 15;
-    case USB_ENUM_CONFIG_FAILED: return 16;
-    case USB_ENUM_PARSE_FAILED: return 17;
-    case USB_ENUM_SET_CONFIG_FAILED: return 18;
-    case USB_ENUM_VERIFY_CONFIG_FAILED: return 19;
-    case USB_ENUM_BULK_CONFIG_FAILED: return 20;
-    case USB_ENUM_SET_INTERFACE_FAILED: return 21;
-    case USB_ENUM_MIDI_QUIRK_FAILED: return 22;
-    case USB_ENUM_DEBOUNCE_FAILED: return 23;
-  }
-  return UINT64_MAX;
-}
-static uint64_t code_usb_enum_stage_t(usb_enum_stage_t value) {
-  switch (value) {
-    case USB_ENUM_STAGE_NONE: return 0;
-    case USB_ENUM_STAGE_DISCOVER: return 1;
-    case USB_ENUM_STAGE_ENABLE_SLOT: return 2;
-    case USB_ENUM_STAGE_PREPARE: return 3;
-    case USB_ENUM_STAGE_ADDRESS: return 4;
-    case USB_ENUM_STAGE_DEVICE_DESCRIPTOR: return 5;
-    case USB_ENUM_STAGE_CONFIGURATION_DESCRIPTOR: return 6;
-    case USB_ENUM_STAGE_SELECT_CONFIGURATION: return 7;
-    case USB_ENUM_STAGE_CONFIGURE_BULK: return 8;
-    case USB_ENUM_STAGE_MIDI_QUIRK: return 9;
-    case USB_ENUM_STAGE_COMPLETE: return 10;
-  }
-  return UINT64_MAX;
-}
-static uint64_t code_xhci_control_result_t(xhci_control_result_t value) {
-  switch (value) {
-    case XHCI_CONTROL_OK: return 0;
-    case XHCI_CONTROL_NOT_READY: return 1;
-    case XHCI_CONTROL_ALLOCATION_FAILED: return 2;
-    case XHCI_CONTROL_DMA_FAILED: return 3;
-    case XHCI_CONTROL_RING_FAILED: return 4;
-    case XHCI_CONTROL_EVENT_FAILED: return 5;
-    case XHCI_CONTROL_TIMEOUT: return 6;
-    case XHCI_CONTROL_TRANSFER_FAILED: return 7;
   }
   return UINT64_MAX;
 }
@@ -136,24 +82,6 @@ static uint64_t code_usb_enum_port_result_t(usb_enum_port_result_t value) {
     case USB_ENUM_PORT_UNSAFE_HISTORY: return 14;
     case USB_ENUM_PORT_XHCI_OWNED: return 15;
     case USB_ENUM_PORT_XHCI_UNCERTAIN: return 16;
-  }
-  return UINT64_MAX;
-}
-static uint64_t code_usb_recovery_result_t(usb_recovery_result_t value) {
-  switch (value) {
-    case USB_RECOVERY_READY: return 0;
-    case USB_RECOVERY_READY_EP0_ERROR: return 1;
-    case USB_RECOVERY_READY_EP0_LATE_SUCCESS: return 2;
-    case USB_RECOVERY_NO_FAILED_DEVICE: return 3;
-    case USB_RECOVERY_NO_CONFIRMED_SLOT: return 4;
-    case USB_RECOVERY_ADDRESS_UNCONFIRMED: return 5;
-    case USB_RECOVERY_BULK_ATTEMPTED: return 6;
-    case USB_RECOVERY_ALREADY_QUIESCED: return 7;
-    case USB_RECOVERY_EP0_ERROR_COMPLETION: return 8;
-    case USB_RECOVERY_EP0_OUTCOME_UNKNOWN: return 9;
-    case USB_RECOVERY_EP0_FAULT: return 10;
-    case USB_RECOVERY_TRANSFER_BUSY: return 11;
-    case USB_RECOVERY_TRANSFER_STATE_UNAVAILABLE: return 12;
   }
   return UINT64_MAX;
 }
@@ -779,15 +707,14 @@ ipc_result_t ipc_usb_observation(unsigned int sender, uint64_t operation,
     return (ipc_result_t){SYSCALL_ENOSYS, 0};
   if (restricted && !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))
     return (ipc_result_t){SYSCALL_EACCES, 0};
-  if (length != expected || (expected && !request) ||
-      (expected && kind != 4 && kind != 5 && obs_get32(request+4)) ||
-      (kind == 5 && obs_get64(request+8)))return (ipc_result_t){SYSCALL_EINVAL, 0};
-  if (capacity<size)return (ipc_result_t){SYSCALL_ENOBUFS, 0};
-  uint32_t index = expected?obs_get32(request):0;
-  uint64_t identity = kind == 4?obs_get64(request):kind == 2?obs_get64(request+8):0;
-  if ((kind == 2 && !identity) || (kind == 3 && !index) || (kind == 4 && !identity) ||
-      (kind == 5 && (!index || obs_get32(request+4) >= MIDI_INPUT_MAX_CABLES)))
-    return (ipc_result_t){SYSCALL_EINVAL, 0};
+  obs_request_t decoded;
+  if (!obs_request_parse(request,length,expected,kind,&decoded))
+    return (ipc_result_t){SYSCALL_EINVAL,0};
+  if (capacity<size) return (ipc_result_t){SYSCALL_ENOBUFS,0};
+  uint32_t index=decoded.index;
+  uint64_t identity=decoded.identity;
+  if (!obs_request_identity_valid(request,kind,MIDI_INPUT_MAX_CABLES,decoded))
+    return (ipc_result_t){SYSCALL_EINVAL,0};
   usb_device_t device = {0};uint32_t result = OBS_PRESENT;
   if ((operation == IPC_USB_PROTOCOL && index>64) ||
       ((operation == IPC_USB_ROOT_PORT || operation == IPC_USB_ROOT_PORT_RAW) && index>255) ||
@@ -811,9 +738,7 @@ ipc_result_t ipc_usb_observation(unsigned int sender, uint64_t operation,
   }
   uint64_t values[OBS_MAX_FIELDS] = {0};
   if (result == OBS_PRESENT)result = observe(operation, index, identity, &device, values);
-  if (result == OBS_PRESENT)
-    for (size_t i = 0;i<(size-8)/8;i++)if (values[i]>limits[i])result = OBS_UNAVAILABLE;
-  obs_publish(reply, size, result, values);
+  obs_publish_checked(reply,size,result,values,limits);
   return (ipc_result_t){SYSCALL_OK, size};
 }
 

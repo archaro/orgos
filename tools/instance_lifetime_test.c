@@ -647,7 +647,7 @@ static void terminated_case(unsigned int mode) {
   assert(usb_requests_inspect(0, 1, request.id, false, &cancelled) == OBS_PRESENT);
   assert(cancelled.state == IPC_USB_REQUEST_CANCELLED &&
       cancelled.requester_instance == old && !cancelled.owner_entered);
-  uint32_t acknowledgement;
+  usb_request_ack_t acknowledgement;
   assert(usb_requests_acknowledge(0, 1, request.id, &acknowledgement) == OBS_STALE);
   assert(el0_context_syscall_complete(0, 0, 0));
   // Successful live reset revokes permission; it does not roll back policy.

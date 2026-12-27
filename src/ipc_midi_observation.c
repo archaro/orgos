@@ -202,15 +202,14 @@ ipc_result_t ipc_midi_observation(unsigned int sender, uint64_t operation,
     return (ipc_result_t){SYSCALL_ENOSYS, 0};
   if (restricted && !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))
     return (ipc_result_t){SYSCALL_EACCES, 0};
-  if (length != expected || (expected && !request) ||
-      (expected && kind != 4 && kind != 5 && obs_get32(request+4)) ||
-      (kind == 5 && obs_get64(request+8)))return (ipc_result_t){SYSCALL_EINVAL, 0};
-  if (capacity<size)return (ipc_result_t){SYSCALL_ENOBUFS, 0};
-  uint32_t index = expected?obs_get32(request):0;
-  uint64_t identity = kind == 4?obs_get64(request):kind == 2?obs_get64(request+8):0;
-  if ((kind == 2 && !identity) || (kind == 3 && !index) || (kind == 4 && !identity) ||
-      (kind == 5 && (!index || obs_get32(request+4) >= MIDI_INPUT_MAX_CABLES)))
-    return (ipc_result_t){SYSCALL_EINVAL, 0};
+  obs_request_t decoded;
+  if (!obs_request_parse(request,length,expected,kind,&decoded))
+    return (ipc_result_t){SYSCALL_EINVAL,0};
+  if (capacity<size) return (ipc_result_t){SYSCALL_ENOBUFS,0};
+  uint32_t index=decoded.index;
+  uint64_t identity=decoded.identity;
+  if (!obs_request_identity_valid(request,kind,MIDI_INPUT_MAX_CABLES,decoded))
+    return (ipc_result_t){SYSCALL_EINVAL,0};
   usb_device_t device = {0};uint32_t result = OBS_PRESENT;
   if (kind == 3 || kind == 5) {
     if (!usb_get_device_by_generation(index, &device))result = OBS_STALE;
@@ -218,8 +217,6 @@ ipc_result_t ipc_midi_observation(unsigned int sender, uint64_t operation,
   }
   uint64_t values[OBS_MAX_FIELDS] = {0};
   if (result == OBS_PRESENT)result = observe(operation, index, identity, &device, values);
-  if (result == OBS_PRESENT)
-    for (size_t i = 0;i<(size-8)/8;i++)if (values[i]>limits[i])result = OBS_UNAVAILABLE;
-  obs_publish(reply, size, result, values);
+  obs_publish_checked(reply,size,result,values,limits);
   return (ipc_result_t){SYSCALL_OK, size};
 }

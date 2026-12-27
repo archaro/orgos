@@ -44,15 +44,15 @@ int main(void) {
     usb_request_target_t target;
     assert(usb_requests_target(port, &target) && target.available);
     usb_request_adoption_t adopted =
-        usb_requests_submit(0, IPC_USB_REQUEST_HUB, &target);
-    assert(adopted.admission == IPC_USB_REQUEST_ACCEPTED && adopted.id);
+        usb_requests_submit(0, USB_REQUEST_HUB, &target);
+    assert(adopted.admission == USB_REQUEST_ACCEPTED && adopted.id);
     ids[port - 1] = adopted.id;
   }
   // Retained completion and in-flight ownership must survive maintenance.
-  records[2].info.state = IPC_USB_REQUEST_COMPLETE;
-  records[2].info.outcome = IPC_USB_REQUEST_SUCCESS;
+  records[2].info.state = USB_REQUEST_COMPLETE;
+  records[2].info.outcome = USB_REQUEST_SUCCESS;
   records[2].info.acknowledged = true;
-  records[3].info.state = IPC_USB_REQUEST_RUNNING;
+  records[3].info.state = USB_REQUEST_RUNNING;
   records[3].info.owner_entered = true;
   usb_request_info_t completed = records[2].info, running = records[3].info;
 
@@ -61,14 +61,14 @@ int main(void) {
   assert(!usb_service_failed && usb_initialised); // Existing drain gate retained.
   quiescent = false;
   usb_requests_maintenance(usb_service_available());
-  assert(records[0].info.state == IPC_USB_REQUEST_QUEUED);
+  assert(records[0].info.state == USB_REQUEST_QUEUED);
   quiescent = true;
   usb_requests_maintenance(usb_service_available());
   for (unsigned int i = 0; i < 2; i++) {
     usb_request_info_t info;
     assert(usb_requests_inspect(0, i + 1, ids[i], false, &info) == OBS_PRESENT);
-    assert(info.state == IPC_USB_REQUEST_FAILED &&
-        info.outcome == IPC_USB_REQUEST_UNAVAILABLE && info.finished_us &&
+    assert(info.state == USB_REQUEST_FAILED &&
+        info.outcome == USB_REQUEST_UNAVAILABLE && info.finished_us &&
         info.requester_instance == 7 && !info.owner_entered);
   }
   assert(!memcmp(&completed, &records[2].info, sizeof(completed)));
@@ -78,8 +78,8 @@ int main(void) {
   assert(usb_requests_target(1, &target) && !target.available);
   usb_request_record_t retained = records[0];
   uint64_t next_id = serial;
-  usb_request_adoption_t denied = usb_requests_submit(0, IPC_USB_REQUEST_HUB, &target);
-  assert(denied.admission == IPC_USB_REQUEST_REJECTED && !denied.id &&
+  usb_request_adoption_t denied = usb_requests_submit(0, USB_REQUEST_HUB, &target);
+  assert(denied.admission == USB_REQUEST_REJECTED && !denied.id &&
       serial == next_id && !memcmp(&retained, &records[0], sizeof(retained)));
   usb_requests_maintenance(usb_service_available());
   assert(!memcmp(&retained, &records[0], sizeof(retained)));
