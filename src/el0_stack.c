@@ -10,13 +10,10 @@ static bool user_translation(const user_space_t *space, vaddr_t va,
        !result.fault && result.physical_address == pa);
 }
 
-bool el0_stack_probe(const user_space_t *space, const user_space_t *peer,
-    el0_stack_probe_t *probe) {
+bool el0_stack_probe(const user_space_t *space, el0_stack_probe_t *probe) {
   if (!probe) return false;
   *probe = (el0_stack_probe_t){.checked = true};
-  if (!user_space_owned(space) || (peer && !user_space_owned(peer)) ||
-      !application_image_valid(space->image) ||
-      (peer && space->space == peer->space) ||
+  if (!user_space_owned(space) || !application_image_valid(space->image) ||
       mmu_current_root() != space->space->root_physical)
     return false;
   paddr_t backing = space->stack.physical.start;
@@ -40,16 +37,23 @@ bool el0_stack_probe(const user_space_t *space, const user_space_t *peer,
   if (!user_translation(space, top - 1U, backing + 4095U, false, false) ||
       !user_translation(space, top - 1U, backing + 4095U, true, false))
     return false;
-  const paddr_t aliases[] = {backing, peer ? peer->stack.physical.start : 0};
-  for (unsigned int i = 0; i < (peer ? 2U : 1U); i++) {
-    if (!mmu_inspect(aliases[i], &info) || info.kind != MMU_DESC_UNMAPPED)
-      return false;
-    for (unsigned int write_access = 0; write_access < 2U; write_access++) {
-      if (!user_translation(space, aliases[i], 0, write_access, true) ||
-          !user_translation(space, aliases[i] + 4095U, 0, write_access, true))
-        return false;
-    }
-  }
+  for (unsigned int write_access = 0; write_access < 2U; write_access++)
+    if (!user_translation(space,backing,0,write_access,true) ||
+        !user_translation(space,backing+4095U,0,write_access,true)) return false;
+  if (!mmu_inspect(backing,&info) || info.kind!=MMU_DESC_UNMAPPED) return false;
   probe->valid = true;
+  return true;
+}
+
+bool el0_stack_peer_probe(const user_space_t *space, const user_space_t *peer) {
+  if (!user_space_owned(space) || !user_space_owned(peer) ||
+      space->space==peer->space ||
+      mmu_current_root()!=space->space->root_physical) return false;
+  paddr_t backing=peer->stack.physical.start;
+  mmu_descriptor_info_t info;
+  if (!mmu_inspect(backing,&info) || info.kind!=MMU_DESC_UNMAPPED) return false;
+  for (unsigned int write_access=0;write_access<2U;write_access++)
+    if (!user_translation(space,backing,0,write_access,true) ||
+        !user_translation(space,backing+4095U,0,write_access,true)) return false;
   return true;
 }

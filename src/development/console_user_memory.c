@@ -145,7 +145,7 @@ static void negative_ranges(void) {
       {EL0_APP_DATA_VA, 1, "application private data mapping"},
       {el0_context_slot_space(id)->stack.physical.start, 1,
           "own physical alias"},
-      {el0_context_slot_space(1U - id)->stack.physical.start, 1,
+      {el0_context_slot_space((id ? 0U : 1U))->stack.physical.start, 1,
           "peer physical alias"},
       {KERNEL_BASE, 1, "kernel high base"},
       {(uintptr_t)expected, 1, "kernel high buffer"},
@@ -388,13 +388,13 @@ static void application_negative(void) {
       {(uintptr_t)a->data_template, 1, "privileged data template"},
       {el0_context_slot_space(id)->writable.physical.start, 1,
           "own data physical alias"},
-      {el0_context_slot_space(1U - id)->writable.physical.start, 1,
+      {el0_context_slot_space((id ? 0U : 1U))->writable.physical.start, 1,
           "peer data physical alias"},
       {el0_context_slot_space(id)->stack.physical.start, 1,
           "own stack physical alias"},
-      {el0_context_slot_space(1U - id)->stack.physical.start, 1,
+      {el0_context_slot_space((id ? 0U : 1U))->stack.physical.start, 1,
           "peer stack physical alias"},
-      {(uintptr_t)el0_context_slot_space(1U - id)->writable.alias, 1,
+      {(uintptr_t)el0_context_slot_space((id ? 0U : 1U))->writable.alias, 1,
           "peer high alias"},
       {KERNEL_BASE, 1, "privileged kernel VA"},
       {0x80000, 1, "privileged kernel PA"},
@@ -424,10 +424,10 @@ static void application_negative(void) {
       reject(id, el0_context_slot_space(id)->writable.physical.start + offset,
           1,
              "own multi-page physical alias");
-      reject(id, el0_context_slot_space(1U - id)->writable.physical.start +
+      reject(id, el0_context_slot_space((id ? 0U : 1U))->writable.physical.start +
           offset, 1,
              "peer multi-page physical alias");
-      reject(id, (uintptr_t)el0_context_slot_space(1U - id)->writable.alias +
+      reject(id, (uintptr_t)el0_context_slot_space((id ? 0U : 1U))->writable.alias +
           offset, 1,
              "peer multi-page high alias");
     }

@@ -11,7 +11,7 @@ typedef ipc_result_t (*ipc_handler_t)(unsigned int sender,
 
 typedef struct {
   uint64_t identifier;
-  unsigned int sender_mask;
+  bool enabled; // Private diagnostic deny rows; never a process-slot mask.
   ipc_handler_t handle;
 } ipc_endpoint_t;
 
@@ -22,7 +22,6 @@ ipc_result_t ipc_memory(unsigned int sender, uint64_t operation,
     size_t capacity);
 const ipc_endpoint_t *ipc_endpoint_lookup(const ipc_endpoint_t *table,
     size_t count, uint64_t identifier);
-bool ipc_endpoint_admits(const ipc_endpoint_t *endpoint, unsigned int sender);
 ipc_result_t ipc_echo(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity);

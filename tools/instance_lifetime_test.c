@@ -11,6 +11,7 @@
 #include "application_image.h"
 #include "instance_authority.h"
 #include "ipc_internal.h"
+#include "ipc_abi.h"
 #include "syscall.h"
 #include "syscall_abi.h"
 #include "terminal.h"
@@ -38,8 +39,8 @@
 
 static uint64_t counter, compare;
 static int32_t application_status=-7;
-static bool fixed_process_script,fixed_mixed_script;
-static unsigned int mixed_passes;
+static bool fixed_process_script,fixed_multiprocess_script;
+static unsigned int multiprocess_passes;
 static uint64_t native_entries;
 static unsigned int process_rounds, process_passes;
 static void supervisor_tests(void);
@@ -119,12 +120,13 @@ uint64_t el0_context_switch(void) {
   exception_frame_t *saved = el0_context_enter(&kernel);
   exception_frame_t frame = *saved;
   native_entries++;
-  if (fixed_mixed_script) {
+  if (fixed_multiprocess_script) {
     execution_watchdog_info_t armed;execution_watchdog_read(&armed);
     const user_space_t *space=el0_context_slot_space(armed.execution.context_id);
     const application_t *application=application_image_owner(space->image);
-    trap=application->selector==APPLICATION_CONSOLE ? CALL :
-        armed.execution.entry>=3 ? EXIT : CALL;
+    trap=frame.elr==0x90004 ? FAULT : frame.elr==0x90000 ? WATCHDOG :
+        application->selector==APPLICATION_CONSOLE ? CALL :
+        armed.execution.entry>=4 ? EXIT : CALL;
   }
   if (fixed_process_script) {
     execution_watchdog_info_t armed;execution_watchdog_read(&armed);
@@ -200,6 +202,19 @@ uint64_t el0_context_switch(void) {
   frame.x[8] = trap == EXIT ? SYSCALL_EXIT : SYSCALL_NOP;
   for (unsigned int n = 0; n < 6; n++)
     frame.x[n] = 0;
+  if (fixed_multiprocess_script && trap==CALL) {
+    execution_watchdog_info_t armed;execution_watchdog_read(&armed);
+    const user_space_t *space=el0_context_slot_space(armed.execution.context_id);
+    if (application_image_owner(space->image)->selector==APPLICATION_DIAGNOSTIC) {
+      if (armed.execution.entry==1) frame.x[8]=SYSCALL_GET_CONTEXT_ID;
+      if (armed.execution.entry==2) {
+        frame.x[8]=SYSCALL_IPC_CALL;
+        frame.x[0]=IPC_ENDPOINT_ECHO;frame.x[1]=IPC_ECHO;
+        frame.x[2]=space->image->constants.start;frame.x[3]=sizeof("OrgOS");
+        frame.x[4]=space->image->writable.start;frame.x[5]=sizeof("OrgOS");
+      }
+    }
+  }
   if (trap == EXIT)
     frame.x[0] = (uint64_t)(int64_t)application_status;
   if (invalid_user_frame) {
@@ -219,11 +234,14 @@ uint64_t el0_context_switch(void) {
 
 // The test uses real EXIT dispatch and the real USB handler under a genuine
 // production claim, but does not route IPC transport or execute user code.
+#ifndef MULTIPROCESS_CAPACITY_TEST
 bool ipc_call(unsigned int caller, const uint64_t arguments[6],
     ipc_result_t *result) {
   (void)caller; (void)arguments; (void)result;
   abort();
 }
+
+#endif
 
 void exception_panic(uint64_t vector, uint64_t esr, uint64_t elr,
     uint64_t far, uint64_t spsr) {
@@ -769,7 +787,13 @@ static void exact_reference_tests(void) {
 #ifdef PROCESS_RELEASE_FAILURE_TEST
 static void generalized_process_release_failure(void);
 #endif
+#ifdef MULTIPROCESS_CAPACITY_TEST
+static void multiprocess_capacity_tests(void);
+#endif
 void instance_lifetime_test(void) {
+#ifdef MULTIPROCESS_CAPACITY_TEST
+  multiprocess_capacity_tests(); return;
+#endif
 #ifdef PROCESS_RELEASE_FAILURE_TEST
   generalized_process_release_failure(); return;
 #endif
@@ -893,4 +917,8 @@ uint64_t timer_now_us(void) {return counter;}
 
 #ifdef RUNTIME_FACTORY_TEST
 #include "runtime_space_factory_test.inc"
+#endif
+
+#ifdef MULTIPROCESS_CAPACITY_TEST
+#include "multiprocess_capacity_test.inc"
 #endif

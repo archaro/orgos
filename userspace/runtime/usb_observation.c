@@ -681,7 +681,7 @@ static orgos_usb_request_info_result_t inspect_request(uint32_t port, uint64_t i
   observation_put32(request, port);observation_put64(request + 8, id);
   uint64_t v[31] = {0};
   static const uint64_t limits[] = {
-    UINT64_MAX, 4, 4, 6, 12, 1, UINT64_MAX, UINT32_MAX, 4, UINT64_MAX, UINT32_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, 1, 1, UINT32_MAX, UINT32_MAX, UINT32_MAX, 4, UINT64_MAX, UINT32_MAX, UINT64_MAX, 65535, 65535, UINT64_MAX, 65535, 65535, 3};
+    UINT64_MAX, 4, 4, 6, 12, UINT32_MAX, UINT64_MAX, UINT32_MAX, 4, UINT64_MAX, UINT32_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, 1, 1, UINT32_MAX, UINT32_MAX, UINT32_MAX, 4, UINT64_MAX, UINT32_MAX, UINT64_MAX, 65535, 65535, UINT64_MAX, 65535, 65535, 3};
   r.call = observation_call(IPC_ENDPOINT_USB, discover ? IPC_USB_REQUEST_DISCOVER :
       IPC_USB_REQUEST_INSPECT, request, discover ? 8 : 16, v, limits, 31, discover ? 19 : 99, &r.result);
   if (r.call.status || r.result != OBS_PRESENT) return r;

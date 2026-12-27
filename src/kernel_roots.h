@@ -2,7 +2,7 @@
 #include "user_space_factory.h"
 #include "process_space.h"
 #include "development_config.h"
-#define KERNEL_PERMANENT_ROOTS (1U + 2U*ORGOS_DEVELOPMENT)
+#define KERNEL_PERMANENT_ROOTS (1U + LEGACY_USER_SPACE_COUNT*ORGOS_DEVELOPMENT)
 #define KERNEL_ROOT_CAPACITY (KERNEL_PERMANENT_ROOTS + USER_SPACE_FACTORY_CAPACITY)
 typedef struct {
   mmu_address_space_t *spaces[KERNEL_ROOT_CAPACITY], *active;

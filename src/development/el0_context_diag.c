@@ -84,7 +84,7 @@ bool el0_context_diag_create(unsigned int id,
   // target is initialized here, in that now-owned backing before entry.
   paddr_t fault_target;
   if (variant >= EL0_CONTEXT_DIAG_CROSS) {
-    unsigned int target = variant == EL0_CONTEXT_DIAG_CROSS ? 1U - id : id;
+    unsigned int target = variant == EL0_CONTEXT_DIAG_CROSS ? (id ? 0U : 1U) : id;
     const user_space_t *target_space = el0_context_slot_space(target);
     fault_target = target_space ? target_space->stack.physical.start : 0;
     diagnostic_stack(id)[EL0_CONTEXT_TARGET_OFFSET / 8] = fault_target;
@@ -235,7 +235,7 @@ bool el0_context_diag_resume(process_ref_t reference) {
   if (!el0_context_get_frame(id, &previous))
     return false;
   if (info.state == EL0_CONTEXT_READY && diag->variant == EL0_CONTEXT_DIAG_CROSS) {
-    const user_space_t *peer=el0_context_slot_space(1U-id);
+    const user_space_t *peer=el0_context_slot_space((id ? 0U : 1U));
     if (!peer) return false;
     diag->fault_target=peer->stack.physical.start;
     diag->alias_fault=kernel_user_alias_fault(el0_context_space(reference),

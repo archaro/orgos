@@ -75,7 +75,7 @@ After ownership, recoverable error precedence is deterministic:
 1. Check both full-width sizes against their maxima: EMSGSIZE.
 2. Check both empty-buffer/address conventions: EINVAL.
 3. Resolve the full-width endpoint identifier: ENOENT.
-4. Evaluate its sender admission mask: EACCES.
+4. Check endpoint availability: EACCES.
 5. Validate the complete nonempty request for read access: EFAULT.
 6. Validate the complete nonempty advertised reply capacity for write
    access: EFAULT, even if the eventual reply would be shorter or empty.
@@ -91,10 +91,11 @@ occur only after the 256-byte bounds checks. Identifiers are never narrowed.
 
 ## Transport and endpoint boundaries
 
-[`ipc.c`](../src/ipc.c) owns sequencing, staging and publication.
-[`ipc_endpoints.c`](../src/ipc_endpoints.c) owns the static table, exact
-lookup and sender-mask admission. [`ipc_echo.c`](../src/ipc_echo.c) owns
-echo semantics. The kernel-private descriptor/handler interface is in
+[`ipc.c`](../src/ipc.c) owns foreground claim validation, endpoint admission,
+sequencing, staging and publication. [`ipc_endpoints.c`](../src/ipc_endpoints.c)
+owns the static table, endpoint availability and exact lookup.
+[`ipc_echo.c`](../src/ipc_echo.c) owns echo semantics. The kernel-private
+descriptor/handler interface is in
 [`ipc_internal.h`](../src/ipc_internal.h). Diagnostic tables cannot be
 selected by an EL0 identifier or supplied through the production entry.
 The shared transport core enforces foreground ownership for every table,
@@ -130,8 +131,8 @@ USB extensions and MIDI endpoint 7. There are no general endpoint handles.
 
 `console_abi.h` is an assembler-compatible staged constants header:
 endpoint 2 is `IPC_ENDPOINT_CONSOLE`; READ is `IPC_CONSOLE_READ` (0), WRITE
-is `IPC_CONSOLE_WRITE` (1), and WRITE's reply size is 4. The existing static
-mask admits IDs 0 and 1. The handler first requires
+is `IPC_CONSOLE_WRITE` (1), and WRITE's reply size is 4. Endpoint
+eligibility is independent of process position. The handler first requires
 `terminal_syscall_authorized(sender)`: only the live granted APPLICATION
 instance, suspended in SYSCALL with its owned claim, can operate it.
 Selectors remain full-width. Echo operation 1 remains unsupported.
@@ -188,14 +189,15 @@ uses these public calls.
 
 ## Time endpoint
 
-`time_abi.h` supplies assembler-compatible staged constants: endpoint 3
-is `IPC_ENDPOINT_TIME`, operation 0 is `IPC_TIME_GET_UPTIME`, and
-`IPC_TIME_UPTIME_REPLY_SIZE` is 8. The static mask admits slots 0 and 1.
-The handler independently requires a trusted live APPLICATION caller:
-nonzero current instance, SYSCALL state, no kernel execution failures and
-an owned foreground syscall claim. DIAGNOSTIC trap workloads receive
-EACCES; the embedded C diagnostic admitted as APPLICATION is eligible.
-Neither terminal ownership nor an application name grants eligibility.
+`time_abi.h` supplies assembler-compatible staged constants: endpoint 3 is
+`IPC_ENDPOINT_TIME`, operation 0 is `IPC_TIME_GET_UPTIME`, and
+`IPC_TIME_UPTIME_REPLY_SIZE` is 8. Endpoint eligibility is independent of
+process-table position. The handler independently requires a trusted live
+APPLICATION caller: nonzero current instance, SYSCALL state, no kernel
+execution failures and an owned foreground syscall claim. DIAGNOSTIC trap
+workloads receive EACCES; the embedded C diagnostic admitted as APPLICATION
+is eligible. Neither terminal ownership nor an application name grants
+eligibility.
 
 After unchanged generic transport validation and staging, precedence is:
 APPLICATION eligibility (EACCES), full-width operation recognition
@@ -274,14 +276,15 @@ stable `IPC_USB_ENUM_*` values, preserving numeric gaps:
 Validity is independent of the code: invalid observations encode zero;
 valid unfamiliar codes remain usable as numeric results.
 
-The static sender mask admits slots 0 and 1. Time and USB share the same
-private, observational APPLICATION eligibility predicate, preserving the
-time contract. No terminal ownership, application name or administrative
-authority is required. Generic transport validation/staging is unchanged.
-Handler precedence is eligibility (EACCES), full-width operation (ENOSYS),
-empty request (EINVAL), capacity at least 20 (ENOBUFS), then snapshot
-(ENOENT if unavailable). Ordinary errors publish nothing and return length
-zero. Larger valid capacities are accepted; unused bytes remain unchanged.
+Every configured process slot has the same endpoint eligibility. Time and
+USB share the same private, observational APPLICATION eligibility
+predicate, preserving the time contract. No terminal ownership, application
+name or administrative authority is required. Generic transport
+validation/staging is unchanged. Handler precedence is eligibility
+(EACCES), full-width operation (ENOSYS), empty request (EINVAL), capacity
+at least 20 (ENOBUFS), then snapshot (ENOENT if unavailable). Ordinary
+errors publish nothing and return length zero. Larger valid capacities are
+accepted; unused bytes remain unchanged.
 
 The handler obtains one foreground-serialized `usb_auto_enum_get_info()`
 snapshot and encodes only scalar fields. It performs no hardware polling,
@@ -459,3 +462,14 @@ ownership and boot-unique IDs, without exposing native handles or tokens.
 New replies distinguish service result from validity, while existing
 observation headers retain their established meaning. Resource cleanup
 participates directly in reset and replacement-admission barriers.
+
+## Process-capacity independence
+
+Endpoint admission requires an enabled endpoint, exact foreground syscall
+ownership, a valid live instance, healthy state and an APPLICATION or
+DIAGNOSTIC workload. The private diagnostic table can disable a row to
+exercise admission rejection. It contains no process-slot masks. Ordinary
+handlers retain their workload restrictions, independent administrative
+grants, terminal/resource ownership and request/reply validation. Endpoint
+availability grants no domain authority. High-slot callers use the same
+transport, copies and error semantics as every other slot.

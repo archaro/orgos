@@ -1,7 +1,8 @@
 #pragma once
 #include "user_space.h"
 
-#define USER_SPACE_FACTORY_CAPACITY 2U
+#include "process_limits.h"
+#define USER_SPACE_FACTORY_CAPACITY PROCESS_CAPACITY
 #define USER_SPACE_ALLOCATIONS 7U
 #define USER_SPACE_PHYSICAL_PAGES 10U
 

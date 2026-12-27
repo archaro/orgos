@@ -27,7 +27,7 @@ def rejected(elf, layout):
 def main(ram_only=False, boot_only=False):
   cross = os.environ.get("CROSS", "aarch64-linux-gnu-")
   cc = shlex.split(os.environ.get("CC", "cc"))
-  cc += ["-DORGOS_DEVELOPMENT=1"]
+  cc += ["-DORGOS_DEVELOPMENT=1", "-UPROCESS_CAPACITY", "-DPROCESS_CAPACITY=2"]
   if ram_only:
     cc += shlex.split(os.environ.get("RAM_TEST_FLAGS", ""))
   with tempfile.TemporaryDirectory(prefix="orgos-capacity-") as directory:
@@ -219,12 +219,14 @@ def main(ram_only=False, boot_only=False):
           "-o",str(boot)]
       boot_command += ["-Wl,--defsym,"+name+"="+hex(value)
                        for name,value in symbols.items()]
-      for development in [1,0]:
-        run(boot_command+["-UORGOS_DEVELOPMENT",
-            "-DORGOS_DEVELOPMENT="+str(development)]+
-            (["src/development/foreground_timing.c"] if development else []))
-        for case in [[],["bad-idle"],["bad-bootstrap"],["empty-registry"]]:
-          run([str(boot)]+case)
+      for capacity in (2,4,6):
+        for development in [1,0]:
+          run(boot_command+["-UORGOS_DEVELOPMENT",
+              "-DORGOS_DEVELOPMENT="+str(development),"-UPROCESS_CAPACITY",
+              "-DPROCESS_CAPACITY="+str(capacity)]+
+              (["src/development/foreground_timing.c"] if development else []))
+          for case in [[],["bad-idle"],["bad-bootstrap"],["empty-registry"]]:
+            run([str(boot)]+case)
       if boot_only:
         return
     executable = work / "capacity-check"
@@ -260,6 +262,11 @@ def main(ram_only=False, boot_only=False):
     run([x for x in production_command if x != "src/development/foreground_timing.c"] +
         ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=0", "-DRUNTIME_FACTORY_TEST"])
     run([str(production_factory)])
+    for capacity in (4,6):
+      run([x for x in production_command if x != "src/development/foreground_timing.c"] +
+          ["-UORGOS_DEVELOPMENT","-DORGOS_DEVELOPMENT=0","-DRUNTIME_FACTORY_TEST",
+           "-UPROCESS_CAPACITY","-DPROCESS_CAPACITY="+str(capacity)])
+      run([str(production_factory)])
     # Same checked payload and mapping setup, with modeled transitions/RX
     # boundaries to exercise actual lifetime and resource-owner code.
     lifetime = work / "lifetime-check"
@@ -294,7 +301,7 @@ def main(ram_only=False, boot_only=False):
                        for x in lifetime_command]
     factory_command += ["-DRUNTIME_FACTORY_TEST",
         "src/development/space_factory.c", "src/development/processes.c",
-        "src/development/mixed_images.c",
+        "src/development/multiprocess.c",
         "src/development/el0_diag_support.c",
         "-Wl,--wrap=page_alloc",
         "-Wl,--wrap=page_alloc_run", "-Wl,--wrap=page_free_run",
@@ -306,6 +313,14 @@ def main(ram_only=False, boot_only=False):
         "-Wl,--wrap=kernel_user_instruction_valid"]
     run(factory_command)
     run([str(factory)])
+    # Fixed pair regressions retain capacity two deliberately. Exercise the
+    # same actual mechanisms and finite coordinator at normal and higher
+    # capacities, with the real IPC transport/endpoint/echo implementation.
+    for capacity in (4,6):
+      run(factory_command+["-UPROCESS_CAPACITY","-DPROCESS_CAPACITY="+str(capacity),
+          "-DMULTIPROCESS_CAPACITY_TEST","src/ipc.c","src/ipc_endpoints.c",
+          "src/ipc_echo.c","src/ipc_time.c"])
+      run([str(factory)])
     run(factory_command+["-DPROCESS_RELEASE_FAILURE_TEST"])
     run([str(factory)])
     native_lifetime = work / "midi-session-lifetime-check"

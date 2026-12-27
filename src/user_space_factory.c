@@ -54,7 +54,7 @@ static bool ledger_valid(const factory_record_t *r) {
         !page_allocation_valid(a.address, a.pages) ||
         (uint64_t)a.pages > (UINT64_MAX-a.address)/PAGE_SIZE ||
         overlap(extent(a), layout->kernel)) return false;
-    for (unsigned int s = 0; s < 2; s++)
+    for (unsigned int s = 0; s < LEGACY_USER_SPACE_COUNT; s++)
       if (overlap(extent(a), layout->static_stacks[s]) ||
           overlap(extent(a), layout->static_data[s])) return false;
     for (unsigned int m = 0; m < n; m++)

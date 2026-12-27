@@ -9,7 +9,7 @@ distinct from privileged diagnostic execution fixtures.
 The generated fixed-test policy selects the ordinary diagnostic image when
 included, otherwise the console image, for non-supervisor procedures and
 permanent serial-test spaces. Each creation call passes that canonical
-selection explicitly. Supervisor probes select console; `mixed-images`
+selection explicitly. Supervisor probes select console; `multiprocess`
 selects each image by name. Privileged DIAGNOSTIC entries remain separate
 linked executable fixtures with their existing zero-data initialization.
 
@@ -44,8 +44,8 @@ or application data is interpreted as diagnostic arguments on target.
 
 - **`DIAG`**: Exactly one fixed procedure name; default `none`
 
-- **`DIAG_CONTEXT`**: Watchdog slot 0 or 1; default 0; nonzero rejected
-  elsewhere
+- **`DIAG_CONTEXT`**: Watchdog process slot within configured capacity;
+  default 0; nonzero rejected elsewhere
 
 - **`DIAG_PORT`**: Required internal-hub downstream port 1..4 for physical
   procedures; zero elsewhere
@@ -141,14 +141,17 @@ checks; an unavailable device, interrupt route or allocator is not PASS.
   sharing, static preservation and allocator-baseline restoration. No
   ordinary process admission; print zero/two-runtime full-audit costs.
 
-- **`mixed-images`**: Requires `CATALOG=both BOOT=none`; automatically admits
-  the ordinary diagnostic and console applications at identical VAs. It
-  checks selected backing/templates, alternates explicit entries with
-  hardware-service opportunities, destroys the completed diagnostic,
-  continues console entries and then terminates/destroys it. Require
-  `Mixed-image explicit execution/isolation/survival/reclamation: PASS`,
-  then FINISHED. No console commands apply; do not type during this test.
-  Grants and terminal ownership are explicit trusted test policy.
+- **`multiprocess`**: Requires `CATALOG=both BOOT=none`. Fill configured
+  capacity with ordinary diagnostic instances and one console instance.
+  Verify shared/distinct immutable backing, independent private ownership,
+  full-capacity refusal and successful high-slot context-ID/echo dispatch.
+  Retain terminated processes for audit measurements, recycle the highest
+  slot through contained fault, watchdog timeout and ordinary replacement,
+  check stale references and surviving peers, then restore allocator counts.
+  Each foreground pass performs at most one application entry. Require
+  `Explicit multiprocess creation/dispatch/isolation/reuse/reclamation: PASS`
+  and FINISHED. No console commands apply; do not type during the test.
+  See [multiprocess acceptance](process-capacity-testing.md).
 
 - **`processes`**: CATALOG=diagnostic BOOT=none, Idle, EMPTY, KERNEL terminal; create two
   ordinary allocator-backed APPLICATION instances, alternate copied IPC,

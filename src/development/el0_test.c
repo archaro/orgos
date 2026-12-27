@@ -218,8 +218,8 @@ bool el0_test_run(el0_test_result_t *result) {
       !mmu_activate_address_space(user_space_static(0)->space))
     report.mappings = false;
   el0_stack_probe_t probe;
-  if (report.mappings && !el0_stack_probe(user_space_static(0),
-      user_space_static(1), &probe)) {
+  if (report.mappings && (!el0_stack_probe(user_space_static(0), &probe) ||
+       !el0_stack_peer_probe(user_space_static(0),user_space_static(1)))) {
     if (!mmu_restore_kernel_space())
       exception_panic(4, 0, (uintptr_t)el0_test_run, 0, 5);
     report.mappings = false;

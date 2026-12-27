@@ -120,7 +120,7 @@ static void reuse_test(void) {
         PROCESS_OK,id,"construct diagnostic owner");
   if (!el0_context_slot_space(0) || !el0_context_slot_space(1)) goto cleanup;
   for (unsigned int id=0;id<2;id++) {
-    unsigned int peer=1U-id;
+    unsigned int peer=(id ? 0U : 1U);
     memset(el0_context_slot_space(peer)->writable.alias,0x5a,EL0_APP_DATA_BYTES);
     memset(el0_context_slot_space(id)->writable.alias,0x3c,EL0_APP_DATA_BYTES);
     check(el0_context_create_diagnostic(id,development_application(),&initial,NULL) == PROCESS_REJECTED &&
@@ -157,10 +157,10 @@ void application_mapping_test(void) {
     return;
   }
   descriptor_test();
-  for (unsigned int id=0;id<2;id++) {
+  for (unsigned int id=0;id<PROCESS_CAPACITY;id++) {
     if (el0_context_create_application(id,development_application(),diagnostic_created(id)) != PROCESS_OK) {
       check(false,id,"create mapping-test process");
-      for (unsigned int n=0;n<2;n++) diagnostic_retire(n);
+      for (unsigned int n=0;n<PROCESS_CAPACITY;n++) diagnostic_retire(n);
       return;
     }
   }
@@ -205,7 +205,7 @@ void application_mapping_test(void) {
   check(first->writable.physical.start != second->writable.physical.start &&
         first->stack.physical.start != second->stack.physical.start, 0,
         "distinct private data and stack backing");
-  for (unsigned int id=0;id<2;id++)
+  for (unsigned int id=0;id<PROCESS_CAPACITY;id++)
     check(diagnostic_retire(id),id,"destroy mapped process");
   reuse_test();
   check(el0_diag_idle_ready(), 0, "final idle-root restoration");

@@ -40,7 +40,7 @@ bool user_space_mapping_probe(user_space_borrow_t selected,
   const application_image_t *i = s->image;
   el0_stack_probe_t stack;
   paddr_t text, constants;
-  if (!el0_stack_probe(s,p,&stack) ||
+  if ((!el0_stack_probe(s,&stack) || !el0_stack_peer_probe(s,p)) ||
       !kernel_pointer_physical(i->text.backing,
           i->text.mapping_end-i->text.start,&text) ||
       !kernel_pointer_physical(i->constants.backing,

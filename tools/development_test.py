@@ -7,18 +7,19 @@ from pathlib import Path
 import shlex
 import subprocess
 import tempfile
-from development_config import configuration, NAMES, PHYSICAL
+from development_config import configuration, process_capacity, NAMES, PHYSICAL
 import re
 make_text=Path('Makefile').read_text().replace('\\\n',' ')
 listed=re.search(r'SUPPORTED_DIAGNOSTICS := (.*)',make_text).group(1).split()
 assert set(listed)==set(NAMES)
 
 for name in NAMES:
-  configuration(name,'both' if name=='mixed-images' else ('diagnostic' if name=='processes' else 'console'),
+  configuration(name,'both' if name=='multiprocess' else ('diagnostic' if name=='processes' else 'console'),
                 'console' if name in ('foreground-profile','console-fault','console-watchdog','console-completion') else 'none',0,
                 3 if name in PHYSICAL else 0,0,
                 0x1000000 if name.startswith('exact-dma-') else 0,30000)
-invalid=[('unknown','console','none',0,0,0,0,30000),
+configuration('watchdog','diagnostic','none',process_capacity()-1,0,0,0,30000)
+invalid=[('watchdog','diagnostic','none',process_capacity(),0,0,0,30000),('unknown','console','none',0,0,0,0,30000),
          ('page','console','none',0,3,0,0,30000),
          ('raw-in','console','none',0,0,0,0,30000),
          ('page','console','none',1,0,0,0,30000),
@@ -54,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix='orgos-development-context-') as directo
   executable=str(work/'contexts')
   subprocess.run(shlex.split(os.environ.get('CC','cc'))+[
       '-std=gnu17','-O2','-Wall','-Wextra','-Werror','-DORGOS_DEVELOPMENT=1',
-      '-I'+str(work),'-idirafter','src','tools/development_context_test.c',
+      '-UPROCESS_CAPACITY','-DPROCESS_CAPACITY=2','-I'+str(work),'-idirafter','src','tools/development_context_test.c',
       'src/development/contexts.c','-o',executable],check=True)
   subprocess.run([executable],check=True)
 print('All named configurations and invalid parameter/environment cases PASS')

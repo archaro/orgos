@@ -38,7 +38,10 @@ bool ipc_transfer(unsigned int caller, const uint64_t arguments[6],
     status = SYSCALL_ENOENT;
     goto done;
   }
-  if (!ipc_endpoint_admits(endpoint, caller)) {
+  // The exact foreground claim above already establishes bounded caller,
+  // live instance, valid workload and owned mappings. Availability is not
+  // slot policy; handlers independently enforce their domain restrictions.
+  if (!endpoint->enabled || !endpoint->handle) {
     status = SYSCALL_EACCES;
     goto done;
   }

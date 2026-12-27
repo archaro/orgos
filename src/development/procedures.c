@@ -338,8 +338,8 @@ void development_step(void) {
     return;
   if (DEVELOPMENT_PROCEDURE == DEV_FOREGROUND_PROFILE) { profile(); return; }
   if (supervisor_probe()) return;
-  if (DEVELOPMENT_PROCEDURE == DEV_MIXED_IMAGES) {
-    if (development_mixed_images_step()) finish("FINISHED (mixed-image procedure)");
+  if (DEVELOPMENT_PROCEDURE == DEV_MULTIPROCESS) {
+    if (development_multiprocess_step()) finish("FINISHED (mixed-image procedure)");
     return;
   }
   if (!el0_context_foreground_quiescent() ||

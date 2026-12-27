@@ -65,7 +65,7 @@ escape sequences and Unicode are unsupported.
 | `fdt [dma]` | Cached metadata and firmware DMA description |
 | `cache` | Cache geometry and authorized register values |
 | `irq [arm|clear|status]` | IRQ/watchdog counters, evidence and narrow control |
-| `el0ctx status [0|1]` | Execution, lifetime and reclamation observations |
+| `el0ctx status [slot]` | Execution, lifetime and reclamation observations |
 | `terminal [status]` | Handover/RX evidence and authorized owner identity |
 | `kmap [audit [status|start|stop]]` | Mapping geometry and global audits |
 | `pci [dma|interrupts|msi [irq|mode [on|off]]]` | PCIe/MSI observations and authorized MSI mode |

@@ -4,11 +4,12 @@ import argparse
 import sys
 sys.dont_write_bytecode=True
 from pathlib import Path
+import re
 from application_manifest import catalogue
 
 NAMES = ('none page page-run el1-svc el0-serial contexts context-fault '
          'context-cross context-alias mapping user-copy syscall ipc ipc-integration '
-         'space-factory processes mixed-images watchdog pcie-dma msi-software msi-physical dma-owner dma-cache dma-edge '
+         'space-factory processes multiprocess watchdog pcie-dma msi-software msi-physical dma-owner dma-cache dma-edge '
          'dma-completion ep0-match ep0-late ep0-recovery out-stop cancellation '
          'route-fault disable-fault noops midi-out midi-wrap raw-out raw-in '
          'midi-in-stress midi-backpressure exact-dma-in exact-dma-out '
@@ -16,12 +17,21 @@ NAMES = ('none page page-run el1-svc el0-serial contexts context-fault '
 PHYSICAL = {'midi-out', 'midi-wrap', 'raw-out', 'raw-in', 'midi-in-stress',
             'exact-dma-in', 'exact-dma-out'}
 
+def process_capacity():
+  match=re.search(r'^#define PROCESS_CAPACITY ([0-9]+)$',
+      Path('src/process_limits.h').read_text(),re.MULTILINE)
+  if not match or int(match[1])<1:
+    raise ValueError('process capacity must be a positive literal configuration')
+  return int(match[1])
+
+
 def configuration(name, catalogue_name, boot, context, port, cable, physical, duration):
   members=catalogue(catalogue_name)
   if name not in NAMES or boot not in ('console','none'):
     raise ValueError('unknown procedure or application')
-  if context not in (0, 1) or (context and name != 'watchdog'):
-    raise ValueError('context applies only to watchdog and must be 0 or 1')
+  capacity=process_capacity()
+  if not 0<=context<capacity or (context and name != 'watchdog'):
+    raise ValueError('context applies only to watchdog and must be within capacity')
   if name == 'processes' and 'diagnostic' not in members:
     raise ValueError('process procedure requires the finite diagnostic application')
   if name in PHYSICAL:
@@ -44,8 +54,8 @@ def configuration(name, catalogue_name, boot, context, port, cable, physical, du
     raise ValueError('selected console procedure requires console boot policy')
   if name not in console_procedures|{'none'} and boot!='none':
     raise ValueError('fixed procedure requires BOOT=none')
-  if name=='mixed-images' and set(members)!={'console','diagnostic'}:
-    raise ValueError('mixed-images requires both ordinary application images')
+  if name=='multiprocess' and set(members)!={'console','diagnostic'}:
+    raise ValueError('multiprocess requires both ordinary application images')
   return '\n'.join([
       '// Generated fixed trusted development selection.', '#pragma once',
       'typedef enum { ' + ', '.join('DEV_'+n.upper().replace('-','_') for n in NAMES) + ' } development_procedure_t;',

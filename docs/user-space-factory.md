@@ -1,18 +1,18 @@
 # Allocator-backed user spaces
 
-The kernel has a bounded construction owner for two runtime user spaces.
-Each explicitly selects an immutable canonical catalogue image and uses the
-same canonical user layout as the linked development serial-test spaces.
-Each runtime space owns ten physical pages from the page allocator: one
-contiguous four-page writable run, one stack page and five separately
-acquired table pages. Metadata remains in fixed kernel storage.
-Registration does not create a process or grant execution, terminal,
-service or device authority.
+The kernel has a bounded construction owner sized by `PROCESS_CAPACITY`,
+normally four spaces. Each explicitly selects an immutable canonical
+catalogue image and uses the same canonical user layout as the linked
+development serial-test spaces. Each runtime space owns ten physical pages
+from the page allocator: one contiguous four-page writable run, one stack
+page and five separately acquired table pages. Metadata remains in fixed
+kernel storage. Registration does not create a process or grant execution,
+terminal, service or device authority.
 
 Ordinary processes and console supervision own factory spaces through exact
 process attachments. Only the separate development serial diagnostic uses
-linked backing. Process and factory capacity remain two. The immutable
-catalogue contains one or two independently linked images.
+linked backing. Process and factory capacity use the same configured limit.
+The immutable catalogue contains one or two independently linked images.
 
 ## References, borrows and publication
 
@@ -90,15 +90,16 @@ the allocator search cursor need not be restored.
 ## Registered root set and validation
 
 The dense root registry contains idle and occupied factory spaces.
-Production capacity is three roots; development also registers its two
-permanent serial-test roots, for capacity five. Each user entry retains its
-canonical owner and exact generation. Only occupied entries are scanned.
-Boot initializes permanent entries before structural validation; hardware
-publication and external registry access follow successful checks.
-Registration validates ownership, complete sealed mappings, stable
-metadata and distinct object/root identity before publication. Duplicate
-registration, foreign descriptions, duplicate roots and malformed
-hierarchies reject without changing selection or registration state.
+Production registry capacity is idle plus process capacity, normally five
+roots. Development adds its two permanent serial-test roots, normally
+seven. Each user entry retains its canonical owner and exact generation.
+Only occupied entries are scanned. Boot initializes permanent entries
+before structural validation; hardware publication and external registry
+access follow successful checks. Registration validates ownership, complete
+sealed mappings, stable metadata and distinct object/root identity before
+publication. Duplicate registration, foreign descriptions, duplicate roots
+and malformed hierarchies reject without changing selection or registration
+state.
 
 Every established full-audit boundary still validates the permanent
 upper/idle environment and every registered user hierarchy. The same

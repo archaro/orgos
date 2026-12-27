@@ -62,7 +62,7 @@ static void kernel_memory_report(void) {
   memory_value("Protected blocks", blocks);
   memory_value("Protected end", blocks * KERNEL_IMAGE_BLOCK_SIZE);
   memory_value("Reserved table pages", KERNEL_BOOT_TABLE_PAGES +
-      KERNEL_UPPER_TABLE_CAPACITY + 2U*ORGOS_DEVELOPMENT * KERNEL_USER_TABLES + 1);
+      KERNEL_UPPER_TABLE_CAPACITY + LEGACY_USER_SPACE_COUNT*ORGOS_DEVELOPMENT * KERNEL_USER_TABLES + 1);
   memory_value("Active upper tables", KERNEL_UPPER_BASE_TABLES + blocks);
   memory_value("Reservation overhead", reserved - code - data);
   uint64_t payloads=0;
@@ -82,9 +82,9 @@ static void kernel_memory_report(void) {
       (uintptr_t)__application_storage_start;
   memory_value("Aggregate image storage",storage);
   memory_value("Inter-image padding",storage-payloads);
-  memory_value("Linked legacy private data", EL0_CONTEXT_COUNT *
+  memory_value("Linked legacy private data", LEGACY_USER_SPACE_COUNT *
       (EL0_APP_DATA_BYTES));
-  memory_value("Linked legacy user stacks", EL0_CONTEXT_COUNT *
+  memory_value("Linked legacy user stacks", LEGACY_USER_SPACE_COUNT *
       (EL0_STACK_TOP - EL0_STACK_VA));
   memory_value("Application descriptor", application_catalogue_count()*sizeof(application_t));
   page_stats_t pages;

@@ -20,9 +20,9 @@
 
 extern const void *native_user_table_storage(unsigned int slot);
 extern unsigned char __el0_stack_bottom[], __el0_stack1_bottom[];
-static uint64_t (*tables[EL0_CONTEXT_COUNT])[MMU_TABLE_ENTRIES];
-static mmu_table_ref_t *refs[EL0_CONTEXT_COUNT];
-static mmu_address_space_t *users[EL0_CONTEXT_COUNT];
+static uint64_t (*tables[LEGACY_USER_SPACE_COUNT])[MMU_TABLE_ENTRIES];
+static mmu_table_ref_t *refs[LEGACY_USER_SPACE_COUNT];
+static mmu_address_space_t *users[LEGACY_USER_SPACE_COUNT];
 static mmu_address_space_t idle = {.root_physical = 0x210000};
 static paddr_t current_root = 0x210000;
 static kernel_layout_t layout;
@@ -48,7 +48,7 @@ bool kernel_pointer_physical(const void *p, size_t n, paddr_t *result) {
   return address(p, n, __application_storage_start, (uintptr_t)__application_storage_end-(uintptr_t)__application_storage_start,
              0x100000, result) ||
       address(p, n, native_user_table_storage(0),
-          EL0_CONTEXT_COUNT * KERNEL_USER_TABLES * MMU_PAGE_SIZE,
+          LEGACY_USER_SPACE_COUNT * KERNEL_USER_TABLES * MMU_PAGE_SIZE,
           0x200000, result) ||
       address(p, n, __el0_stack_bottom, EL0_STACK_BYTES, 0x2fc000, result) ||
       address(p, n, __el0_stack1_bottom, EL0_STACK_BYTES, 0x2fd000, result) ||
@@ -149,7 +149,9 @@ void mmu_get_info(mmu_info_t *info) {
   *info=(mmu_info_t){.ttbr0=mmu_current_root(),.tcr=MMU_TCR_DUAL_4K,
       .mair=MMU_MAIR_DEVICE_NC_WB,.sctlr=0x81005,.ttbr1=0x220000};
 }
+uint64_t native_translations;
 bool mmu_translate_user(uint64_t va, bool write, mmu_translation_t *result) {
+  native_translations++;
   mmu_descriptor_info_t info;
 #ifndef RAM_ONLY_TEST
   if (va >= KERNEL_BASE) {
@@ -198,13 +200,13 @@ static void mappings(void) {
   };
   assert(user_space_init(&layout,test_application()));
   if (!ORGOS_DEVELOPMENT) return;
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+  for (unsigned int id = 0; id < LEGACY_USER_SPACE_COUNT; id++) {
     tables[id]=(uint64_t (*)[MMU_TABLE_ENTRIES])native_user_table_storage(id);
     refs[id]=(mmu_table_ref_t *)user_space_static(id)->tables;
     users[id]=(mmu_address_space_t *)user_space_static(id)->space;
   }
   assert(layout.kernel.end > layout.static_data[1].end);
-  for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+  for (unsigned int id = 0; id < LEGACY_USER_SPACE_COUNT; id++) {
     assert(kernel_user_build(user_space_static(id)));
     assert(kernel_user_valid(user_space_static(id)));
     for (unsigned int page = 0; page < EL0_APP_DATA_PAGES; page++) {
@@ -341,7 +343,7 @@ static void reject_description(unsigned int slot, const user_space_t *bad) {
     assert(!memcmp(table_snapshot[i], tables[i], sizeof(table_snapshot[i])));
   current_root=good->space->root_physical;
   el0_stack_probe_t probe;
-  assert(!el0_stack_probe(bad, user_space_static(1U-slot), &probe));
+  assert(!el0_stack_probe(bad, &probe));
   current_root=idle.root_physical;
 }
 
@@ -432,11 +434,11 @@ static void ownership_descriptions(void) {
         &instruction)==!!ORGOS_DEVELOPMENT);
     current_root=good->space->root_physical;
     el0_stack_probe_t probe;
-    assert(el0_stack_probe(good,peer,&probe) && probe.valid);
-    assert(!el0_stack_probe(good,good,&probe));
-    assert(el0_stack_probe(good,NULL,&probe));
+    assert(el0_stack_probe(good,&probe) && probe.valid && el0_stack_peer_probe(good,peer));
+    assert(!el0_stack_peer_probe(good,good));
+    assert(el0_stack_probe(good,&probe));
     current_root=idle.root_physical;
-    assert(!el0_stack_probe(good,peer,&probe));
+    assert(!el0_stack_probe(good,&probe));
     assert(kernel_user_valid(good));
   }
   puts("User spaces: static provenance/image/aliases/registration/permissions/probes PASS");

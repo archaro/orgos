@@ -1,28 +1,29 @@
 # Two explicitly executed processes
 
-OrgOS provides exactly two contexts, IDs 0 and 1. A fixed development
-procedure explicitly resumes bounded diagnostic slices. The normal
-calculation program yields five times and exits on resumption six with
-result 42. There is no scheduler, resumable preemption, dynamic loading or
-runtime executable loading. The
-[automatic console execution](terminal.md#application-input-and-trusted-output)
-coordinates one application entry per foreground iteration after USB/MIDI
-service.
+OrgOS normally configures four processes, with selectors 0 through 3.
+Trusted callers explicitly create and enter each process; there is no
+scheduler, resumable preemption, dynamic loading or public process launch.
+The ordinary console coordinator performs one entry per foreground pass
+following USB/MIDI service. The fixed multiprocess procedure exercises full
+occupancy and high-slot replacement through the same mechanisms.
 
 ## Execution and workload ownership
 
-Configured table capacity is `PROCESS_CAPACITY` in `process_limits.h`, with
-`EL0_CONTEXT_COUNT` retained as its internal context spelling. Application
-virtual addresses and capacities remain in `el0_layout.h`. Table capacity
-is still two; changing that definition alone is unsupported.
+`PROCESS_CAPACITY` in `process_limits.h` controls process records and
+allocator-backed space capacity. Native regressions exercise capacities
+two, four and six. `EL0_CONTEXT_COUNT` is the internal context spelling of
+that same capacity. The two-image catalogue, five-page hierarchy geometry,
+two legacy serial-test spaces, domain resource pools and two architectural
+IRQ observation paths have independent limits.
 
-Process records have fixed capacity; their private data, stacks and table
-pages come from the allocator-backed factory. The explicitly selected
-canonical image and fixed application virtual geometry remain bounded
-policies. Increasing capacity requires a separate review of endpoint masks,
-resource owners, observations and registered-root capacity. Fixed pair
-diagnostics select two real participants; a peer is never inferred from a
-physical address.
+Runtime data, stacks and tables are independently allocated. Every image
+uses the canonical virtual geometry in `el0_layout.h`. Same-image instances
+share immutable backing; distinct images use their own backing. Full
+mapping audits traverse the dense registered set, including retained
+terminated processes, and never audit unused capacity. Entry validates the
+selected stack once, then checks each actual peer's stack aliases. Fixed
+pair diagnostics intentionally choose two witnesses; production execution
+discovers every occupied peer.
 
 Trusted management uses [exact process references](instance-lifetime.md).
 Neither the slot number nor a reference supplies resource authority.

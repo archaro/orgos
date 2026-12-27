@@ -360,8 +360,8 @@ redirected (1), entry, handler, handler_pa, handler_sp, stack_pa,
 interrupted_pc, interrupted_pa, interrupted_sp, interrupted_pstate,
 count_before, count_after, vbar, ttbr0, ttbr1, continuation_pc,
 continuation_sp, continuation_pstate, returned_ttbr0, owner (3),
-process_slot (1), process_instance, execution_entry, sequence, mapping_valid
-(mask 7: handler/stack/interrupted PA bits).
+process_slot (u32), process_instance, execution_entry, sequence,
+mapping_valid (mask 7: handler/stack/interrupted PA bits).
 
 ### IRQ_REQUEST (9)
 
@@ -373,29 +373,30 @@ outcome (5), action (2), serial, reason (3).
 
 ### CONTEXT (11)
 
-id (1), instance, state (8), workload (2), lifetime (2), reclamation (3),
+id (u32), instance, state (8), workload (2), lifetime (2), reclamation (3),
 termination (4), completion (2), exit_status (u32), resumptions, yields,
 live_application (1).
 
 ### CONTEXT_MAPPING (12)
 
-id (1), instance, virtual_stack, physical_stack, physical_data, root,
+id (u32), instance, virtual_stack, physical_stack, physical_data, root,
 stack_checked (1), stack_valid (1), read_pa, write_pa, space_ok (1),
 entered_root, trapped_root, restored_root, kernel_failures, result,
 expected_daif, switch_checked (1), space_allocated (1), space_corrupt (1).
 
 ### CONTEXT_FAULT (13)
 
-id (1), instance, far_valid (1), pc, sp, esr, pstate, far, ec (63), entry.
+id (u32), instance, far_valid (1), pc, sp, esr, pstate, far, ec (63),
+entry.
 
 ### CONTEXT_TIMEOUT (14)
 
-id (1), instance, pc, sp, pstate, entry, started, deadline, irq_at,
+id (u32), instance, pc, sp, pstate, entry, started, deadline, irq_at,
 continued_at.
 
 ### CONTEXT_DIAGNOSTIC (15)
 
-id (1), instance, applicable (1), context_failures, stack_ok (1), passed
+id (u32), instance, applicable (1), context_failures, stack_ok (1), passed
 (1), fault_test (1), fault_passed (1), cross_test (1), alias_test (1).
 
 ### TERMINAL (16)
@@ -405,13 +406,14 @@ state (3), associated (1), transitions, uart_overruns (u32), uart_discards
 
 ### TERMINAL_OWNER (17)
 
-state (3), context_id (1), instance, reclamation (3), transitions.
+state (3), context_id (u32), instance, reclamation (3), transitions.
 
 ### MAPPING (18)
 
 enabled (1), physical_bits (64), granule_4k (1), image_capacity,
 image_bytes, protected_bytes, table_capacity (u32), table_count (u32),
-kernel_stack_bytes, contexts (2), user_window_bytes, kernel_valid (1).
+kernel_stack_bytes, contexts (positive u32), user_window_bytes,
+kernel_valid (1).
 
 ### MAPPING_REGISTERS (19)
 
@@ -619,7 +621,7 @@ Check call status and result before using info. No helper prints,
 traverses, allocates, retries or depends on console/private kernel headers.
 
 The EL0 command family is `fdt [memory|dma]`, `cache`, `irq
-[arm|clear|status]`, `el0ctx status [0|1]`, `terminal [status]`, `kmap
+[arm|clear|status]`, `el0ctx status [slot]`, `terminal [status]`, `kmap
 [audit [status|start|stop]]`, and `pci [dma|interrupts|msi [irq|mode]]`.
 Counts and fixed capacities bound traversals; terminal indexed requests
 confirm END. All formatting uses the checked shared formatter and normal
@@ -712,3 +714,12 @@ reporting enumerates selected images and separately reports aggregate
 storage and inter-image padding. These observations do not select images,
 grant authority or expose general process management. Historical exception
 and supervisor evidence retains its captured image digest after reuse.
+
+Process selectors are unsigned 32-bit values. The kernel checks requests
+against configured capacity; codecs check returned selector/instance
+associations against their request. `kmap` reports configured capacity and
+`el0ctx status` enumerates that count. `el0ctx status SLOT` inspects any
+valid slot. IRQ record indices remain the two architectural EL1/EL0 paths;
+an IRQ record's captured process selector has the independent process
+selector contract. IRQ evidence rejects indices outside those two paths
+before accessing its fixed record array.

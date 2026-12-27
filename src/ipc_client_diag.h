@@ -1,6 +1,9 @@
 #pragma once
 
 // Diagnostic-only private page layout, shared by C and preprocessed asm.
+// This register/continuation oracle deliberately orchestrates a fixed pair.
+// General capacity/dispatch coverage belongs to the multiprocess procedure.
+#define IPC_CLIENT_PARTICIPANTS 2U
 #define IPC_CLIENT_CASES 31
 #define IPC_CLIENT_ROW_BYTES 64
 #define IPC_CLIENT_NZCV 248

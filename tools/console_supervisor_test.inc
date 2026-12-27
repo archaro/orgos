@@ -26,9 +26,9 @@ static bool process_format(const char *text,const char *prefix) {
   return true;
 }
 void console_printf(const char *format, ...) {
-  if (fixed_mixed_script && process_format(format,"Mixed-image explicit")) {
+  if (fixed_multiprocess_script && process_format(format,"Explicit multiprocess")) {
     va_list arguments;va_start(arguments,format);
-    assert(!memcmp(va_arg(arguments,const char *),"PASS",5));mixed_passes++;
+    assert(!memcmp(va_arg(arguments,const char *),"PASS",5));multiprocess_passes++;
     va_end(arguments);return;
   }
   if (!fixed_process_script) return;

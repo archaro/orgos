@@ -23,7 +23,7 @@
 #include "../userspace/applications/console/midi_commands.h"
 #include "../userspace/applications/console/system_commands.h"
 
-static el0_context_info_t contexts[2];
+static el0_context_info_t contexts[PROCESS_CAPACITY];
 static int claim=-1, corrupt=-1, length_delta;
 static unsigned int sender, usb_sets, midi_sets, msi_sets, failure;
 static unsigned char corruption;
@@ -32,19 +32,19 @@ static midi_auto_info_t midi_auto={.enabled=true,.attempts=5,.started=1,
   .output_started=1,.last_generation=7,.input_pending=1};
 static usb_msi_mode_info_t mode;
 static bool available=true, force_transport;
-static bool memory_unready[2];
+static bool memory_unready[PROCESS_CAPACITY];
 static orgos_ipc_result_t transport;
 
 bool el0_context_get_info(unsigned int id,el0_context_info_t *info) {
-  if(id>=2)return false;*info=contexts[id];return true;
+  if(id>=PROCESS_CAPACITY)return false;*info=contexts[id];return true;
 }
 bool el0_context_instance_live(unsigned int id,uint64_t instance) {
-  return id<2 && instance && contexts[id].instance==instance &&
+  return id<PROCESS_CAPACITY && instance && contexts[id].instance==instance &&
       contexts[id].lifetime==EL0_INSTANCE_LIVE;
 }
 bool el0_context_foreground_quiescent(void) {return claim<0;}
 bool el0_context_user_memory_ready(unsigned int id) {
-  return id<2 && !memory_unready[id] &&
+  return id<PROCESS_CAPACITY && !memory_unready[id] &&
       contexts[id].lifetime==EL0_INSTANCE_LIVE;
 }
 bool el0_context_syscall_owned(unsigned int id) {return claim==(int)id;}
@@ -201,7 +201,7 @@ orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint,uint64_t op,
   return (orgos_ipc_result_t){result.status,result.length+length_delta};
 }
 static void reset_grants(void) {
-  for(unsigned int id=0;id<2;id++) {
+  for(unsigned int id=0;id<PROCESS_CAPACITY;id++) {
     usb_policy_authority_revoke(id,contexts[id].instance);
     usb_hardware_authority_revoke(id,contexts[id].instance);
     midi_policy_authority_revoke(id,contexts[id].instance);
@@ -249,7 +249,7 @@ static bool emit(const char *s,size_t n) {
 }
 
 static void shared_authority_lifecycle(void) {
-  el0_context_info_t original[2];memcpy(original,contexts,sizeof(original));
+  el0_context_info_t original[PROCESS_CAPACITY];memcpy(original,contexts,sizeof(original));
   instance_authority_t owner={0};
   assert(instance_authority_grant(&owner, test_reference(0)));
   instance_authority_t before=owner;
@@ -257,7 +257,7 @@ static void shared_authority_lifecycle(void) {
       !memcmp(&owner,&before,sizeof(owner)));
   contexts[0].instance++;
   assert(instance_authority_stale(&owner));
-  assert(!instance_authority_grant(&owner, test_reference(2)) &&
+  assert(!instance_authority_grant(&owner, test_reference(PROCESS_CAPACITY)) &&
       !memcmp(&owner,&before,sizeof(owner)));
   claim=1;
   assert(!instance_authority_stale(&owner));
@@ -310,7 +310,7 @@ static void independent_domains(void) {
     assert(domains[i].grant(test_reference(i%2)));
     assert(!domains[i].grant(test_reference(1-i%2)));
   }
-  for (unsigned int id=0;id<2;id++) {
+  for (unsigned int id=0;id<PROCESS_CAPACITY;id++) {
     claim=(int)id;contexts[id].state=EL0_CONTEXT_SYSCALL;
     for (unsigned int i=0;i<sizeof(domains)/sizeof(domains[0]);i++)
       assert(domains[i].authorized(id)==(i%2==id));
@@ -321,7 +321,7 @@ static void independent_domains(void) {
 
 int main(void) {
   usb_client_mode=true;usb_client_shapes();usb_client_mode=false;
-  for(unsigned int id=0;id<2;id++)contexts[id]=(el0_context_info_t){
+  for(unsigned int id=0;id<PROCESS_CAPACITY;id++)contexts[id]=(el0_context_info_t){
     .state=EL0_CONTEXT_READY,.workload=EL0_WORKLOAD_APPLICATION,
     .lifetime=EL0_INSTANCE_LIVE,.instance=10+id};
   shared_authority_lifecycle();

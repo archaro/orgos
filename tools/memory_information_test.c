@@ -26,7 +26,7 @@ static int claim_id = -1, corrupt = -1;
 static unsigned char corruption;
 static bool forced;
 static orgos_ipc_result_t forced_result;
-static el0_context_info_t contexts[2];
+static el0_context_info_t contexts[PROCESS_CAPACITY];
 static char output[65536];
 static size_t used, output_limit;
 uint64_t timer_now_us(void) { return 0; }
@@ -40,15 +40,15 @@ bool fdt_get_memory_map(fdt_memory_map_t *map) {
 const physmem_map_t *physmem_get_map(void) { return available ? &physical : NULL; }
 uint64_t mmu_ram_mapped_bytes(void) { return available ? 0x12345000 : 0; }
 bool el0_context_get_info(unsigned int id, el0_context_info_t *info) {
-  if (id >= 2 || !info) return false;
+  if (id >= PROCESS_CAPACITY || !info) return false;
   *info = contexts[id]; return true;
 }
 bool el0_context_instance_live(unsigned int id, uint64_t instance) {
-  return id < 2 && instance && contexts[id].instance == instance &&
+  return id < PROCESS_CAPACITY && instance && contexts[id].instance == instance &&
       contexts[id].lifetime == EL0_INSTANCE_LIVE;
 }
 bool el0_context_foreground_quiescent(void) { return claim_id < 0; }
-bool el0_context_user_memory_ready(unsigned int id) { return id < 2; }
+bool el0_context_user_memory_ready(unsigned int id) { return id < PROCESS_CAPACITY; }
 bool el0_context_syscall_owned(unsigned int id) { return claim_id == (int)id; }
 
 // Any accidental live mailbox dependency fails the fixture immediately.
@@ -279,7 +279,7 @@ int main(int argc, char **argv) {
   memory_information_init(); memory_information_init();
   assert(parses == 1);
   if (available) assert(page_init(&physical));
-  for (unsigned int id = 0; id < 2; id++)
+  for (unsigned int id = 0; id < PROCESS_CAPACITY; id++)
     contexts[id] = (el0_context_info_t){.instance = id + 1,
       .state = EL0_CONTEXT_READY, .lifetime = EL0_INSTANCE_LIVE,
       .workload = EL0_WORKLOAD_APPLICATION};

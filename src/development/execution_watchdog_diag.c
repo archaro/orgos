@@ -80,7 +80,7 @@ void development_watchdog(unsigned int id) {
   kernel_irq_arm(); // Capture the EL1 probe and subsequent EL0 expiry.
   if (!delivery_probe())
     return;
-  unsigned int peer = 1U - id;
+  unsigned int peer = id ? 0U : 1U;
   bool peer_owned = (el0_context_create_application(peer,development_application(),
       diagnostic_created(peer)) == PROCESS_OK);
   bool owned = peer_owned &&

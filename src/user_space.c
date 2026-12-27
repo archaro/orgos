@@ -7,10 +7,10 @@
 
 // Two linked development roots serve the separate serial EL0 diagnostic.
 #if ORGOS_DEVELOPMENT
-static uint64_t pages[2][KERNEL_USER_TABLES][MMU_TABLE_ENTRIES]
+static uint64_t pages[LEGACY_USER_SPACE_COUNT][KERNEL_USER_TABLES][MMU_TABLE_ENTRIES]
     __attribute__((aligned(4096)));
-static mmu_table_ref_t refs[2][KERNEL_USER_TABLES];
-static mmu_address_space_t spaces[2];
+static mmu_table_ref_t refs[LEGACY_USER_SPACE_COUNT][KERNEL_USER_TABLES];
+static mmu_address_space_t spaces[LEGACY_USER_SPACE_COUNT];
 #endif
 static const kernel_layout_t *linked_layout;
 extern unsigned char __el0_stack_bottom[], __el0_stack_top[];
@@ -23,20 +23,20 @@ extern char __el0_text_start[], __el0_text_end[];
 // their table references, or the leaf descriptors produced by the builder.
 static const struct {
   unsigned char *stack_start, *stack_end, *data_start, *data_end;
-} backing[2] = {
+} backing[LEGACY_USER_SPACE_COUNT] = {
   {__el0_stack_bottom, __el0_stack_top, __app_data0_start, __app_data0_end},
   {__el0_stack1_bottom, __el0_stack1_top, __app_data1_start, __app_data1_end}
 };
 #if ORGOS_DEVELOPMENT
 static const application_t *serial_application;
-static user_space_t descriptions[2] = {
+static user_space_t descriptions[LEGACY_USER_SPACE_COUNT] = {
   {.space = &spaces[0], .tables = refs[0]},
   {.space = &spaces[1], .tables = refs[1]}
 };
 
 const user_space_t *user_space_static(unsigned int slot) {
   // Fields are complete only after the single boot initializer.
-  return slot < 2 ? &descriptions[slot] : NULL;
+  return slot < LEGACY_USER_SPACE_COUNT ? &descriptions[slot] : NULL;
 }
 #else
 const user_space_t *user_space_static(unsigned int slot) {
@@ -70,7 +70,7 @@ static bool overlaps(kernel_range_t a, kernel_range_t b) {
 
 bool user_space_reservations_valid(const kernel_layout_t *layout) {
   if (!layout) return false;
-  for (unsigned int i = 0; i < 2; i++) {
+  for (unsigned int i = 0; i < LEGACY_USER_SPACE_COUNT; i++) {
     user_backing_t stack, data;
     if (!linked_backing(backing[i].stack_start, backing[i].stack_end,
             EL0_STACK_BYTES, &stack) ||
@@ -86,7 +86,7 @@ bool user_space_reservations_valid(const kernel_layout_t *layout) {
 #if ORGOS_DEVELOPMENT
 static bool owner_valid(const user_space_t *d, unsigned int owner) {
   user_backing_t stack, data;
-  if (!linked_layout || !d || owner >= 2 ||
+  if (!linked_layout || !d || owner >= LEGACY_USER_SPACE_COUNT ||
       d->space != &spaces[owner] || (!application_catalogue_contains(serial_application) ||
        d->image != &serial_application->image) ||
       d->tables != refs[owner] ||
@@ -114,7 +114,7 @@ static bool owner_valid(const user_space_t *d, unsigned int owner) {
       table_base > linked_layout->bss.end ||
       sizeof(pages) > linked_layout->bss.end - table_base)
     return false;
-  for (unsigned int i = 0; i < 2; i++) {
+  for (unsigned int i = 0; i < LEGACY_USER_SPACE_COUNT; i++) {
     if (overlaps(stack.physical, linked_layout->static_data[i]) ||
         overlaps(data.physical, linked_layout->static_stacks[i]) ||
         (i != owner &&
@@ -148,7 +148,7 @@ static bool owner_valid(const user_space_t *d, unsigned int owner) {
 bool user_space_owned(const user_space_t *d) {
   if (!d) return false;
 #if ORGOS_DEVELOPMENT
-  for (unsigned int i = 0; i < 2; i++)
+  for (unsigned int i = 0; i < LEGACY_USER_SPACE_COUNT; i++)
     if (d->space == &spaces[i]) return owner_valid(d, i);
 #endif
   return user_space_factory_owned(d, linked_layout);
@@ -166,7 +166,7 @@ bool user_space_init(const kernel_layout_t *layout,
 #if ORGOS_DEVELOPMENT
   if (!application_catalogue_contains(application)) return false;
   serial_application=application;
-  for (unsigned int i = 0; i < 2; i++) {
+  for (unsigned int i = 0; i < LEGACY_USER_SPACE_COUNT; i++) {
     descriptions[i].image=&application->image;
     for (unsigned int t = 0; t < KERNEL_USER_TABLES; t++) {
       paddr_t physical;

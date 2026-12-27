@@ -656,17 +656,13 @@ bool el0_context_resume(process_ref_t reference) {
   // Probe this real owner even when it is the sole process. Enumerate
   // actual peers only; linked serial diagnostic spaces are not processes.
   foreground_timing_token_t timing=foreground_timing_begin();
-  bool probed=false, valid=true;
-  for (unsigned int peer=0; peer<EL0_CONTEXT_COUNT; peer++) {
+  bool valid=el0_stack_probe(ctx->space,&ctx->info.stack_mapping);
+  for (unsigned int peer=0; valid && peer<EL0_CONTEXT_COUNT; peer++) {
     if (peer == id || !contexts[peer].owner.generation) continue;
-    if (!ownership_valid(peer) || !el0_stack_probe(ctx->space,
-            contexts[peer].space,&ctx->info.stack_mapping)) {
-      valid=false;break;
-    }
-    probed=true;
+    valid=ownership_valid(peer) &&
+        el0_stack_peer_probe(ctx->space,contexts[peer].space);
   }
-  if (!probed && valid)
-    valid=el0_stack_probe(ctx->space,NULL,&ctx->info.stack_mapping);
+  ctx->info.stack_mapping.valid=valid;
   foreground_timing_end(FOREGROUND_PROBE,timing);
   if (!valid) {
     if (!mmu_restore_kernel_space())

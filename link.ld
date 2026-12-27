@@ -210,13 +210,13 @@ SECTIONS {
   ASSERT(__el0_text_end - __el0_text_start == 4096, "EL0 code size")
   INCLUDE catalogue.assert.ld
   ASSERT(SIZEOF(.stack) == 16384, "Kernel stack capacity")
-  ASSERT(EL0_CONTEXT_COUNT == 2 && EL0_STACK_BYTES == 4096 &&
-         SIZEOF(.user_stacks) == EL0_CONTEXT_COUNT * EL0_STACK_BYTES &&
+  ASSERT(LEGACY_USER_SPACE_COUNT == 2 && EL0_STACK_BYTES == 4096 &&
+         SIZEOF(.user_stacks) == LEGACY_USER_SPACE_COUNT * EL0_STACK_BYTES &&
          __el0_stack_top == __el0_stack1_bottom &&
          __el0_stack1_top - __el0_stack_bottom ==
-             EL0_CONTEXT_COUNT * EL0_STACK_BYTES,
+             LEGACY_USER_SPACE_COUNT * EL0_STACK_BYTES,
          "Private stack capacity/order")
-  ASSERT(SIZEOF(.user_data) == EL0_CONTEXT_COUNT * EL0_APP_DATA_BYTES &&
+  ASSERT(SIZEOF(.user_data) == LEGACY_USER_SPACE_COUNT * EL0_APP_DATA_BYTES &&
          __app_data0_end - __app_data0_start == EL0_APP_DATA_BYTES &&
          __app_data1_end - __app_data1_start == EL0_APP_DATA_BYTES &&
          __app_data0_end == __app_data1_start &&

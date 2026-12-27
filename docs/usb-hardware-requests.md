@@ -89,7 +89,7 @@ bit; enumeration retains the existing owner's live checks.
 
 Trusted automatic console policy explicitly grants hardware administration
 to the newly admitted instance before terminal entry. The native mechanism
-supports either context without a manual launch command. The grant
+supports any configured process slot through trusted admission. The grant
 is independent of terminal ownership, image identity, USB policy, MIDI
 policy, MSI, IRQ, audit and memory observation permissions. Grant admission
 uses trusted READY/YIELDED APPLICATION identity and existing memory checks.

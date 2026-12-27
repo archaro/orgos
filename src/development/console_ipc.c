@@ -108,8 +108,8 @@ static ipc_result_t fixture(unsigned int sender, uint64_t operation,
   }
 }
 
-static const ipc_endpoint_t fixtures[] = {{IPC_ENDPOINT_ECHO, 3, fixture}};
-static const ipc_endpoint_t denied[] = {{IPC_ENDPOINT_ECHO, 0, fixture}};
+static const ipc_endpoint_t fixtures[] = {{IPC_ENDPOINT_ECHO, true, fixture}};
+static const ipc_endpoint_t denied[] = {{IPC_ENDPOINT_ECHO, false, fixture}};
 
 static bool reset(void) {
   bool ok = true;
@@ -163,6 +163,7 @@ static bool prepare(unsigned int caller, const uint64_t args[6]) {
 
 static void pages(void) {
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    if (!el0_context_associated(diagnostic_reference(id))) continue;
     check(user_memory_copy_from(id, observed, EL0_STACK_VA,
         sizeof(observed)), "read full caller/peer page", id);
     check(memcmp(model[id], observed, sizeof(observed)) == 0,
@@ -184,7 +185,7 @@ static void run(const char *name, unsigned int caller, const uint64_t args[6],
   nested_rejected = false;
   exception_frame_t before, after;
   el0_context_get_frame(caller, &before);
-  el0_context_get_frame(1U - caller, &peer_frame);
+  el0_context_get_frame((caller ? 0U : 1U), &peer_frame);
   if (status == SYSCALL_OK && invariant == IPC_INVARIANT_NONE && length) {
     if (route == FIXTURE_TABLE && args[1] == INITIALISED_REPLY) {
       memset(payload, 0, (size_t)length);
@@ -247,12 +248,12 @@ static void run(const char *name, unsigned int caller, const uint64_t args[6],
       "controlled completion changes only x0/x1", caller);
   el0_context_info_t info, peer;
   el0_context_get_info(caller, &info);
-  el0_context_get_info(1U - caller, &peer);
+  el0_context_get_info((caller ? 0U : 1U), &peer);
   check(info.state == EL0_CONTEXT_YIELDED && !info.yields && !info.result &&
       peer.state == EL0_CONTEXT_READY && !peer.resumptions &&
       !el0_context_syscall_owned(caller), "completion and peer lifecycle",
       caller);
-  el0_context_get_frame(1U - caller, &after);
+  el0_context_get_frame((caller ? 0U : 1U), &after);
   check(memcmp(&peer_frame, &after, sizeof(after)) == 0,
       "peer saved state unchanged", caller);
   check(!el0_context_syscall_complete(caller, SYSCALL_OK, 1),
@@ -350,8 +351,8 @@ static void invalid_memory(unsigned int id) {
   const uint64_t addresses[] = {0, EL0_STACK_VA - 1, EL0_STACK_TOP - 4,
     EL0_STACK_TOP, UINT64_MAX - 3, (uintptr_t)__el0_text_start,
     el0_context_slot_space(id)->stack.physical.start,
-        (el0_context_slot_space(1U-id) ?
-         el0_context_slot_space(1U-id)->stack.physical.start : 0),
+        (el0_context_slot_space((id ? 0U : 1U)) ?
+         el0_context_slot_space((id ? 0U : 1U))->stack.physical.start : 0),
     (uintptr_t)model, 0x80000, 0xfe000000, KERNEL_BASE + 0xfe000000,
     0x600000000,
     EL0_STACK_TOP + 4096};
@@ -521,7 +522,7 @@ static void service_cases(unsigned int id, uint64_t endpoint) {
       "time APPLICATION wire contract";
   if (!reset())
     return;
-  unsigned int peer_id = 1U - id;
+  unsigned int peer_id = (id ? 0U : 1U);
   if (!start(peer_id, args, ipc_diag_trap))
     return;
   memset(model[peer_id], 0x5b, sizeof(model[peer_id]));
@@ -674,6 +675,7 @@ static bool application_claim(unsigned int id) {
     return false;
   bool copied = true;
   for (unsigned int n = 0; n < EL0_CONTEXT_COUNT; n++) {
+    if (!el0_context_associated(diagnostic_reference(n))) continue;
     bool snapshot = user_memory_copy_from(n, model[n], EL0_STACK_VA,
         sizeof(model[n]));
     check(snapshot, "application snapshot caller/peer bytes", n);
@@ -706,8 +708,8 @@ static void policy_transfer(unsigned int id, uint64_t operation,
   exception_frame_t frame_before, frame_after;
   el0_context_info_t peer_before, peer_after;
   el0_context_get_frame(id, &frame_before);
-  el0_context_get_frame(1U - id, &peer_frame);
-  el0_context_get_info(1U - id, &peer_before);
+  el0_context_get_frame((id ? 0U : 1U), &peer_frame);
+  el0_context_get_info((id ? 0U : 1U), &peer_before);
   uint64_t args[6] = {IPC_ENDPOINT_USB, operation,
     length ? EL0_STACK_VA + 17 : 0, length,
     capacity ? (bad_reply ? EL0_STACK_TOP - 4 : EL0_STACK_VA + 1025) : 0,
@@ -750,8 +752,8 @@ static void policy_transfer(unsigned int id, uint64_t operation,
   el0_context_get_frame(id, &frame_after);
   check(memcmp(&frame_before, &frame_after, sizeof(frame_before)) == 0,
       "policy transfer retains genuine pending frame", id);
-  el0_context_get_frame(1U - id, &frame_after);
-  el0_context_get_info(1U - id, &peer_after);
+  el0_context_get_frame((id ? 0U : 1U), &frame_after);
+  el0_context_get_info((id ? 0U : 1U), &peer_after);
   check(memcmp(&peer_frame, &frame_after, sizeof(peer_frame)) == 0 &&
       memcmp(&peer_before, &peer_after, sizeof(peer_before)) == 0,
       "policy preserves peer frame and lifecycle", id);
@@ -1239,7 +1241,7 @@ void development_ipc(void) {
     return;
   }
   if (!el0_diag_contexts_empty()) {
-    console_puts("IPC test refused: both contexts must be EMPTY; "
+    console_puts("IPC test refused: all process slots must be EMPTY; "
         "reset workloads explicitly.\n");
     return;
   }

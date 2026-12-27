@@ -60,7 +60,7 @@ static el0_syscall_request_t test_case(unsigned int id, unsigned int n,
     call.operation = SYSCALL_GET_CONTEXT_ID;
     *result = id;
     if (n == 18) {
-      call.arguments[0] = 1U - id; // An attempted peer identity is just data.
+      call.arguments[0] = (id ? 0U : 1U); // An attempted peer identity is just data.
       if (id == 0) {
         *status = SYSCALL_EINVAL;
         *result = 0;
@@ -132,7 +132,7 @@ static void snapshot_check(unsigned int id, bool exited) {
 
 // Test peer state around every successful/error call and owned fault.
 static bool enter(unsigned int id, bool service) {
-  unsigned int peer = 1U - id;
+  unsigned int peer = (id ? 0U : 1U);
   el0_context_info_t before, after;
   exception_frame_t old_frame, new_frame;
   el0_context_get_info(peer, &before);
@@ -261,10 +261,9 @@ static bool lifecycle(void) {
   check(!el0_context_resume(diagnostic_reference(EL0_CONTEXT_COUNT)) &&
       !syscall_resume(diagnostic_reference(UINT32_MAX)),
           "invalid resume identities", 0);
-  if (!start(0, syscall_diag_program) || !start(1, syscall_diag_program) ||
-      !enter(0, false) || !enter(1, false))
-    return false;
-  exception_frame_t before[2], after;
+  for (unsigned int id=0;id<PROCESS_CAPACITY;id++)
+    if (!start(id,syscall_diag_program) || !enter(id,false)) return false;
+  exception_frame_t before[PROCESS_CAPACITY], after;
   el0_context_info_t info;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     el0_context_get_info(id, &info);
@@ -347,7 +346,7 @@ static bool faults(void) {
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     for (unsigned int n = 0; n < sizeof(cases) / sizeof(cases[0]); n++) {
       call_number = n;
-      if (!reset() || !start(1U - id, syscall_diag_program) ||
+      if (!reset() || !start((id ? 0U : 1U), syscall_diag_program) ||
           !start(id, cases[n].program) || !enter(id, true))
         return false;
       el0_context_info_t info;
@@ -362,7 +361,7 @@ static bool faults(void) {
       no_request(id);
       check(!syscall_resume(diagnostic_reference(id)),
           "faulted context cannot resume", id);
-      if (!step(1U - id, 0))
+      if (!step((id ? 0U : 1U), 0))
         return false;
     }
   }
@@ -376,7 +375,7 @@ void development_syscall(void) {
     return;
   }
   if (!el0_diag_contexts_empty()) {
-    console_puts("System-call test refused: both contexts must be EMPTY; "
+    console_puts("System-call test refused: all process slots must be EMPTY; "
         "reset workloads explicitly.\n");
     return;
   }

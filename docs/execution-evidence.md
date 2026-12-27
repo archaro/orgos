@@ -158,10 +158,10 @@ zero. Codecs encode scalars
 explicitly; no native structure layout or pointer crosses IPC. The public
 client checks lengths, attribution, flags and reserved tail words.
 
-Console `irq`, `el0ctx status [0|1]` and `supervisor previous` show captured
-owner/entry, image identity where applicable and validation outcomes.
-A failed inspection has no fabricated translation. The full raw retained
-frames are available only through the authorized paged interface.
+Console `irq`, `el0ctx status [slot]` and `supervisor previous` show
+captured owner/entry, image identity where applicable and validation
+outcomes. A failed inspection has no fabricated translation. The full raw
+retained frames are available only through the authorized paged interface.
 
 ## Validation and cost
 

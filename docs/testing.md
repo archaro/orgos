@@ -168,7 +168,10 @@ The [process acceptance schedule](process-creation-testing.md) specifies
 the automatic two-process procedure, console replacement, resource cleanup
 and foreground profiling commands for allocator-backed normal execution.
 
+The [catalogue schedule](application-catalogue-testing.md) specifies
+mixed-image execution, the six-build matrix and exact console commands.
 
-The [H2.11.7 catalogue schedule](application-catalogue-testing.md)
-specifies mixed-image execution, the six-build matrix and exact console
-commands.
+The [multiprocess schedule](process-capacity-testing.md) specifies the
+full-capacity procedure, high-slot containment/reuse, matched console/MIDI
+profiling and the classification of remaining independent fixed limits.
+Native runtime coverage runs explicit capacities two, four and six.

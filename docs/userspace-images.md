@@ -1,10 +1,11 @@
 # Embedded application catalogue
 
 The kernel embeds a bounded immutable catalogue of independently linked
-AArch64 ELF64 applications. Capacity remains two processes and two
-catalogue entries. There is no runtime loader, dynamic linking, relocation
-or general application manager. See [admission](application-admission.md),
-[startup](application-startup.md) and [termination](application-termination.md).
+AArch64 ELF64 applications. Process capacity is normally four; catalogue
+capacity remains two entries. There is no runtime loader, dynamic linking,
+relocation or general application manager. See
+[admission](application-admission.md), [startup](application-startup.md)
+and [termination](application-termination.md).
 
 ## Selection and identity
 
@@ -32,7 +33,7 @@ make userspace-check
 make -j4 CATALOG=diagnostic BOOT=none profile
 make -j4 CATALOG=both BOOT=console profile
 make -j4 CATALOG=both BOOT=none FIRMWARE=development \
-  DIAG=mixed-images profile
+  DIAG=multiprocess profile
 ```
 
 `CATALOG=console|diagnostic|both` selects an allowlisted literal manifest

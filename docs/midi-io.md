@@ -161,12 +161,13 @@ slots starting at offset 8, including booleans and bounded numeric codes.
 | 27 CLEANUP | u32 context, u32 zero, u64 instance | 80; cleanup fields below |
 
 Resource/session request IDs are nonzero except NEXT's start marker.
-CLEANUP context is 0..1, instance nonzero; obsolete tuples return STALE.
-WRITE offsets: resource u64 at 0, length u8 at 8, status u8 at 9, data0 u8 at
-10, data1 u8 at 11, reserved u32 zero at 12. Length is 1..3; unused data
-fields must be zero. Native vocabulary errors return INVALID_ARGUMENT
-without acceptance. PAYLOAD offsets: session u64 at 0, count u32 at 8,
-reserved u32 zero at 12, exactly count bytes at 16; count is 0..240.
+CLEANUP context is a configured process selector, instance nonzero;
+obsolete tuples return STALE. WRITE offsets: resource u64 at 0, length u8
+at 8, status u8 at 9, data0 u8 at 10, data1 u8 at 11, reserved u32 zero at
+12. Length is 1..3; unused data fields must be zero. Native vocabulary
+errors return INVALID_ARGUMENT without acceptance. PAYLOAD offsets: session
+u64 at 0, count u32 at 8, reserved u32 zero at 12, exactly count bytes at
+16; count is 0..240.
 
 PAYLOAD reply slots are session, exact accepted count, state, native
 validity and native duration us.

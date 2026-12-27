@@ -113,3 +113,7 @@ transactional publication, scoped borrows and safe destruction.
 [Embedded image catalogue acceptance](application-catalogue-testing.md)
 covers the six-build matrix, explicit mixed-image execution, footprint and
 console commands for each physical Pi build.
+
+[Configured process capacity](process-capacity-testing.md) describes full
+multiprocess dispatch, high-slot ownership and physical acceptance. Process
+creation and termination remain trusted kernel management operations.

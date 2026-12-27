@@ -67,7 +67,8 @@ ipc_result_t ipc_execution_evidence(unsigned int sender,
   uint64_t kind=obs_get64(request), index=obs_get64(request+8);
   uint64_t instance=obs_get64(request+16), entry=obs_get64(request+24);
   uint64_t token=obs_get64(request+32), page=obs_get64(request+40);
-  if (kind>IPC_EVIDENCE_PREVIOUS_TIMEOUT || index>=EL0_CONTEXT_COUNT ||
+  if (kind>IPC_EVIDENCE_PREVIOUS_TIMEOUT ||
+      (kind==IPC_EVIDENCE_IRQ ? index>=2U : index>=PROCESS_CAPACITY) ||
       page>=IPC_EVIDENCE_PAGES || (kind && (!instance || token)) ||
       (page && (!entry && kind)) || (page && !kind && !token))
     return (ipc_result_t){SYSCALL_EINVAL,0};

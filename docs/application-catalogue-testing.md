@@ -1,4 +1,4 @@
-# H2.11.7 catalogue acceptance
+# Embedded catalogue acceptance
 
 Use the Raspberry Pi 4B with UART 115200/8N1, no flow control and local echo
 disabled. Copy the named image to the boot medium and cold boot each build.
@@ -125,26 +125,12 @@ terminal ownership. Record occupancy, protected blocks, MMU audit calls,
 resume/trap, claim, root switch, reclamation and creation/destruction rows.
 Rows overlap; do not add them. Compare matching board, device and workload.
 
-## Mixed-image execution
+## Multiprocess execution
 
-```sh
-make -j4 CATALOG=both BOOT=none FIRMWARE=development \
-  DIAG=mixed-images profile
-make CATALOG=both BOOT=none FIRMWARE=development \
-  DIAG=mixed-images userspace-check
-```
-
-Boot `obj/development/both-none/kernel8.img`. **No console commands apply.**
-Do not type during the automatic procedure, even if console text appears.
-Require both ordinary images admitted simultaneously at identical VAs,
-then `Mixed-image explicit execution/isolation/survival/reclamation: PASS`
-and FINISHED. The diagnostic executes normal NOP/context-ID/echo IPC and
-exits with status zero. The console receives an explicit terminal grant,
-continues after diagnostic destruction, then terminates and is destroyed.
-PASS checks distinct text/constants/private/stack/table backing, correct
-selected entry/template, peer preservation and complete allocator recovery.
-At most one explicit application entry occurs per foreground pass; normal
-hardware service and reclamation run between entries. No scheduler is used.
+The [multiprocess acceptance schedule](process-capacity-testing.md) covers
+full configured capacity, same-image and distinct-image execution,
+high-slot syscall/IPC, containment, replacement and complete accounting. It
+specifies the automatic `DIAG=multiprocess` build and expected results.
 
 ## Recovery regressions
 
@@ -174,28 +160,8 @@ uses an isolated repository copy and checks rejection without replacing a
 previous published image. `tools/image_boundary_test.py` inspects all six
 linked selections and excludes privileged fixtures from production.
 
-Current Cortex-A72 GNU/O2 kernel builds use the following raw image sizes
-and complete physical reservation ends (including NOLOAD):
-
-| Catalogue | Production bytes / end | Development bytes / end |
-| --- | --- | --- |
-| Console | 462,848 / `0x201000` | 602,112 / `0x27a000` |
-| Diagnostic | 417,792 / `0x1f6000` | 557,056 / `0x26f000` |
-| Both | 544,768 / `0x215000` | 684,032 / `0x28e000` |
-
-All reservations remain
-below 16 MiB. Production diagnostic uses one protected 2 MiB block; other
-rows use two. Both-image production adds 81,920 payload bytes to console
-and stays within two blocks. Boot reports actual inter-image padding;
-current ordinary payload sizes are page multiples, so it is zero.
-Catalogue entries occupy 256 bytes each on AArch64. Capacity remains two
-processes, each with ten allocator pages and five table pages. Adding an
-unoccupied catalogue entry adds no user hierarchy to routine audits.
-Compiler reports give 464 bytes for the production creation helper and
-576 bytes for the mixed procedure, excluding callees. Its 20 KiB peer
-snapshots reside in development BSS. Catalogue validation uses 64/80-byte
-frames for singleton/both builds.
-Canonical membership adds constant-time pointer/range checks; there is no
-runtime payload hashing. Exact MMU audits and root/resource barriers retain
-their frequency and scope. Target timings and USB/MIDI results must be
-recorded on hardware; compiler frame sizes are not measured stack peaks.
+Footprint and occupancy-matched audit/probe costs are recorded in the
+[multiprocess schedule](process-capacity-testing.md). The catalogue limit
+remains two, with 256-byte entries on AArch64. Adding an unoccupied image
+adds no runtime hierarchy to audits. Build-time payload hashing remains
+outside routine mapping, syscall and IPC paths.

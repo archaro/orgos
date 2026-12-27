@@ -243,7 +243,7 @@ bool mmu_init(const physmem_map_t *memory) {
     return false;
   }
 #if ORGOS_DEVELOPMENT
-  for (unsigned int id = 0; id < 2; id++)
+  for (unsigned int id = 0; id < LEGACY_USER_SPACE_COUNT; id++)
     memset(user_space_static(id)->writable.alias, 0, EL0_APP_DATA_BYTES);
 #endif
   ram = memory;

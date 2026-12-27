@@ -307,7 +307,7 @@ orgos_system_irq_record_result_t orgos_system_get_irq_record(uint32_t index) {
   r.info.sequence = get64(reply + 232);
   r.info.mapping_valid = get64(reply + 240);
   if (r.info.owner > 3U || r.info.mapping_valid > 7U ||
-      r.info.process_slot > 1U || !r.info.sequence ||
+      r.info.process_slot > UINT32_MAX || !r.info.sequence ||
       (r.info.owner == 2 &&
        (!r.info.process_instance || !r.info.execution_entry)) ||
       r.info.path > 1U ||
@@ -409,7 +409,7 @@ orgos_system_context_result_t orgos_system_get_context(uint32_t id, uint64_t ins
   r.info.resumptions = get64(reply + 80);
   r.info.yields = get64(reply + 88);
   r.info.live_application = get64(reply + 96);
-  if (r.info.id > 1U ||
+  if (r.info.id > UINT32_MAX ||
       r.info.state > 8U ||
       r.info.workload > 2U ||
       r.info.lifetime > 2U ||
@@ -463,7 +463,7 @@ orgos_system_context_mapping_result_t orgos_system_get_context_mapping(uint32_t 
   r.info.kernel_failures = get64(reply + 120);
   r.info.result = get64(reply + 128);
   r.info.expected_daif = get64(reply + 136);
-  if (r.info.id > 1U ||
+  if (r.info.id > UINT32_MAX ||
       r.info.stack_checked > 1U ||
       r.info.stack_valid > 1U ||
       r.info.space_ok > 1U ||
@@ -508,7 +508,7 @@ orgos_system_context_fault_result_t orgos_system_get_context_fault(uint32_t id, 
   r.info.far = get64(reply + 64);
   r.info.ec = get64(reply + 72);
   r.info.entry = get64(reply + 80);
-  if (!r.info.entry || r.info.id > 1U ||
+  if (!r.info.entry || r.info.id > UINT32_MAX ||
       r.info.far_valid > 1U ||
       r.info.ec > 63U ||
       r.info.id != id ||
@@ -546,7 +546,7 @@ orgos_system_context_timeout_result_t orgos_system_get_context_timeout(uint32_t 
   r.info.deadline = get64(reply + 64);
   r.info.irq_at = get64(reply + 72);
   r.info.continued_at = get64(reply + 80);
-  if (r.info.id > 1U ||
+  if (r.info.id > UINT32_MAX ||
       r.info.id != id ||
       (instance && r.info.instance != instance))
     return (orgos_system_context_timeout_result_t){.call = bad()};
@@ -580,7 +580,7 @@ orgos_system_context_diagnostic_result_t orgos_system_get_context_diagnostic(uin
   r.info.fault_passed = get64(reply + 64);
   r.info.cross_test = get64(reply + 72);
   r.info.alias_test = get64(reply + 80);
-  if (r.info.id > 1U ||
+  if (r.info.id > UINT32_MAX ||
       r.info.applicable > 1U ||
       r.info.stack_ok > 1U ||
       r.info.passed > 1U ||
@@ -641,7 +641,7 @@ orgos_system_terminal_owner_result_t orgos_system_get_terminal_owner(void) {
   r.info.reclamation = get64(reply + 32);
   r.info.transitions = get64(reply + 40);
   if (r.info.state > 3U ||
-      r.info.context_id > 1U ||
+      r.info.context_id > UINT32_MAX ||
       r.info.reclamation > 3U)
     return (orgos_system_terminal_owner_result_t){.call = bad()};
   return r;
@@ -677,7 +677,7 @@ orgos_system_mapping_result_t orgos_system_get_mapping(void) {
       r.info.granule_4k > 1U ||
       r.info.table_capacity > UINT32_MAX ||
       r.info.table_count > UINT32_MAX ||
-      r.info.contexts > 2U)
+      (!r.info.contexts || r.info.contexts > UINT32_MAX))
     return (orgos_system_mapping_result_t){.call = bad()};
   r.info.kernel_valid = get64(reply + 96);
   if (r.info.kernel_valid > 1)
@@ -1447,7 +1447,7 @@ orgos_system_supervisor_result_t orgos_system_get_supervisor(void) {
   if (get64(reply+8)>1 ||
       get64(reply+16)>IPC_SYSTEM_SUPERVISOR_PHASE_DEGRADED ||
       get64(reply+24)>12 ||
-      get64(reply+32)>1 ||
+      get64(reply+32)>UINT32_MAX ||
       get64(reply+48)>255 ||
       get64(reply+56)>255 ||
       get64(reply+96)>3 ||
@@ -1501,7 +1501,7 @@ orgos_system_supervisor_previous_result_t orgos_system_get_supervisor_previous(u
     return (orgos_system_supervisor_previous_result_t){.call=bad()};
   r.result=(uint32_t)header;
   if (header != IPC_SYSTEM_AVAILABLE) return r;
-  if (get64(reply+8)>1 ||
+  if (get64(reply+8)>UINT32_MAX ||
       get64(reply+24)>9 ||
       get64(reply+32)>4 ||
       get64(reply+40)>2 ||
@@ -1553,7 +1553,7 @@ orgos_system_supervisor_fault_result_t orgos_system_get_supervisor_fault(uint64_
     return (orgos_system_supervisor_fault_result_t){.call=bad()};
   r.result=(uint32_t)header;
   if (header != IPC_SYSTEM_AVAILABLE) return r;
-  if (get64(reply+8)>1 ||
+  if (get64(reply+8)>UINT32_MAX ||
       get64(reply+24)>15 ||
       get64(reply+64)>1 ||
       get64(reply+16)!=instance)
@@ -1588,7 +1588,7 @@ orgos_system_supervisor_timeout_result_t orgos_system_get_supervisor_timeout(uin
     return (orgos_system_supervisor_timeout_result_t){.call=bad()};
   r.result=(uint32_t)header;
   if (header != IPC_SYSTEM_AVAILABLE) return r;
-  if (get64(reply+8)>1 ||
+  if (get64(reply+8)>UINT32_MAX ||
       get64(reply+24)>15 ||
       get64(reply+16)!=instance)
     return (orgos_system_supervisor_timeout_result_t){.call=bad()};
@@ -1626,13 +1626,16 @@ orgos_system_evidence_result_t orgos_system_get_evidence(
   r.info.kind=get64(reply+8); r.info.index=get64(reply+16);
   r.info.instance=get64(reply+24); r.info.entry=get64(reply+32);
   r.info.token=get64(reply+40); r.info.page=get64(reply+48);
-  if (r.info.kind!=q.kind || r.info.index!=q.index ||
+  if (q.kind>IPC_EVIDENCE_PREVIOUS_TIMEOUT || q.page>=IPC_EVIDENCE_PAGES ||
+      (q.kind==IPC_EVIDENCE_IRQ ? q.index>=2U : q.index>UINT32_MAX) ||
+      r.info.kind!=q.kind || r.info.index!=q.index ||
       r.info.page!=q.page || (q.instance && r.info.instance!=q.instance) ||
       (q.entry && r.info.entry!=q.entry) || (q.token && r.info.token!=q.token))
     return (orgos_system_evidence_result_t){.call=bad()};
   for (unsigned int n=0; n<IPC_EVIDENCE_PAGE_WORDS; n++)
     r.info.words[n]=get64(reply+56+8*n);
   if (q.page==0 && (r.info.words[EVIDENCE_OWNER]>3 ||
+      r.info.words[EVIDENCE_SLOT]>UINT32_MAX ||
       r.info.words[EVIDENCE_INSTANCE]!=r.info.instance ||
       r.info.words[EVIDENCE_ENTRY]!=r.info.entry ||
       (q.kind && (r.info.words[EVIDENCE_OWNER]!=2 ||

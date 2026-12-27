@@ -95,7 +95,7 @@ enforcement boundary. Diagnostic SVC admission is unchanged.
 
 ## Console inspection
 
-EL0 `el0ctx status [0|1]` observes current context lifetime/completion.
+EL0 `el0ctx status [slot]` observes current context lifetime/completion.
 `supervisor previous` observes retained signed completion and restricted
 original fault/watchdog evidence after automatic safe replacement. Native
 resume rejects EXITED/FAULTED contexts. Fixed development procedures and

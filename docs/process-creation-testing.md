@@ -6,7 +6,7 @@ Use the Raspberry Pi 4B, UART 115200/8N1, no flow control or local echo.
 same selection; those procedures share an output directory. Host builds
 and native fixtures do not establish physical execution or timing.
 
-## Two processes, containment and reuse
+## Fixed pair, containment and reuse
 
 ```sh
 make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=processes profile
@@ -152,3 +152,7 @@ and MIDI barriers, evidence reuse and quarantined partial-release failure.
 Run affected [host checks](testing.md#host-checks), including sanitizer
 variants. Physical USB delivery, barrier ordering and timing remain target
 acceptance requirements.
+
+
+[Full configured capacity](process-capacity-testing.md) has a separate
+automatic multiprocess procedure and high-slot acceptance schedule.

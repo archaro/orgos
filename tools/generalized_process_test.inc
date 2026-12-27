@@ -255,17 +255,6 @@ void mixed_image_tests(void) {
     assert(!usb_policy_authority_grant((process_ref_t){id,selected[1U-id].instance}));
   }
   assert(native_retire(selected[0]) && native_retire(selected[1]));
-  fixed_mixed_script=true;application_status=0;rx_empty=true;
-  extern bool development_mixed_images_step(void);
-  bool finished=false;
-  for (unsigned int step=0;!finished && step<1000;step++) {
-    counter+=1000;el0_context_reclaim_step();
-    uint64_t entries=native_entries;
-    finished=development_mixed_images_step();
-    assert(native_entries-entries<=1); // Hardware service opportunity each step.
-  }
-  assert(finished && mixed_passes==1 && el0_context_empty(0) && el0_context_empty(1));
-  fixed_mixed_script=false;application_status=-7;
   process_ref_t first,replacement;
   assert(el0_context_create_application(0,diagnostic,&first)==PROCESS_OK);
   observe_irqs=true;kernel_irq_arm();trap=FAULT;
@@ -287,5 +276,5 @@ void mixed_image_tests(void) {
   forbid_inspection=native_forbid_live_audit=false;
   assert(native_retire(replacement));
   page_stats_t after=factory_stats();assert(!memcmp(&before,&after,sizeof(before)));
-  puts("Mixed images: actual stepped coordinator, selected templates/mappings, PA reuse and historical image identity PASS");
+  puts("Mixed images: selected templates/mappings and controlled copies, PA reuse and historical image identity PASS");
 }

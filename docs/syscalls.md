@@ -33,7 +33,7 @@ including the inherited DAIF masks. No FP/SIMD context is supported.
 | Operation | Number | Arguments | Successful result |
 | --- | --- | --- | --- |
 | `SYSCALL_NOP` | 0 | All six zero | 0 |
-| `SYSCALL_GET_CONTEXT_ID` | 1 | All six zero | Trusted caller ID, 0 or 1 |
+| `SYSCALL_GET_CONTEXT_ID` | 1 | All six zero | Trusted caller process selector |
 | `SYSCALL_IPC_CALL` | 2 | [IPC arguments](ipc.md) | Reply length |
 | `SYSCALL_EXIT` | 3 | Canonical signed-32 x0; x1-x5 zero | No EL0 return |
 

@@ -38,7 +38,7 @@ bool user_memory_copy_to(unsigned int id,vaddr_t to,const void *from,size_t leng
 }
 static void staged_read(uint64_t input) {
   unsigned char q[8],reply[128];obs_put64(q,input);
-  const ipc_endpoint_t endpoint={7,3,ipc_midi_io};ipc_outcome_t outcome;
+  const ipc_endpoint_t endpoint={7,true,ipc_midi_io};ipc_outcome_t outcome;
   uint64_t args[]={7,18,(uintptr_t)q,8,(uintptr_t)reply,128};
   begin(0);unsigned int depth=inputs[0].info.queue_depth;
   reject_reply=true;assert(ipc_transfer(0,args,&endpoint,1,&outcome));
@@ -109,7 +109,7 @@ static void invalid_requests(uint64_t input,uint64_t output,uint64_t session) {
   end();assert(inputs[0].info.queue_depth==old_depth && outputs[0].info.accepted==old_accepted && resource_serial==old_ids);
 }
 int main(void) {
-  for (unsigned int n=0;n<2;n++) contexts[n]=(el0_context_info_t){.instance=10+n,
+  for (unsigned int n=0;n<PROCESS_CAPACITY;n++) contexts[n]=(el0_context_info_t){.instance=10+n,
     .state=EL0_CONTEXT_READY,.workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE};
   assert(midi_provision_authority_grant(test_reference(0)));
   assert(orgos_midi_bind(1,0,1,0,0).valid && orgos_midi_bind(2,0,1,0,1).valid &&
@@ -268,12 +268,34 @@ int main(void) {
     }
     assert(orgos_midi_sysex_begin(owner ? independent : out).result==IPC_MIDI_INSTANCE_FULL);
   }
-  sessions[0].instance=999;sender=0;
-  assert(orgos_midi_sysex_begin(out).result==IPC_MIDI_TABLE_FULL);sessions[0].instance=10;
+  unsigned int high=PROCESS_CAPACITY-1U;
+  sender=high;uint64_t high_out=open_port(3);
+  assert(orgos_midi_sysex_begin(high_out).result==IPC_MIDI_TABLE_FULL);
+  close_resource(high_out);sender=0;
   for (unsigned int owner=0;owner<2;owner++) {
     sender=owner;for (unsigned int n=0;n<32;n++) release_session(ids[owner][n]);
   }
   sender=0;
+  // A high-slot process owns a real native SysEx claim. Another process
+  // cannot use it, and copied cleanup attribution survives owner termination.
+  sender=high;high_out=open_port(3);uint64_t high_session=begin_session(high_out);
+  sender=0;
+  assert(orgos_midi_session_get(high_session).call.status==SYSCALL_EACCES);
+  sender=high;assert(orgos_midi_sysex_payload(high_session,payload,2).result==IPC_MIDI_OK);
+  uint64_t high_instance=contexts[high].instance;
+  contexts[high].lifetime=EL0_INSTANCE_TERMINATED;
+  midi_resources_revoke(high,high_instance);
+  assert(midi_resources_status(high,high_instance)==INSTANCE_RECLAIM_PENDING);
+  sender=0;assert(memory_observation_authority_grant(test_reference(0)));
+  orgos_midi_cleanup_result_t high_cleanup=orgos_midi_cleanup(high,high_instance);
+  assert(!high_cleanup.call.bad_reply && high_cleanup.valid &&
+      high_cleanup.info.context==high && high_cleanup.info.instance==high_instance);
+  for (unsigned int n=0;n<128;n++) {drain();midi_resources_step();}
+  assert(midi_resources_status(high,high_instance)==INSTANCE_RECLAIM_COMPLETE);
+  contexts[high].instance+=100;contexts[high].lifetime=EL0_INSTANCE_LIVE;
+  contexts[high].state=EL0_CONTEXT_READY;
+  assert(orgos_midi_cleanup(high,high_instance).result==IPC_MIDI_STALE);
+  memory_observation_authority_revoke(0,contexts[0].instance);drain();
   // Actual claims and normal output service unblock production death cleanup.
   s=begin_session(out);assert(orgos_midi_sysex_payload(s,payload,191).result==IPC_MIDI_OK);
   contexts[0].lifetime=EL0_INSTANCE_TERMINATED;midi_resources_revoke(0,10);

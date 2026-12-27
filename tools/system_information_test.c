@@ -39,7 +39,7 @@ static int claim = -1, corrupt = -1, forced_length;
 static unsigned char corruption;
 static bool force_transport;
 static orgos_ipc_result_t transport;
-static el0_context_info_t contexts[2];
+static el0_context_info_t contexts[PROCESS_CAPACITY];
 static mmu_audit_info_t audit;
 static fdt_info_t metadata = {.address=0x120000, .total_size=4096,
   .version=17, .last_compatible_version=16, .structure_offset=64,
@@ -88,15 +88,15 @@ bool mmu_translate_write(uint64_t va,mmu_translation_t *t) {
 }
 bool el0_context_foreground_quiescent(void) { return claim<0; }
 bool el0_context_get_info(unsigned int id,el0_context_info_t *i) {
-  if (id>=2) return false;
+  if (id>=PROCESS_CAPACITY) return false;
   *i=contexts[id]; return true;
 }
 bool el0_context_instance_live(unsigned int id,uint64_t instance) {
-  return id<2 && instance && contexts[id].instance==instance &&
+  return id<PROCESS_CAPACITY && instance && contexts[id].instance==instance &&
       contexts[id].lifetime==EL0_INSTANCE_LIVE && !contexts[id].kernel_failures;
 }
 bool el0_context_user_memory_ready(unsigned int id) {
-  return id<2 && contexts[id].state!=EL0_CONTEXT_EMPTY &&
+  return id<PROCESS_CAPACITY && contexts[id].state!=EL0_CONTEXT_EMPTY &&
       contexts[id].lifetime==EL0_INSTANCE_LIVE;
 }
 bool el0_context_syscall_owned(unsigned int id) { return claim==(int)id; }
@@ -145,12 +145,14 @@ void kernel_irq_arm(void) {assert(claim<0 && idle_valid);arms++;}
 void kernel_irq_clear(void) {assert(claim<0 && idle_valid);clears++;}
 static uint64_t irq_token=100;
 static bool irq_present=true;
+static unsigned int irq_process_slot,terminal_process_slot=1;
+static uint64_t irq_process_instance=5;
 bool kernel_irq_read(kernel_irq_record_t r[2]) {
   memset(r,0,sizeof(kernel_irq_record_t)*2);
   for(unsigned int i=0;i<2;i++) r[i]=(kernel_irq_record_t){
     .observed=irq_present,.sequence=irq_token,
     .execution={.owner=i?EXECUTION_OWNER_PROCESS:EXECUTION_OWNER_KERNEL,
-      .process={0,i?5:0},.entry=i?12:0,.captured=true},
+      .process={i?irq_process_slot:0,i?irq_process_instance:0},.entry=i?12:0,.captured=true},
     .complete=true,.verified=true,.source=i?30:153,
     .entry=0xffffff8000080000ULL,.handler=0xffffff8000081000ULL,
     .handler_pa=0x81000,.sp=0xffffff8000100000ULL,.stack_pa=0xffff0,
@@ -173,8 +175,8 @@ void execution_watchdog_read(execution_watchdog_info_t *w) {
     .budget_ticks=10000,.arms=20,.returns=18,.timeouts=2,.stale_irqs=3};
 }
 terminal_info_t terminal_get_info(void) {
-  return (terminal_info_t){.state=TERMINAL_RECLAIM_PENDING,.context_id=1,
-    .instance=contexts[1].instance,.transitions=17};
+  return (terminal_info_t){.state=TERMINAL_RECLAIM_PENDING,.context_id=terminal_process_slot,
+    .instance=contexts[terminal_process_slot].instance,.transitions=17};
 }
 void pcie_probe(pcie_info_t *p) {
   if(!available) {*p=(pcie_info_t){.status=0xdead,.revision=0xbeef};return;}
@@ -272,13 +274,13 @@ uint64_t timer_now_us(void) {static uint64_t ticks;return ++ticks;}
 void timer_delay_ms(uint32_t n) {(void)n;abort();}
 
 // Narrow architecture model for the actual system IPC diagnostic sequence.
-static exception_frame_t diagnostic_frames[2];
-static unsigned char diagnostic_stacks[2][EL0_STACK_BYTES];
-static unsigned char diagnostic_data[2][EL0_APP_DATA_BYTES];
+static exception_frame_t diagnostic_frames[PROCESS_CAPACITY];
+static unsigned char diagnostic_stacks[PROCESS_CAPACITY][EL0_STACK_BYTES];
+static unsigned char diagnostic_data[PROCESS_CAPACITY][EL0_APP_DATA_BYTES];
 static uint64_t diagnostic_instance=100;
 const user_space_t *el0_context_slot_space(unsigned int id) {
-  static user_space_t descriptions[2];
-  if (id>=2 || contexts[id].state==EL0_CONTEXT_EMPTY) return NULL;
+  static user_space_t descriptions[PROCESS_CAPACITY];
+  if (id>=PROCESS_CAPACITY || contexts[id].state==EL0_CONTEXT_EMPTY) return NULL;
   descriptions[id].image=&test_application()->image;
   descriptions[id].stack.alias=diagnostic_stacks[id];
   descriptions[id].writable.alias=diagnostic_data[id];
@@ -302,7 +304,7 @@ process_result_t el0_context_destroy(process_ref_t reference) {
 }
 static bool diagnostic_start(unsigned int id,el0_workload_t workload,
     const exception_frame_t *frame) {
-  if(id>=2 || claim>=0 || contexts[id].state!=EL0_CONTEXT_EMPTY)return false;
+  if(id>=PROCESS_CAPACITY || claim>=0 || contexts[id].state!=EL0_CONTEXT_EMPTY)return false;
   contexts[id]=(el0_context_info_t){.state=EL0_CONTEXT_READY,.workload=workload,
     .instance=++diagnostic_instance,.lifetime=EL0_INSTANCE_LIVE,
     .space_allocated=true,.address_space_ok=true,.stack_mapping={.checked=true,.valid=true}};
@@ -333,7 +335,7 @@ process_result_t el0_context_create_application(unsigned int id,
 bool el0_context_resume(process_ref_t reference) {
   unsigned int id = reference.slot;
   if (!el0_context_associated(reference)) return false;
-  if(id>=2 || claim>=0 || (contexts[id].state!=EL0_CONTEXT_READY &&
+  if(id>=PROCESS_CAPACITY || claim>=0 || (contexts[id].state!=EL0_CONTEXT_READY &&
       contexts[id].state!=EL0_CONTEXT_YIELDED))return false;
   // The console exits after its startup syscall receives a substituted error.
   // Model that edge instead of pretending every resume returns another NOP.
@@ -345,11 +347,11 @@ bool el0_context_resume(process_ref_t reference) {
   return true;
 }
 bool el0_context_get_frame(unsigned int id,exception_frame_t *f) {
-  if(id>=2)return false;
+  if(id>=PROCESS_CAPACITY)return false;
   *f=diagnostic_frames[id];return true;
 }
 bool el0_context_syscall_begin(unsigned int id,el0_syscall_request_t *call) {
-  if(id>=2 || claim>=0 || contexts[id].state!=EL0_CONTEXT_SYSCALL)return false;
+  if(id>=PROCESS_CAPACITY || claim>=0 || contexts[id].state!=EL0_CONTEXT_SYSCALL)return false;
   claim=(int)id;call->operation=diagnostic_frames[id].x[8];
   memcpy(call->arguments,diagnostic_frames[id].x,sizeof(call->arguments));
   return true;
@@ -363,7 +365,7 @@ bool el0_context_syscall_complete(unsigned int id,int64_t status,uint64_t result
 bool el0_context_terminate(process_ref_t reference) {
   unsigned int id = reference.slot;
   uint64_t instance = reference.instance;
-  if(claim>=0 || id>=2 || contexts[id].instance!=instance)return false;
+  if(claim>=0 || id>=PROCESS_CAPACITY || contexts[id].instance!=instance)return false;
   if(contexts[id].lifetime==EL0_INSTANCE_TERMINATED)return true;
   if(!el0_context_instance_live(id,instance))return false;
   contexts[id].lifetime=EL0_INSTANCE_TERMINATED;
@@ -605,7 +607,7 @@ static void wire_shapes(void) {
   put32(req,41);transfer(3,req,8,32,SYSCALL_EINVAL);
   put32(req,3);transfer(8,req,8,248,SYSCALL_EINVAL);
   put32(req,5);transfer(21,req,8,152,SYSCALL_EINVAL);
-  put32(req,2);put64(req+8,5);transfer(11,req,16,112,SYSCALL_EINVAL);
+  put32(req,PROCESS_CAPACITY);put64(req+8,5);transfer(11,req,16,112,SYSCALL_EINVAL);
   end();begin(1);
   for(size_t i=0;i<sizeof(shapes)/sizeof(shapes[0]);i++)if(shapes[i].access)
     transfer(shapes[i].op,NULL,0,0,SYSCALL_EACCES);
@@ -843,7 +845,7 @@ static void presentation(void) {
     {console_system_irq, "clear x"},
     {console_system_kmap, "audit start x"},
     {console_system_kmap, "audit stop x"},
-    {console_system_el0ctx, "status 2"},
+    {console_system_el0ctx, "status 2 extra"},
     {console_system_el0ctx, "status 4294967296"},
     {console_system_el0ctx, "reset 0"},
     {console_system_terminal, "console 0"},
@@ -913,6 +915,46 @@ static void msi_policy_route(void) {
   system_authority_revoke(0,contexts[0].instance);
 }
 
+static void high_slot_observations(void) {
+  if (!available) return;
+  unsigned int high=PROCESS_CAPACITY-1U;
+  el0_context_info_t saved=contexts[high];
+  contexts[high]=(el0_context_info_t){.state=EL0_CONTEXT_READY,
+      .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,.instance=4096+high};
+  uint64_t instance=contexts[high].instance;
+  memory_observation_authority_revoke(0,contexts[0].instance);
+  assert(memory_observation_authority_grant(test_reference(high)));
+  irq_process_slot=terminal_process_slot=high;irq_process_instance=instance;
+  begin(high);
+  assert(orgos_system_get_mapping().info.contexts==PROCESS_CAPACITY);
+  assert(orgos_system_get_context(high,instance).info.id==high);
+  assert(orgos_system_get_context_mapping(high,instance).info.id==high);
+  assert(orgos_system_get_context_fault(high,instance).info.id==high);
+  assert(orgos_system_get_context_timeout(high,instance).info.id==high);
+  assert(orgos_system_get_context_diagnostic(high,instance).info.id==high);
+  assert(orgos_system_get_context(high,instance+1).result==IPC_SYSTEM_STALE);
+  assert(orgos_system_get_context(PROCESS_CAPACITY,0).call.status==SYSCALL_EINVAL);
+  assert(orgos_system_get_terminal_owner().info.context_id==high);
+  assert(orgos_system_get_irq_record(1).info.process_slot==high);
+  orgos_system_evidence_t q={.kind=IPC_EVIDENCE_FAULT,.index=high,.instance=instance};
+  orgos_system_evidence_result_t evidence=orgos_system_get_evidence(q);
+  assert(!evidence.call.bad_reply && !evidence.call.status &&
+      evidence.info.words[EVIDENCE_SLOT]==high);
+  q=(orgos_system_evidence_t){.kind=IPC_EVIDENCE_IRQ,.index=2};
+  assert(orgos_system_get_evidence(q).call.status==SYSCALL_EINVAL);
+  corrupt=8;corruption=0;
+  assert(orgos_system_get_context(high,instance).call.bad_reply);corrupt=-1;
+  corrupt=15;corruption=0xff;
+  assert(orgos_system_get_context_mapping(high,instance).call.bad_reply);corrupt=-1;
+  char args[48];snprintf(args,sizeof(args),"status %u",high);
+  command(console_system_el0ctx,args,sizeof(rendered)-1);
+  assert(strstr(rendered,"Context"));
+  command(console_system_el0ctx,"status",sizeof(rendered)-1);
+  end();
+  memory_observation_authority_revoke(high,instance);
+  contexts[high]=saved;irq_process_slot=0;irq_process_instance=5;terminal_process_slot=1;
+}
+
 static void supervisor_protocol(void);
 static void evidence_protocol(void);
 int main(int argc,char **argv) {
@@ -954,6 +996,7 @@ int main(int argc,char **argv) {
   } else focused();
   client_shapes();controls();presentation();msi_policy_route();
   if (argc==1) {supervisor_protocol();evidence_protocol();}
+  high_slot_observations();
   assert(parses==1);
   printf("System information: protocol/client/grants/deferred/profiling/commands PASS\n");
   return 0;

@@ -134,8 +134,8 @@ static ipc_client_vector_t vector(unsigned int id, unsigned int n) {
   if (n == 17)
     v.arguments[2] = el0_context_slot_space(id)->stack.physical.start;
   if (n == 18)
-    v.arguments[4] = el0_context_slot_space(1U-id) ?
-        el0_context_slot_space(1U-id)->stack.physical.start : 0;
+    v.arguments[4] = el0_context_slot_space((id ? 0U : 1U)) ?
+        el0_context_slot_space((id ? 0U : 1U))->stack.physical.start : 0;
   return v;
 }
 
@@ -183,7 +183,7 @@ static bool enter(unsigned int id) {
     make_image(id);
     if (!user_memory_copy_to(id,EL0_STACK_VA,image,sizeof(image))) return false;
   }
-  unsigned int peer = 1U - id;
+  unsigned int peer = (id ? 0U : 1U);
   el0_context_info_t before, after;
   exception_frame_t old_frame, new_frame;
   el0_context_get_info(peer, &before);
@@ -396,7 +396,7 @@ static bool rounds(void) {
   // Trusted counters select at most one bounded entry per client/round.
   // No scheduling policy is added to the execution mechanism.
   for (unsigned int n = 0; n <= IPC_CLIENT_CASES; n++) {
-    for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    for (unsigned int id = 0; id < IPC_CLIENT_PARTICIPANTS; id++) {
       if (next[id] <= IPC_CLIENT_CASES && !step(id, false))
         return false;
     }
@@ -420,7 +420,7 @@ static bool normal(unsigned int mode) {
       a.address_space_root != b.address_space_root,
       "identical user layout with distinct physical backings and roots", 0);
   if (mode == 0) {
-    for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
+    for (unsigned int id = 0; id < IPC_CLIENT_PARTICIPANTS; id++) {
       for (unsigned int n = 0; n <= IPC_CLIENT_CASES; n++) {
         if (!step(id, false))
           return false;
@@ -438,7 +438,7 @@ static bool normal(unsigned int mode) {
 }
 
 static bool fault_isolation(unsigned int bad) {
-  unsigned int peer = 1U - bad;
+  unsigned int peer = (bad ? 0U : 1U);
   if (!start(bad, 2) || !start(peer, 0))
     return false;
   for (unsigned int n = 0; n < 2; n++) {
@@ -532,7 +532,7 @@ void ipc_client_integration(void) {
     return;
   }
   if (!el0_diag_contexts_empty()) {
-    console_puts("IPC integration refused: both contexts must be EMPTY; "
+    console_puts("IPC integration refused: all process slots must be EMPTY; "
         "reset workloads explicitly.\n");
     return;
   }

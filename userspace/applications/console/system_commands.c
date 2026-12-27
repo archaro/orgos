@@ -1212,13 +1212,17 @@ console_command_result_t console_system_irq(const char *args,
 console_command_result_t console_system_el0ctx(const char *args,
     console_command_output_t output) {
   if (!console_arg_word(&args, "status"))
-    return message(output, "Usage: el0ctx status [0|1]\r\n");
-  uint32_t first = 0, last = 2;
-  if (!console_arg_end(args)) {
-    if (!console_arg_u32(&args, &first) || first >= 2 || !console_arg_end(args))
-      return message(output, "Usage: el0ctx status [0|1]\r\n");
-    last = first + 1;
-  }
+    return message(output, "Usage: el0ctx status [slot]\r\n");
+  uint32_t first=0;
+  bool selected=!console_arg_end(args);
+  if (selected && (!console_arg_u32(&args,&first) || !console_arg_end(args)))
+    return message(output,"Usage: el0ctx status [slot]\r\n");
+  orgos_system_mapping_result_t mapping=orgos_system_get_mapping();
+  if (mapping.call.status || mapping.result!=IPC_SYSTEM_AVAILABLE)
+    return finish(unavailable(output,mapping.call,mapping.result));
+  uint32_t last=(uint32_t)mapping.info.contexts;
+  if (first>=last) return message(output,"Process slot outside configured capacity.\r\n");
+  if (selected) last=first+1U;
   for (uint32_t id = first; id < last; id++) {
     uint64_t instance = 0;
     NEXT(show_context(output, id, 0, &instance));

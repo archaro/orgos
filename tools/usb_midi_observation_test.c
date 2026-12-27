@@ -29,7 +29,7 @@ bool usb_hub_get_init_info(usb_hub_init_info_t *i) {
   *i=(usb_hub_init_info_t){.ports=4};return true;
 }
 bool usb_service_available(void) {return false;}
-static el0_context_info_t contexts[2];
+static el0_context_info_t contexts[PROCESS_CAPACITY];
 static unsigned int sender, backend_calls;
 static int claim = -1, corrupt = -1, delta;
 static uint64_t incarnation = 1;
@@ -39,14 +39,14 @@ static bool force_error;
 static orgos_ipc_result_t forced;
 bool el0_context_foreground_quiescent(void) {return claim<0;}
 bool el0_context_get_info(unsigned int id, el0_context_info_t *i) {
-  if (id >= 2)return false;*i = contexts[id];return true;
+  if (id >= PROCESS_CAPACITY)return false;*i = contexts[id];return true;
 }
 bool el0_context_instance_live(unsigned int id, uint64_t instance) {
-  return id<2 && instance && contexts[id].instance == instance &&
+  return id<PROCESS_CAPACITY && instance && contexts[id].instance == instance &&
       contexts[id].lifetime == EL0_INSTANCE_LIVE;
 }
 bool el0_context_syscall_owned(unsigned int id) {return claim == (int)id;}
-bool el0_context_user_memory_ready(unsigned int id) {return id<2;}
+bool el0_context_user_memory_ready(unsigned int id) {return id<PROCESS_CAPACITY;}
 bool pcie_xhci_ready(void) {backend_calls++;return false;}
 bool usb_managed_record_identity(unsigned int n, uint64_t *i) {
   *i = n == 0?incarnation:0;return n == 0;

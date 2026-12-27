@@ -2,11 +2,11 @@
 
 `el0_context_create_application(slot, application, created)` constructs the
 explicitly selected canonical catalogue application in an EMPTY process
-slot. Capacity remains two, with one execution context per process.
-Unknown, missing or copied catalogue entries reject before allocation. No
-caller-supplied entry, backing, mapping or public process-control
-capability is accepted. Creation and destruction are trusted foreground
-operations; there is no scheduler or runtime loader.
+slot. Configured capacity is normally four, with one execution context per
+process. Unknown, missing or copied catalogue entries reject before
+allocation. No caller-supplied entry, backing, mapping or public
+process-control capability is accepted. Creation and destruction are
+trusted foreground operations; there is no scheduler or runtime loader.
 
 The process record owns an exact factory reference and its canonical
 space description. The factory retains the matching process slot/instance

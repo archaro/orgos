@@ -28,4 +28,4 @@ void development_midiwrap(uint32_t generation, unsigned int cable);
 
 void development_processes(void);
 
-bool development_mixed_images_step(void);
+bool development_multiprocess_step(void);

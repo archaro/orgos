@@ -151,7 +151,7 @@ capacity always return EINVAL after authority/shape/capacity validation.
 Capacities are 16 banks, 64 FDT reservations and 67 processed reservations,
 with build assertions against the authoritative subsystem definitions.
 
-The transport first performs its unchanged size, selector, sender-mask and
+The transport first performs its unchanged size, selector, live caller and
 controlled-copy checks. Within the handler, precedence is APPLICATION
 eligibility, recognized operation, required domain grant, exact request
 shape/reserved fields, reply capacity, then index bounds/observation.

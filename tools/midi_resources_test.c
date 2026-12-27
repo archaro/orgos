@@ -23,7 +23,7 @@
 #include "xhci_transfer.h"
 #include "../userspace/applications/console/midi_commands.h"
 
-static el0_context_info_t contexts[2];
+static el0_context_info_t contexts[PROCESS_CAPACITY];
 static int claim=-1;
 static unsigned int sender;
 static uint64_t ticks=100, current_root=0x1000;
@@ -44,14 +44,14 @@ static usb_device_t second(void) {
 }
 uint64_t timer_now_us(void) {return ticks++;}
 bool el0_context_get_info(unsigned int id,el0_context_info_t *i) {
-  if (id>=2) return false; *i=contexts[id]; return true;
+  if (id>=PROCESS_CAPACITY) return false; *i=contexts[id]; return true;
 }
 bool el0_context_instance_live(unsigned int id,uint64_t instance) {
-  return id<2 && instance && contexts[id].instance==instance &&
+  return id<PROCESS_CAPACITY && instance && contexts[id].instance==instance &&
     contexts[id].lifetime==EL0_INSTANCE_LIVE && !contexts[id].kernel_failures;
 }
 bool el0_context_foreground_quiescent(void) {return claim<0;}
-bool el0_context_user_memory_ready(unsigned int id) {return id<2;}
+bool el0_context_user_memory_ready(unsigned int id) {return id<PROCESS_CAPACITY;}
 bool el0_context_syscall_owned(unsigned int id) {return claim==(int)id;}
 static const mmu_address_space_t idle={.root_physical=0x1000};
 const mmu_address_space_t *mmu_kernel_address_space(void) {return &idle;}
@@ -209,7 +209,7 @@ static void command(const char *args,console_command_result_t expected) {
   assert(console_midi_observe(args,output)==expected);
 }
 int main(void) {
-  for (unsigned int i=0;i<2;i++) contexts[i]=(el0_context_info_t){.instance=10+i,
+  for (unsigned int i=0;i<PROCESS_CAPACITY;i++) contexts[i]=(el0_context_info_t){.instance=10+i,
     .state=EL0_CONTEXT_READY,.workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE};
   orgos_midi_key_t key={.root=1,.hub=3,.vendor=0x1234,.product=0x5678,.cable=0,.direction=0};
   assert(orgos_midi_define(1,0,&key).call.status==SYSCALL_EACCES);
@@ -369,13 +369,10 @@ int main(void) {
   midi_output_loss_info_t losses;
   assert(midi_output_loss_get_info(&losses) && losses.not_submitted &&
       !losses.submitted_unconfirmed);
-  // Two actual contexts cannot reach TABLE_FULL before both hit 32. Use a
-  // modeled third trusted context identity in one record to isolate global
-  // capacity, while preserving the production table/allocation algorithm.
-  resources[0].instance=999;
-  sender=0;
+  // A third genuine owner reaches the unchanged global table limit while
+  // remaining below its own independent per-instance allowance.
+  sender=PROCESS_CAPACITY-1U;
   assert(orgos_midi_open(1,get(1).serial,generation).result==IPC_MIDI_TABLE_FULL);
-  resources[0].instance=contexts[0].instance;
   for (unsigned int owner=0;owner<2;owner++) {
     sender=owner;for (unsigned int n=0;n<32;n++) close_resource(ids[owner][n]);
     if (!owner) {

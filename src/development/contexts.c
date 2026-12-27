@@ -37,7 +37,7 @@ void development_contexts(unsigned int variant) {
         if (state.state != EL0_CONTEXT_READY &&
             state.state != EL0_CONTEXT_YIELDED)
           continue;
-        unsigned int peer = 1U-id;
+        unsigned int peer = (id ? 0U : 1U);
         const user_space_t *peer_space = el0_context_slot_space(peer);
         el0_context_get_info(peer, &before);
         el0_context_get_frame(peer, &frame);

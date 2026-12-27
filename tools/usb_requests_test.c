@@ -17,7 +17,7 @@
 #include "system_authority.h"
 #include "../userspace/applications/console/usb_request_commands.h"
 
-static el0_context_info_t contexts[2];
+static el0_context_info_t contexts[PROCESS_CAPACITY];
 static int claim = -1;
 static unsigned int sender;
 static uint64_t clock_us = 100, root = 0x1000;
@@ -36,15 +36,15 @@ static bool lose_reply;
 
 uint64_t timer_now_us(void) { return clock_us++; }
 bool el0_context_get_info(unsigned int id, el0_context_info_t *i) {
-  if (id >= 2) return false;
+  if (id >= PROCESS_CAPACITY) return false;
   *i = contexts[id]; return true;
 }
 bool el0_context_instance_live(unsigned int id, uint64_t instance) {
-  return id < 2 && instance && contexts[id].instance == instance &&
+  return id < PROCESS_CAPACITY && instance && contexts[id].instance == instance &&
       contexts[id].lifetime == EL0_INSTANCE_LIVE && !contexts[id].kernel_failures;
 }
 bool el0_context_user_memory_ready(unsigned int id) {
-  return id < 2 && contexts[id].state != EL0_CONTEXT_EMPTY;
+  return id < PROCESS_CAPACITY && contexts[id].state != EL0_CONTEXT_EMPTY;
 }
 bool el0_context_syscall_owned(unsigned int id) { return claim == (int)id; }
 bool el0_context_foreground_quiescent(void) { return claim < 0; }
@@ -247,7 +247,7 @@ static void presentation(void) {
   for (unsigned int n = 0; n < 4; n++) assert(usb_requests_step());
 }
 int main(void) {
-  for (unsigned int i = 0; i < 2; i++) contexts[i] = (el0_context_info_t){
+  for (unsigned int i = 0; i < PROCESS_CAPACITY; i++) contexts[i] = (el0_context_info_t){
     .state=EL0_CONTEXT_READY, .workload=EL0_WORKLOAD_APPLICATION,
     .instance=10+i, .lifetime=EL0_INSTANCE_LIVE};
   // Observation permission is independent and cannot submit or ACK.
@@ -424,6 +424,18 @@ int main(void) {
   assert(orgos_usb_get_request_target(1).call.bad_reply);
   corrupt_offset = SIZE_MAX;
   presentation();
+  unsigned int high=PROCESS_CAPACITY-1U;
+  usb_hardware_authority_revoke(0,contexts[0].instance);
+  sender=high;assert(usb_hardware_authority_grant(test_reference(high)));
+  uint64_t high_request=submit(1,IPC_USB_REQUEST_HUB);finish_one(1);
+  orgos_usb_request_info_result_t high_info=orgos_usb_inspect_request(1,high_request);
+  assert(!high_info.call.bad_reply && !high_info.call.status &&
+      high_info.info.requester_context==high &&
+      high_info.info.requester_instance==contexts[high].instance);
+  corrupt_offset=8+5*8;corrupt_value=1ULL<<32;
+  assert(orgos_usb_inspect_request(1,high_request).call.bad_reply);corrupt_offset=SIZE_MAX;
+  usb_hardware_authority_revoke(high,contexts[high].instance);
+  sender=0;assert(usb_hardware_authority_grant(test_reference(0)));
   usb_request_record_t saved = records[0];
   uint64_t saved_serial = serial;
   epochs[1] = UINT32_MAX; t = target(1);

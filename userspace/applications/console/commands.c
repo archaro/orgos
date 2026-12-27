@@ -39,7 +39,7 @@ static const struct {
   {"page", console_page, "Live allocator geometry and statistics"},
   {"cache", console_system_cache, "Public cache geometry and restricted registers"},
   {"irq", console_system_irq, "IRQ counters/evidence; arm|clear|status"},
-  {"el0ctx", console_system_el0ctx, "Context observation: status [0|1]"},
+  {"el0ctx", console_system_el0ctx, "Context observation: status [slot]"},
   {"terminal", console_system_terminal, "Terminal ownership and handover status"},
   {"kmap", console_system_kmap, "Mapping layout; audit [status|start|stop]"},
   {"pci", console_system_pci, "PCIe/MSI observations; msi mode [on|off]"},

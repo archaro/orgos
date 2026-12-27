@@ -25,7 +25,7 @@
 #include "observation_wire.h"
 
 extern char __image_phys_start[], __image_phys_end[], __stack_bottom[], __stack_top[];
-_Static_assert(FDT_MAX_DMA_CELLS == 32 && EL0_CONTEXT_COUNT == 2,
+_Static_assert(FDT_MAX_DMA_CELLS == 32,
     "System protocol static capacities");
 _Static_assert(IPC_SYSTEM_AVAILABLE == OBS_PRESENT,
     "System observation publication convention");

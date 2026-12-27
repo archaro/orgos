@@ -1,4 +1,3 @@
-#include "process_limits.h"
 #include "ipc_internal.h"
 #include "ipc_abi.h"
 #include "console_abi.h"
@@ -7,16 +6,15 @@
 #include "memory_abi.h"
 #include "system_abi.h"
 #include "midi_abi.h"
-#include "el0_layout.h"
 
 const ipc_endpoint_t ipc_endpoints[] = {
-  {IPC_ENDPOINT_ECHO, (1U << 0) | (1U << 1), ipc_echo},
-  {IPC_ENDPOINT_CONSOLE, (1U << 0) | (1U << 1), ipc_console},
-  {IPC_ENDPOINT_TIME, (1U << 0) | (1U << 1), ipc_time},
-  {IPC_ENDPOINT_USB, (1U << 0) | (1U << 1), ipc_usb_service},
-  {IPC_ENDPOINT_MEMORY, (1U << 0) | (1U << 1), ipc_memory},
-  {IPC_ENDPOINT_SYSTEM, (1U << 0) | (1U << 1), ipc_system},
-  {IPC_ENDPOINT_MIDI, (1U << 0) | (1U << 1), ipc_midi_observation}
+  {IPC_ENDPOINT_ECHO, true, ipc_echo},
+  {IPC_ENDPOINT_CONSOLE, true, ipc_console},
+  {IPC_ENDPOINT_TIME, true, ipc_time},
+  {IPC_ENDPOINT_USB, true, ipc_usb_service},
+  {IPC_ENDPOINT_MEMORY, true, ipc_memory},
+  {IPC_ENDPOINT_SYSTEM, true, ipc_system},
+  {IPC_ENDPOINT_MIDI, true, ipc_midi_observation}
 };
 const size_t ipc_endpoint_count =
     sizeof(ipc_endpoints) / sizeof(ipc_endpoints[0]);
@@ -31,10 +29,4 @@ const ipc_endpoint_t *ipc_endpoint_lookup(const ipc_endpoint_t *table,
       return &table[i];
   }
   return NULL;
-}
-
-bool ipc_endpoint_admits(const ipc_endpoint_t *endpoint,
-    unsigned int sender) {
-  return endpoint && sender < EL0_CONTEXT_COUNT &&
-      (endpoint->sender_mask & (1U << sender)) != 0;
 }

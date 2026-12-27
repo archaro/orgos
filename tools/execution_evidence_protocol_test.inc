@@ -31,6 +31,8 @@ static void evidence_protocol(void) {
   r=orgos_system_get_evidence(q);
   assert(!r.call.status && !r.call.bad_reply && !r.result &&
       r.info.token==irq_token && r.info.instance==5 && r.info.entry==12);
+  q.index=2;assert(orgos_system_get_evidence(q).call.status==SYSCALL_EINVAL);
+  q.index=1;
   binding=r.info;binding.page=1;
   irq_token++;
   assert(orgos_system_get_evidence(binding).result==IPC_SYSTEM_STALE);

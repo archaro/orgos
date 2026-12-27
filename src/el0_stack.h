@@ -10,8 +10,9 @@ typedef struct {
   bool valid;
 } el0_stack_probe_t;
 
-// Call under the selected root with explicit owner and peer descriptions.
-// The peer is a test/provisioning choice, never inferred from a PA.
-// Never dereferences a user VA or returns a CPU pointer. Tests hardware EL0 AP translations and software XN bits.
-bool el0_stack_probe(const user_space_t *space, const user_space_t *peer,
-    el0_stack_probe_t *probe);
+// Validate the selected owner's actual stack independently of peer existence.
+// Neither operation dereferences a user VA or returns a CPU pointer.
+bool el0_stack_probe(const user_space_t *space, el0_stack_probe_t *probe);
+// Test low physical stack aliases of one actual, independently owned peer.
+// Full mapping audits additionally exclude high aliases and all other backing.
+bool el0_stack_peer_probe(const user_space_t *space, const user_space_t *peer);

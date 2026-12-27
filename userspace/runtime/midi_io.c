@@ -143,7 +143,7 @@ orgos_midi_payload_result_t orgos_midi_sysex_payload(uint64_t id,const uint8_t *
 orgos_midi_cleanup_result_t orgos_midi_cleanup(uint32_t context,uint64_t instance) {
   orgos_midi_cleanup_result_t r={0};uint64_t v[9]={0};
   unsigned char q[16]={0};observation_put32(q,context);observation_put64(q+8,instance);
-  static const uint64_t limits[]={1,UINT64_MAX,32,32,64,2,17,UINT64_MAX,UINT64_MAX};
+  static const uint64_t limits[]={UINT32_MAX,UINT64_MAX,32,32,64,2,17,UINT64_MAX,UINT64_MAX};
   r.call=call(IPC_MIDI_CLEANUP,q,16,9,limits,v,&r.result,&r.valid);
   if (r.call.status || !r.valid) return r;
   if (v[0]!=context || !instance || v[1]!=instance)
