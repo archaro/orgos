@@ -466,7 +466,7 @@ new handle. Keep servicing while cancellation needs queue space.
 ## Implementation references
 
 The declarations are in [`midi.h`](../src/midi.h); application checks,
-retirement and claims are in [`midi_port_io.c`](../src/midi_port_io.c).
+retirement and claims are in [`midi_ports.c`](../src/midi_ports.c).
 Payload validation is in [`usb_midi.c`](../src/usb_midi.c); FIFO and ABORT
 behaviour are in [`midi_input.c`](../src/midi_input.c), with transport
 receive staging in [`usb_midi_rx.c`](../src/usb_midi_rx.c). The

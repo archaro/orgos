@@ -9,7 +9,6 @@
 #include "../src/midi_ports.c"
 #include "../src/midi_resources.c"
 #include "../src/midi_input.c"
-#include "../src/midi_port_io.c"
 #include "ipc_internal.h"
 #include "observation_wire.h"
 #include "midi_ports_usb.h"
@@ -164,7 +163,7 @@ static void malformed(void) {
   unsigned char q[40]={0},r[256];
   midi_resource_t before[64];memcpy(before,resources,sizeof(resources));
   uint64_t serial_before=resource_serial;
-  midi_port_info_t definitions_before[32];memcpy(definitions_before,ports,sizeof(ports));
+  logical_port_t definitions_before[32];memcpy(definitions_before,ports,sizeof(ports));
   uint32_t definition_serial_before=next_definition_serial, token_before=next_open_token;
   begin(0);
   for (uint64_t op=8;op<=17;op++) {
@@ -230,6 +229,14 @@ int main(void) {
     assert(!r.call.status && r.valid && r.info.bound);
   }
   assert(orgos_midi_definition_next(32).result==IPC_MIDI_EMPTY);
+  uint32_t retained_serial=get(32).serial;
+  assert(!midi_port_definition_retain(32,retained_serial+1));
+  assert(midi_port_definition_retain(32,retained_serial));
+  assert(midi_port_undefine(32)==MIDI_STATUS_BUSY);
+  assert(!midi_port_definition_release(32,retained_serial+1));
+  assert(midi_port_definition_retained(32,retained_serial));
+  assert(midi_port_definition_release(32,retained_serial));
+  assert(!midi_port_definition_release(32,retained_serial));
   command("port list",COMMAND_CONTINUE);assert(strstr(output_text,"BOUND"));
   command("port status 1",COMMAND_CONTINUE);assert(strstr(output_text,"serial"));
   command("port change 1",COMMAND_CONTINUE);

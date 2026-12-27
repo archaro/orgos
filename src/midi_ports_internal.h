@@ -2,10 +2,12 @@
 
 #include "midi_ports.h"
 
-// Registry-only operation. Callers outside the
-// logical-port implementation must use
-// midi_port_undefine() instead.
-bool midi_ports_clear_registry(unsigned int id);
+// Exact native definition lifetime, foreground only. Retain before acquiring
+// a public resource; release only after its native permission/claims close.
+// Binding changes preserve retention. Retention blocks definition removal.
+bool midi_port_definition_retain(unsigned int id, uint32_t serial);
+bool midi_port_definition_release(unsigned int id, uint32_t serial);
+bool midi_port_definition_retained(unsigned int id, uint32_t serial);
 
 // Foreground coordination after the registry has inspected USB topology.
 // This retires old application events and revokes obsolete open permissions.

@@ -245,7 +245,8 @@ unbound, bound or ambiguous state. [`midi_ports_usb.c`](../src/midi_ports_usb.c)
 adapts eligible enumerated devices to that registry. Provisioning remains an
 internal/system concern; there is no implemented configuration-file format here.
 
-[`midi_port_io.c`](../src/midi_port_io.c) implements the public operations. A handle
+The same owner implements native operations and retains definitions for
+public resources. Definition and runtime state share one record. A handle
 pins definition serial, generation, cable/direction and a unique open token. A
 SysEx session additionally pins its exclusive claim. Reconnection, redefinition
 and another open cannot retarget those capabilities. IN/OUT are independent even

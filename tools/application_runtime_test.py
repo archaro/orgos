@@ -348,7 +348,7 @@ def main(ram_only=False, boot_only=False):
         "src/memory_observation_authority.c", "src/system_authority.c",
         "src/ipc_console.c", "common/format.c", "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
         "src/kernel_roots.c","src/user_space_registry.c","src/user_space_probe.c",
-        "tools/midi_native_lifetime.c", "src/midi_ports.c", "src/midi_port_io.c",
+        "tools/midi_native_lifetime.c", "src/midi_ports.c",
         "src/midi_input.c", "src/midi_usb_bridge.c", "src/midi_stream.c", "src/usb_midi.c",
         str(backing), "-o", str(native_lifetime)])
     run([str(native_lifetime)])

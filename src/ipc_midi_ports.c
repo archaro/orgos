@@ -5,6 +5,7 @@
 #include "midi_resources.h"
 #include "midi_provision_authority.h"
 #include "midi_ports.h"
+#include "midi_ports_internal.h"
 #include "midi_ports_usb.h"
 #include "usb_enumerate.h"
 #include "midi_output.h"
@@ -177,7 +178,7 @@ ipc_result_t ipc_midi_ports(unsigned int sender, uint64_t operation,
         midi_port_lifecycle_info_t life;
         midi_status_t native=midi_port_lifecycle_get_info(id, &life);
         if (native != MIDI_STATUS_OK) result=midi_resource_status_code(native);
-        else if (life.opened_generation || midi_resources_definition_busy(id, serial))
+        else if (life.opened_generation || midi_port_definition_retained(id, serial))
           result=IPC_MIDI_BUSY;
         else result=midi_resource_status_code(midi_port_undefine(id));
         values[0]=id; values[1]=serial; values[2]=timer_now_us()-began;

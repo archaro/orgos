@@ -12,11 +12,16 @@ output and instance-owned SysEx sessions.
 
 The registry in `midi_ports.c` holds 32 definitions. `midi_ports_usb.c`
 reconciles their keys against the bounded managed-device snapshot and
-provides generation-qualified definition creation. `midi_port_io.c` owns
-native open tokens, permission validation, transition queues and retired
+provides generation-qualified definition creation. The same native port
+owner holds open tokens, permission validation, transition queues and retired
 input. `midi_input.c`, `usb_midi_rx.c` and `midi_output.c` retain their
 service and transport ownership. Existing automatic MIDI attachment remains
 independent of explicit opens and definition provisioning.
+
+Public resources retain the exact native definition before acquiring a
+handle and release that retention after safe close. Binding changes do
+not release retention. Native removal rejects retained definitions without
+consulting the public resource table.
 
 Native get/next/handle/lifecycle inspections can call `port_update`: binding
 changes retire accepted input into storage tagged by original open token,

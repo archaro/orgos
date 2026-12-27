@@ -329,6 +329,14 @@ static bool midi_close_blocked;
 static bool midi_close_failed;
 #endif
 #ifndef MIDI_NATIVE_LIFETIME
+static unsigned int definition_retains;
+bool midi_port_definition_retain(unsigned int id,uint32_t serial) {
+  assert(id==1 && serial==42);definition_retains++;return true;
+}
+bool midi_port_definition_release(unsigned int id,uint32_t serial) {
+  assert(id==1 && serial==42 && definition_retains);
+  definition_retains--;return true;
+}
 midi_status_t midi_port_get_info(unsigned int id, midi_port_info_t *i) {
   *i=(midi_port_info_t){.id=id, .definition_serial=42, .generation=55,
     .state=MIDI_PORT_BOUND, .key={.root_port=1, .hub_port=1,

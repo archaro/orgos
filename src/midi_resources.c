@@ -1,5 +1,6 @@
 #include "process_limits.h"
 #include "midi_resources.h"
+#include "midi_ports_internal.h"
 #include "ipc_application.h"
 #include "midi_output.h"
 #include "midi_input.h"
@@ -58,12 +59,6 @@ static bool owned(const midi_resource_t *r, unsigned int context,
     uint64_t instance) {
   return r->id && r->context == context && r->instance == instance;
 }
-bool midi_resources_definition_busy(unsigned int port, uint32_t serial) {
-  for (unsigned int i = 0; i < IPC_MIDI_RESOURCE_CAPACITY; i++)
-    if (resources[i].id && resources[i].handle.port == port &&
-        resources[i].handle.definition_serial == serial) return true;
-  return false;
-}
 uint32_t midi_resources_open(unsigned int sender, uint32_t port,
     uint32_t serial, uint32_t generation, midi_resource_result_t *result) {
   *result = (midi_resource_result_t){0};
@@ -89,9 +84,13 @@ uint32_t midi_resources_open(unsigned int sender, uint32_t port,
   // no fallible publication follows a successful open, even if reply copy fails.
   midi_port_handle_t handle = {0};
   uint64_t began = timer_now_us();
+  if (!midi_port_definition_retain(port,serial)) return IPC_MIDI_STALE;
   status = midi_port_open(port, &handle);
   uint64_t elapsed = timer_now_us() - began;
-  if (status != MIDI_STATUS_OK) return midi_resource_status_code(status);
+  if (status != MIDI_STATUS_OK) {
+    if (!midi_port_definition_release(port,serial)) return IPC_MIDI_FAILED;
+    return midi_resource_status_code(status);
+  }
   *free = (midi_resource_t){.id=++resource_serial, .instance=instance,
     .context=sender, .state=IPC_MIDI_RESOURCE_ACTIVE,
     .original_key=definition.key, .handle=handle, .open_us=elapsed};
@@ -124,6 +123,8 @@ static midi_status_t release(midi_resource_t *r) {
   midi_status_t status = midi_port_close(&r->handle);
   if (status == MIDI_STATUS_OK ||
       (status == MIDI_STATUS_NOT_OPEN && !r->handle.active)) {
+    if (!midi_port_definition_release(r->handle.port,
+        r->handle.definition_serial)) return MIDI_STATUS_FAILED;
     *r = (midi_resource_t){0};
     return MIDI_STATUS_OK;
   }

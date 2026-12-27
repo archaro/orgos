@@ -25,8 +25,6 @@ uint32_t midi_resources_close(unsigned int sender, uint64_t id,
     midi_resource_result_t *result, bool *denied);
 uint32_t midi_resources_inspect(unsigned int sender, uint64_t id, bool next,
     midi_resource_info_t *info, bool *denied);
-// Protect definitions and retained original-generation input from EL1 removal.
-bool midi_resources_definition_busy(unsigned int port, uint32_t serial);
 void midi_resources_revoke(unsigned int context, uint64_t instance);
 void midi_resources_step(void);
 instance_reclaim_state_t midi_resources_status(unsigned int context,

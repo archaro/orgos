@@ -74,6 +74,9 @@ extern void instance_lifetime_test(void);
 #else
 bool uart_rx_discard_pending(void) { return true; }
 uint64_t timer_now_us(void) { return 0; }
+bool midi_port_definition_release(unsigned int id,uint32_t serial) {
+  (void)id;(void)serial;assert(!"unexpected definition retention");return false;
+}
 midi_status_t midi_port_close(midi_port_handle_t *h) {
   (void)h; return MIDI_STATUS_NOT_OPEN;
 }
