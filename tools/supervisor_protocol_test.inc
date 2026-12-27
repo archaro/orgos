@@ -37,7 +37,7 @@ bool console_session_timeout(uint64_t instance,el0_context_timeout_t *t) {
 static void supervisor_protocol(void) {
   assert(claim<0);
   system_authority_revoke(0,contexts[0].instance);
-  memory_observation_authority_revoke(0,contexts[0].instance);
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0,contexts[0].instance);
   begin(0);
   orgos_system_supervisor_result_t s=orgos_system_get_supervisor();
   assert(!s.call.status && !s.call.bad_reply && s.info.previous_exit_status==INT32_MIN &&
@@ -54,7 +54,7 @@ static void supervisor_protocol(void) {
   assert(orgos_system_get_supervisor_fault(old_console).call.status==SYSCALL_EACCES);
   assert(orgos_system_get_supervisor_timeout(old_console).call.status==SYSCALL_EACCES);
   assert(orgos_system_get_supervisor_previous(old_console+1).result==IPC_SYSTEM_STALE);
-  end();assert(memory_observation_authority_grant(test_reference(0)));begin(0);
+  end();assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));begin(0);
   unsigned char request[8],reply[256];put64(request,old_console);
   const size_t sizes[]={208,160,88,96};
   for (uint64_t op=39;op<=42;op++) {
@@ -105,6 +105,6 @@ static void supervisor_protocol(void) {
   assert(strstr(rendered,"malformed service reply") && !strstr(rendered,"No previous"));
   corrupt=-1;
   command(console_system_supervisor, "previous",0);assert(failed);
-  end();memory_observation_authority_revoke(0,contexts[0].instance);
+  end();application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0,contexts[0].instance);
   puts("Supervisor observation: full-width identity, grants, wire/codec bounds and retained evidence PASS");
 }

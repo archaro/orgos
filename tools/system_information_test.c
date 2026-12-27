@@ -12,7 +12,7 @@
 #include "system_information.h"
 #include "system_authority.h"
 #include "system_control.h"
-#include "memory_observation_authority.h"
+#include "application_authority.h"
 #include "kernel_status.h"
 #include "kernel_address.h"
 #include "application_image.h"
@@ -27,7 +27,6 @@
 #include "timer.h"
 #include "syscall.h"
 #include "usb.h"
-#include "usb_policy_authority.h"
 #include "xhci.h"
 #include "../userspace/applications/console/system_commands.h"
 
@@ -317,8 +316,8 @@ process_result_t el0_context_destroy(process_ref_t reference) {
       contexts[id].reclamation!=INSTANCE_RECLAIM_COMPLETE)
     return PROCESS_REJECTED;
   system_authority_revoke(id,contexts[id].instance);
-  memory_observation_authority_revoke(id,contexts[id].instance);
-  usb_policy_authority_revoke(id,contexts[id].instance);
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,id,contexts[id].instance);
+  application_authority_revoke(APPLICATION_GRANT_USB_POLICY,id,contexts[id].instance);
   contexts[id]=(el0_context_info_t){0};
   diagnostic_frames[id]=(exception_frame_t){0};
   return PROCESS_OK;
@@ -394,8 +393,8 @@ bool el0_context_terminate(process_ref_t reference) {
   contexts[id].state=EL0_CONTEXT_EXITED;
   contexts[id].reclamation=INSTANCE_RECLAIM_COMPLETE;
   system_authority_revoke(id,instance);
-  memory_observation_authority_revoke(id,instance);
-  usb_policy_authority_revoke(id,instance);
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,id,instance);
+  application_authority_revoke(APPLICATION_GRANT_USB_POLICY,id,instance);
   return true;
 }
 uint64_t mmu_current_root(void) {return idle.root_physical;}
@@ -420,7 +419,7 @@ static void begin(unsigned int id) {
 }
 static void end(void) {assert(claim>=0);contexts[claim].state=EL0_CONTEXT_YIELDED;claim=-1;}
 static void grants(void) {
-  assert(memory_observation_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));
   assert(system_irq_authority_grant(test_reference(0)));
   assert(system_audit_authority_grant(test_reference(0)));
 }
@@ -549,14 +548,14 @@ static void controls(void) {
   system_authority_revoke(0,7);contexts[0].instance=9;
   assert(system_irq_authority_grant(test_reference(0)));assert(system_audit_authority_grant(test_reference(0)));
   system_control_step();assert(arms==before+1);
-  memory_observation_authority_revoke(0,5);
-  assert(memory_observation_authority_grant(test_reference(0)));
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0,5);
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));
   begin(0);assert(orgos_system_get_irq_request_status().info.outcome==0);
   uint64_t observed=orgos_system_get_process_slot(1).instance;end();
   contexts[1].instance=10; // Separate foreground admission between requests.
   begin(0);
   assert(orgos_system_get_process_mapping(1,observed).result==IPC_SYSTEM_STALE);
-  end();memory_observation_authority_revoke(0,9);
+  end();application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0,9);
 }
 
 static void wire_shapes(void) {
@@ -832,8 +831,8 @@ static void command(handler_t handler,const char *args,size_t limit) {
   if(failed)assert(calls==calls_at_failure);
 }
 static void presentation(void) {
-  memory_observation_authority_revoke(0,5);
-  assert(memory_observation_authority_grant(test_reference(0)));
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0,5);
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));
   const struct { handler_t handler; const char *args; } commands[] = {
     {console_system_fdt, ""},
     {console_system_fdt, "dma"},
@@ -893,11 +892,11 @@ static void presentation(void) {
   end();
 }
 static void independent(void) {
-  assert(memory_observation_authority_grant(test_reference(0)));begin(0);
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));begin(0);
   assert(!orgos_system_get_cache_registers().call.status);
   assert(orgos_system_request_irq(1).call.status==SYSCALL_EACCES);
   assert(orgos_system_set_audit_control(1).call.status==SYSCALL_EACCES);end();
-  memory_observation_authority_revoke(0,5);
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0,5);
   assert(system_irq_authority_grant(test_reference(0)));begin(0);
   assert(orgos_system_get_cache_registers().call.status==SYSCALL_EACCES);
   assert(orgos_system_set_audit_control(1).call.status==SYSCALL_EACCES);end();
@@ -943,8 +942,8 @@ static void high_slot_observations(void) {
   contexts[high]=(el0_context_info_t){.state=EL0_CONTEXT_READY,
       .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,.space_allocated=true,.instance=4096+high};
   uint64_t instance=contexts[high].instance;
-  memory_observation_authority_revoke(0,contexts[0].instance);
-  assert(memory_observation_authority_grant(test_reference(high)));
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0,contexts[0].instance);
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(high)));
   irq_process_slot=terminal_process_slot=high;irq_process_instance=instance;
   begin(high);
   assert(orgos_system_get_mapping().info.contexts==PROCESS_CAPACITY);
@@ -972,7 +971,7 @@ static void high_slot_observations(void) {
   assert(strstr(rendered,"Process"));
   command(console_system_process,"list",sizeof(rendered)-1);
   end();
-  memory_observation_authority_revoke(high,instance);
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,high,instance);
   contexts[high]=saved;irq_process_slot=0;irq_process_instance=5;terminal_process_slot=1;
 }
 

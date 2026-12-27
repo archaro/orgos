@@ -12,12 +12,9 @@
 #include "el0_context.h"
 #include "usb.h"
 #include "midi_auto.h"
-#include "usb_policy_authority.h"
+#include "application_authority.h"
 #include "usb_hardware_authority.h"
-#include "midi_policy_authority.h"
-#include "midi_provision_authority.h"
 #include "system_authority.h"
-#include "memory_observation_authority.h"
 #include "instance_authority.h"
 #include "../userspace/applications/console/usb_midi_commands.h"
 #include "../userspace/applications/console/midi_commands.h"
@@ -202,12 +199,12 @@ orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint,uint64_t op,
 }
 static void reset_grants(void) {
   for(unsigned int id=0;id<PROCESS_CAPACITY;id++) {
-    usb_policy_authority_revoke(id,contexts[id].instance);
+    application_authority_revoke(APPLICATION_GRANT_USB_POLICY,id,contexts[id].instance);
     usb_hardware_authority_revoke(id,contexts[id].instance);
-    midi_policy_authority_revoke(id,contexts[id].instance);
-    midi_provision_authority_revoke(id,contexts[id].instance);
+    application_authority_revoke(APPLICATION_GRANT_MIDI_POLICY,id,contexts[id].instance);
+    application_authority_revoke(APPLICATION_GRANT_MIDI_PROVISION,id,contexts[id].instance);
     system_authority_revoke(id,contexts[id].instance);
-    memory_observation_authority_revoke(id,contexts[id].instance);
+    application_authority_revoke(APPLICATION_GRANT_OBSERVATION,id,contexts[id].instance);
     contexts[id].state=EL0_CONTEXT_READY;
   }
 }
@@ -250,9 +247,9 @@ static bool emit(const char *s,size_t n) {
 
 static void shared_authority_lifecycle(void) {
   el0_context_info_t original[PROCESS_CAPACITY];memcpy(original,contexts,sizeof(original));
-  instance_authority_t owner={0};
+  process_ref_t owner={0};
   assert(instance_authority_grant(&owner, test_reference(0)));
-  instance_authority_t before=owner;
+  process_ref_t before=owner;
   assert(!instance_authority_grant(&owner, test_reference(1)) &&
       !memcmp(&owner,&before,sizeof(owner)));
   contexts[0].instance++;
@@ -274,10 +271,10 @@ static void shared_authority_lifecycle(void) {
       !memcmp(&owner,&before,sizeof(owner)));
   memory_unready[1]=false;
   assert(instance_authority_grant(&owner, test_reference(1)) &&
-      owner.context_id==1 &&
+      owner.slot==1 &&
       owner.instance==contexts[1].instance);
-  instance_authority_t replacement=owner;
-  instance_authority_revoke(&owner,before.context_id,before.instance);
+  process_ref_t replacement=owner;
+  instance_authority_revoke(&owner,before.slot,before.instance);
   assert(!memcmp(&owner,&replacement,sizeof(owner)));
   memory_unready[1]=true;
   assert(instance_authority_stale(&owner));
@@ -296,24 +293,28 @@ static void independent_domains(void) {
   const struct {
     bool (*grant)(process_ref_t);
     bool (*authorized)(unsigned int);
+    application_grant_t passive;
   } domains[] = {
-    {usb_policy_authority_grant,usb_policy_authority_authorized},
-    {memory_observation_authority_grant,memory_observation_authority_authorized},
-    {system_irq_authority_grant,system_irq_authority_authorized},
-    {system_audit_authority_grant,system_audit_authority_authorized},
-    {midi_policy_authority_grant,midi_policy_authority_authorized},
-    {system_msi_authority_grant,system_msi_authority_authorized},
-    {usb_hardware_authority_grant,usb_hardware_authority_authorized},
-    {midi_provision_authority_grant,midi_provision_authority_authorized}
+    {NULL,NULL,APPLICATION_GRANT_USB_POLICY},
+    {NULL,NULL,APPLICATION_GRANT_OBSERVATION},
+    {system_irq_authority_grant,system_irq_authority_authorized,APPLICATION_GRANT_COUNT},
+    {system_audit_authority_grant,system_audit_authority_authorized,APPLICATION_GRANT_COUNT},
+    {NULL,NULL,APPLICATION_GRANT_MIDI_POLICY},
+    {system_msi_authority_grant,system_msi_authority_authorized,APPLICATION_GRANT_COUNT},
+    {usb_hardware_authority_grant,usb_hardware_authority_authorized,APPLICATION_GRANT_COUNT},
+    {NULL,NULL,APPLICATION_GRANT_MIDI_PROVISION}
   };
   for (unsigned int i=0;i<sizeof(domains)/sizeof(domains[0]);i++) {
-    assert(domains[i].grant(test_reference(i%2)));
-    assert(!domains[i].grant(test_reference(1-i%2)));
+    assert((domains[i].grant ? domains[i].grant(test_reference(i%2)) :
+        application_authority_grant(domains[i].passive,test_reference(i%2))));
+    assert(!(domains[i].grant ? domains[i].grant(test_reference(1-i%2)) :
+        application_authority_grant(domains[i].passive,test_reference(1-i%2))));
   }
   for (unsigned int id=0;id<PROCESS_CAPACITY;id++) {
     claim=(int)id;contexts[id].state=EL0_CONTEXT_SYSCALL;
     for (unsigned int i=0;i<sizeof(domains)/sizeof(domains[0]);i++)
-      assert(domains[i].authorized(id)==(i%2==id));
+      assert((domains[i].authorized ? domains[i].authorized(id) :
+          application_authority_authorized(domains[i].passive,id))==(i%2==id));
     contexts[id].state=EL0_CONTEXT_READY;
   }
   claim=-1;reset_grants();
@@ -330,21 +331,21 @@ int main(void) {
   assert(orgos_midi_get_auto_detail().call.status==SYSCALL_EACCES);
   expect_denied();
   contexts[0].workload=EL0_WORKLOAD_DIAGNOSTIC;
-  assert(!midi_policy_authority_grant(test_reference(0)) &&
+  assert(!application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,test_reference(0)) &&
       !system_msi_authority_grant(test_reference(0)));
   assert(orgos_midi_get_auto_status().call.status==SYSCALL_EACCES);
   contexts[0].workload=EL0_WORKLOAD_APPLICATION;
-  assert(memory_observation_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));
   assert(orgos_midi_get_auto_detail().last_generation==7);
   expect_denied();reset_grants();
   assert(system_irq_authority_grant(test_reference(0)) &&
       system_audit_authority_grant(test_reference(0)));
   expect_denied();reset_grants();
-  assert(usb_policy_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_USB_POLICY,test_reference(0)));
   assert(orgos_usb_set_auto_enabled(false)==SYSCALL_OK && !usb_auto.enabled);
   assert(orgos_midi_set_auto_enabled(false).call.status==SYSCALL_EACCES);
   assert(orgos_system_set_msi_mode(false).call.status==SYSCALL_EACCES);reset_grants();
-  assert(midi_policy_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,test_reference(0)));
   assert(orgos_midi_set_auto_enabled(false).result==OBS_PRESENT);
   assert(orgos_midi_get_auto_detail().call.status==SYSCALL_EACCES);
   assert(!midi_auto.enabled && midi_auto.started==1 && midi_auto.output_started==1 &&
@@ -359,7 +360,7 @@ int main(void) {
   assert(orgos_system_set_msi_mode(false).info.outcome==IPC_SYSTEM_MSI_ALREADY_DISABLED);
   assert(orgos_midi_set_auto_enabled(true).call.status==SYSCALL_EACCES);
   assert(orgos_usb_set_auto_enabled(true)==SYSCALL_EACCES);
-  reset_grants();assert(midi_policy_authority_grant(test_reference(0)) &&
+  reset_grants();assert(application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,test_reference(0)) &&
       system_msi_authority_grant(test_reference(0)));
   malformed(7,IPC_MIDI_SET_AUTO_ENABLED,IPC_MIDI_SET_AUTO_ENABLED_SIZE);
   malformed(6,IPC_SYSTEM_SET_MSI_MODE,IPC_SYSTEM_SET_MSI_MODE_SIZE);
@@ -397,13 +398,13 @@ int main(void) {
   printf("Native EL0 output (modeled subsystem state):\n%s",output);
   {
     reset_grants();
-    assert(midi_policy_authority_grant(test_reference(0)) &&
+    assert(application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,test_reference(0)) &&
         system_msi_authority_grant(test_reference(0)));
     assert(orgos_midi_set_auto_enabled(true).result==OBS_PRESENT);
     assert(orgos_system_set_msi_mode(true).info.outcome==IPC_SYSTEM_MSI_ENABLED);
     uint64_t old=contexts[0].instance;
     contexts[0].lifetime=EL0_INSTANCE_TERMINATED;expect_denied();
-    midi_policy_authority_revoke(0,old);system_authority_revoke(0,old);
+    application_authority_revoke(APPLICATION_GRANT_MIDI_POLICY,0,old);system_authority_revoke(0,old);
     assert(midi_auto.enabled && mode.enabled); // No rollback on revocation.
     contexts[0].instance++;contexts[0].lifetime=EL0_INSTANCE_LIVE;
     contexts[0].state=EL0_CONTEXT_READY;expect_denied();

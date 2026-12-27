@@ -1,9 +1,9 @@
 #include "ipc_internal.h"
-#include "ipc_application.h"
+#include "el0_context.h"
 #include "ipc_abi.h"
 #include "usb_requests.h"
 #include "usb_hardware_authority.h"
-#include "memory_observation_authority.h"
+#include "application_authority.h"
 #include "observation_wire.h"
 #include "syscall_abi.h"
 #include "timer.h"
@@ -15,7 +15,7 @@ ipc_result_t ipc_usb_requests(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
   uint64_t handler_started = timer_now_us();
-  if (!ipc_application_eligible(sender)) return (ipc_result_t){SYSCALL_EACCES, 0};
+  if (!el0_context_application_claim(sender,NULL)) return (ipc_result_t){SYSCALL_EACCES, 0};
   size_t expected, size;
   bool submit = operation >= IPC_USB_REQUEST_ENUMERATE &&
       operation <= IPC_USB_REQUEST_LIFECYCLE_REFRESH;
@@ -29,7 +29,7 @@ ipc_result_t ipc_usb_requests(unsigned int sender, uint64_t operation,
     default: return (ipc_result_t){SYSCALL_ENOSYS, 0};
   }
   bool hardware = usb_hardware_authority_authorized(sender);
-  bool observer = memory_observation_authority_authorized(sender);
+  bool observer = application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender);
   if ((submit || operation == IPC_USB_REQUEST_ACKNOWLEDGE) ? !hardware :
       (!hardware && !observer)) return (ipc_result_t){SYSCALL_EACCES, 0};
   if (length != expected || !request ||

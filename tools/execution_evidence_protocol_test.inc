@@ -1,10 +1,10 @@
 static void evidence_protocol(void) {
-  memory_observation_authority_revoke(0,contexts[0].instance);
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0,contexts[0].instance);
   begin(0);
   uint64_t current=contexts[0].instance;
   orgos_system_evidence_t q={.kind=IPC_EVIDENCE_FAULT,.index=0,.instance=current};
   assert(orgos_system_get_evidence(q).call.status==SYSCALL_EACCES);
-  end();assert(memory_observation_authority_grant(test_reference(0)));begin(0);
+  end();assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));begin(0);
   orgos_system_evidence_result_t r=orgos_system_get_evidence(q);
   assert(!r.call.status && !r.call.bad_reply && !r.result &&
       r.info.instance==current && r.info.entry==12);

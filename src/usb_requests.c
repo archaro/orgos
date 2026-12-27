@@ -1,6 +1,6 @@
 #include "usb_requests.h"
 #include "usb_hardware_authority.h"
-#include "memory_observation_authority.h"
+#include "application_authority.h"
 #include "el0_context.h"
 #include "usb.h"
 #include "usb_hub.h"
@@ -143,7 +143,7 @@ static uint32_t lookup(unsigned int sender, uint32_t port, uint64_t id,
   usb_request_record_t *r = &records[port - 1];
   if (!r->info.id) return discover ? OBS_ABSENT : id > serial ? OBS_FUTURE : OBS_LOST;
   if (!discover && id != r->info.id) return id > serial ? OBS_FUTURE : OBS_LOST;
-  if (!owner(r, sender) && !memory_observation_authority_authorized(sender))
+  if (!owner(r, sender) && !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))
     return OBS_STALE; // Caller maps this private visibility denial to EACCES.
   if (terminal(r) && !r->inspected) {
     r->first_inspected_us = timer_now_us();

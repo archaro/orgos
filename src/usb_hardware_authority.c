@@ -1,21 +1,21 @@
 #include "usb_hardware_authority.h"
-#include "ipc_application.h"
+#include "el0_context.h"
 #include "instance_authority.h"
 #include "usb_requests.h"
 
-static instance_authority_t owner;
+static process_ref_t owner;
 
 void usb_hardware_authority_step(void) {
   if (instance_authority_stale(&owner)) {
     // Notify the request owner with the original identity before clearing.
-    usb_requests_revoke(owner.context_id, owner.instance);
-    owner = (instance_authority_t){0};
+    usb_requests_revoke(owner.slot, owner.instance);
+    owner = (process_ref_t){0};
   }
 }
 
 bool usb_hardware_authority_grant(process_ref_t reference) {
   // Validate before stale cleanup, preserving rejected-grant observations.
-  instance_authority_t proposed = {0};
+  process_ref_t proposed = {0};
   if (!instance_authority_bind(&proposed, reference))
     return false;
   usb_hardware_authority_step();
@@ -31,7 +31,7 @@ void usb_hardware_authority_revoke(unsigned int id, uint64_t instance) {
 }
 
 bool usb_hardware_authority_authorized(unsigned int id) {
-  return instance_authority_live(&owner, id) && ipc_application_eligible(id);
+  return instance_authority_authorized(&owner, id);
 }
 
 bool usb_hardware_authority_live(unsigned int id, uint64_t instance) {

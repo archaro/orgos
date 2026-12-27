@@ -1,14 +1,14 @@
 #include "process_limits.h"
 #include "ipc_internal.h"
-#include "ipc_application.h"
+#include "el0_context.h"
 #include "midi_resources.h"
-#include "memory_observation_authority.h"
+#include "application_authority.h"
 #include "observation_wire.h"
 #include "syscall_abi.h"
 
 ipc_result_t ipc_midi_io(unsigned int sender,uint64_t operation,
     const unsigned char *q,size_t length,unsigned char *reply,size_t capacity) {
-  if (!ipc_application_eligible(sender)) return (ipc_result_t){SYSCALL_EACCES,0};
+  if (!el0_context_application_claim(sender,NULL)) return (ipc_result_t){SYSCALL_EACCES,0};
   size_t expected=8,size;
   switch (operation) {
     case IPC_MIDI_READ:size=IPC_MIDI_EVENT_SIZE;break;
@@ -22,7 +22,7 @@ ipc_result_t ipc_midi_io(unsigned int sender,uint64_t operation,
     default:return (ipc_result_t){SYSCALL_ENOSYS,0};
   }
   if ((operation == IPC_MIDI_CLEANUP || operation == IPC_MIDI_RESOURCE_READINESS) &&
-      !memory_observation_authority_authorized(sender))
+      !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))
     return (ipc_result_t){SYSCALL_EACCES,0};
   if (!q || (operation == IPC_MIDI_SYSEX_PAYLOAD ?
       length<16 || length>256 || obs_get32(q+8)>IPC_MIDI_PAYLOAD_MAX ||

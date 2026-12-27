@@ -148,7 +148,7 @@ original-generation native ownership records.
 
 ## Domain authority and terminal ordering
 
-`instance_authority_t` supplies a narrowly shared trusted association.
+`instance_authority` validates exact `process_ref_t` grant associations.
 Binding validates the supplied exact reference with the context owner and
 requires an empty record, a healthy READY/YIELDED APPLICATION and the
 existing mapping and

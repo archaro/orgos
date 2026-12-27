@@ -1,10 +1,10 @@
 #include "ipc_internal.h"
-#include "ipc_application.h"
+#include "el0_context.h"
 #include "usb_abi.h"
 #include "syscall_abi.h"
 #include "usb.h"
 #include "usb_enumerate.h"
-#include "usb_policy_authority.h"
+#include "application_authority.h"
 
 static uint32_t enumeration_result(uint32_t result) {
   switch (result) {
@@ -42,10 +42,10 @@ static void encode_u32(unsigned char *bytes, uint32_t value) {
 ipc_result_t ipc_usb(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
-  if (!ipc_application_eligible(sender))
+  if (!el0_context_application_claim(sender,NULL))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   if (operation == IPC_USB_SET_AUTO_ENABLED) {
-    if (!usb_policy_authority_authorized(sender))
+    if (!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,sender))
       return (ipc_result_t){SYSCALL_EACCES, 0};
     if (length != IPC_USB_SET_AUTO_ENABLED_REQUEST_SIZE || request[0] > 1)
       return (ipc_result_t){SYSCALL_EINVAL, 0};

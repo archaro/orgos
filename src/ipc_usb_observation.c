@@ -1,7 +1,7 @@
 #include "ipc_internal.h"
-#include "ipc_application.h"
+#include "el0_context.h"
 #include "observation_wire.h"
-#include "memory_observation_authority.h"
+#include "application_authority.h"
 #include "syscall_abi.h"
 #include "usb_enumerate.h"
 #include "usb.h"
@@ -773,11 +773,11 @@ static uint32_t observe(uint64_t operation, uint32_t index, uint64_t identity,
 }
 ipc_result_t ipc_usb_observation(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply, size_t capacity) {
-  if (!ipc_application_eligible(sender)) return (ipc_result_t){SYSCALL_EACCES, 0};
+  if (!el0_context_application_claim(sender,NULL)) return (ipc_result_t){SYSCALL_EACCES, 0};
   size_t expected, size;bool restricted;unsigned int kind;const uint64_t *limits;
   if (!shape(operation, &expected, &size, &restricted, &kind, &limits))
     return (ipc_result_t){SYSCALL_ENOSYS, 0};
-  if (restricted && !memory_observation_authority_authorized(sender))
+  if (restricted && !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   if (length != expected || (expected && !request) ||
       (expected && kind != 4 && kind != 5 && obs_get32(request+4)) ||

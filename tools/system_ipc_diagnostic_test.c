@@ -4,7 +4,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "../src/development/console_ipc.c"
-#include "../src/ipc_application.h"
+#include "el0_context.h"
 #include "../src/observation_wire.h"
 
 void system_ipc_diagnostic_test(void) {
@@ -56,7 +56,7 @@ ipc_result_t ipc_usb_observation(unsigned int id, uint64_t op,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t cap) {
   (void)request;
-  if (!ipc_application_eligible(id))
+  if (!el0_context_application_claim(id,NULL))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   if (op != IPC_USB_CONTROLLER && op != IPC_USB_RESOURCES)
     return (ipc_result_t){SYSCALL_ENOSYS, 0};
@@ -83,8 +83,8 @@ ipc_result_t ipc_midi_observation(unsigned int id, uint64_t op,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t cap) {
   (void)request;
-  if (!ipc_application_eligible(id) ||
-      !memory_observation_authority_authorized(id))
+  if (!el0_context_application_claim(id,NULL) ||
+      !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,id))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   if (op != IPC_MIDI_OUTPUT_LOSSES)
     return (ipc_result_t){SYSCALL_ENOSYS, 0};

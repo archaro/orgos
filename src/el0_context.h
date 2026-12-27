@@ -169,6 +169,10 @@ typedef struct {
   uint64_t arguments[6];
 } el0_syscall_request_t;
 
+// Current exact APPLICATION claimant. Optional output is cleared on denial.
+// The claim pins ownership; no observation snapshot or slot recapture escapes.
+bool el0_context_application_claim(unsigned int id,process_ref_t *process);
+
 // Immediate slot-only claim primitives, called after exact coordinator
 // validation; never retain a slot-only request across foreground boundaries.
 // One synchronous foreground service claim at a time. Begin requires an

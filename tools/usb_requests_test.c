@@ -12,8 +12,7 @@
 #include "observation_wire.h"
 #include "syscall_abi.h"
 #include "instance_resources.h"
-#include "usb_policy_authority.h"
-#include "midi_policy_authority.h"
+#include "application_authority.h"
 #include "system_authority.h"
 #include "../userspace/applications/console/usb_request_commands.h"
 
@@ -251,32 +250,32 @@ int main(void) {
     .state=EL0_CONTEXT_READY, .workload=EL0_WORKLOAD_APPLICATION,
     .instance=10+i, .lifetime=EL0_INSTANCE_LIVE};
   // Observation permission is independent and cannot submit or ACK.
-  assert(memory_observation_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));
   orgos_usb_request_target_t t = target(1);
   assert(orgos_usb_request_hub_refresh(&t).call.status == SYSCALL_EACCES);
   assert(!serial && !calls);
-  memory_observation_authority_revoke(0, 10);
-  assert(usb_policy_authority_grant(test_reference(0)));
-  assert(midi_policy_authority_grant(test_reference(0)));
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0, 10);
+  assert(application_authority_grant(APPLICATION_GRANT_USB_POLICY,test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,test_reference(0)));
   assert(system_irq_authority_grant(test_reference(0)));
   assert(system_audit_authority_grant(test_reference(0)));
   assert(system_msi_authority_grant(test_reference(0)));
   assert(orgos_usb_request_hub_refresh(&t).call.status == SYSCALL_EACCES);
   assert(!serial && !calls);
-  usb_policy_authority_revoke(0, 10);
-  midi_policy_authority_revoke(0, 10);
+  application_authority_revoke(APPLICATION_GRANT_USB_POLICY,0, 10);
+  application_authority_revoke(APPLICATION_GRANT_MIDI_POLICY,0, 10);
   system_authority_revoke(0, 10);
   assert(usb_hardware_authority_grant(test_reference(0)));
   begin_claim(0);
-  assert(!usb_policy_authority_authorized(0) &&
-      !midi_policy_authority_authorized(0) &&
-      !memory_observation_authority_authorized(0) &&
+  assert(!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0) &&
+      !application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,0) &&
+      !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,0) &&
       !system_irq_authority_authorized(0) &&
       !system_audit_authority_authorized(0) &&
       !system_msi_authority_authorized(0));
   end_claim();
   assert(!usb_hardware_authority_grant(test_reference(1)));
-  assert(memory_observation_authority_grant(test_reference(1)));
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(1)));
   malformed();
   uint64_t ids[5] = {0};
   for (uint32_t p = 1; p <= 4; p++) ids[p] = submit(p, IPC_USB_REQUEST_HUB);

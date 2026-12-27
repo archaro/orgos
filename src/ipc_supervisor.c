@@ -1,6 +1,6 @@
 #include "ipc_internal.h"
-#include "ipc_application.h"
-#include "memory_observation_authority.h"
+#include "el0_context.h"
+#include "application_authority.h"
 #include "console_session.h"
 #include "syscall_abi.h"
 #include "observation_wire.h"
@@ -11,9 +11,9 @@ _Static_assert(IPC_SYSTEM_AVAILABLE == OBS_PRESENT,
 ipc_result_t ipc_console_supervisor(unsigned int sender, uint64_t op,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
-  if (!ipc_application_eligible(sender) ||
+  if (!el0_context_application_claim(sender,NULL) ||
       (op >= IPC_SYSTEM_SUPERVISOR_FAULT &&
-       !memory_observation_authority_authorized(sender)))
+       !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender)))
     return (ipc_result_t){SYSCALL_EACCES,0};
   size_t size;
   switch (op) {

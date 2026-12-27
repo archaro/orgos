@@ -9,7 +9,7 @@
 #include "ipc_internal.h"
 #include "el0_context.h"
 #include <orgos/ipc.h>
-#include "memory_observation_authority.h"
+#include "application_authority.h"
 #include "usb_enumerate.h"
 #include "usb_hub.h"
 #include "usb.h"
@@ -201,7 +201,7 @@ int main(void) {
   for (unsigned int i = 0;i<2;i++)contexts[i] = (el0_context_info_t){
     .instance = 10+i, .lifetime = EL0_INSTANCE_LIVE,
     .workload = EL0_WORKLOAD_APPLICATION, .state = EL0_CONTEXT_READY};
-  assert(memory_observation_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));
   shape(4, 24, 0, 56, false);
   assert(orgos_usb_get_hub_topology().info.downstream_ports==4);
   shape(4, 2, 0, 88, false);

@@ -12,8 +12,7 @@
 #include "string.h"
 #include "terminal.h"
 #include "timer.h"
-#include "usb_policy_authority.h"
-#include "memory_observation_authority.h"
+#include "application_authority.h"
 #include "system_authority.h"
 
 extern const char execution_watchdog_spin_loop[];
@@ -101,8 +100,8 @@ void development_watchdog(unsigned int id) {
       sizeof(peer_data));
   memcpy(peer_stack, el0_context_slot_space(peer)->stack.alias,
       sizeof(peer_stack));
-  if (!usb_policy_authority_grant(diagnostic_reference(id)) ||
-      !memory_observation_authority_grant(diagnostic_reference(id)) ||
+  if (!application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(id)) ||
+      !application_authority_grant(APPLICATION_GRANT_OBSERVATION,diagnostic_reference(id)) ||
       !system_irq_authority_grant(diagnostic_reference(id)) ||
           !system_audit_authority_grant(diagnostic_reference(id)) ||
       !terminal_request_grant(diagnostic_reference(id))) {
@@ -146,8 +145,8 @@ void development_watchdog(unsigned int id) {
       (execution_timer_control() & 3U) == 2U &&
       settled.timeouts == stopped.timeouts &&
       settled.stale_irqs == stopped.stale_irqs;
-  pass &= !usb_policy_authority_grant(diagnostic_reference(id)) &&
-      !memory_observation_authority_grant(diagnostic_reference(id)) &&
+  pass &= !application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(id)) &&
+      !application_authority_grant(APPLICATION_GRANT_OBSERVATION,diagnostic_reference(id)) &&
       !system_irq_authority_grant(diagnostic_reference(id)) &&
           !system_audit_authority_grant(diagnostic_reference(id)) &&
       !el0_context_resume(diagnostic_reference(id)) && !diagnostic_retire(id) &&

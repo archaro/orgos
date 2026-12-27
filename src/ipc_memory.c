@@ -1,11 +1,11 @@
 #include "ipc_internal.h"
 #include "ipc_abi.h"
-#include "ipc_application.h"
+#include "el0_context.h"
 #include "syscall_abi.h"
 #include "memory_abi.h"
 _Static_assert(IPC_MEMORY_SUMMARY_SIZE<=IPC_MAX_REPLY,"Memory reply bound");
 #include "memory_information.h"
-#include "memory_observation_authority.h"
+#include "application_authority.h"
 #include "startup_observations.h"
 #include "physmem.h"
 #include "page.h"
@@ -94,12 +94,12 @@ static uint32_t physical_kind(physmem_reservation_kind_t kind) {
 ipc_result_t ipc_memory(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
-  if (!ipc_application_eligible(sender))
+  if (!el0_context_application_claim(sender,NULL))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   if (operation > IPC_MEMORY_PHYSICAL_RESERVATION)
     return (ipc_result_t){SYSCALL_ENOSYS, 0};
   if (operation != IPC_MEMORY_SUMMARY &&
-      !memory_observation_authority_authorized(sender))
+      !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   bool indexed = operation >= IPC_MEMORY_FDT_BANK;
   if (length != (indexed ? IPC_MEMORY_INDEX_SIZE : 0) ||

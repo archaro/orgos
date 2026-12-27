@@ -19,8 +19,8 @@ bool usb_hardware_authority_authorized(unsigned int id) { return id == 0; }
 bool usb_hardware_authority_live(unsigned int id, uint64_t instance) {
   return id == 0 && instance == 7;
 }
-bool memory_observation_authority_authorized(unsigned int id) {
-  (void)id;return false;
+bool application_authority_authorized(application_grant_t grant,unsigned int id) {
+  (void)grant;(void)id;return false;
 }
 bool usb_hub_get_init_info(usb_hub_init_info_t *info) {
   *info = (usb_hub_init_info_t){.result=USB_HUB_INIT_OK,.ports=USB_HUB_PORTS};

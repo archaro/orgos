@@ -1,6 +1,6 @@
 #include "ipc_internal.h"
 #include "ipc_abi.h"
-#include "ipc_application.h"
+#include "el0_context.h"
 #include "observation_wire.h"
 #include "system_abi.h"
 #include "system_authority.h"
@@ -14,7 +14,7 @@ _Static_assert(IPC_SYSTEM_SET_MSI_MODE_SIZE <= IPC_MAX_REPLY,
 ipc_result_t ipc_system_msi_policy(unsigned int sender,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
-  if (!ipc_application_eligible(sender) ||
+  if (!el0_context_application_claim(sender,NULL) ||
       !system_msi_authority_authorized(sender))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   if (length != 8 || !request || obs_get32(request) > 1 ||

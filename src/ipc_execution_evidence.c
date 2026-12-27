@@ -1,7 +1,7 @@
 #include "ipc_internal.h"
 #include "ipc_abi.h"
-#include "ipc_application.h"
-#include "memory_observation_authority.h"
+#include "el0_context.h"
+#include "application_authority.h"
 #include "console_session.h"
 #include "kernel_status.h"
 #include "observation_wire.h"
@@ -58,8 +58,8 @@ static void encode(uint64_t v[IPC_EVIDENCE_WORDS],
 ipc_result_t ipc_execution_evidence(unsigned int sender,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
-  if (!ipc_application_eligible(sender) ||
-      !memory_observation_authority_authorized(sender))
+  if (!el0_context_application_claim(sender,NULL) ||
+      !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))
     return (ipc_result_t){SYSCALL_EACCES,0};
   if (length!=48 || !request) return (ipc_result_t){SYSCALL_EINVAL,0};
   if (capacity<IPC_SYSTEM_EVIDENCE_SIZE)

@@ -53,7 +53,7 @@ require a separate memory-observation grant. Entire address-bearing replies
 are restricted, including END and UNAVAILABLE record observations; the
 service never sends addresses for the client to hide.
 
-`memory_observation_authority` owns one domain-specific trusted association
+`application_authority` owns an independent observation association
 using the shared instance helper. Grant admission requires a healthy,
 quiescent READY/YIELDED APPLICATION. Each restricted call independently checks
 the trusted sender, current live instance and owned syscall claim. Neither

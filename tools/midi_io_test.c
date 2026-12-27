@@ -111,7 +111,7 @@ static void invalid_requests(uint64_t input,uint64_t output,uint64_t session) {
 int main(void) {
   for (unsigned int n=0;n<PROCESS_CAPACITY;n++) contexts[n]=(el0_context_info_t){.instance=10+n,
     .state=EL0_CONTEXT_READY,.workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE};
-  assert(midi_provision_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_MIDI_PROVISION,test_reference(0)));
   assert(orgos_midi_bind(1,0,1,0,0).valid && orgos_midi_bind(2,0,1,0,1).valid &&
       orgos_midi_bind(3,0,1,1,1).valid && orgos_midi_bind(4,0,1,1,0).valid);
   second_device=true;assert(orgos_midi_bind(5,0,1000,0,1).valid);
@@ -286,7 +286,7 @@ int main(void) {
   contexts[high].lifetime=EL0_INSTANCE_TERMINATED;
   midi_resources_revoke(high,high_instance);
   assert(midi_resources_status(high,high_instance)==INSTANCE_RECLAIM_PENDING);
-  sender=0;assert(memory_observation_authority_grant(test_reference(0)));
+  sender=0;assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));
   orgos_midi_cleanup_result_t high_cleanup=orgos_midi_cleanup(high,high_instance);
   assert(!high_cleanup.call.bad_reply && high_cleanup.valid &&
       high_cleanup.info.context==high && high_cleanup.info.instance==high_instance);
@@ -295,7 +295,7 @@ int main(void) {
   contexts[high].instance+=100;contexts[high].lifetime=EL0_INSTANCE_LIVE;
   contexts[high].state=EL0_CONTEXT_READY;
   assert(orgos_midi_cleanup(high,high_instance).result==IPC_MIDI_STALE);
-  memory_observation_authority_revoke(0,contexts[0].instance);drain();
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0,contexts[0].instance);drain();
   // Actual claims and normal output service unblock production death cleanup.
   s=begin_session(out);assert(orgos_midi_sysex_payload(s,payload,191).result==IPC_MIDI_OK);
   contexts[0].lifetime=EL0_INSTANCE_TERMINATED;midi_resources_revoke(0,10);

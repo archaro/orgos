@@ -185,7 +185,7 @@ void runtime_factory_tests(void) {
   user_space_borrow_t x,y;
   assert(user_space_borrow(a,&x) && user_space_borrow(b,&y));
   assert(!el0_context_associated((process_ref_t){a.slot,a.generation}) &&
-      !usb_policy_authority_grant((process_ref_t){a.slot,a.generation}));
+      !application_authority_grant(APPLICATION_GRANT_USB_POLICY,(process_ref_t){a.slot,a.generation}));
   kernel_roots_t *registry=kernel_roots_current();
   paddr_t saved_root=registry->spaces[2]->root_physical;
   registry->spaces[2]->root_physical=registry->spaces[1]->root_physical;

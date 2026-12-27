@@ -24,7 +24,7 @@ static bool grant_eligible(unsigned int id, el0_context_info_t *info) {
 }
 
 static bool association_live(void) {
-  instance_authority_t association = {owner.context_id, owner.instance};
+  process_ref_t association = {owner.context_id, owner.instance};
   return instance_authority_live(&association, owner.context_id) &&
       el0_context_user_memory_ready(owner.context_id);
 }

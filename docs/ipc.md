@@ -311,7 +311,7 @@ Unauthorized recognized SET returns EACCES before payload errors. All
 ordinary errors precede mutation and publish no reply bytes.
 
 Only a trusted, instance-bound grant permits SET. The private
-`usb_policy_authority` module owns one context/nonzero-instance association;
+`application_authority` owner retains an independent USB policy association;
 it is independent of terminal ownership and is not general USB or system
 administration authority. Authorization is observational and checks the
 trusted sender, matching current instance and existing APPLICATION syscall

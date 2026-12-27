@@ -11,7 +11,7 @@
 #include <orgos/syscall.h>
 #include "ipc_internal.h"
 #include "memory_information.h"
-#include "memory_observation_authority.h"
+#include "application_authority.h"
 #include "startup_observations.h"
 #include "physmem.h"
 #include "page.h"
@@ -293,7 +293,7 @@ int main(int argc, char **argv) {
     contexts[id] = (el0_context_info_t){.instance = id + 1,
       .state = EL0_CONTEXT_READY, .lifetime = EL0_INSTANCE_LIVE,
       .workload = EL0_WORKLOAD_APPLICATION};
-  assert(memory_observation_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));
   orgos_memory_summary_result_t s = orgos_memory_get_summary();
   assert(!s.call.status && !s.call.bad_reply);
   assert(s.info.board_valid == available && s.info.arm_valid == available &&

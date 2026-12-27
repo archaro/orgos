@@ -42,14 +42,14 @@ new console instance. Observation bits describe policy, not authority:
 
 | Bit | Required authority | Existing trusted grant mechanism |
 | --- | --- | --- |
-| 1 | USB enumeration policy | `usb_policy_authority_grant` |
-| 2 | Low-level memory/hardware observation | `memory_observation_authority_grant` |
+| 1 | USB enumeration policy | `application_authority_grant`: `USB_POLICY` |
+| 2 | Low-level memory/hardware observation | `application_authority_grant`: `OBSERVATION` |
 | 4 | IRQ observation control | `system_irq_authority_grant` |
 | 8 | Mapping audit instrumentation control | `system_audit_authority_grant` |
-| 16 | MIDI automatic attachment policy | `midi_policy_authority_grant` |
+| 16 | MIDI automatic attachment policy | `application_authority_grant`: `MIDI_POLICY` |
 | 32 | MSI servicing configuration | `system_msi_authority_grant` |
 | 64 | Deferred USB hardware administration | `usb_hardware_authority_grant` |
-| 128 | MIDI definition provisioning | `midi_provision_authority_grant` |
+| 128 | MIDI definition provisioning | `application_authority_grant`: `MIDI_PROVISION` |
 
 Required and successfully assigned masks are both 255 in normal operation.
 Admission, each independent grant and terminal assignment occur before the

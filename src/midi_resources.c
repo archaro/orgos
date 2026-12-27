@@ -1,7 +1,7 @@
 #include "process_limits.h"
 #include "midi_resources.h"
 #include "midi_ports_internal.h"
-#include "ipc_application.h"
+#include "el0_context.h"
 #include "midi_output.h"
 #include "midi_input.h"
 #include "usb_midi_rx.h"
@@ -49,10 +49,9 @@ uint32_t midi_resource_status_code(midi_status_t value) {
   return IPC_MIDI_FAILED;
 }
 static bool caller(unsigned int sender, uint64_t *instance) {
-  el0_context_info_t info;
-  if (!ipc_application_eligible(sender) ||
-      !el0_context_get_info(sender, &info)) return false;
-  *instance = info.instance;
+  process_ref_t claimed;
+  if (!el0_context_application_claim(sender,&claimed)) return false;
+  *instance=claimed.instance;
   return true;
 }
 static bool owned(const midi_resource_t *r, unsigned int context,

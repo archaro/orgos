@@ -73,7 +73,7 @@ static void structured_observation_native(void) {
       obs_get64(reply+112) && !memcmp(reply+160,test_application()->image.identity.bytes,32));
   r=process_observation(high,IPC_SYSTEM_PROCESS_MAPPING,a,reply);
   assert(r.status==SYSCALL_EACCES && reply[0]==0xa7);
-  assert(memory_observation_authority_grant(b));
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,b));
   r=process_observation(high,IPC_SYSTEM_PROCESS_MAPPING,a,reply);
   assert(!r.status && !obs_get64(reply));
   // Replacing an association between discovery and inspection cannot resolve
@@ -176,19 +176,19 @@ static void multiprocess_capacity_tests(void) {
     const user_space_t *space=el0_context_space(processes[id]);
     unsigned char value=0x90+id;
     assert(user_memory_copy_to(id,space->image->writable.start,&value,1));
-    assert(usb_policy_authority_grant(processes[id]) &&
+    assert(application_authority_grant(APPLICATION_GRANT_USB_POLICY,processes[id]) &&
         usb_hardware_authority_grant(processes[id]) &&
-        memory_observation_authority_grant(processes[id]) &&
+        application_authority_grant(APPLICATION_GRANT_OBSERVATION,processes[id]) &&
         system_irq_authority_grant(processes[id]) && system_audit_authority_grant(processes[id]) &&
-        system_msi_authority_grant(processes[id]) && midi_policy_authority_grant(processes[id]) &&
-        midi_provision_authority_grant(processes[id]));
+        system_msi_authority_grant(processes[id]) && application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,processes[id]) &&
+        application_authority_grant(APPLICATION_GRANT_MIDI_PROVISION,processes[id]));
     assert(!terminal_syscall_authorized(id));
     native_translations=0;claim(id);
     assert(native_translations==8+4*(PROCESS_CAPACITY-1U));
-    assert(usb_policy_authority_authorized(id) && usb_hardware_authority_authorized(id) &&
-        memory_observation_authority_authorized(id) && system_irq_authority_authorized(id) &&
+    assert(application_authority_authorized(APPLICATION_GRANT_USB_POLICY,id) && usb_hardware_authority_authorized(id) &&
+        application_authority_authorized(APPLICATION_GRANT_OBSERVATION,id) && system_irq_authority_authorized(id) &&
         system_audit_authority_authorized(id) && system_msi_authority_authorized(id) &&
-        midi_policy_authority_authorized(id) && midi_provision_authority_authorized(id));
+        application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,id) && application_authority_authorized(APPLICATION_GRANT_MIDI_PROVISION,id));
     uint64_t args[]={IPC_ENDPOINT_ECHO,IPC_ECHO,space->image->writable.start,1,
         space->image->stack.start,1};
     ipc_outcome_t outcome;
@@ -201,12 +201,12 @@ static void multiprocess_capacity_tests(void) {
     assert(!ipc_transfer((id+1U)%PROCESS_CAPACITY,args,ipc_endpoints,
         ipc_endpoint_count,&outcome));
     assert(el0_context_syscall_complete(id,0,0));
-    usb_policy_authority_revoke(id,processes[id].instance);
+    application_authority_revoke(APPLICATION_GRANT_USB_POLICY,id,processes[id].instance);
     usb_hardware_authority_revoke(id,processes[id].instance);
-    memory_observation_authority_revoke(id,processes[id].instance);
+    application_authority_revoke(APPLICATION_GRANT_OBSERVATION,id,processes[id].instance);
     system_authority_revoke(id,processes[id].instance);
-    midi_policy_authority_revoke(id,processes[id].instance);
-    midi_provision_authority_revoke(id,processes[id].instance);
+    application_authority_revoke(APPLICATION_GRANT_MIDI_POLICY,id,processes[id].instance);
+    application_authority_revoke(APPLICATION_GRANT_MIDI_PROVISION,id,processes[id].instance);
     claim(id);policy(id,false,SYSCALL_EACCES);
     assert(el0_context_syscall_complete(id,0,0));
   }
@@ -275,18 +275,18 @@ static void multiprocess_capacity_tests(void) {
   assert(midi_resources_cleanup_info(high,peer.instance,&retained) &&
       retained.resources==1 && retained.instance==peer.instance);
   assert(el0_context_live(zero) && !info(0).resumptions);
-  assert(!memory_observation_authority_grant(console)); // Destroyed exact owner.
+  assert(!application_authority_grant(APPLICATION_GRANT_OBSERVATION,console)); // Destroyed exact owner.
   claim(0);
-  assert(!memory_observation_authority_authorized(0) &&
-      !usb_policy_authority_authorized(0) && !system_irq_authority_authorized(0) &&
+  assert(!application_authority_authorized(APPLICATION_GRANT_OBSERVATION,0) &&
+      !application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0) && !system_irq_authority_authorized(0) &&
       !terminal_syscall_authorized(0));
   assert(el0_context_syscall_complete(0,0,0));
   claim(fresh.slot);
-  assert(memory_observation_authority_authorized(fresh.slot) &&
-      usb_policy_authority_authorized(fresh.slot) && usb_hardware_authority_authorized(fresh.slot) &&
+  assert(application_authority_authorized(APPLICATION_GRANT_OBSERVATION,fresh.slot) &&
+      application_authority_authorized(APPLICATION_GRANT_USB_POLICY,fresh.slot) && usb_hardware_authority_authorized(fresh.slot) &&
       system_irq_authority_authorized(fresh.slot) && system_audit_authority_authorized(fresh.slot) &&
-      system_msi_authority_authorized(fresh.slot) && midi_policy_authority_authorized(fresh.slot) &&
-      midi_provision_authority_authorized(fresh.slot) && terminal_syscall_authorized(fresh.slot));
+      system_msi_authority_authorized(fresh.slot) && application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,fresh.slot) &&
+      application_authority_authorized(APPLICATION_GRANT_MIDI_PROVISION,fresh.slot) && terminal_syscall_authorized(fresh.slot));
   assert(el0_context_syscall_complete(fresh.slot,0,0));
   assert(native_retire(fresh) && native_retire(peer) && native_retire(zero));
   // No slot is reusable: admission fails once without evicting any owner.
@@ -318,7 +318,7 @@ static void multiprocess_capacity_tests(void) {
   exception_frame_t initial={.elr=0x90000,.sp=EL0_STACK_TOP,.sp_el0=EL0_STACK_TOP};
   process_ref_t diagnostic;
   assert(el0_context_create_diagnostic(high,test_application(),&initial,&diagnostic)==PROCESS_OK);
-  assert(!usb_policy_authority_grant(diagnostic));
+  assert(!application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic));
   claim(high);
   uint64_t echo[]={IPC_ENDPOINT_ECHO,IPC_ECHO,0,0,0,0};
   ipc_outcome_t outcome;

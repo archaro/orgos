@@ -23,3 +23,14 @@ bool el0_context_associated(process_ref_t reference) {
 bool el0_context_live(process_ref_t reference) {
   return el0_context_instance_live(reference.slot, reference.instance);
 }
+
+// Model only the CPU/context boundary; real owner fixtures use its implementation.
+bool el0_context_application_claim(unsigned int id,process_ref_t *reference) {
+  if (reference) *reference=(process_ref_t){0};
+  el0_context_info_t info;
+  if (!el0_context_get_info(id,&info) || info.workload!=EL0_WORKLOAD_APPLICATION ||
+      !el0_context_instance_live(id,info.instance) ||
+      info.state!=EL0_CONTEXT_SYSCALL || !el0_context_syscall_owned(id)) return false;
+  if (reference) *reference=(process_ref_t){id,info.instance};
+  return true;
+}

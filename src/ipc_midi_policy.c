@@ -1,13 +1,12 @@
 #include "ipc_internal.h"
 #include "ipc_abi.h"
-#include "ipc_application.h"
+#include "el0_context.h"
 #include "observation_wire.h"
 #include "midi_abi.h"
 #include "midi_auto.h"
 #include "usb_enumerate.h"
 #include "timer.h"
-#include "midi_policy_authority.h"
-#include "memory_observation_authority.h"
+#include "application_authority.h"
 #include "syscall_abi.h"
 
 _Static_assert(USB_MANAGED_DEVICE_CAPACITY == 4, "Policy pending count bound");
@@ -17,14 +16,14 @@ _Static_assert(IPC_MIDI_AUTO_STATUS_SIZE <= IPC_MAX_REPLY,
 ipc_result_t ipc_midi_policy(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
-  if (!ipc_application_eligible(sender))
+  if (!el0_context_application_claim(sender,NULL))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   bool set = operation == IPC_MIDI_SET_AUTO_ENABLED;
   bool detail = operation == IPC_MIDI_AUTO_DETAIL;
   if (!set && !detail && operation != IPC_MIDI_AUTO_STATUS)
     return (ipc_result_t){SYSCALL_ENOSYS, 0};
-  if ((set && !midi_policy_authority_authorized(sender)) ||
-      (detail && !memory_observation_authority_authorized(sender)))
+  if ((set && !application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,sender)) ||
+      (detail && !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender)))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   if (length != (set ? 8U : 0U) ||
       (set && (!request || obs_get32(request) > 1 || obs_get32(request + 4))))

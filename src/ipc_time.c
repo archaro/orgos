@@ -1,14 +1,14 @@
 #include "ipc_internal.h"
 #include "time_abi.h"
 #include "syscall_abi.h"
-#include "ipc_application.h"
+#include "el0_context.h"
 #include "timer.h"
 
 ipc_result_t ipc_time(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
   (void)request;
-  if (!ipc_application_eligible(sender))
+  if (!el0_context_application_claim(sender,NULL))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   if (operation != IPC_TIME_GET_UPTIME)
     return (ipc_result_t){SYSCALL_ENOSYS, 0};

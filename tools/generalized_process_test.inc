@@ -81,12 +81,12 @@ static void generalized_process_tests(void) {
   factory_injection_clear();
   process_ref_t retained_peer;
   assert(el0_context_create_application(1,test_application(),&retained_peer)==PROCESS_OK);
-  assert(usb_policy_authority_grant(retained_peer) &&
+  assert(application_authority_grant(APPLICATION_GRANT_USB_POLICY,retained_peer) &&
       usb_hardware_authority_grant(retained_peer) &&
-      memory_observation_authority_grant(retained_peer) &&
+      application_authority_grant(APPLICATION_GRANT_OBSERVATION,retained_peer) &&
       system_irq_authority_grant(retained_peer) && system_audit_authority_grant(retained_peer) &&
-      system_msi_authority_grant(retained_peer) && midi_policy_authority_grant(retained_peer) &&
-      midi_provision_authority_grant(retained_peer));
+      system_msi_authority_grant(retained_peer) && application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,retained_peer) &&
+      application_authority_grant(APPLICATION_GRANT_MIDI_PROVISION,retained_peer));
   factory_injection_clear();fail_acquire=4;failed_process(PROCESS_UNAVAILABLE);
   factory_injection_clear();fail_attachment=true;failed_process(PROCESS_FAILED);
   fail_attachment=false;fail_entry=true;failed_process(PROCESS_FAILED);fail_entry=false;
@@ -94,10 +94,10 @@ static void generalized_process_tests(void) {
   assert(el0_context_resume(retained_peer));
   el0_syscall_request_t grant_call;
   assert(el0_context_syscall_begin(1,&grant_call));
-  assert(usb_policy_authority_authorized(1) && usb_hardware_authority_authorized(1) &&
-      memory_observation_authority_authorized(1) && system_irq_authority_authorized(1) &&
+  assert(application_authority_authorized(APPLICATION_GRANT_USB_POLICY,1) && usb_hardware_authority_authorized(1) &&
+      application_authority_authorized(APPLICATION_GRANT_OBSERVATION,1) && system_irq_authority_authorized(1) &&
       system_audit_authority_authorized(1) && system_msi_authority_authorized(1) &&
-      midi_policy_authority_authorized(1) && midi_provision_authority_authorized(1));
+      application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,1) && application_authority_authorized(APPLICATION_GRANT_MIDI_PROVISION,1));
   assert(el0_context_syscall_complete(1,0,0));
   assert(native_retire(retained_peer));
   user_space_ref_t a,b;
@@ -261,7 +261,7 @@ void mixed_image_tests(void) {
     }
     user_space_t substituted=*space;substituted.image=peer->image;
     assert(!user_space_owned(&substituted) && !kernel_user_valid(&substituted));
-    assert(!usb_policy_authority_grant((process_ref_t){id,selected[1U-id].instance}));
+    assert(!application_authority_grant(APPLICATION_GRANT_USB_POLICY,(process_ref_t){id,selected[1U-id].instance}));
   }
   assert(native_retire(selected[0]) && native_retire(selected[1]));
   process_ref_t first,replacement;

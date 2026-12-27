@@ -23,7 +23,7 @@
 #include "usb.h"
 #include "usb_enumerate.h"
 #include "usb_abi.h"
-#include "usb_policy_authority.h"
+#include "application_authority.h"
 #include "memory_abi.h"
 #include "system_abi.h"
 #include "system_information.h"
@@ -31,7 +31,6 @@
 #include "system_control.h"
 #include "cache.h"
 #include "memory_information.h"
-#include "memory_observation_authority.h"
 #include "startup_observations.h"
 #include "page.h"
 #include "physmem.h"
@@ -703,7 +702,7 @@ static void policy_transfer(unsigned int id, uint64_t operation,
       "policy request and reply guards", id);
   usb_auto_enum_info_t before, after;
   check(usb_auto_enum_get_info(&before), "policy snapshot before", id);
-  bool authorized = usb_policy_authority_authorized(id);
+  bool authorized = application_authority_authorized(APPLICATION_GRANT_USB_POLICY,id);
   terminal_info_t terminal_before = terminal_get_info();
   exception_frame_t frame_before, frame_after;
   el0_context_info_t peer_before, peer_after;
@@ -734,7 +733,7 @@ static void policy_transfer(unsigned int id, uint64_t operation,
   }
   check(same_usb_status(&before, &after),
       "policy effects limited to enabled/pending bookkeeping", id);
-  check(usb_policy_authority_authorized(id) == authorized,
+  check(application_authority_authorized(APPLICATION_GRANT_USB_POLICY,id) == authorized,
       "policy endpoint leaves authority unchanged", id);
   terminal_info_t terminal_after = terminal_get_info();
   check(terminal_before.state == terminal_after.state &&
@@ -766,10 +765,10 @@ static void policy_cases(void) {
     EL0_STACK_VA + 17, 1, 0, 0};
   if (!reset())
     return;
-  usb_policy_authority_step(); // Both slots EMPTY: no unrelated live grant.
+  application_authority_step(); // Both slots EMPTY: no unrelated live grant.
   if (!start(0, args, ipc_diag_trap))
     return;
-  check(!usb_policy_authority_grant(diagnostic_reference(0)),
+  check(!application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(0)),
       "deny DIAGNOSTIC grant", 0);
   run("SET denies DIAGNOSTIC", 0, args, SYSCALL_EACCES, 0, 1,
       REAL_TABLE, IPC_INVARIANT_NONE);
@@ -786,17 +785,17 @@ static void policy_cases(void) {
     el0_context_get_info(id, &info);
     instances[id] = info.instance;
   }
-  check(!usb_policy_authority_grant(diagnostic_reference(EL0_CONTEXT_COUNT)),
+  check(!application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(EL0_CONTEXT_COUNT)),
       "deny invalid grant ID", 0);
-  check(usb_policy_authority_grant(diagnostic_reference(0)),
+  check(application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(0)),
       "grant READY instance without terminal", 0);
-  check(!usb_policy_authority_grant(diagnostic_reference(0)) &&
-      !usb_policy_authority_grant(diagnostic_reference(1)),
+  check(!application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(0)) &&
+      !application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(1)),
       "cannot replace same or peer live grant", 0);
-  usb_policy_authority_step(); // READY owner remains live.
+  application_authority_step(); // READY owner remains live.
   if (!application_claim(1))
     goto cleanup;
-  check(!usb_policy_authority_authorized(1), "peer not authorized", 1);
+  check(!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,1), "peer not authorized", 1);
   policy_transfer(1, 0, 0, 0, 32, false, SYSCALL_OK);
   policy_transfer(1, 1, 1, 1, 0, false, SYSCALL_EACCES);
   policy_transfer(1, 1, 0, 0, 0, false, SYSCALL_EACCES);
@@ -804,12 +803,12 @@ static void policy_cases(void) {
   finish_application_claim(1);
   if (!application_claim(0))
     goto cleanup;
-  check(!terminal_syscall_authorized(0) && usb_policy_authority_authorized(0),
+  check(!terminal_syscall_authorized(0) && application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0),
       "SET authority independent of terminal", 0);
-  usb_policy_authority_step(); // Claimed service: no reconciliation.
-  usb_policy_authority_revoke(1, instances[0]);
-  usb_policy_authority_revoke(0, instances[1]);
-  check(usb_policy_authority_authorized(0),
+  application_authority_step(); // Claimed service: no reconciliation.
+  application_authority_revoke(APPLICATION_GRANT_USB_POLICY,1, instances[0]);
+  application_authority_revoke(APPLICATION_GRANT_USB_POLICY,0, instances[1]);
+  check(application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0),
       "mismatched revokes have no effect", 0);
   policy_transfer(0, 1, 0, 0, 0, false, SYSCALL_EINVAL);
   policy_transfer(0, 1, 2, 0, 0, false, SYSCALL_EINVAL);
@@ -823,14 +822,14 @@ static void policy_cases(void) {
   policy_transfer(0, 1, 1, 1, 0, false, SYSCALL_OK);
   policy_transfer(0, 1, 1, 1, 32, false, SYSCALL_OK); // Repeated enable.
   policy_transfer(0, 1, 1, 0, 32, false, SYSCALL_OK);
-  usb_policy_authority_revoke(0, instances[0]);
-  check(!usb_policy_authority_authorized(0), "matching explicit revoke", 0);
+  application_authority_revoke(APPLICATION_GRANT_USB_POLICY,0, instances[0]);
+  check(!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0), "matching explicit revoke", 0);
   policy_transfer(0, 1, 1, 1, 0, false, SYSCALL_EACCES);
   finish_application_claim(0);
-  check(usb_policy_authority_grant(diagnostic_reference(0)),
+  check(application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(0)),
       "grant YIELDED after explicit revoke", 0);
-  usb_policy_authority_step();
-  check(!usb_policy_authority_grant(diagnostic_reference(1)),
+  application_authority_step();
+  check(!application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(1)),
       "YIELDED owner survives reconciliation", 1);
   old_instance = instances[0];
   check(diagnostic_retire(0), "reset old owner after releasing claim", 0);
@@ -846,22 +845,22 @@ static void policy_cases(void) {
       "fresh trusted instance", 0);
   if (!application_claim(0))
     goto cleanup;
-  check(!usb_policy_authority_authorized(0),
+  check(!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0),
       "stale association denied before step", 0);
   policy_transfer(0, 1, 1, 1, 0, false, SYSCALL_EACCES);
   policy_transfer(0, 0, 0, 0, 32, false, SYSCALL_OK);
   finish_application_claim(0);
-  usb_policy_authority_step();
-  check(usb_policy_authority_grant(diagnostic_reference(0)),
+  application_authority_step();
+  check(application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(0)),
       "fresh grant after stale reconciliation", 0);
-  usb_policy_authority_revoke(0, old_instance);
-  check(!usb_policy_authority_grant(diagnostic_reference(1)),
+  application_authority_revoke(APPLICATION_GRANT_USB_POLICY,0, old_instance);
+  check(!application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(1)),
       "old cleanup cannot revoke fresh grant", 1);
-  usb_policy_authority_revoke(0, instances[0]);
-  check(usb_policy_authority_grant(diagnostic_reference(1)),
+  application_authority_revoke(APPLICATION_GRANT_USB_POLICY,0, instances[0]);
+  check(application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(1)),
       "matching revoke frees sole association", 1);
-  usb_policy_authority_revoke(1, instances[1]);
-  check(usb_policy_authority_grant(diagnostic_reference(0)),
+  application_authority_revoke(APPLICATION_GRANT_USB_POLICY,1, instances[1]);
+  check(application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(0)),
       "no surviving peer test grant", 0);
   uint64_t terminated_instance = instances[0];
   check(el0_context_terminate((process_ref_t){0, terminated_instance}),
@@ -873,8 +872,8 @@ static void policy_cases(void) {
       terminated.termination == EL0_TERMINATION_TRUSTED &&
       terminated.reclamation == INSTANCE_RECLAIM_COMPLETE,
       "termination retains identity with completed resource barrier", 0);
-  check(!usb_policy_authority_authorized(0) &&
-      !usb_policy_authority_grant(diagnostic_reference(0)),
+  check(!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0) &&
+      !application_authority_grant(APPLICATION_GRANT_USB_POLICY,diagnostic_reference(0)),
       "termination immediately revokes authority and denies new grants", 0);
   exception_frame_t terminated_frame, retained_frame;
   el0_context_get_frame(0, &terminated_frame);
@@ -892,16 +891,16 @@ static void policy_cases(void) {
       "fresh creation publishes distinct identity", 0);
   if (!application_claim(0))
     goto cleanup;
-  check(!usb_policy_authority_authorized(0),
+  check(!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0),
       "fresh creation does not inherit authority", 0);
   policy_transfer(0, 1, 1, 1, 0, false, SYSCALL_EACCES);
   finish_application_claim(0);
 cleanup:
-  usb_policy_authority_revoke(0, old_instance);
+  application_authority_revoke(APPLICATION_GRANT_USB_POLICY,0, old_instance);
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++)
-    usb_policy_authority_revoke(id, instances[id]);
+    application_authority_revoke(APPLICATION_GRANT_USB_POLICY,id, instances[id]);
   reset(); // Releases any test-owned claim after a setup failure.
-  usb_policy_authority_step();
+  application_authority_step();
 }
 
 static unsigned char memory_reply[IPC_MAX_REPLY];
@@ -964,7 +963,7 @@ static void memory_cases(void) {
     goto cleanup;
   el0_context_info_t owner;
   el0_context_get_info(0, &owner);
-  check(memory_observation_authority_grant(diagnostic_reference(0)),
+  check(application_authority_grant(APPLICATION_GRANT_OBSERVATION,diagnostic_reference(0)),
       "grant memory observation", 0);
   if (!application_claim(0)) goto cleanup;
   memory_transfer(0, IPC_MEMORY_SUMMARY, NULL, 0, sizeof(memory_reply),
@@ -1057,10 +1056,10 @@ static void memory_cases(void) {
   for (uint64_t op = 1; op <= 5; op++)
     memory_transfer(1, op, NULL, 0, 0, SYSCALL_EACCES, 0);
   finish_application_claim(1);
-  check(!memory_observation_authority_grant(diagnostic_reference(1)),
+  check(!application_authority_grant(APPLICATION_GRANT_OBSERVATION,diagnostic_reference(1)),
       "peer cannot replace live grant", 1);
   check(el0_context_terminate((process_ref_t){0, owner.instance}) &&
-      !memory_observation_authority_grant(diagnostic_reference(0)),
+      !application_authority_grant(APPLICATION_GRANT_OBSERVATION,diagnostic_reference(0)),
           "terminated instance denied", 0);
   check((el0_context_create_application(0,development_application(),
       diagnostic_created(0)) == PROCESS_OK), "fresh memory observer admission", 0);
@@ -1111,7 +1110,7 @@ static void system_cases(void) {
           diagnostic_created(1)) == PROCESS_OK)) goto cleanup;
   el0_context_info_t owner, peer;
   el0_context_get_info(0, &owner); el0_context_get_info(1, &peer);
-  check(memory_observation_authority_grant(diagnostic_reference(0)) &&
+  check(application_authority_grant(APPLICATION_GRANT_OBSERVATION,diagnostic_reference(0)) &&
       system_irq_authority_grant(diagnostic_reference(0)) &&
           system_audit_authority_grant(diagnostic_reference(0)),
       "explicit independent system grants", 0);
@@ -1201,7 +1200,7 @@ static void usb_midi_observation_cases(void) {
       diagnostic_created(0)) == PROCESS_OK) ||
       !(el0_context_create_application(1,development_application(),
           diagnostic_created(1)) == PROCESS_OK)) goto cleanup;
-  check(memory_observation_authority_grant(diagnostic_reference(0)),
+  check(application_authority_grant(APPLICATION_GRANT_OBSERVATION,diagnostic_reference(0)),
       "grant USB/MIDI observer", 0);
   if (!application_claim(0)) goto cleanup;
   information_transfer(0, 7, IPC_MIDI_OUTPUT_LOSSES, NULL, 0, 256,

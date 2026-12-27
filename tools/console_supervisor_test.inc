@@ -108,14 +108,14 @@ static void supervisor_replacement(uint64_t old) {
 }
 static bool supervisor_grant(unsigned int bit,unsigned int id) {
   switch (bit) {
-    case 1:return usb_policy_authority_grant(test_reference(id));
-    case 2:return memory_observation_authority_grant(test_reference(id));
+    case 1:return application_authority_grant(APPLICATION_GRANT_USB_POLICY,test_reference(id));
+    case 2:return application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(id));
     case 4:return system_irq_authority_grant(test_reference(id));
     case 8:return system_audit_authority_grant(test_reference(id));
-    case 16:return midi_policy_authority_grant(test_reference(id));
+    case 16:return application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,test_reference(id));
     case 32:return system_msi_authority_grant(test_reference(id));
     case 64:return usb_hardware_authority_grant(test_reference(id));
-    case 128:return midi_provision_authority_grant(test_reference(id));
+    case 128:return application_authority_grant(APPLICATION_GRANT_MIDI_PROVISION,test_reference(id));
   }
   abort();
 }
@@ -172,15 +172,15 @@ static void supervisor_tests(void) {
           *)el0_context_slot_space(0)->writable.alias)[i]==wanted);
     }
     claim(0);
-    assert(usb_policy_authority_authorized(0) &&
-        memory_observation_authority_authorized(0) &&
+    assert(application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0) &&
+        application_authority_authorized(APPLICATION_GRANT_OBSERVATION,0) &&
         system_irq_authority_authorized(0) && system_audit_authority_authorized(0) &&
-        midi_policy_authority_authorized(0) && system_msi_authority_authorized(0) &&
-        usb_hardware_authority_authorized(0) && midi_provision_authority_authorized(0));
+        application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,0) && system_msi_authority_authorized(0) &&
+        usb_hardware_authority_authorized(0) && application_authority_authorized(APPLICATION_GRANT_MIDI_PROVISION,0));
     assert(el0_context_syscall_complete(0,0,0));
     assert((el0_context_create_application(1,test_application(), NULL) == PROCESS_OK));
-    claim(1);assert(!usb_policy_authority_authorized(1) &&
-        !system_irq_authority_authorized(1) && !memory_observation_authority_authorized(1));
+    claim(1);assert(!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,1) &&
+        !system_irq_authority_authorized(1) && !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,1));
     assert(el0_context_syscall_complete(1,0,0));
   }
   // Required grants deny a partial console without disturbing a peer owner.
@@ -207,7 +207,7 @@ static void supervisor_tests(void) {
   trap=FAULT;uint64_t retained=info(0).instance;supervisor_tick();
   supervisor_tick();assert(session.phase==SESSION_PACE);
   assert((el0_context_create_application(1,test_application(), NULL) == PROCESS_OK));
-  assert(memory_observation_authority_grant(test_reference(1)));
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(1)));
   counter=session.next_start;supervisor_tick();supervisor_tick();
   assert(session.phase==SESSION_DEGRADED && session.process.instance>retained
       &&
@@ -220,7 +220,7 @@ static void supervisor_tests(void) {
   rx_empty=true;el0_context_reclaim_step();
   assert(native_retire(original));
   assert((el0_context_create_application(0,test_application(), &replacement) == PROCESS_OK));
-  assert(usb_policy_authority_grant(replacement));
+  assert(application_authority_grant(APPLICATION_GRANT_USB_POLICY,replacement));
   assert(terminal_request_grant(replacement));
   terminal_step();
   el0_context_info_t replacement_before=info(0);
@@ -232,7 +232,7 @@ static void supervisor_tests(void) {
   assert(!memcmp(&replacement_before,&replacement_after,sizeof(replacement_before)));
   assert(!memcmp(&terminal_before,&terminal_after,sizeof(terminal_before)));
   assert(el0_context_live(replacement));
-  claim(0);assert(usb_policy_authority_authorized(0));
+  claim(0);assert(application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0));
   assert(el0_context_syscall_complete(0,0,0));
   // Peer service claims prevent startup without counting a failed admission.
   supervisor_fresh();assert((el0_context_create_application(1,test_application(),

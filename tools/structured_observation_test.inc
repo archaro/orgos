@@ -2,8 +2,8 @@ static void structured_protocol(void) {
   unsigned int high=PROCESS_CAPACITY-1;
   el0_context_info_t saved=contexts[high];
   uint64_t caller=contexts[0].instance;
-  memory_observation_authority_revoke(0,caller);
-  assert(memory_observation_authority_grant(test_reference(0)));
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0,caller);
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));
   begin(0);
   orgos_system_catalogue_result_t catalogue=orgos_system_get_catalogue();
   assert(!catalogue.call.status && catalogue.count==1 && catalogue.capacity==2 && !catalogue.boot_selector);
@@ -100,7 +100,7 @@ static void structured_protocol(void) {
   replace_on_operation=IPC_SYSTEM_PROCESS;
   command(console_system_process,args,sizeof(rendered)-1);
   assert(strstr(rendered,"instance changed; inspect again") && !strstr(rendered,"Process mapping"));
-  memory_observation_authority_revoke(0,caller);
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0,caller);
   assert(orgos_system_get_process_mapping(high,contexts[high].instance).call.status==SYSCALL_EACCES);
   assert(!orgos_system_get_process(high,contexts[high].instance).call.status);
   put32(request,high);put64(request+8,1);

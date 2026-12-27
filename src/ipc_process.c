@@ -1,6 +1,6 @@
 #include "ipc_internal.h"
-#include "ipc_application.h"
-#include "memory_observation_authority.h"
+#include "el0_context.h"
+#include "application_authority.h"
 #include "application.build.h"
 #include "el0_context_diag.h"
 #include "development_config.h"
@@ -242,7 +242,7 @@ static uint32_t observe(uint64_t operation,uint32_t index,
 }
 ipc_result_t ipc_process_observation(unsigned int sender,uint64_t operation,
     const unsigned char *request,size_t length,unsigned char *reply,size_t capacity) {
-  if (!ipc_application_eligible(sender)) return (ipc_result_t){SYSCALL_EACCES,0};
+  if (!el0_context_application_claim(sender,NULL)) return (ipc_result_t){SYSCALL_EACCES,0};
   size_t expected,size;
   unsigned int access;
   switch (operation) {
@@ -266,7 +266,7 @@ ipc_result_t ipc_process_observation(unsigned int sender,uint64_t operation,
       size = IPC_SYSTEM_PROCESS_DIAGNOSTIC_SIZE; access = 1; break;
     default: return (ipc_result_t){SYSCALL_ENOSYS,0};
   }
-  if (access && !memory_observation_authority_authorized(sender))
+  if (access && !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))
     return (ipc_result_t){SYSCALL_EACCES,0};
   if (length!=expected || (expected && (!request || obs_get32(request+4))))
     return (ipc_result_t){SYSCALL_EINVAL,0};

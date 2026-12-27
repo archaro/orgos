@@ -216,6 +216,16 @@ bool el0_context_syscall_owned(unsigned int id) {
       el0_context_user_memory_ready(id);
 }
 
+bool el0_context_application_claim(unsigned int id,process_ref_t *process) {
+  if (process) *process=(process_ref_t){0};
+  if (id>=EL0_CONTEXT_COUNT ||
+      contexts[id].info.workload!=EL0_WORKLOAD_APPLICATION ||
+      !el0_context_instance_live(id,contexts[id].info.instance) ||
+      !el0_context_syscall_owned(id)) return false;
+  if (process) *process=(process_ref_t){id,contexts[id].info.instance};
+  return true;
+}
+
 bool el0_context_syscall_complete(unsigned int id, int64_t status,
     uint64_t result) {
   if (!el0_context_syscall_owned(id) || !mmu_user_mappings_ready())

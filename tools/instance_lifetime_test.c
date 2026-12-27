@@ -17,17 +17,14 @@
 #include "terminal.h"
 #include "usb.h"
 #include "usb_abi.h"
-#include "usb_policy_authority.h"
+#include "application_authority.h"
 #include "usb_hardware_authority.h"
 #include "usb_requests.h"
 #include "usb_hub.h"
 #include "usb_enumerate.h"
 #include "observation_abi.h"
 #include "execution_watchdog.h"
-#include "memory_observation_authority.h"
 #include "system_authority.h"
-#include "midi_policy_authority.h"
-#include "midi_provision_authority.h"
 #include "midi_resources.h"
 #include "midi_output.h"
 #include "midi_auto.h"
@@ -386,17 +383,17 @@ static void terminated_case(unsigned int mode) {
   midi_native_lifetime_prepare();
 #endif
   uint64_t old = info(0).instance;
-  instance_authority_t independent = {0};
+  process_ref_t independent = {0};
   assert(instance_authority_bind(&independent, test_reference(0)));
   assert(instance_authority_live(&independent, 0));
   assert(!instance_authority_live(&independent, 1));
   assert(!instance_authority_bind(&independent, test_reference(1)));
-  assert(usb_policy_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_USB_POLICY,test_reference(0)));
   assert(usb_hardware_authority_grant(test_reference(0)));
   assert(terminal_request_grant(test_reference(0)));
-  assert(memory_observation_authority_grant(test_reference(0)));
-  assert(midi_policy_authority_grant(test_reference(0)));
-  assert(midi_provision_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_MIDI_PROVISION,test_reference(0)));
   assert(system_msi_authority_grant(test_reference(0)));
   assert(system_irq_authority_grant(test_reference(0)));
   assert(system_audit_authority_grant(test_reference(0)));
@@ -414,10 +411,10 @@ static void terminated_case(unsigned int mode) {
   el0_context_reclaim_step();
   assert(terminal_get_info().state == TERMINAL_APPLICATION);
   claim(1);
-  assert(!usb_policy_authority_authorized(1));
+  assert(!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,1));
   assert(!usb_hardware_authority_authorized(1));
-  assert(!memory_observation_authority_authorized(1));
-  assert(!midi_policy_authority_authorized(1));
+  assert(!application_authority_authorized(APPLICATION_GRANT_OBSERVATION,1));
+  assert(!application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,1));
   assert(!system_msi_authority_authorized(1));
   assert(!system_irq_authority_authorized(1));
   assert(!system_audit_authority_authorized(1));
@@ -425,11 +422,11 @@ static void terminated_case(unsigned int mode) {
   policy(1, true, SYSCALL_EACCES);
   assert(el0_context_syscall_complete(1, 0, 0));
   claim(0);
-  assert(usb_policy_authority_authorized(0));
+  assert(application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0));
   assert(usb_hardware_authority_authorized(0));
-  assert(memory_observation_authority_authorized(0));
-  assert(midi_policy_authority_authorized(0));
-  assert(midi_provision_authority_authorized(0));
+  assert(application_authority_authorized(APPLICATION_GRANT_OBSERVATION,0));
+  assert(application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,0));
+  assert(application_authority_authorized(APPLICATION_GRANT_MIDI_PROVISION,0));
   assert(system_msi_authority_authorized(0));
   assert(system_irq_authority_authorized(0));
   assert(system_audit_authority_authorized(0));
@@ -521,21 +518,21 @@ static void terminated_case(unsigned int mode) {
   assert(discard_attempts == attempts); // Termination performs no UART work.
   assert(terminal_get_info().state == TERMINAL_RECLAIM_PENDING);
   assert(terminal_get_info().state != TERMINAL_KERNEL);
-  assert(!usb_policy_authority_authorized(0));
+  assert(!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0));
   assert(!usb_hardware_authority_authorized(0));
   assert(!terminal_syscall_authorized(0));
-  assert(!memory_observation_authority_authorized(0));
-  assert(!midi_policy_authority_authorized(0));
-  assert(!midi_provision_authority_authorized(0));
+  assert(!application_authority_authorized(APPLICATION_GRANT_OBSERVATION,0));
+  assert(!application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,0));
+  assert(!application_authority_authorized(APPLICATION_GRANT_MIDI_PROVISION,0));
   assert(!system_msi_authority_authorized(0));
   assert(!system_irq_authority_authorized(0));
   assert(!system_audit_authority_authorized(0));
-  assert(!memory_observation_authority_grant(test_reference(0)));
-  assert(!midi_policy_authority_grant(test_reference(0)));
+  assert(!application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));
+  assert(!application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,test_reference(0)));
   assert(!system_msi_authority_grant(test_reference(0)));
   assert(!instance_authority_live(&independent, 0));
-  assert(!usb_policy_authority_grant(test_reference(0)));
-  instance_authority_t denied = {0};
+  assert(!application_authority_grant(APPLICATION_GRANT_USB_POLICY,test_reference(0)));
+  process_ref_t denied = {0};
   assert(!instance_authority_bind(&denied, test_reference(0)));
   assert(!denied.instance);
   assert(info(0).space_allocated); // Retained allocator backing cannot be released.
@@ -607,11 +604,11 @@ static void terminated_case(unsigned int mode) {
   uint64_t fresh = info(0).instance;
   assert(fresh > old);
   claim(0);
-  assert(!usb_policy_authority_authorized(0));
+  assert(!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0));
   assert(!usb_hardware_authority_authorized(0));
-  assert(!memory_observation_authority_authorized(0));
-  assert(!midi_policy_authority_authorized(0));
-  assert(!midi_provision_authority_authorized(0));
+  assert(!application_authority_authorized(APPLICATION_GRANT_OBSERVATION,0));
+  assert(!application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,0));
+  assert(!application_authority_authorized(APPLICATION_GRANT_MIDI_PROVISION,0));
   assert(!system_msi_authority_authorized(0));
   assert(!system_irq_authority_authorized(0));
   assert(!system_audit_authority_authorized(0));
@@ -619,27 +616,27 @@ static void terminated_case(unsigned int mode) {
   assert(policy_enabled == persistent);
   assert(midi_enabled == persistent && msi_enabled == persistent);
   assert(el0_context_syscall_complete(0, 0, 0));
-  assert(usb_policy_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_USB_POLICY,test_reference(0)));
   assert(usb_hardware_authority_grant(test_reference(0)));
-  usb_policy_authority_revoke(0, old);
+  application_authority_revoke(APPLICATION_GRANT_USB_POLICY,0, old);
   usb_hardware_authority_revoke(0, old);
-  assert(memory_observation_authority_grant(test_reference(0)));
-  assert(midi_policy_authority_grant(test_reference(0)));
-  assert(midi_provision_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_MIDI_PROVISION,test_reference(0)));
   assert(system_msi_authority_grant(test_reference(0)));
   assert(system_irq_authority_grant(test_reference(0)));
   assert(system_audit_authority_grant(test_reference(0)));
-  memory_observation_authority_revoke(0, old);
-  midi_policy_authority_revoke(0, old);
-  midi_provision_authority_revoke(0, old);
+  application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0, old);
+  application_authority_revoke(APPLICATION_GRANT_MIDI_POLICY,0, old);
+  application_authority_revoke(APPLICATION_GRANT_MIDI_PROVISION,0, old);
   system_authority_revoke(0, old);
   terminal_instance_revoke(0, old);
   claim(0);
-  assert(usb_policy_authority_authorized(0));
+  assert(application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0));
   assert(usb_hardware_authority_authorized(0));
-  assert(memory_observation_authority_authorized(0));
-  assert(midi_policy_authority_authorized(0));
-  assert(midi_provision_authority_authorized(0));
+  assert(application_authority_authorized(APPLICATION_GRANT_OBSERVATION,0));
+  assert(application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,0));
+  assert(application_authority_authorized(APPLICATION_GRANT_MIDI_PROVISION,0));
   assert(system_msi_authority_authorized(0));
   assert(system_irq_authority_authorized(0));
   assert(system_audit_authority_authorized(0));
@@ -660,7 +657,7 @@ static void terminated_case(unsigned int mode) {
   assert(midi_enabled == persistent && msi_enabled == persistent);
   assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
   claim(0);
-  assert(!usb_policy_authority_authorized(0));
+  assert(!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0));
   assert(!usb_hardware_authority_authorized(0));
   assert(el0_context_syscall_complete(0, 0, 0));
   assert(native_retire(test_reference(0)));
@@ -669,7 +666,7 @@ static void terminated_case(unsigned int mode) {
 static void pending_grant_case(void) {
   assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
   uint64_t instance = info(0).instance;
-  assert(usb_policy_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_USB_POLICY,test_reference(0)));
   assert(terminal_request_grant(test_reference(0)));
   rx_empty = false;
   unsigned int attempts = discard_attempts;
@@ -686,7 +683,7 @@ static void pending_grant_case(void) {
   assert(native_retire(test_reference(0)));
 
   assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
-  assert(usb_policy_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_USB_POLICY,test_reference(0)));
   assert(terminal_request_grant(test_reference(0)));
   el0_context_reclaim_step();
   assert(terminal_get_info().state == TERMINAL_APPLICATION);
@@ -694,7 +691,7 @@ static void pending_grant_case(void) {
   terminal_instance_revoke(terminal_get_info().context_id,
       terminal_get_info().instance);
   claim(0);
-  assert(usb_policy_authority_authorized(0));
+  assert(application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0));
   assert(!terminal_syscall_authorized(0));
   assert(el0_context_syscall_complete(0, 0, 0));
   assert(!(el0_context_destroy(test_reference(0)) == PROCESS_OK));
@@ -718,17 +715,17 @@ static void rejected_reference(process_ref_t reference) {
   assert(!el0_context_get_fault(reference, &fault));
   assert(!el0_context_get_timeout(reference, &timeout));
   bool (*const grants[])(process_ref_t) = {
-    usb_policy_authority_grant, usb_hardware_authority_grant,
-    memory_observation_authority_grant, midi_policy_authority_grant,
-    midi_provision_authority_grant, system_irq_authority_grant,
+    usb_hardware_authority_grant, system_irq_authority_grant,
     system_audit_authority_grant, system_msi_authority_grant,
     terminal_request_grant
   };
   for (unsigned int i = 0; i < sizeof(grants) / sizeof(grants[0]); i++)
     assert(!grants[i](reference));
+  for (unsigned int i=0;i<APPLICATION_GRANT_COUNT;i++)
+    assert(!application_authority_grant(i,reference));
   // An invalid candidate cannot even reconcile an unrelated stale grant.
-  instance_authority_t owner = {1, UINT64_MAX};
-  instance_authority_t before = owner;
+  process_ref_t owner = {1, UINT64_MAX};
+  process_ref_t before = owner;
   assert(!instance_authority_grant(&owner, reference));
   assert(!memcmp(&owner, &before, sizeof(owner)));
   unchanged();
@@ -753,9 +750,9 @@ static void exact_reference_tests(void) {
   assert(!(el0_context_destroy(first) == PROCESS_OK)); // An empty slot is not the old process.
   assert((el0_context_create_application(0,test_application(), &current) == PROCESS_OK));
   assert(current.instance == peer.instance+1);
-  assert(usb_policy_authority_grant(current));
-  assert(memory_observation_authority_grant(current));
-  assert(midi_policy_authority_grant(current));
+  assert(application_authority_grant(APPLICATION_GRANT_USB_POLICY,current));
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,current));
+  assert(application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,current));
   assert(system_irq_authority_grant(current));
   assert(system_audit_authority_grant(current));
   assert(system_msi_authority_grant(current));
@@ -766,9 +763,9 @@ static void exact_reference_tests(void) {
   rejected_reference((process_ref_t){EL0_CONTEXT_COUNT, current.instance});
   rejected_reference((process_ref_t){UINT32_MAX, current.instance});
   claim(0);
-  assert(usb_policy_authority_authorized(0));
-  assert(memory_observation_authority_authorized(0));
-  assert(midi_policy_authority_authorized(0));
+  assert(application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0));
+  assert(application_authority_authorized(APPLICATION_GRANT_OBSERVATION,0));
+  assert(application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,0));
   assert(system_irq_authority_authorized(0));
   assert(system_audit_authority_authorized(0));
   assert(system_msi_authority_authorized(0));
@@ -821,24 +818,24 @@ void instance_lifetime_test(void) {
   exact_reference_tests();
   assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
   assert((el0_context_create_application(1,test_application(), NULL) == PROCESS_OK));
-  assert(memory_observation_authority_grant(test_reference(0)));
-  assert(midi_policy_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,test_reference(0)));
   assert(system_msi_authority_grant(test_reference(0)));
   assert(system_irq_authority_grant(test_reference(0)));
   assert(system_audit_authority_grant(test_reference(0)));
   claim(0);
-  assert(memory_observation_authority_authorized(0));
-  assert(midi_policy_authority_authorized(0));
+  assert(application_authority_authorized(APPLICATION_GRANT_OBSERVATION,0));
+  assert(application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,0));
   assert(system_msi_authority_authorized(0));
   assert(system_irq_authority_authorized(0));
   assert(system_audit_authority_authorized(0));
-  assert(!usb_policy_authority_authorized(0));
+  assert(!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0));
   assert(el0_context_syscall_complete(0, 0, 0));
-  assert(usb_policy_authority_grant(test_reference(1)));
+  assert(application_authority_grant(APPLICATION_GRANT_USB_POLICY,test_reference(1)));
   claim(1);
-  assert(usb_policy_authority_authorized(1));
-  assert(!memory_observation_authority_authorized(1));
-  assert(!midi_policy_authority_authorized(1));
+  assert(application_authority_authorized(APPLICATION_GRANT_USB_POLICY,1));
+  assert(!application_authority_authorized(APPLICATION_GRANT_OBSERVATION,1));
+  assert(!application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,1));
   assert(!system_msi_authority_authorized(1));
   assert(!system_irq_authority_authorized(1));
   assert(!system_audit_authority_authorized(1));
@@ -852,7 +849,7 @@ void instance_lifetime_test(void) {
   exception_frame_t initial = {.elr = 0x90000, .sp = EL0_STACK_TOP,
     .sp_el0 = EL0_STACK_TOP};
   assert((el0_context_create_diagnostic(0,test_application(), &initial, NULL) == PROCESS_OK));
-  assert(!usb_policy_authority_grant(test_reference(0)));
+  assert(!application_authority_grant(APPLICATION_GRANT_USB_POLICY,test_reference(0)));
   trap = DIAGNOSTIC_EXIT;
   assert(el0_context_resume(test_reference(0)));
   assert(info(0).completion_reason == EL0_COMPLETION_DIAGNOSTIC);
@@ -864,13 +861,13 @@ void instance_lifetime_test(void) {
   assert(info(0).state == EL0_CONTEXT_FAULTED);
   assert(native_retire(test_reference(0)));
   assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));
-  assert(usb_policy_authority_grant(test_reference(0)));
+  assert(application_authority_grant(APPLICATION_GRANT_USB_POLICY,test_reference(0)));
   trap = CALL;
   switch_failures = 1;
   assert(el0_context_resume(test_reference(0)));
   assert(info(0).lifetime == EL0_INSTANCE_TERMINATED);
   assert(info(0).termination == EL0_TERMINATION_TRUSTED);
-  assert(!usb_policy_authority_authorized(0));
+  assert(!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,0));
   assert(native_retire(test_reference(0)));
   switch_failures = 0;
   assert((el0_context_create_application(0,test_application(), NULL) == PROCESS_OK));

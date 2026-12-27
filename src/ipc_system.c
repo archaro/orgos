@@ -1,12 +1,12 @@
 #include "process_limits.h"
 #include "application.build.h"
 #include "ipc_internal.h"
-#include "ipc_application.h"
+#include "el0_context.h"
 #include "ipc_abi.h"
 #include "syscall_abi.h"
 #include "system_abi.h"
 #include "system_authority.h"
-#include "memory_observation_authority.h"
+#include "application_authority.h"
 #include "system_information.h"
 #include "system_control.h"
 #include "kernel_status.h"
@@ -669,12 +669,12 @@ ipc_result_t ipc_system(unsigned int sender, uint64_t operation,
     return ipc_console_supervisor(sender, operation, request, length, reply, capacity);
   if (operation == IPC_SYSTEM_SET_MSI_MODE)
     return ipc_system_msi_policy(sender, request, length, reply, capacity);
-  if (!ipc_application_eligible(sender))
+  if (!el0_context_application_claim(sender,NULL))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   size_t expected, size; unsigned int access;
   if (!shape(operation, &expected, &size, &access))
     return (ipc_result_t){SYSCALL_ENOSYS, 0};
-  if ((access == 1 && !memory_observation_authority_authorized(sender)) ||
+  if ((access == 1 && !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender)) ||
       (access == 2 && !system_irq_authority_authorized(sender)) ||
       (access == 3 && !system_audit_authority_authorized(sender)))
     return (ipc_result_t){SYSCALL_EACCES, 0};

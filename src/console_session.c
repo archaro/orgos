@@ -1,12 +1,9 @@
 #include "console_session.h"
 #include "terminal.h"
 #include "syscall.h"
-#include "usb_policy_authority.h"
+#include "application_authority.h"
 #include "usb_hardware_authority.h"
-#include "memory_observation_authority.h"
 #include "system_authority.h"
-#include "midi_policy_authority.h"
-#include "midi_provision_authority.h"
 #include "application.build.h"
 #include "console_boot_policy.h"
 #include "development.h"
@@ -237,26 +234,26 @@ static console_session_launch_result_t admit(uint64_t required,
         CONSOLE_SESSION_ADMISSION_FAILED;
   if (!el0_context_associated(*process))
     return CONSOLE_SESSION_ADMISSION_FAILED;
-#define GRANT(bit, function, failure) \
+#define GRANT(bit, call, failure) \
   do { if (required & (bit)) { \
-    if (!function(*process)) { return (failure); } \
+    if (!(call)) { return (failure); } \
     *assigned |= (bit); \
   } } while (0)
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_USB_POLICY, usb_policy_authority_grant,
+  GRANT(IPC_SYSTEM_CONSOLE_GRANT_USB_POLICY, application_authority_grant(APPLICATION_GRANT_USB_POLICY,*process),
       CONSOLE_SESSION_POLICY_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_OBSERVATION, memory_observation_authority_grant,
+  GRANT(IPC_SYSTEM_CONSOLE_GRANT_OBSERVATION, application_authority_grant(APPLICATION_GRANT_OBSERVATION,*process),
       CONSOLE_SESSION_OBSERVATION_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_IRQ_CONTROL, system_irq_authority_grant,
+  GRANT(IPC_SYSTEM_CONSOLE_GRANT_IRQ_CONTROL, system_irq_authority_grant(*process),
       CONSOLE_SESSION_CONTROL_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_AUDIT_CONTROL, system_audit_authority_grant,
+  GRANT(IPC_SYSTEM_CONSOLE_GRANT_AUDIT_CONTROL, system_audit_authority_grant(*process),
       CONSOLE_SESSION_CONTROL_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_MIDI_POLICY, midi_policy_authority_grant,
+  GRANT(IPC_SYSTEM_CONSOLE_GRANT_MIDI_POLICY, application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,*process),
       CONSOLE_SESSION_MIDI_POLICY_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_MSI_CONTROL, system_msi_authority_grant,
+  GRANT(IPC_SYSTEM_CONSOLE_GRANT_MSI_CONTROL, system_msi_authority_grant(*process),
       CONSOLE_SESSION_MSI_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_USB_HARDWARE, usb_hardware_authority_grant,
+  GRANT(IPC_SYSTEM_CONSOLE_GRANT_USB_HARDWARE, usb_hardware_authority_grant(*process),
       CONSOLE_SESSION_USB_HARDWARE_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_MIDI_PROVISION, midi_provision_authority_grant,
+  GRANT(IPC_SYSTEM_CONSOLE_GRANT_MIDI_PROVISION, application_authority_grant(APPLICATION_GRANT_MIDI_PROVISION,*process),
       CONSOLE_SESSION_MIDI_PROVISION_GRANT_FAILED);
 #undef GRANT
   return terminal_request_grant(*process) ?
