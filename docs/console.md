@@ -2,7 +2,7 @@
 
 All interactive editing, parsing, command dispatch and presentation run
 in the protected EL0 application. Default production automatically admits
-context 0 with eight independent administrative grants; see
+a process in an available slot with eight independent grants; see
 [supervision](console-supervisor.md). Exit, Ctrl-D and restart complete an
 instance and trigger safe fresh-instance replacement. Every instance
 starts directly at the prompt.
@@ -65,7 +65,8 @@ escape sequences and Unicode are unsupported.
 | `fdt [dma]` | Cached metadata and firmware DMA description |
 | `cache` | Cache geometry and authorized register values |
 | `irq [arm|clear|status]` | IRQ/watchdog counters, evidence and narrow control |
-| `el0ctx status [slot]` | Execution, lifetime and reclamation observations |
+| `application list` / `application status <name>` | Embedded images, identity, layout and boot selection |
+| `process list` / `process status <slot>` | Capacity, exact-instance lifetime, memory and exception observations |
 | `terminal [status]` | Handover/RX evidence and authorized owner identity |
 | `kmap [audit [status|start|stop]]` | Mapping geometry and global audits |
 | `pci [dma|interrupts|msi [irq|mode [on|off]]]` | PCIe/MSI observations and authorized MSI mode |

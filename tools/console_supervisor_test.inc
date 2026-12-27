@@ -26,6 +26,11 @@ static bool process_format(const char *text,const char *prefix) {
   return true;
 }
 void console_printf(const char *format, ...) {
+  if (fixed_multiprocess_script && process_format(format,"Console peer recovery/isolation:")) {
+    va_list args;va_start(args,format);
+    assert(!memcmp(va_arg(args,const char *),"PASS",5) && va_arg(args,unsigned int)==2);
+    va_end(args);console_peer_passes++;return;
+  }
   if (fixed_multiprocess_script && process_format(format,"Explicit multiprocess")) {
     va_list arguments;va_start(arguments,format);
     assert(!memcmp(va_arg(arguments,const char *),"PASS",5));multiprocess_passes++;

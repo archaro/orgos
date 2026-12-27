@@ -1,3 +1,4 @@
+#include "observation_wire.h"
 #include "process_reference_test.h"
 #include "process_space.h"
 #include "user_memory.h"
@@ -207,6 +208,13 @@ static void generalized_process_release_failure(void) {
   factory_injection_clear();
   process_ref_t peer;
   assert(el0_context_create_application(1,test_application(),&peer)==PROCESS_OK);
+  extern uint32_t native_process_observation(uint64_t,process_ref_t,uint64_t *);
+  uint64_t observed[29]={0};
+  assert(native_process_observation(IPC_SYSTEM_PROCESS,process,observed)==IPC_SYSTEM_AVAILABLE &&
+      observed[15] && !observed[13] && !observed[12]);
+  assert(native_process_observation(IPC_SYSTEM_PROCESS_MAPPING,process,observed)==IPC_SYSTEM_UNAVAILABLE);
+  assert(native_process_observation(IPC_SYSTEM_PROCESS_FAULT,process,observed)==IPC_SYSTEM_AVAILABLE &&
+      observed[1]==process.instance);
   assert(native_retire(peer));
   page_stats_t final=factory_stats();assert(!memcmp(&held,&final,sizeof(held)));
   puts("Process release invariant: exact terminated record/evidence retained, 8 pages quarantined, peer allocation/release safe PASS");
@@ -278,3 +286,25 @@ void mixed_image_tests(void) {
   page_stats_t after=factory_stats();assert(!memcmp(&before,&after,sizeof(before)));
   puts("Mixed images: selected templates/mappings and controlled copies, PA reuse and historical image identity PASS");
 }
+
+#ifdef PROCESS_CREATION_QUARANTINE_TEST
+static void generalized_creation_quarantine(void) {
+  factory_injection_clear();assert(execution_watchdog_init());
+  unsigned int slot=PROCESS_CAPACITY-1;
+  uint64_t sequence=native_process_sequence();
+  process_ref_t untouched={99,55};
+  fail_entry=true;fail_release=1;
+  assert(el0_context_create_application(slot,test_application(),&untouched)==PROCESS_CORRUPT);
+  fail_entry=false;
+  assert(untouched.slot==99 && untouched.instance==55 && native_process_sequence()==sequence);
+  assert(info(slot).state==EL0_CONTEXT_QUARANTINED && !info(slot).instance && !el0_context_empty(slot));
+  extern uint32_t native_process_observation(uint64_t,process_ref_t,uint64_t *);
+  uint64_t values[29]={0};
+  assert(native_process_observation(IPC_SYSTEM_PROCESS_SLOT,(process_ref_t){slot,0},values)==IPC_SYSTEM_AVAILABLE &&
+      values[0]==slot && !values[1] && values[2]==IPC_SYSTEM_PROCESS_QUARANTINED && values[3] && values[4]);
+  memset(values,0,sizeof(values));
+  assert(native_process_observation(IPC_SYSTEM_PROCESS_TABLE,(process_ref_t){slot,0},values)==IPC_SYSTEM_AVAILABLE &&
+      values[0]==PROCESS_CAPACITY && values[1]==1 && values[2]==PROCESS_CAPACITY-1);
+  puts("Structured observation: actual unpublished high-slot quarantine has no fabricated process reference PASS");
+}
+#endif

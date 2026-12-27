@@ -380,21 +380,21 @@ orgos_system_irq_request_status_result_t orgos_system_get_irq_request_status(voi
   return r;
 }
 
-orgos_system_context_result_t orgos_system_get_context(uint32_t id, uint64_t instance) {
-  unsigned char reply[IPC_SYSTEM_CONTEXT_SIZE];
+orgos_system_process_result_t orgos_system_get_process(uint32_t id, uint64_t instance) {
+  unsigned char reply[IPC_SYSTEM_PROCESS_SIZE];
   unsigned char request[16] = {0};
   put32(request, id);
   put64(request + 8, instance);
   orgos_system_call_t call = checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,
-      IPC_SYSTEM_CONTEXT, request, sizeof(request), reply, sizeof(reply)),
+      IPC_SYSTEM_PROCESS, request, sizeof(request), reply, sizeof(reply)),
       sizeof(reply));
-  orgos_system_context_result_t r = {.call = call};
+  orgos_system_process_result_t r = {.call = call};
   if (call.status) return r;
   uint64_t header = get64(reply);
   uint32_t state = (uint32_t)header;
   if ((header >> 32) || (state > IPC_SYSTEM_STALE || state == IPC_SYSTEM_END) ||
       (state != IPC_SYSTEM_AVAILABLE && !zero(reply + 8, sizeof(reply) - 8)))
-    return (orgos_system_context_result_t){.call = bad()};
+    return (orgos_system_process_result_t){.call = bad()};
   r.result = state;
   if (state != IPC_SYSTEM_AVAILABLE) return r;
   r.info.id = get64(reply + 8);
@@ -409,6 +409,21 @@ orgos_system_context_result_t orgos_system_get_context(uint32_t id, uint64_t ins
   r.info.resumptions = get64(reply + 80);
   r.info.yields = get64(reply + 88);
   r.info.live_application = get64(reply + 96);
+  r.info.application_selector=get64(reply+104);
+  r.info.association_available=get64(reply+112);
+  r.info.space_allocated=get64(reply+120);
+  r.info.space_corrupt=get64(reply+128);
+  r.info.space_ok=get64(reply+136);
+  r.info.kernel_failures=get64(reply+144);
+  r.info.result=get64(reply+152);
+  memcpy(r.info.image,reply+160,32);
+  if (r.info.association_available>1 || r.info.space_allocated>1 ||
+      r.info.space_corrupt>1 || r.info.space_ok>1 ||
+      (r.info.association_available ?
+       (r.info.application_selector<1 || r.info.application_selector>2 ||
+        !r.info.space_allocated || r.info.space_corrupt) :
+       (r.info.application_selector || !zero(r.info.image,32))))
+    return (orgos_system_process_result_t){.call=bad()};
   if (r.info.id > UINT32_MAX ||
       r.info.state > 8U ||
       r.info.workload > 2U ||
@@ -419,31 +434,30 @@ orgos_system_context_result_t orgos_system_get_context(uint32_t id, uint64_t ins
       r.info.exit_status > UINT32_MAX ||
       r.info.live_application > 1U ||
       r.info.id != id ||
-      (instance && r.info.instance != instance))
-    return (orgos_system_context_result_t){.call = bad()};
-  if ((r.info.state == IPC_SYSTEM_CONTEXT_EMPTY &&
-       (r.info.instance || r.info.workload || r.info.lifetime)) ||
-      (r.info.state != IPC_SYSTEM_CONTEXT_EMPTY && !r.info.instance) ||
+      (!instance || r.info.instance != instance))
+    return (orgos_system_process_result_t){.call = bad()};
+  if (r.info.state == IPC_SYSTEM_PROCESS_EMPTY || !r.info.workload || !r.info.lifetime ||
+      (r.info.state != IPC_SYSTEM_PROCESS_EMPTY && !r.info.instance) ||
       (r.info.completion != IPC_SYSTEM_COMPLETION_APPLICATION_EXIT && r.info.exit_status))
-    return (orgos_system_context_result_t){.call = bad()};
+    return (orgos_system_process_result_t){.call = bad()};
   return r;
 }
 
-orgos_system_context_mapping_result_t orgos_system_get_context_mapping(uint32_t id, uint64_t instance) {
-  unsigned char reply[IPC_SYSTEM_CONTEXT_MAPPING_SIZE];
+orgos_system_process_mapping_result_t orgos_system_get_process_mapping(uint32_t id, uint64_t instance) {
+  unsigned char reply[IPC_SYSTEM_PROCESS_MAPPING_SIZE];
   unsigned char request[16] = {0};
   put32(request, id);
   put64(request + 8, instance);
   orgos_system_call_t call = checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,
-      IPC_SYSTEM_CONTEXT_MAPPING, request, sizeof(request), reply, sizeof(reply)),
+      IPC_SYSTEM_PROCESS_MAPPING, request, sizeof(request), reply, sizeof(reply)),
       sizeof(reply));
-  orgos_system_context_mapping_result_t r = {.call = call};
+  orgos_system_process_mapping_result_t r = {.call = call};
   if (call.status) return r;
   uint64_t header = get64(reply);
   uint32_t state = (uint32_t)header;
   if ((header >> 32) || (state > IPC_SYSTEM_STALE || state == IPC_SYSTEM_END) ||
       (state != IPC_SYSTEM_AVAILABLE && !zero(reply + 8, sizeof(reply) - 8)))
-    return (orgos_system_context_mapping_result_t){.call = bad()};
+    return (orgos_system_process_mapping_result_t){.call = bad()};
   r.result = state;
   if (state != IPC_SYSTEM_AVAILABLE) return r;
   r.info.id = get64(reply + 8);
@@ -468,34 +482,34 @@ orgos_system_context_mapping_result_t orgos_system_get_context_mapping(uint32_t 
       r.info.stack_valid > 1U ||
       r.info.space_ok > 1U ||
       r.info.id != id ||
-      (instance && r.info.instance != instance))
-    return (orgos_system_context_mapping_result_t){.call = bad()};
+      (!instance || r.info.instance != instance))
+    return (orgos_system_process_mapping_result_t){.call = bad()};
   r.info.switch_checked = get64(reply + 144);
   r.info.space_allocated=get64(reply+152);
   r.info.space_corrupt=get64(reply+160);
   if (r.info.switch_checked > 1 || r.info.space_allocated > 1 ||
       r.info.space_corrupt > 1)
-    return (orgos_system_context_mapping_result_t){.call = bad()};
+    return (orgos_system_process_mapping_result_t){.call = bad()};
   if (!r.info.stack_checked && (r.info.stack_valid || r.info.read_pa || r.info.write_pa))
-    return (orgos_system_context_mapping_result_t){.call = bad()};
+    return (orgos_system_process_mapping_result_t){.call = bad()};
   return r;
 }
 
-orgos_system_context_fault_result_t orgos_system_get_context_fault(uint32_t id, uint64_t instance) {
-  unsigned char reply[IPC_SYSTEM_CONTEXT_FAULT_SIZE];
+orgos_system_process_fault_result_t orgos_system_get_process_fault(uint32_t id, uint64_t instance) {
+  unsigned char reply[IPC_SYSTEM_PROCESS_FAULT_SIZE];
   unsigned char request[16] = {0};
   put32(request, id);
   put64(request + 8, instance);
   orgos_system_call_t call = checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,
-      IPC_SYSTEM_CONTEXT_FAULT, request, sizeof(request), reply, sizeof(reply)),
+      IPC_SYSTEM_PROCESS_FAULT, request, sizeof(request), reply, sizeof(reply)),
       sizeof(reply));
-  orgos_system_context_fault_result_t r = {.call = call};
+  orgos_system_process_fault_result_t r = {.call = call};
   if (call.status) return r;
   uint64_t header = get64(reply);
   uint32_t state = (uint32_t)header;
   if ((header >> 32) || (state > IPC_SYSTEM_ABSENT || state == IPC_SYSTEM_END) ||
       (state != IPC_SYSTEM_AVAILABLE && !zero(reply + 8, sizeof(reply) - 8)))
-    return (orgos_system_context_fault_result_t){.call = bad()};
+    return (orgos_system_process_fault_result_t){.call = bad()};
   r.result = state;
   if (state != IPC_SYSTEM_AVAILABLE) return r;
   r.info.id = get64(reply + 8);
@@ -512,28 +526,28 @@ orgos_system_context_fault_result_t orgos_system_get_context_fault(uint32_t id, 
       r.info.far_valid > 1U ||
       r.info.ec > 63U ||
       r.info.id != id ||
-      (instance && r.info.instance != instance))
-    return (orgos_system_context_fault_result_t){.call = bad()};
+      (!instance || r.info.instance != instance))
+    return (orgos_system_process_fault_result_t){.call = bad()};
   if (!r.info.far_valid && r.info.far)
-    return (orgos_system_context_fault_result_t){.call = bad()};
+    return (orgos_system_process_fault_result_t){.call = bad()};
   return r;
 }
 
-orgos_system_context_timeout_result_t orgos_system_get_context_timeout(uint32_t id, uint64_t instance) {
-  unsigned char reply[IPC_SYSTEM_CONTEXT_TIMEOUT_SIZE];
+orgos_system_process_timeout_result_t orgos_system_get_process_timeout(uint32_t id, uint64_t instance) {
+  unsigned char reply[IPC_SYSTEM_PROCESS_TIMEOUT_SIZE];
   unsigned char request[16] = {0};
   put32(request, id);
   put64(request + 8, instance);
   orgos_system_call_t call = checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,
-      IPC_SYSTEM_CONTEXT_TIMEOUT, request, sizeof(request), reply, sizeof(reply)),
+      IPC_SYSTEM_PROCESS_TIMEOUT, request, sizeof(request), reply, sizeof(reply)),
       sizeof(reply));
-  orgos_system_context_timeout_result_t r = {.call = call};
+  orgos_system_process_timeout_result_t r = {.call = call};
   if (call.status) return r;
   uint64_t header = get64(reply);
   uint32_t state = (uint32_t)header;
   if ((header >> 32) || (state > IPC_SYSTEM_ABSENT || state == IPC_SYSTEM_END) ||
       (state != IPC_SYSTEM_AVAILABLE && !zero(reply + 8, sizeof(reply) - 8)))
-    return (orgos_system_context_timeout_result_t){.call = bad()};
+    return (orgos_system_process_timeout_result_t){.call = bad()};
   r.result = state;
   if (state != IPC_SYSTEM_AVAILABLE) return r;
   r.info.id = get64(reply + 8);
@@ -548,26 +562,26 @@ orgos_system_context_timeout_result_t orgos_system_get_context_timeout(uint32_t 
   r.info.continued_at = get64(reply + 80);
   if (r.info.id > UINT32_MAX ||
       r.info.id != id ||
-      (instance && r.info.instance != instance))
-    return (orgos_system_context_timeout_result_t){.call = bad()};
+      (!instance || r.info.instance != instance))
+    return (orgos_system_process_timeout_result_t){.call = bad()};
   return r;
 }
 
-orgos_system_context_diagnostic_result_t orgos_system_get_context_diagnostic(uint32_t id, uint64_t instance) {
-  unsigned char reply[IPC_SYSTEM_CONTEXT_DIAGNOSTIC_SIZE];
+orgos_system_process_diagnostic_result_t orgos_system_get_process_diagnostic(uint32_t id, uint64_t instance) {
+  unsigned char reply[IPC_SYSTEM_PROCESS_DIAGNOSTIC_SIZE];
   unsigned char request[16] = {0};
   put32(request, id);
   put64(request + 8, instance);
   orgos_system_call_t call = checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,
-      IPC_SYSTEM_CONTEXT_DIAGNOSTIC, request, sizeof(request), reply, sizeof(reply)),
+      IPC_SYSTEM_PROCESS_DIAGNOSTIC, request, sizeof(request), reply, sizeof(reply)),
       sizeof(reply));
-  orgos_system_context_diagnostic_result_t r = {.call = call};
+  orgos_system_process_diagnostic_result_t r = {.call = call};
   if (call.status) return r;
   uint64_t header = get64(reply);
   uint32_t state = (uint32_t)header;
   if ((header >> 32) || (state > IPC_SYSTEM_STALE || state == IPC_SYSTEM_END) ||
       (state != IPC_SYSTEM_AVAILABLE && !zero(reply + 8, sizeof(reply) - 8)))
-    return (orgos_system_context_diagnostic_result_t){.call = bad()};
+    return (orgos_system_process_diagnostic_result_t){.call = bad()};
   r.result = state;
   if (state != IPC_SYSTEM_AVAILABLE) return r;
   r.info.id = get64(reply + 8);
@@ -589,8 +603,8 @@ orgos_system_context_diagnostic_result_t orgos_system_get_context_diagnostic(uin
       r.info.cross_test > 1U ||
       r.info.alias_test > 1U ||
       r.info.id != id ||
-      (instance && r.info.instance != instance))
-    return (orgos_system_context_diagnostic_result_t){.call = bad()};
+      (!instance || r.info.instance != instance))
+    return (orgos_system_process_diagnostic_result_t){.call = bad()};
   return r;
 }
 
@@ -1446,7 +1460,7 @@ orgos_system_supervisor_result_t orgos_system_get_supervisor(void) {
   if (header != IPC_SYSTEM_AVAILABLE) return r;
   if (get64(reply+8)>1 ||
       get64(reply+16)>IPC_SYSTEM_SUPERVISOR_PHASE_DEGRADED ||
-      get64(reply+24)>12 ||
+      get64(reply+24)>IPC_SYSTEM_SUPERVISOR_DEGRADED_CLOCK ||
       get64(reply+32)>UINT32_MAX ||
       get64(reply+48)>255 ||
       get64(reply+56)>255 ||
@@ -1648,5 +1662,111 @@ orgos_system_evidence_result_t orgos_system_get_evidence(
     for (unsigned int n=11; n<IPC_EVIDENCE_PAGE_WORDS; n++)
       if (r.info.words[n])
         return (orgos_system_evidence_result_t){.call=bad()};
+  return r;
+}
+
+// These discovery operations have operation-specific result sets. Every
+// non-available response has a zero payload; reserved header bits deny.
+static bool discovery_header(const unsigned char *reply,size_t size,
+    unsigned int allowed,uint32_t *result) {
+  uint64_t header=get64(reply);
+  if (header>IPC_SYSTEM_ABSENT || !(allowed & (1U<<header)) ||
+      (header!=IPC_SYSTEM_AVAILABLE && !zero(reply+8,size-8))) return false;
+  *result=(uint32_t)header; return true;
+}
+orgos_system_process_table_result_t orgos_system_get_process_table(void) {
+  unsigned char reply[IPC_SYSTEM_PROCESS_TABLE_SIZE];
+  orgos_system_process_table_result_t r={0};
+  r.call=checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,IPC_SYSTEM_PROCESS_TABLE,
+      NULL,0,reply,sizeof(reply)),sizeof(reply));
+  if (r.call.status) return r;
+  if (!discovery_header(reply,sizeof(reply),3,&r.result))
+    return (orgos_system_process_table_result_t){.call=bad()};
+  if (r.result) return r;
+  r.capacity=get64(reply+8); r.occupied=get64(reply+16); r.available=get64(reply+24);
+  if (!r.capacity || r.capacity>UINT32_MAX || r.occupied>r.capacity ||
+      r.available!=r.capacity-r.occupied)
+    return (orgos_system_process_table_result_t){.call=bad()};
+  return r;
+}
+orgos_system_process_slot_result_t orgos_system_get_process_slot(uint32_t slot) {
+  unsigned char reply[IPC_SYSTEM_PROCESS_SLOT_SIZE],request[8]={0};
+  put32(request,slot);
+  orgos_system_process_slot_result_t r={0};
+  r.call=checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,IPC_SYSTEM_PROCESS_SLOT,
+      request,sizeof(request),reply,sizeof(reply)),sizeof(reply));
+  if (r.call.status) return r;
+  if (!discovery_header(reply,sizeof(reply),23,&r.result))
+    return (orgos_system_process_slot_result_t){.call=bad()};
+  if (r.result) return r;
+  r.state=get64(reply+24); r.space_allocated=get64(reply+32); r.space_corrupt=get64(reply+40);
+  if (get64(reply+8)!=slot || r.state==IPC_SYSTEM_PROCESS_EMPTY || r.state>8 ||
+      r.space_allocated>1 || r.space_corrupt>1 ||
+      (!get64(reply+16) && (r.state!=IPC_SYSTEM_PROCESS_QUARANTINED ||
+       !r.space_allocated || !r.space_corrupt)))
+    return (orgos_system_process_slot_result_t){.call=bad()};
+  r.slot=slot; r.instance=get64(reply+16); return r;
+}
+orgos_system_catalogue_result_t orgos_system_get_catalogue(void) {
+  unsigned char reply[IPC_SYSTEM_CATALOGUE_SIZE];
+  orgos_system_catalogue_result_t r={0};
+  r.call=checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,IPC_SYSTEM_CATALOGUE,
+      NULL,0,reply,sizeof(reply)),sizeof(reply));
+  if (r.call.status) return r;
+  if (!discovery_header(reply,sizeof(reply),3,&r.result))
+    return (orgos_system_catalogue_result_t){.call=bad()};
+  if (r.result) return r;
+  r.count=get64(reply+8); r.capacity=get64(reply+16); r.boot_selector=get64(reply+24);
+  if (!r.count || !r.capacity || r.capacity!=IPC_SYSTEM_CATALOGUE_CAPACITY || r.count>r.capacity ||
+      r.boot_selector>2)
+    return (orgos_system_catalogue_result_t){.call=bad()};
+  return r;
+}
+orgos_system_application_result_t orgos_system_get_application(uint32_t index) {
+  unsigned char reply[IPC_SYSTEM_APPLICATION_SIZE],request[8]={0};
+  put32(request,index);
+  orgos_system_application_result_t r={0};
+  r.call=checked(orgos_ipc_call(IPC_ENDPOINT_SYSTEM,IPC_SYSTEM_APPLICATION,
+      request,sizeof(request),reply,sizeof(reply)),sizeof(reply));
+  if (r.call.status) return r;
+  if (!discovery_header(reply,sizeof(reply),7,&r.result))
+    return (orgos_system_application_result_t){.call=bad()};
+  if (r.result) return r;
+  orgos_system_application_t *i=&r.info;
+  i->index=get64(reply+8); i->selector=get64(reply+16);
+  i->boot_selected=get64(reply+24);
+  memcpy(i->name,reply+32,16); memcpy(i->image,reply+48,32);
+  i->entry=get64(reply+80); i->payload_bytes=get64(reply+88);
+  i->text_start=get64(reply+96); i->text_bytes=get64(reply+104);
+  i->text_mapped=get64(reply+112); i->constants_start=get64(reply+120);
+  i->constants_bytes=get64(reply+128); i->constants_mapped=get64(reply+136);
+  i->data_start=get64(reply+144); i->data_bytes=get64(reply+152);
+  i->bss_start=get64(reply+160); i->bss_bytes=get64(reply+168);
+  i->writable_start=get64(reply+176); i->writable_bytes=get64(reply+184);
+  i->stack_start=get64(reply+192); i->stack_bytes=get64(reply+200);
+  const char *name=i->selector==1 ? "console" : i->selector==2 ? "diagnostic" : NULL;
+  if (!name || i->index!=index || i->boot_selected>1 ||
+      (i->boot_selected && i->selector!=1) || !zero(reply+208,32))
+    return (orgos_system_application_result_t){.call=bad()};
+  unsigned int n=0;
+  while (n<16 && name[n] && i->name[n]==name[n]) n++;
+  if (n==16 || name[n] || !zero((unsigned char *)i->name+n,16-n) ||
+      !i->text_bytes || i->text_bytes>i->text_mapped ||
+      i->text_mapped>UINT64_MAX-i->text_start ||
+      i->entry<i->text_start || i->entry-i->text_start>=i->text_bytes ||
+      (i->entry&3) || !i->constants_mapped ||
+      i->constants_bytes>i->constants_mapped ||
+      i->constants_mapped>UINT64_MAX-i->constants_start ||
+      ((i->text_mapped|i->constants_mapped|i->text_start|i->constants_start)&4095) ||
+      i->text_mapped>UINT64_MAX-i->constants_mapped ||
+      i->data_bytes>UINT64_MAX-i->text_mapped-i->constants_mapped ||
+      i->payload_bytes!=i->text_mapped+i->constants_mapped+i->data_bytes ||
+      !i->writable_bytes || i->writable_bytes>UINT64_MAX-i->writable_start ||
+      i->data_start!=i->writable_start || i->data_bytes>i->writable_bytes ||
+      i->bss_start<i->data_start+i->data_bytes ||
+      i->bss_start-i->writable_start>i->writable_bytes ||
+      i->bss_bytes>i->writable_bytes-(i->bss_start-i->writable_start) ||
+      !i->stack_bytes || i->stack_bytes>UINT64_MAX-i->stack_start)
+    return (orgos_system_application_result_t){.call=bad()};
   return r;
 }

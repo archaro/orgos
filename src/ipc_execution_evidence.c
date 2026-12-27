@@ -118,6 +118,8 @@ ipc_result_t ipc_execution_evidence(unsigned int sender,
       (kind && (e->owner!=EXECUTION_OWNER_PROCESS ||
        e->process.instance!=instance || e->process.slot!=index))))
     result=IPC_SYSTEM_STALE;
+  if (result==IPC_SYSTEM_AVAILABLE && (!e || !f || !e->captured))
+    result=IPC_SYSTEM_UNAVAILABLE;
   if (result==IPC_SYSTEM_AVAILABLE && e) {
     uint64_t words[IPC_EVIDENCE_WORDS]={0};
     encode(words,e,f);

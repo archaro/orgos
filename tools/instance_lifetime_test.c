@@ -44,6 +44,7 @@ static unsigned int multiprocess_passes;
 static uint64_t native_entries;
 static unsigned int process_rounds, process_passes;
 static void supervisor_tests(void);
+static unsigned int console_peer_passes;
 static void execution_evidence_tests(void);
 static bool masked, timer_enabled;
 static bool observe_irqs, invalid_user_frame, expect_unarmed_irq;
@@ -790,7 +791,13 @@ static void generalized_process_release_failure(void);
 #ifdef MULTIPROCESS_CAPACITY_TEST
 static void multiprocess_capacity_tests(void);
 #endif
+#ifdef PROCESS_CREATION_QUARANTINE_TEST
+static void generalized_creation_quarantine(void);
+#endif
 void instance_lifetime_test(void) {
+#ifdef PROCESS_CREATION_QUARANTINE_TEST
+  generalized_creation_quarantine();return;
+#endif
 #ifdef MULTIPROCESS_CAPACITY_TEST
   multiprocess_capacity_tests(); return;
 #endif
@@ -921,4 +928,13 @@ uint64_t timer_now_us(void) {return counter;}
 
 #ifdef MULTIPROCESS_CAPACITY_TEST
 #include "multiprocess_capacity_test.inc"
+#endif
+
+#if defined(MULTIPROCESS_CAPACITY_TEST) || defined(PROCESS_RELEASE_FAILURE_TEST) || defined(PROCESS_CREATION_QUARANTINE_TEST)
+#include "el0_context_diag.h"
+// Verdict policy is unselected here; lifetime and ownership remain actual.
+bool el0_context_diag_get_info(unsigned int slot,el0_context_diag_info_t *out) {
+  *out=(el0_context_diag_info_t){0};
+  return el0_context_get_info(slot,&out->execution);
+}
 #endif

@@ -56,7 +56,7 @@ use an allocator-backed process space. At the protected console prompt
 enter:
 
 ```text
-el0ctx status 0
+process status 0
 kmap
 supervisor status
 irq arm
@@ -72,7 +72,7 @@ seconds, then enter:
 ```text
 restart
 supervisor previous
-el0ctx status 0
+process status 0
 irq
 ```
 

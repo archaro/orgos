@@ -37,8 +37,8 @@ Commands A, at every console boot:
 
 ```text
 help
-el0ctx status 0
-el0ctx status 1
+process status 0
+process status 1
 kmap
 supervisor status
 memory
@@ -59,7 +59,7 @@ record, wait at least two seconds, then enter:
 restart
 supervisor previous
 supervisor status
-el0ctx status 0
+process status 0
 irq
 page
 ```

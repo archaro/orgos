@@ -37,7 +37,7 @@ Use this sequence on the production console and again on development
 irq clear
 irq status
 irq
-el0ctx status 0
+process status 0
 supervisor status
 irq arm
 irq status
@@ -58,7 +58,7 @@ Wait at least two seconds, then:
 ```text
 restart
 supervisor previous
-el0ctx status 0
+process status 0
 irq
 ```
 

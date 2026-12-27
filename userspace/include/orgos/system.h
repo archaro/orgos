@@ -200,13 +200,16 @@ typedef struct {
   uint64_t resumptions;
   uint64_t yields;
   uint64_t live_application;
-} orgos_system_context_t;
+  uint64_t application_selector, association_available;
+  uint64_t space_allocated, space_corrupt, space_ok, kernel_failures, result;
+  unsigned char image[32];
+} orgos_system_process_t;
 typedef struct {
   orgos_system_call_t call;
   uint32_t result;
-  orgos_system_context_t info;
-} orgos_system_context_result_t;
-orgos_system_context_result_t orgos_system_get_context(uint32_t id, uint64_t instance);
+  orgos_system_process_t info;
+} orgos_system_process_result_t;
+orgos_system_process_result_t orgos_system_get_process(uint32_t id, uint64_t instance);
 
 typedef struct {
   uint64_t id;
@@ -228,13 +231,13 @@ typedef struct {
   uint64_t expected_daif;
   uint64_t switch_checked;
   uint64_t space_allocated, space_corrupt;
-} orgos_system_context_mapping_t;
+} orgos_system_process_mapping_t;
 typedef struct {
   orgos_system_call_t call;
   uint32_t result;
-  orgos_system_context_mapping_t info;
-} orgos_system_context_mapping_result_t;
-orgos_system_context_mapping_result_t orgos_system_get_context_mapping(uint32_t id, uint64_t instance);
+  orgos_system_process_mapping_t info;
+} orgos_system_process_mapping_result_t;
+orgos_system_process_mapping_result_t orgos_system_get_process_mapping(uint32_t id, uint64_t instance);
 
 typedef struct {
   uint64_t id;
@@ -247,13 +250,13 @@ typedef struct {
   uint64_t far;
   uint64_t ec;
   uint64_t entry;
-} orgos_system_context_fault_t;
+} orgos_system_process_fault_t;
 typedef struct {
   orgos_system_call_t call;
   uint32_t result;
-  orgos_system_context_fault_t info;
-} orgos_system_context_fault_result_t;
-orgos_system_context_fault_result_t orgos_system_get_context_fault(uint32_t id, uint64_t instance);
+  orgos_system_process_fault_t info;
+} orgos_system_process_fault_result_t;
+orgos_system_process_fault_result_t orgos_system_get_process_fault(uint32_t id, uint64_t instance);
 
 typedef struct {
   uint64_t id;
@@ -266,13 +269,13 @@ typedef struct {
   uint64_t deadline;
   uint64_t irq_at;
   uint64_t continued_at;
-} orgos_system_context_timeout_t;
+} orgos_system_process_timeout_t;
 typedef struct {
   orgos_system_call_t call;
   uint32_t result;
-  orgos_system_context_timeout_t info;
-} orgos_system_context_timeout_result_t;
-orgos_system_context_timeout_result_t orgos_system_get_context_timeout(uint32_t id, uint64_t instance);
+  orgos_system_process_timeout_t info;
+} orgos_system_process_timeout_result_t;
+orgos_system_process_timeout_result_t orgos_system_get_process_timeout(uint32_t id, uint64_t instance);
 
 typedef struct {
   uint64_t id;
@@ -285,13 +288,13 @@ typedef struct {
   uint64_t fault_passed;
   uint64_t cross_test;
   uint64_t alias_test;
-} orgos_system_context_diagnostic_t;
+} orgos_system_process_diagnostic_t;
 typedef struct {
   orgos_system_call_t call;
   uint32_t result;
-  orgos_system_context_diagnostic_t info;
-} orgos_system_context_diagnostic_result_t;
-orgos_system_context_diagnostic_result_t orgos_system_get_context_diagnostic(uint32_t id, uint64_t instance);
+  orgos_system_process_diagnostic_t info;
+} orgos_system_process_diagnostic_result_t;
+orgos_system_process_diagnostic_result_t orgos_system_get_process_diagnostic(uint32_t id, uint64_t instance);
 
 typedef struct {
   uint64_t state;
@@ -827,3 +830,40 @@ typedef struct {
 } orgos_system_evidence_result_t;
 orgos_system_evidence_result_t orgos_system_get_evidence(
     orgos_system_evidence_t query);
+
+// Discovery returns copied associations, never process-control capabilities.
+typedef struct {
+  orgos_system_call_t call;
+  uint32_t result;
+  uint64_t capacity, occupied, available;
+} orgos_system_process_table_result_t;
+orgos_system_process_table_result_t orgos_system_get_process_table(void);
+typedef struct {
+  orgos_system_call_t call;
+  uint32_t result;
+  uint32_t slot;
+  uint64_t instance, state, space_allocated, space_corrupt;
+} orgos_system_process_slot_result_t;
+orgos_system_process_slot_result_t orgos_system_get_process_slot(uint32_t slot);
+typedef struct {
+  orgos_system_call_t call;
+  uint32_t result;
+  uint64_t count, capacity, boot_selector;
+} orgos_system_catalogue_result_t;
+orgos_system_catalogue_result_t orgos_system_get_catalogue(void);
+typedef struct {
+  uint64_t index, selector, boot_selected;
+  char name[IPC_SYSTEM_APPLICATION_NAME_BYTES];
+  unsigned char image[32];
+  uint64_t entry, payload_bytes;
+  uint64_t text_start, text_bytes, text_mapped;
+  uint64_t constants_start, constants_bytes, constants_mapped;
+  uint64_t data_start, data_bytes, bss_start, bss_bytes;
+  uint64_t writable_start, writable_bytes, stack_start, stack_bytes;
+} orgos_system_application_t;
+typedef struct {
+  orgos_system_call_t call;
+  uint32_t result;
+  orgos_system_application_t info;
+} orgos_system_application_result_t;
+orgos_system_application_result_t orgos_system_get_application(uint32_t index);

@@ -86,8 +86,7 @@ static void degrade(unsigned int reason) {
   static const char *const names[] = {"none", "admission", "required grant",
     "terminal request", "handover timeout", "cleanup timeout",
     "unexpected termination cutoff", "immediate completion loop",
-    "destruction barrier", "execution check", "instance identity", "clock",
-    "boot environment"};
+    "destruction barrier", "execution check", "instance identity", "clock"};
   if (session.phase == SESSION_DEGRADED) return;
   session.degraded = reason;
   session.phase = SESSION_DEGRADED;
@@ -216,15 +215,16 @@ static void execution_failed(unsigned int outcome, unsigned int reason) {
   degrade(reason);
 }
 
-static console_session_launch_result_t admit(unsigned int id, uint64_t required,
+static console_session_launch_result_t admit(uint64_t required,
     process_ref_t *process, uint64_t *assigned) {
 #if !APPLICATION_BOOT_CONSOLE
-  (void)id; (void)required; (void)process; (void)assigned;
+  (void)required; (void)process; (void)assigned;
   return CONSOLE_SESSION_UNAVAILABLE;
 #else
-  if (terminal_get_info().state != TERMINAL_KERNEL ||
-      !el0_context_foreground_quiescent() ||
-      !el0_context_empty(id))
+  unsigned int id=0;
+  while (id<PROCESS_CAPACITY && !el0_context_empty(id)) id++;
+  if (id==PROCESS_CAPACITY || terminal_get_info().state != TERMINAL_KERNEL ||
+      !el0_context_foreground_quiescent())
     return CONSOLE_SESSION_INELIGIBLE;
   process_result_t result = development_console_create(id,
       application_catalogue_lookup(APPLICATION_CONSOLE),process);
@@ -264,7 +264,6 @@ void console_session_boot(bool automatic) {
   if (session.booted) return;
   session.booted = true;
   session.automatic = automatic;
-  session.process.slot = 0;
   session.required = automatic ? CONSOLE_BOOT_GRANTS : 0;
   session.stage_since = session.last_clock = timer_now_us();
   session.phase = automatic ? SESSION_START : SESSION_IDLE;
@@ -278,14 +277,11 @@ static void automatic_start(void) {
     if (expired(now)) degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_HANDOVER_TIMEOUT);
     return;
   }
-  if (!el0_context_get_info(0, &info) || info.state != EL0_CONTEXT_EMPTY) {
-    degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_BOOT_ENVIRONMENT); return;
-  }
   session.process.instance = session.assigned = 0;
   session.started = false; session.running = 0;
   session.admitted = session.stage_since = now;
   count(&session.attempts);
-  session.launch = admit(0, CONSOLE_BOOT_GRANTS, &session.process,
+  session.launch = admit(CONSOLE_BOOT_GRANTS, &session.process,
       &session.assigned);
   if (session.launch == CONSOLE_SESSION_STARTED) {
     session.phase = SESSION_GRANT;

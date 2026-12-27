@@ -141,3 +141,8 @@ schedule](application-catalogue-testing.md) records the current build
 matrix. Compiler frames exclude callees and are not measured total stack
 peaks. Physical latency requires the target procedure and foreground
 profile.
+
+Read-only [catalogue and process observations](process-observation.md)
+distinguish embedded image membership, configured boot policy and actual
+instances. The supervisor obtains an eligible empty slot and retains its
+returned exact reference; ordinary admission grants no domain authority.

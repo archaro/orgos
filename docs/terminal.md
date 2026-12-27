@@ -102,7 +102,7 @@ When KERNEL owns the terminal there is no interactive consumer, editor,
 dispatcher or privileged prompt. Input cannot execute privileged commands.
 IRQ reception and future bounded epoch discards remain active mechanisms.
 
-The automatically admitted console in context 0 owns its editor, command
+The automatically admitted console process owns its editor, command
 buffer, argument parsing and presentation entirely in EL0. It starts at
 its prompt immediately, including after replacement. Exit/Ctrl-D and
 restart abandon the suffix of their consumed READ batch. There is no

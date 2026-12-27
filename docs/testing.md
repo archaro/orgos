@@ -175,3 +175,8 @@ The [multiprocess schedule](process-capacity-testing.md) specifies the
 full-capacity procedure, high-slot containment/reuse, matched console/MIDI
 profiling and the classification of remaining independent fixed limits.
 Native runtime coverage runs explicit capacities two, four and six.
+
+The [structured observation schedule](process-observation.md) covers image
+catalogues, exact process inspection and console recovery with occupied
+slot zero. Its native fixtures also cover malformed codecs, replacement
+between calls, failed admission and unpublished/retained quarantine.

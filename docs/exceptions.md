@@ -29,7 +29,7 @@ The dispatcher implements three ownership contracts:
   EC/status/WnR and valid FAR authorize a memory-fault resume. Unexpected
   faults remain fatal. The absent low kernel-data leaf requires DFSC 7;
   code write and stack execute require permission status 15.
-- Cooperative `el0ctx`: only a running owned context with a live trusted
+- Cooperative process entry: only a running owned context with a live trusted
   kernel continuation, lower synchronous vector and EL0t may yield,
   suspend a system call, exit or terminate. An unowned exception and
   SError remain fatal. An owned user fault terminates that context;

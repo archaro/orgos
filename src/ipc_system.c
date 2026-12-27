@@ -1,4 +1,5 @@
 #include "process_limits.h"
+#include "application.build.h"
 #include "ipc_internal.h"
 #include "ipc_application.h"
 #include "ipc_abi.h"
@@ -42,11 +43,6 @@ _Static_assert(IPC_SYSTEM_IRQ_SIZE <= IPC_MAX_REPLY, "System reply bound");
 _Static_assert(IPC_SYSTEM_IRQ_RECORD_SIZE <= IPC_MAX_REPLY, "System reply bound");
 _Static_assert(IPC_SYSTEM_IRQ_REQUEST_SIZE <= IPC_MAX_REPLY, "System reply bound");
 _Static_assert(IPC_SYSTEM_IRQ_REQUEST_STATUS_SIZE <= IPC_MAX_REPLY, "System reply bound");
-_Static_assert(IPC_SYSTEM_CONTEXT_SIZE <= IPC_MAX_REPLY, "System reply bound");
-_Static_assert(IPC_SYSTEM_CONTEXT_MAPPING_SIZE <= IPC_MAX_REPLY, "System reply bound");
-_Static_assert(IPC_SYSTEM_CONTEXT_FAULT_SIZE <= IPC_MAX_REPLY, "System reply bound");
-_Static_assert(IPC_SYSTEM_CONTEXT_TIMEOUT_SIZE <= IPC_MAX_REPLY, "System reply bound");
-_Static_assert(IPC_SYSTEM_CONTEXT_DIAGNOSTIC_SIZE <= IPC_MAX_REPLY, "System reply bound");
 _Static_assert(IPC_SYSTEM_TERMINAL_SIZE <= IPC_MAX_REPLY, "System reply bound");
 _Static_assert(IPC_SYSTEM_TERMINAL_OWNER_SIZE <= IPC_MAX_REPLY, "System reply bound");
 _Static_assert(IPC_SYSTEM_MAPPING_SIZE <= IPC_MAX_REPLY, "System reply bound");
@@ -106,16 +102,6 @@ static bool shape(uint64_t operation, size_t *length, size_t *size,
       *size = IPC_SYSTEM_IRQ_REQUEST_SIZE; *access = 2; return true;
     case IPC_SYSTEM_IRQ_REQUEST_STATUS: *length = 0;
       *size = IPC_SYSTEM_IRQ_REQUEST_STATUS_SIZE; *access = 2; return true;
-    case IPC_SYSTEM_CONTEXT: *length = 16;
-      *size = IPC_SYSTEM_CONTEXT_SIZE; *access = 0; return true;
-    case IPC_SYSTEM_CONTEXT_MAPPING: *length = 16;
-      *size = IPC_SYSTEM_CONTEXT_MAPPING_SIZE; *access = 1; return true;
-    case IPC_SYSTEM_CONTEXT_FAULT: *length = 16;
-      *size = IPC_SYSTEM_CONTEXT_FAULT_SIZE; *access = 1; return true;
-    case IPC_SYSTEM_CONTEXT_TIMEOUT: *length = 16;
-      *size = IPC_SYSTEM_CONTEXT_TIMEOUT_SIZE; *access = 1; return true;
-    case IPC_SYSTEM_CONTEXT_DIAGNOSTIC: *length = 16;
-      *size = IPC_SYSTEM_CONTEXT_DIAGNOSTIC_SIZE; *access = 1; return true;
     case IPC_SYSTEM_TERMINAL: *length = 0;
       *size = IPC_SYSTEM_TERMINAL_SIZE; *access = 0; return true;
     case IPC_SYSTEM_TERMINAL_OWNER: *length = 0;
@@ -164,61 +150,12 @@ static bool shape(uint64_t operation, size_t *length, size_t *size,
   return false;
 }
 
-// Private enums are translated explicitly; no native structure/frame escapes.
-static uint64_t state(el0_context_state_t n) {
-  switch (n) {
-    case EL0_CONTEXT_EMPTY: return 0;
-    case EL0_CONTEXT_READY: return 1;
-    case EL0_CONTEXT_RUNNING: return 2;
-    case EL0_CONTEXT_YIELDED: return 3;
-    case EL0_CONTEXT_EXITED: return 4;
-    case EL0_CONTEXT_FAULTED: return 5;
-    case EL0_CONTEXT_SYSCALL: return 6;
-    case EL0_CONTEXT_INTERRUPTED: return 7;
-    case EL0_CONTEXT_QUARANTINED: return 8;
-  }
-  return UINT64_MAX;
-}
-static uint64_t workload(el0_workload_t n) {
-  switch (n) {
-    case EL0_WORKLOAD_NONE: return 0;
-    case EL0_WORKLOAD_DIAGNOSTIC: return 1;
-    case EL0_WORKLOAD_APPLICATION: return 2;
-  }
-  return UINT64_MAX;
-}
-static uint64_t lifetime(el0_instance_state_t n) {
-  switch (n) {
-    case EL0_INSTANCE_NONE: return 0;
-    case EL0_INSTANCE_LIVE: return 1;
-    case EL0_INSTANCE_TERMINATED: return 2;
-  }
-  return UINT64_MAX;
-}
 static uint64_t reclaim(instance_reclaim_state_t n) {
   switch (n) {
     case INSTANCE_RECLAIM_NONE: return 0;
     case INSTANCE_RECLAIM_PENDING: return 1;
     case INSTANCE_RECLAIM_BLOCKED: return 2;
     case INSTANCE_RECLAIM_COMPLETE: return 3;
-  }
-  return UINT64_MAX;
-}
-static uint64_t termination(el0_termination_t n) {
-  switch (n) {
-    case EL0_TERMINATION_NONE: return 0;
-    case EL0_TERMINATION_EXIT: return 1;
-    case EL0_TERMINATION_FAULT: return 2;
-    case EL0_TERMINATION_TRUSTED: return 3;
-    case EL0_TERMINATION_EXECUTION_TIMEOUT: return 4;
-  }
-  return UINT64_MAX;
-}
-static uint64_t completion(el0_completion_reason_t n) {
-  switch (n) {
-    case EL0_COMPLETION_NONE: return 0;
-    case EL0_COMPLETION_DIAGNOSTIC: return 1;
-    case EL0_COMPLETION_APPLICATION_EXIT: return 2;
   }
   return UINT64_MAX;
 }
@@ -234,7 +171,7 @@ static uint64_t terminal_state(terminal_state_t n) {
 
 // One bounded observation per operation. Values are encoded individually.
 static uint32_t observe(unsigned int sender, uint64_t operation,
-    uint32_t index, const el0_context_info_t *context, uint64_t *v) {
+    uint32_t index, uint64_t *v) {
   switch (operation) {
     case IPC_SYSTEM_FDT_INFO: {
       const fdt_info_t *i = system_information_fdt();
@@ -388,102 +325,6 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
       v[2] = r.serial; // serial
       v[3] = r.reason; // reason
       return IPC_SYSTEM_AVAILABLE;
-    }
-    case IPC_SYSTEM_CONTEXT: {
-      const el0_context_info_t *i = context;
-      v[0] = index; // id
-      v[1] = i->instance; // instance
-      v[2] = state(i->state); // state
-      v[3] = workload(i->workload); // workload
-      v[4] = lifetime(i->lifetime); // lifetime
-      v[5] = reclaim(i->reclamation); // reclamation
-      v[6] = termination(i->termination); // termination
-      v[7] = completion(i->completion_reason); // completion
-      v[8] = i->completion_reason == EL0_COMPLETION_APPLICATION_EXIT ? (uint32_t)i->exit_status : 0; // exit_status
-      v[9] = i->resumptions; // resumptions
-      v[10] = i->yields; // yields
-      v[11] = i->workload == EL0_WORKLOAD_APPLICATION && el0_context_instance_live(index, i->instance); // live_application
-      return IPC_SYSTEM_AVAILABLE;
-    }
-    case IPC_SYSTEM_CONTEXT_MAPPING: {
-      const el0_context_info_t *i = context;
-      v[0] = index; // id
-      v[1] = i->instance; // instance
-      v[2] = i->virtual_stack; // virtual_stack
-      v[3] = i->physical_stack; // physical_stack
-      v[4] = i->physical_data; // physical_data
-      v[5] = i->address_space_root; // root
-      v[6] = i->stack_mapping.checked; // stack_checked
-      v[7] = i->stack_mapping.valid; // stack_valid
-      v[8] = i->stack_mapping.read_physical; // read_pa
-      v[9] = i->stack_mapping.write_physical; // write_pa
-      v[10] = i->address_space_ok; // space_ok
-      v[11] = i->entered_root; // entered_root
-      v[12] = i->trapped_root; // trapped_root
-      v[13] = i->restored_root; // restored_root
-      v[14] = i->kernel_failures; // kernel_failures
-      v[15] = i->result; // result
-      v[16] = i->expected_daif; // expected_daif
-      v[17] = i->resumptions != 0; // switch_checked
-      v[18] = i->space_allocated;
-      v[19] = i->space_corrupt;
-      return IPC_SYSTEM_AVAILABLE;
-    }
-    case IPC_SYSTEM_CONTEXT_FAULT: {
-      el0_context_fault_t f;
-      if (!el0_context_get_fault((process_ref_t){index, context->instance},
-          &f)) return IPC_SYSTEM_ABSENT;
-      v[0] = f.evidence.process.slot; // id
-      v[1] = f.evidence.process.instance; // instance
-      v[2] = f.far_valid; // far_valid
-      v[3] = f.frame.elr; // pc
-      v[4] = f.frame.sp; // sp
-      v[5] = f.frame.esr; // esr
-      v[6] = f.frame.spsr; // pstate
-      v[7] = f.far_valid ? f.frame.far : 0; // far
-      v[8] = (f.frame.esr >> 26) & 63U; // ec
-      v[9] = f.evidence.entry;
-      return IPC_SYSTEM_AVAILABLE;
-    }
-    case IPC_SYSTEM_CONTEXT_TIMEOUT: {
-      el0_context_timeout_t t;
-      if (!el0_context_get_timeout((process_ref_t){index, context->instance},
-          &t)) return IPC_SYSTEM_ABSENT;
-      v[0] = t.evidence.process.slot; // id
-      v[1] = t.evidence.process.instance; // instance
-      v[2] = t.interrupted.elr; // pc
-      v[3] = t.interrupted.sp_el0; // sp
-      v[4] = t.interrupted.spsr; // pstate
-      v[5] = t.execution.entry; // entry
-      v[6] = t.execution.started; // started
-      v[7] = t.execution.deadline; // deadline
-      v[8] = t.execution.irq_at; // irq_at
-      v[9] = t.continued_at; // continued_at
-      return IPC_SYSTEM_AVAILABLE;
-    }
-    case IPC_SYSTEM_CONTEXT_DIAGNOSTIC: {
-#if ORGOS_DEVELOPMENT
-      el0_context_diag_info_t d;
-      if (!el0_context_diag_get_info(index, &d)) return IPC_SYSTEM_UNAVAILABLE;
-      v[0] = index; // id
-      v[1] = context->instance; // instance
-      v[2] = d.applicable; // applicable
-      v[3] = d.context_failures; // context_failures
-      v[4] = d.stack_ok; // stack_ok
-      v[5] = d.passed; // passed
-      v[6] = d.fault_test; // fault_test
-      v[7] = d.fault_test_passed; // fault_passed
-      v[8] = d.cross_stack_test; // cross_test
-      v[9] = d.own_alias_test; // alias_test
-      return IPC_SYSTEM_AVAILABLE;
-#else
-      if (context->workload != EL0_WORKLOAD_APPLICATION)
-        return IPC_SYSTEM_UNAVAILABLE;
-      v[0] = index;
-      v[1] = context->instance;
-      for (unsigned int i = 2; i < 10; i++) v[i] = 0;
-      return IPC_SYSTEM_AVAILABLE; // Ordinary applications: not applicable.
-#endif
     }
     case IPC_SYSTEM_TERMINAL: {
       terminal_info_t t = terminal_get_info();
@@ -818,6 +659,9 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
 ipc_result_t ipc_system(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
+  if ((operation>=IPC_SYSTEM_PROCESS && operation<=IPC_SYSTEM_PROCESS_DIAGNOSTIC) ||
+      (operation>=IPC_SYSTEM_PROCESS_TABLE && operation<=IPC_SYSTEM_APPLICATION))
+    return ipc_process_observation(sender,operation,request,length,reply,capacity);
   if (operation == IPC_SYSTEM_EVIDENCE)
     return ipc_execution_evidence(sender, request, length, reply, capacity);
   if (operation >= IPC_SYSTEM_SUPERVISOR &&
@@ -838,33 +682,21 @@ ipc_result_t ipc_system(unsigned int sender, uint64_t operation,
     return (ipc_result_t){SYSCALL_EINVAL, 0};
   if (capacity < size) return (ipc_result_t){SYSCALL_ENOBUFS, 0};
   uint32_t index = expected ? obs_get32(request) : 0;
-  bool context_op = operation >= IPC_SYSTEM_CONTEXT &&
-      operation <= IPC_SYSTEM_CONTEXT_DIAGNOSTIC;
   bool action = operation == IPC_SYSTEM_IRQ_REQUEST ||
       operation == IPC_SYSTEM_AUDIT_CONTROL;
   if ((action && index != 1 && index != 2) ||
       (operation == IPC_SYSTEM_IRQ_RECORD && index > 2) ||
       (operation == IPC_SYSTEM_APPLICATION_REGION && index > 4) ||
-      (operation == IPC_SYSTEM_FDT_DMA_CELL && index > FDT_MAX_DMA_CELLS + 8) ||
-      (context_op && (index >= EL0_CONTEXT_COUNT ||
-       (operation != IPC_SYSTEM_CONTEXT && !obs_get64(request + 8) &&
-        !(operation == IPC_SYSTEM_CONTEXT_MAPPING && el0_context_empty(index))))))
+      (operation == IPC_SYSTEM_FDT_DMA_CELL && index > FDT_MAX_DMA_CELLS + 8))
     return (ipc_result_t){SYSCALL_EINVAL, 0};
   if (operation == IPC_SYSTEM_FDT_DMA_CELL) {
     const fdt_pcie_dma_t *d = system_information_dma();
     if (d && index > d->dma_cell_count + d->scb_cell_count)
       return (ipc_result_t){SYSCALL_EINVAL, 0};
   }
-  el0_context_info_t context = {0};
-  uint32_t result = IPC_SYSTEM_AVAILABLE;
-  if (context_op) {
-    if (!el0_context_get_info(index, &context)) result = IPC_SYSTEM_UNAVAILABLE;
-    else if (obs_get64(request + 8) && obs_get64(request + 8) != context.instance)
-      result = IPC_SYSTEM_STALE;
-  }
+  uint32_t result;
   uint64_t values[31] = {0};
-  if (result == IPC_SYSTEM_AVAILABLE)
-    result = observe(sender, operation, index, &context, values);
+  result = observe(sender, operation, index, values);
   obs_publish(reply, size, result, values);
   return (ipc_result_t){SYSCALL_OK, size};
 }

@@ -3,11 +3,11 @@
 The default `make` selects `CATALOG=console BOOT=console
 FIRMWARE=production`. After memory, MMU, allocator, watchdog, IRQ and USB
 initialization, the foreground coordinator admits the protected console in
-context 0. USB startup failure is nonfatal; missing application execution
-prerequisites fail closed. Neither startup nor recovery calls the EL1
-editor. The EL0 banner leads directly to the command prompt; no extra Enter
-is required on boot or replacement. Disable local echo in the serial
-terminal.
+the first eligible empty process slot. USB startup failure is nonfatal;
+missing application execution prerequisites fail closed. Neither startup
+nor recovery calls the EL1 editor. The EL0 banner leads directly to the
+command prompt; no extra Enter is required on boot or replacement. Disable
+local echo in the serial terminal.
 
 `CATALOG=diagnostic BOOT=none` embeds the ordinary example without
 admission. Catalogue inclusion does not start an image. The supervisor
@@ -25,7 +25,17 @@ Admission returns a kernel-private exact process reference retained by the
 supervisor. Grant assignment, terminal handover, entry, cancellation,
 evidence reads and destruction use that same association. An unexpected slot
 replacement causes degraded recovery without adopting or revoking the new
-occupant. Ordinary EL0 observation records and commands are unchanged.
+occupant. Slot zero has no special identity or inherent authority. Each
+admission searches the configured table using the ordinary EMPTY predicate;
+retained terminated and quarantined records are ineligible. Full capacity
+or allocator failure degrades once without evicting another process or
+bypassing cleanup. Catalogue presence alone does not enable console boot.
+
+The fixed `console-peers` development procedure occupies slot zero and the
+highest slot with ordinary diagnostic applications before console
+admission. It preserves those peers while the supervised console operates
+and recovers in another slot. See [structured observation
+acceptance](process-observation.md).
 
 `src/console_boot_policy.h` requires all eight independent grants on each
 new console instance. Observation bits describe policy, not authority:

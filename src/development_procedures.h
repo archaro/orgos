@@ -29,3 +29,6 @@ void development_midiwrap(uint32_t generation, unsigned int cable);
 void development_processes(void);
 
 bool development_multiprocess_step(void);
+
+void development_console_peers_prepare(void);
+bool development_console_peers_step(void);

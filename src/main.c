@@ -536,7 +536,7 @@ void main(void) {
     development_step();
     foreground_timing_end(FOREGROUND_CONTROL, sample);
     sample = foreground_timing_begin();
-    console_session_step();
+    development_console_step();
     foreground_timing_end(FOREGROUND_SESSION, sample);
     // A console application still has bounded foreground work to perform
     // after its trap. Keep USB/MIDI progress between every resume, without

@@ -212,6 +212,10 @@ static void commands(void) {
   expect_command(" echo  %llu ", "%llu \r\n");
   const char *bad[] = {"usb auto on extra",
       "usb auto off status", "usb auto onward", "usb auto status extra"};
+  expect_command("application list", "  service/transport failure\r\n");
+  expect_command("process list", "  service/transport failure\r\n");
+  expect_command("el0ctx status", "No such command.\r\n");
+  expect_command("process launch console", "Usage: process list | status <slot>\r\n");
   expect_command("usb", "  service/transport failure\r\n");
   unsigned int before_queries = queries, before_mutations = mutations;
   for (size_t n = 0; n < sizeof(bad) / sizeof(bad[0]); n++)

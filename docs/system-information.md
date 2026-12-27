@@ -1,6 +1,6 @@
 # System information and narrow control
 
-Production context diagnostic observations report ordinary APPLICATION
+Production process diagnostic observations report ordinary APPLICATION
 instances as not applicable, without linking diagnostic oracle state.
 Development firmware can supply retained diagnostic verdicts through the
 same read-only observation contract. No observation operation executes a
@@ -60,13 +60,14 @@ still follows the existing fatal invariant path; a valid watchdog redirect
 is not a corruption. The service does not consume or clear IRQ records during
 observation.
 
-Context snapshots use `el0_context_get_info()` and the
-fault/timeout/diagnostic getters. Public context state includes trusted
+Process snapshots use `el0_context_get_info()` and the
+fault/timeout/diagnostic getters. Public process state includes trusted
 instance identity and decoded lifetime/completion/reclamation. Termination
-does not imply reclamation. Restricted detail requests must name the
+does not imply reclamation. Every process inspection request must name the
 nonzero instance just observed; replacement returns STALE without details.
 Diagnostic execution remains a distinct workload. The service cannot admit,
-enter, resume, reset or replace any context. Diagnostic verdicts retain their applicability tag.
+enter, resume, reset or replace any context. Diagnostic verdicts retain
+their applicability tag.
 
 Terminal snapshots use `terminal_get_info()` and the exact owner's context
 reclamation state. Pending grant/reclaim states indicate an unfinished RX
@@ -221,20 +222,20 @@ OK plus:
 - ABSENT=4: no retained fault, timeout or IRQ observation exists.
 
 Non-AVAILABLE replies contain only the result and zero data/reserved
-fields. END is supported only by cell, IRQ-record and application-region
-queries. STALE belongs only to context queries. ABSENT belongs only to IRQ-
-record, context-fault and context-timeout queries. Unsupported result
-combinations are malformed replies. Empty valid metadata is not inferred
-from zeros.
+fields. END is supported by bounded cell, IRQ-record, application-region,
+process-slot and catalogue-entry inventories. STALE applies to exact
+process and historical evidence bindings.
+ABSENT indicates empty slot discovery or proven missing exception records.
+Unsupported result combinations are malformed replies. Empty valid metadata
+is not inferred from zeros.
 
 Request classes in the inventory below are exact:
 
 - Empty: zero bytes.
 - Index: u32 index at 0, reserved zero u32 at 4 (8 bytes).
 - Action: u32 action at 0, reserved zero u32 at 4 (8 bytes).
-- Context: u32 ID at 0, reserved zero u32 at 4, expected u64 instance at 8
-  (16 bytes). CONTEXT permits instance zero for current public inspection;
-every restricted context detail requires a nonzero expected instance.
+- Process: u32 slot at 0, reserved zero u32 at 4, expected nonzero u64
+  instance at 8 (16 bytes). Discovery uses PROCESS_SLOT separately.
 
 Indices: DMA cells are compact dma-ranges cells then SCB cells, with END at
 combined count and EINVAL beyond it (absolute maximum 40). IRQ path 0 is
@@ -273,11 +274,11 @@ snapshots.
 | 8 | IRQ_RECORD | Index | 248 | Observe | Retained |
 | 9 | IRQ_REQUEST | Action | 40 | Irq | Control |
 | 10 | IRQ_REQUEST_STATUS | Empty | 40 | Irq | Retained |
-| 11 | CONTEXT | Context | 104 | Public | Live |
-| 12 | CONTEXT_MAPPING | Context | 168 | Observe | Retained |
-| 13 | CONTEXT_FAULT | Context | 88 | Observe | Retained |
-| 14 | CONTEXT_TIMEOUT | Context | 88 | Observe | Retained |
-| 15 | CONTEXT_DIAGNOSTIC | Context | 88 | Observe | Retained |
+| 11 | PROCESS | Process | 192 | Public | Live |
+| 12 | PROCESS_MAPPING | Process | 168 | Observe | Retained |
+| 13 | PROCESS_FAULT | Process | 88 | Observe | Retained |
+| 14 | PROCESS_TIMEOUT | Process | 88 | Observe | Retained |
+| 15 | PROCESS_DIAGNOSTIC | Process | 88 | Observe | Retained |
 | 16 | TERMINAL | Empty | 48 | Public | Live |
 | 17 | TERMINAL_OWNER | Empty | 48 | Observe | Live |
 | 18 | MAPPING | Empty | 104 | Public | Live |
@@ -371,30 +372,34 @@ outcome (5), action (2), serial, reason (3).
 
 outcome (5), action (2), serial, reason (3).
 
-### CONTEXT (11)
+### PROCESS (11)
 
 id (u32), instance, state (8), workload (2), lifetime (2), reclamation (3),
 termination (4), completion (2), exit_status (u32), resumptions, yields,
-live_application (1).
+live_application (1), application_selector (2), association_available (1),
+space_allocated (1), space_corrupt (1), space_ok (1), kernel_failures,
+result, image_digest (32 raw bytes). No physical addresses are public.
+Unavailable ownership encodes selector/digest zero, with an explicit false
+association flag. Corrupt allocation status remains visible.
 
-### CONTEXT_MAPPING (12)
+### PROCESS_MAPPING (12)
 
 id (u32), instance, virtual_stack, physical_stack, physical_data, root,
 stack_checked (1), stack_valid (1), read_pa, write_pa, space_ok (1),
 entered_root, trapped_root, restored_root, kernel_failures, result,
 expected_daif, switch_checked (1), space_allocated (1), space_corrupt (1).
 
-### CONTEXT_FAULT (13)
+### PROCESS_FAULT (13)
 
 id (u32), instance, far_valid (1), pc, sp, esr, pstate, far, ec (63),
 entry.
 
-### CONTEXT_TIMEOUT (14)
+### PROCESS_TIMEOUT (14)
 
 id (u32), instance, pc, sp, pstate, entry, started, deadline, irq_at,
 continued_at.
 
-### CONTEXT_DIAGNOSTIC (15)
+### PROCESS_DIAGNOSTIC (15)
 
 id (u32), instance, applicable (1), context_failures, stack_ok (1), passed
 (1), fault_test (1), fault_passed (1), cross_test (1), alias_test (1).
@@ -621,7 +626,7 @@ Check call status and result before using info. No helper prints,
 traverses, allocates, retries or depends on console/private kernel headers.
 
 The EL0 command family is `fdt [memory|dma]`, `cache`, `irq
-[arm|clear|status]`, `el0ctx status [slot]`, `terminal [status]`, `kmap
+[arm|clear|status]`, `process status <slot>`, `terminal [status]`, `kmap
 [audit [status|start|stop]]`, and `pci [dma|interrupts|msi [irq|mode]]`.
 Counts and fixed capacities bound traversals; terminal indexed requests
 confirm END. All formatting uses the checked shared formatter and normal
@@ -700,8 +705,9 @@ reads do not walk original user mappings or consult original metadata.
 
 Current process mapping observations distinguish allocated backing and
 quarantined ownership. EMPTY process slots have no allocator space; a
-zero-instance mapping query is accepted only for an EMPTY slot. A retained
-terminated process keeps its backing until successful exact destruction.
+zero-instance process or mapping query is rejected; slot discovery reports
+EMPTY separately. A retained terminated process keeps its backing until
+successful exact destruction.
 
 
 ## Application image observations
@@ -718,8 +724,17 @@ and supervisor evidence retains its captured image digest after reuse.
 Process selectors are unsigned 32-bit values. The kernel checks requests
 against configured capacity; codecs check returned selector/instance
 associations against their request. `kmap` reports configured capacity and
-`el0ctx status` enumerates that count. `el0ctx status SLOT` inspects any
+`process list` enumerates that count. `process status SLOT` inspects any
 valid slot. IRQ record indices remain the two architectural EL1/EL0 paths;
 an IRQ record's captured process selector has the independent process
 selector contract. IRQ evidence rejects indices outside those two paths
 before accessing its fixed record array.
+
+## Catalogue and process discovery
+
+The [structured observation contract](process-observation.md) specifies
+PROCESS_TABLE (44), PROCESS_SLOT (45), CATALOGUE (46) and APPLICATION (47),
+including bounded enumeration, unpublished quarantine and exact-instance
+inspection. These reuse the existing system endpoint and copied transport.
+Catalogue-wide logical metadata is independent of calling-process layout
+and region observations. No new address-translation or control API exists.

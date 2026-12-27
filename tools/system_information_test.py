@@ -8,13 +8,13 @@ import tempfile
 
 with tempfile.TemporaryDirectory(prefix="orgos-system-") as directory:
   executable = str(Path(directory) / "system-check")
-  (Path(directory)/"application.build.h").write_text("#pragma once\n#define DEVELOPMENT_TEST_SELECTOR APPLICATION_DIAGNOSTIC\n")
+  (Path(directory)/"application.build.h").write_text("#pragma once\n#define DEVELOPMENT_TEST_SELECTOR APPLICATION_DIAGNOSTIC\n#define APPLICATION_BOOT_CONSOLE 0\n")
   command = shlex.split(os.environ.get("CC", "cc")) + [
       "-std=gnu17", "-DORGOS_DEVELOPMENT=1", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
       "-fno-pie", "-no-pie", "-ffunction-sections", "-fdata-sections",
       "-Wl,--gc-sections", "-I"+directory, "-idirafter", "userspace/include",
       "-idirafter", "src", "-idirafter", "obj/production/console-console/applications/console/include", "-idirafter", "obj/production/console-console/applications/console",
-      "src/ipc_system.c", "src/ipc_execution_evidence.c", "src/ipc_supervisor.c", "src/ipc_system_msi_policy.c", "src/system_information.c", "src/system_authority.c",
+      "src/ipc_system.c", "src/ipc_process.c", "src/ipc_execution_evidence.c", "src/ipc_supervisor.c", "src/ipc_system_msi_policy.c", "src/system_information.c", "src/system_authority.c",
       "src/system_control.c", "src/instance_authority.c",
       "src/memory_observation_authority.c", "userspace/runtime/system.c",
       "userspace/runtime/memory.c", "common/format.c",

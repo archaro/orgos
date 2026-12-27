@@ -51,24 +51,41 @@ static const mmu_address_space_t idle = {.root_physical=0x1000};
 static const mmu_address_space_t upper = {.table_count=12};
 kernel_observation_t kernel_foreground_observation = {0xffff800000123400ULL,
   0xffff800000200000ULL};
+static bool multi_catalogue, historical_unavailable;
+static application_t fixture_console;
+static int console_image_slot=-1;
+static uint64_t replace_on_operation=UINT64_MAX;
+static unsigned int replace_slot;
 static const application_t fixture_application={.selector=APPLICATION_DIAGNOSTIC,
   .name="diagnostic",.image={.identity={{0x52,0x19,0xa3}},
   .text={.start=EL0_APP_TEXT_VA,.end=EL0_APP_TEXT_VA+5000,
     .mapping_end=EL0_APP_TEXT_VA+8192,.capacity_end=EL0_APP_TEXT_TOP},
   .constants={.start=EL0_APP_RODATA_VA,.end=EL0_APP_RODATA_VA+400,
     .mapping_end=EL0_APP_RODATA_VA+4096,.capacity_end=EL0_APP_RODATA_TOP},
-  .data_start=EL0_APP_DATA_VA,.data_size=24,
+  .entry=EL0_APP_TEXT_VA,.data_start=EL0_APP_DATA_VA,.data_size=24,
   .bss={EL0_APP_DATA_VA+24,EL0_APP_DATA_VA+444},
   .writable={EL0_APP_DATA_VA,EL0_APP_DATA_TOP},
-  .stack={EL0_STACK_VA,EL0_STACK_TOP},.payload_size=12288}};
+  .stack={EL0_STACK_VA,EL0_STACK_TOP},.payload_size=12312}};
 bool application_image_valid(const application_image_t *image) {
-  return available && image==&fixture_application.image;
+  return available && (image==&fixture_application.image ||
+      (multi_catalogue && image==&fixture_console.image));
 }
 const application_t *application_catalogue_lookup(application_selector_t selector) {
-  return selector==APPLICATION_DIAGNOSTIC ? &fixture_application : NULL;
+  return selector==APPLICATION_DIAGNOSTIC ? &fixture_application :
+      selector==APPLICATION_CONSOLE && multi_catalogue ? &fixture_console : NULL;
 }
 const application_t *application_image_owner(const application_image_t *image) {
-  return application_image_valid(image) ? &fixture_application : NULL;
+  return !application_image_valid(image) ? NULL :
+      image==&fixture_application.image ? &fixture_application : &fixture_console;
+}
+unsigned int application_catalogue_count(void) { return available ? (multi_catalogue ? 2U : 1U) : 0U; }
+const application_t *application_catalogue_at(unsigned int index) {
+  return !available ? NULL : index==0 ? &fixture_application :
+      index==1 && multi_catalogue ? &fixture_console : NULL;
+}
+const user_space_t *el0_context_space(process_ref_t reference) {
+  return el0_context_associated(reference) && !contexts[reference.slot].space_corrupt ?
+      el0_context_slot_space(reference.slot) : NULL;
 }
 bool fdt_get_info(fdt_info_t *i) { *i=metadata; return available; }
 bool fdt_get_pcie_dma(fdt_pcie_dma_t *i) { parses++; *i=dma; return available; }
@@ -103,7 +120,7 @@ bool el0_context_syscall_owned(unsigned int id) { return claim==(int)id; }
 bool el0_context_get_fault(process_ref_t reference,el0_context_fault_t *f) {
   unsigned int id = reference.slot;
   *f=(el0_context_fault_t){.evidence={.owner=EXECUTION_OWNER_PROCESS,.process={id,reference.instance},
-      .entry=12,.captured=true,.finalized=true,
+      .entry=12,.captured=!historical_unavailable,.finalized=true,
       .instruction={.expected=true,.expected_pa=0}},.far_valid=true,
     .frame={.elr=0x800010100,.sp=EL0_STACK_TOP,.esr=0x96000004,
       .spsr=0x200,.far=0xface0000,.x={0xdeadbeefcafebabeULL}}};
@@ -114,7 +131,7 @@ bool el0_context_get_timeout(process_ref_t reference,el0_context_timeout_t *t)
   unsigned int id = reference.slot;
   (void)id;
   *t=(el0_context_timeout_t){.evidence={.owner=EXECUTION_OWNER_PROCESS,
-      .process={id,reference.instance},.entry=12},.interrupted={.elr=0x800010200,
+      .process={id,reference.instance},.entry=12,.captured=!historical_unavailable,.finalized=true},.interrupted={.elr=0x800010200,
       .sp_el0=EL0_STACK_TOP,.spsr=0x200,.x={0xdeadbeefcafebabeULL}},
     .execution={.entry=12,.started=100,.deadline=110,.irq_at=111},.continued_at=112};
   return available;
@@ -232,6 +249,10 @@ bool xhci_event_latency_get_stats(xhci_event_latency_stats_t *p) {
 orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint,uint64_t operation,
     const void *request,size_t length,void *reply,size_t capacity) {
   calls++;
+  if (operation==replace_on_operation) {
+    contexts[replace_slot].instance++;
+    replace_on_operation=UINT64_MAX;
+  }
   if(force_transport) return transport;
   if(endpoint!=6) return (orgos_ipc_result_t){SYSCALL_ENOSYS,0};
   ipc_result_t r=ipc_system(sender,operation,request,length,reply,capacity);
@@ -281,7 +302,7 @@ static uint64_t diagnostic_instance=100;
 const user_space_t *el0_context_slot_space(unsigned int id) {
   static user_space_t descriptions[PROCESS_CAPACITY];
   if (id>=PROCESS_CAPACITY || contexts[id].state==EL0_CONTEXT_EMPTY) return NULL;
-  descriptions[id].image=&test_application()->image;
+  descriptions[id].image=(int)id==console_image_slot ? &fixture_console.image : &test_application()->image;
   descriptions[id].stack.alias=diagnostic_stacks[id];
   descriptions[id].writable.alias=diagnostic_data[id];
   return &descriptions[id];
@@ -430,7 +451,7 @@ static void focused(void) {
   assert(orgos_system_get_pci().call.status==0);
   assert(orgos_system_get_irq().info.handled==123);
   assert(orgos_system_get_terminal().info.state==3);
-  assert(orgos_system_get_context(0,0).info.instance==5);
+  assert(orgos_system_get_process_slot(0).instance==5);
   assert(orgos_system_get_cache_registers().call.status==SYSCALL_EACCES);
   assert(orgos_system_request_irq(1).call.status==SYSCALL_EACCES);
   assert(orgos_system_set_audit_control(1).call.status==SYSCALL_EACCES);
@@ -462,8 +483,8 @@ static void focused(void) {
     msi_records_valid=true;
     assert(orgos_system_get_irq_record(1).info.redirected);
     assert(!orgos_system_get_irq_record(0).info.redirected);
-    assert(orgos_system_get_context_fault(0,5).info.esr==0x96000004);
-    assert(orgos_system_get_context_timeout(0,5).info.deadline==110);
+    assert(orgos_system_get_process_fault(0,5).info.esr==0x96000004);
+    assert(orgos_system_get_process_timeout(0,5).info.deadline==110);
     assert(orgos_system_get_application_layout().info.text_copy==0);
     assert(orgos_system_get_application_layout().info.text_occupied==5000);
     assert(orgos_system_get_application_layout().info.text_mapped==8192);
@@ -472,8 +493,8 @@ static void focused(void) {
     assert(orgos_system_get_application_region(4).result==IPC_SYSTEM_END);
     assert(orgos_system_get_terminal_owner().info.reclamation==1);
   }
-  assert(orgos_system_get_context_mapping(0,4).result==IPC_SYSTEM_STALE);
-  assert(orgos_system_get_context_mapping(0,0).call.status==SYSCALL_EINVAL);
+  assert(orgos_system_get_process_mapping(0,4).result==IPC_SYSTEM_STALE);
+  assert(orgos_system_get_process_mapping(0,0).call.status==SYSCALL_EINVAL);
   unsigned char req[16]={0};put32(req,0);put64(req+8,4);
   unsigned char reply[256];memset(reply,0xcc,sizeof(reply));
   ipc_result_t raw=ipc_system(0,12,req,16,reply,sizeof(reply));
@@ -531,10 +552,10 @@ static void controls(void) {
   memory_observation_authority_revoke(0,5);
   assert(memory_observation_authority_grant(test_reference(0)));
   begin(0);assert(orgos_system_get_irq_request_status().info.outcome==0);
-  uint64_t observed=orgos_system_get_context(1,0).info.instance;end();
+  uint64_t observed=orgos_system_get_process_slot(1).instance;end();
   contexts[1].instance=10; // Separate foreground admission between requests.
   begin(0);
-  assert(orgos_system_get_context_mapping(1,observed).result==IPC_SYSTEM_STALE);
+  assert(orgos_system_get_process_mapping(1,observed).result==IPC_SYSTEM_STALE);
   end();memory_observation_authority_revoke(0,9);
 }
 
@@ -553,7 +574,7 @@ static void wire_shapes(void) {
     {8,8,248,1},
     {9,8,40,2},
     {10,0,40,2},
-    {11,16,104,0},
+    {11,16,IPC_SYSTEM_PROCESS_SIZE,0},
     {12,16,168,1},
     {13,16,88,1},
     {14,16,88,1},
@@ -607,7 +628,7 @@ static void wire_shapes(void) {
   put32(req,41);transfer(3,req,8,32,SYSCALL_EINVAL);
   put32(req,3);transfer(8,req,8,248,SYSCALL_EINVAL);
   put32(req,5);transfer(21,req,8,152,SYSCALL_EINVAL);
-  put32(req,PROCESS_CAPACITY);put64(req+8,5);transfer(11,req,16,112,SYSCALL_EINVAL);
+  put32(req,PROCESS_CAPACITY);put64(req+8,5);transfer(11,req,16,IPC_SYSTEM_PROCESS_SIZE,SYSCALL_EINVAL);
   end();begin(1);
   for(size_t i=0;i<sizeof(shapes)/sizeof(shapes[0]);i++)if(shapes[i].access)
     transfer(shapes[i].op,NULL,0,0,SYSCALL_EACCES);
@@ -648,35 +669,35 @@ static void client_shapes(void) {
   forced_length=111;assert(orgos_system_get_irq().call.bad_reply);forced_length=0;
   corrupt=4;corruption=1;assert(orgos_system_get_irq().call.bad_reply);corrupt=-1;
   corrupt=23;corruption=0xff;assert(orgos_system_get_irq().call.bad_reply);corrupt=-1;
-  { orgos_system_context_result_t r=orgos_system_get_context(0, 5);
+  { orgos_system_process_result_t r=orgos_system_get_process(0, 5);
     assert(!r.call.status && !r.call.bad_reply); }
-  forced_length=103;assert(orgos_system_get_context(0, 5).call.bad_reply);forced_length=0;
-  corrupt=4;corruption=1;assert(orgos_system_get_context(0, 5).call.bad_reply);corrupt=-1;
-  corrupt=15;corruption=0xff;assert(orgos_system_get_context(0, 5).call.bad_reply);corrupt=-1;
-  { orgos_system_context_mapping_result_t r=orgos_system_get_context_mapping(0, 5);
+  forced_length=103;assert(orgos_system_get_process(0, 5).call.bad_reply);forced_length=0;
+  corrupt=4;corruption=1;assert(orgos_system_get_process(0, 5).call.bad_reply);corrupt=-1;
+  corrupt=15;corruption=0xff;assert(orgos_system_get_process(0, 5).call.bad_reply);corrupt=-1;
+  { orgos_system_process_mapping_result_t r=orgos_system_get_process_mapping(0, 5);
     assert(!r.call.status && !r.call.bad_reply); }
-  forced_length=143;assert(orgos_system_get_context_mapping(0, 5).call.bad_reply);forced_length=0;
-  corrupt=4;corruption=1;assert(orgos_system_get_context_mapping(0, 5).call.bad_reply);corrupt=-1;
-  corrupt=15;corruption=0xff;assert(orgos_system_get_context_mapping(0, 5).call.bad_reply);corrupt=-1;
-  { orgos_system_context_fault_result_t r=orgos_system_get_context_fault(0, 5);
+  forced_length=143;assert(orgos_system_get_process_mapping(0, 5).call.bad_reply);forced_length=0;
+  corrupt=4;corruption=1;assert(orgos_system_get_process_mapping(0, 5).call.bad_reply);corrupt=-1;
+  corrupt=15;corruption=0xff;assert(orgos_system_get_process_mapping(0, 5).call.bad_reply);corrupt=-1;
+  { orgos_system_process_fault_result_t r=orgos_system_get_process_fault(0, 5);
     assert(!r.call.status && !r.call.bad_reply); }
-  forced_length=79;assert(orgos_system_get_context_fault(0, 5).call.bad_reply);forced_length=0;
-  corrupt=4;corruption=1;assert(orgos_system_get_context_fault(0, 5).call.bad_reply);corrupt=-1;
-  corrupt=15;corruption=0xff;assert(orgos_system_get_context_fault(0, 5).call.bad_reply);corrupt=-1;
-  { orgos_system_context_timeout_result_t r=orgos_system_get_context_timeout(0, 5);
+  forced_length=79;assert(orgos_system_get_process_fault(0, 5).call.bad_reply);forced_length=0;
+  corrupt=4;corruption=1;assert(orgos_system_get_process_fault(0, 5).call.bad_reply);corrupt=-1;
+  corrupt=15;corruption=0xff;assert(orgos_system_get_process_fault(0, 5).call.bad_reply);corrupt=-1;
+  { orgos_system_process_timeout_result_t r=orgos_system_get_process_timeout(0, 5);
     assert(!r.call.status && !r.call.bad_reply); }
-  forced_length=87;assert(orgos_system_get_context_timeout(0, 5).call.bad_reply);forced_length=0;
-  corrupt=4;corruption=1;assert(orgos_system_get_context_timeout(0, 5).call.bad_reply);corrupt=-1;
-  corrupt=15;corruption=0xff;assert(orgos_system_get_context_timeout(0, 5).call.bad_reply);corrupt=-1;
-  { orgos_system_context_diagnostic_result_t r=orgos_system_get_context_diagnostic(0, 5);
+  forced_length=87;assert(orgos_system_get_process_timeout(0, 5).call.bad_reply);forced_length=0;
+  corrupt=4;corruption=1;assert(orgos_system_get_process_timeout(0, 5).call.bad_reply);corrupt=-1;
+  corrupt=15;corruption=0xff;assert(orgos_system_get_process_timeout(0, 5).call.bad_reply);corrupt=-1;
+  { orgos_system_process_diagnostic_result_t r=orgos_system_get_process_diagnostic(0, 5);
     assert(!r.call.status && !r.call.bad_reply);
 #if !ORGOS_DEVELOPMENT
     assert(!r.info.applicable && !r.info.passed);
 #endif
   }
-  forced_length=87;assert(orgos_system_get_context_diagnostic(0, 5).call.bad_reply);forced_length=0;
-  corrupt=4;corruption=1;assert(orgos_system_get_context_diagnostic(0, 5).call.bad_reply);corrupt=-1;
-  corrupt=15;corruption=0xff;assert(orgos_system_get_context_diagnostic(0, 5).call.bad_reply);corrupt=-1;
+  forced_length=87;assert(orgos_system_get_process_diagnostic(0, 5).call.bad_reply);forced_length=0;
+  corrupt=4;corruption=1;assert(orgos_system_get_process_diagnostic(0, 5).call.bad_reply);corrupt=-1;
+  corrupt=15;corruption=0xff;assert(orgos_system_get_process_diagnostic(0, 5).call.bad_reply);corrupt=-1;
   { orgos_system_terminal_result_t r=orgos_system_get_terminal();
     assert(!r.call.status && !r.call.bad_reply); }
   forced_length=47;assert(orgos_system_get_terminal().call.bad_reply);forced_length=0;
@@ -818,8 +839,8 @@ static void presentation(void) {
     {console_system_fdt, "dma"},
     {console_system_cache, ""},
     {console_system_irq, ""},
-    {console_system_el0ctx, "status"},
-    {console_system_el0ctx, "status 0"},
+    {console_system_process, "list"},
+    {console_system_process, "status 0"},
     {console_system_terminal, ""},
     {console_system_terminal, "status"},
     {console_system_kmap, ""},
@@ -845,9 +866,9 @@ static void presentation(void) {
     {console_system_irq, "clear x"},
     {console_system_kmap, "audit start x"},
     {console_system_kmap, "audit stop x"},
-    {console_system_el0ctx, "status 2 extra"},
-    {console_system_el0ctx, "status 4294967296"},
-    {console_system_el0ctx, "reset 0"},
+    {console_system_process, "status 2 extra"},
+    {console_system_process, "status 4294967296"},
+    {console_system_process, "reset 0"},
     {console_system_terminal, "console 0"},
     {console_system_pci, "msi mode on extra"},
     {console_system_pci, "dma test"},
@@ -865,7 +886,7 @@ static void presentation(void) {
   assert(strstr(rendered,"unavailable"));
   available=saved_available;
   el0_context_info_t peer=contexts[1];contexts[1]=(el0_context_info_t){0};
-  command(console_system_el0ctx, "status 1",sizeof(rendered)-1);
+  command(console_system_process, "status 1",sizeof(rendered)-1);
   assert(strstr(rendered,"EMPTY (no instance)"));contexts[1]=peer;
   command(console_system_cache, "",sizeof(rendered)-1);
   puts("Native EL0 handler rendering (not AArch64 execution):");puts(rendered);
@@ -920,20 +941,20 @@ static void high_slot_observations(void) {
   unsigned int high=PROCESS_CAPACITY-1U;
   el0_context_info_t saved=contexts[high];
   contexts[high]=(el0_context_info_t){.state=EL0_CONTEXT_READY,
-      .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,.instance=4096+high};
+      .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,.space_allocated=true,.instance=4096+high};
   uint64_t instance=contexts[high].instance;
   memory_observation_authority_revoke(0,contexts[0].instance);
   assert(memory_observation_authority_grant(test_reference(high)));
   irq_process_slot=terminal_process_slot=high;irq_process_instance=instance;
   begin(high);
   assert(orgos_system_get_mapping().info.contexts==PROCESS_CAPACITY);
-  assert(orgos_system_get_context(high,instance).info.id==high);
-  assert(orgos_system_get_context_mapping(high,instance).info.id==high);
-  assert(orgos_system_get_context_fault(high,instance).info.id==high);
-  assert(orgos_system_get_context_timeout(high,instance).info.id==high);
-  assert(orgos_system_get_context_diagnostic(high,instance).info.id==high);
-  assert(orgos_system_get_context(high,instance+1).result==IPC_SYSTEM_STALE);
-  assert(orgos_system_get_context(PROCESS_CAPACITY,0).call.status==SYSCALL_EINVAL);
+  assert(orgos_system_get_process(high,instance).info.id==high);
+  assert(orgos_system_get_process_mapping(high,instance).info.id==high);
+  assert(orgos_system_get_process_fault(high,instance).info.id==high);
+  assert(orgos_system_get_process_timeout(high,instance).info.id==high);
+  assert(orgos_system_get_process_diagnostic(high,instance).info.id==high);
+  assert(orgos_system_get_process(high,instance+1).result==IPC_SYSTEM_STALE);
+  assert(orgos_system_get_process(PROCESS_CAPACITY,0).call.status==SYSCALL_EINVAL);
   assert(orgos_system_get_terminal_owner().info.context_id==high);
   assert(orgos_system_get_irq_record(1).info.process_slot==high);
   orgos_system_evidence_t q={.kind=IPC_EVIDENCE_FAULT,.index=high,.instance=instance};
@@ -943,13 +964,13 @@ static void high_slot_observations(void) {
   q=(orgos_system_evidence_t){.kind=IPC_EVIDENCE_IRQ,.index=2};
   assert(orgos_system_get_evidence(q).call.status==SYSCALL_EINVAL);
   corrupt=8;corruption=0;
-  assert(orgos_system_get_context(high,instance).call.bad_reply);corrupt=-1;
+  assert(orgos_system_get_process(high,instance).call.bad_reply);corrupt=-1;
   corrupt=15;corruption=0xff;
-  assert(orgos_system_get_context_mapping(high,instance).call.bad_reply);corrupt=-1;
+  assert(orgos_system_get_process_mapping(high,instance).call.bad_reply);corrupt=-1;
   char args[48];snprintf(args,sizeof(args),"status %u",high);
-  command(console_system_el0ctx,args,sizeof(rendered)-1);
-  assert(strstr(rendered,"Context"));
-  command(console_system_el0ctx,"status",sizeof(rendered)-1);
+  command(console_system_process,args,sizeof(rendered)-1);
+  assert(strstr(rendered,"Process"));
+  command(console_system_process,"list",sizeof(rendered)-1);
   end();
   memory_observation_authority_revoke(high,instance);
   contexts[high]=saved;irq_process_slot=0;irq_process_instance=5;terminal_process_slot=1;
@@ -957,7 +978,10 @@ static void high_slot_observations(void) {
 
 static void supervisor_protocol(void);
 static void evidence_protocol(void);
+static void structured_protocol(void);
 int main(int argc,char **argv) {
+  fixture_console=fixture_application;fixture_console.name="console";
+  fixture_console.selector=APPLICATION_CONSOLE;fixture_console.image.identity.bytes[0]=0x88;
   if(argc>1 && !strcmp(argv[1],"unavailable"))available=false;
   if(argc>1 && !strcmp(argv[1],"unsupported"))dma.dma_cell_count=6;
   if(argc>1 && !strcmp(argv[1],"invalid-dma"))dma.dma_cell_count=33;
@@ -973,10 +997,10 @@ int main(int argc,char **argv) {
     trusted_print=false;
   }
   contexts[0]=(el0_context_info_t){.state=EL0_CONTEXT_READY,.instance=5,
-    .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE};
+    .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,.space_allocated=true};
   contexts[1]=(el0_context_info_t){.state=EL0_CONTEXT_READY,.instance=6,
     .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,
-    .reclamation=INSTANCE_RECLAIM_PENDING};
+    .space_allocated=true,.reclamation=INSTANCE_RECLAIM_PENDING};
   system_information_init();system_information_init();assert(parses==1);
   independent();grants();wire_shapes();
   if(argc>1 && !strcmp(argv[1],"unsupported")) {
@@ -995,7 +1019,7 @@ int main(int argc,char **argv) {
     assert(orgos_system_get_fdt_dma_cell(40).result==IPC_SYSTEM_UNAVAILABLE);end();
   } else focused();
   client_shapes();controls();presentation();msi_policy_route();
-  if (argc==1) {supervisor_protocol();evidence_protocol();}
+  if (argc==1) {supervisor_protocol();evidence_protocol();structured_protocol();}
   high_slot_observations();
   assert(parses==1);
   printf("System information: protocol/client/grants/deferred/profiling/commands PASS\n");
@@ -1007,3 +1031,5 @@ int main(int argc,char **argv) {
 #include "execution_evidence_protocol_test.inc"
 
 void el0_context_reclaim_step(void) { }
+
+#include "structured_observation_test.inc"

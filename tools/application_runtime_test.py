@@ -301,7 +301,7 @@ def main(ram_only=False, boot_only=False):
                        for x in lifetime_command]
     factory_command += ["-DRUNTIME_FACTORY_TEST",
         "src/development/space_factory.c", "src/development/processes.c",
-        "src/development/multiprocess.c",
+        "src/development/multiprocess.c","src/development/console_peers.c",
         "src/development/el0_diag_support.c",
         "-Wl,--wrap=page_alloc",
         "-Wl,--wrap=page_alloc_run", "-Wl,--wrap=page_free_run",
@@ -319,9 +319,12 @@ def main(ram_only=False, boot_only=False):
     for capacity in (4,6):
       run(factory_command+["-UPROCESS_CAPACITY","-DPROCESS_CAPACITY="+str(capacity),
           "-DMULTIPROCESS_CAPACITY_TEST","src/ipc.c","src/ipc_endpoints.c",
-          "src/ipc_echo.c","src/ipc_time.c"])
+          "src/ipc_echo.c","src/ipc_time.c","src/ipc_process.c"])
       run([str(factory)])
-    run(factory_command+["-DPROCESS_RELEASE_FAILURE_TEST"])
+    run(factory_command+["-DPROCESS_RELEASE_FAILURE_TEST","tools/process_observation_test.c"])
+    run([str(factory)])
+    run(factory_command+["-DPROCESS_CREATION_QUARANTINE_TEST","tools/process_observation_test.c",
+        "-UPROCESS_CAPACITY","-DPROCESS_CAPACITY=4"])
     run([str(factory)])
     native_lifetime = work / "midi-session-lifetime-check"
     run(cc + ["-DMIDI_NATIVE_LIFETIME"] + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",

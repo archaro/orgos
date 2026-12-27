@@ -92,8 +92,8 @@ occur only after the 256-byte bounds checks. Identifiers are never narrowed.
 ## Transport and endpoint boundaries
 
 [`ipc.c`](../src/ipc.c) owns foreground claim validation, endpoint admission,
-sequencing, staging and publication. [`ipc_endpoints.c`](../src/ipc_endpoints.c)
-owns the static table, endpoint availability and exact lookup.
+sequencing, staging and publication.
+[`ipc_endpoints.c`](../src/ipc_endpoints.c) owns the static table, endpoint availability and exact lookup.
 [`ipc_echo.c`](../src/ipc_echo.c) owns echo semantics. The kernel-private
 descriptor/handler interface is in
 [`ipc_internal.h`](../src/ipc_internal.h). Diagnostic tables cannot be
@@ -473,3 +473,13 @@ handlers retain their workload restrictions, independent administrative
 grants, terminal/resource ownership and request/reply validation. Endpoint
 availability grants no domain authority. High-slot callers use the same
 transport, copies and error semantics as every other slot.
+
+## Structured application and process observation
+
+`ipc_process.c` serves catalogue and process queries on the existing system
+endpoint. Discovery returns copied associations; inspection requires an
+exact nonzero instance. Physical addresses and exception records retain
+independent observation-grant checks. Invalid requests publish nothing;
+nonavailable observation replies zero their payload. See the
+[wire and console contract](process-observation.md). No service observation
+creates a process, selects execution or assigns authority.

@@ -13,7 +13,7 @@ NAMES = ('none page page-run el1-svc el0-serial contexts context-fault '
          'dma-completion ep0-match ep0-late ep0-recovery out-stop cancellation '
          'route-fault disable-fault noops midi-out midi-wrap raw-out raw-in '
          'midi-in-stress midi-backpressure exact-dma-in exact-dma-out '
-         'foreground-profile console-fault console-watchdog console-completion').split()
+         'foreground-profile console-peers console-fault console-watchdog console-completion').split()
 PHYSICAL = {'midi-out', 'midi-wrap', 'raw-out', 'raw-in', 'midi-in-stress',
             'exact-dma-in', 'exact-dma-out'}
 
@@ -49,11 +49,13 @@ def configuration(name, catalogue_name, boot, context, port, cable, physical, du
       'exact-dma-in','exact-dma-out','foreground-profile'}:
     raise ValueError('duration is not configurable for this fixed procedure')
   console_procedures={'foreground-profile','console-fault','console-watchdog',
-                      'console-completion'}
+                      'console-completion','console-peers'}
   if name in console_procedures and (boot!='console' or 'console' not in members):
     raise ValueError('selected console procedure requires console boot policy')
   if name not in console_procedures|{'none'} and boot!='none':
     raise ValueError('fixed procedure requires BOOT=none')
+  if name=='console-peers' and set(members)!={'console','diagnostic'}:
+    raise ValueError('console-peers requires both ordinary application images')
   if name=='multiprocess' and set(members)!={'console','diagnostic'}:
     raise ValueError('multiprocess requires both ordinary application images')
   return '\n'.join([

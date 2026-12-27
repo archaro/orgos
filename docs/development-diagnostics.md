@@ -153,6 +153,16 @@ checks; an unavailable device, interrupt route or allocator is not PASS.
   and FINISHED. No console commands apply; do not type during the test.
   See [multiprocess acceptance](process-capacity-testing.md).
 
+- **`console-peers`**: Requires `CATALOG=both BOOT=console`. Admit ordinary
+  diagnostic peers in slot zero and the highest slot, then let supervision
+  select another slot. Execute peers with at most one total application
+  entry per outer pass, retain their completed instances and compare their
+  frames, records, data and stacks across two console completions. Use
+  ordinary `application`/`process` observations and spaced `restart`
+  commands. Require `Console peer recovery/isolation: PASS (completions 2)`.
+  Peers remain retained until reboot; production has no launch controls.
+  See [the physical commands](process-observation.md).
+
 - **`processes`**: CATALOG=diagnostic BOOT=none, Idle, EMPTY, KERNEL terminal; create two
   ordinary allocator-backed APPLICATION instances, alternate copied IPC,
   verify independent backing/frames, contain an owned fault, destroy and

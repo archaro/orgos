@@ -29,7 +29,7 @@ static display_t unavailable(console_command_output_t output,
 static const char *execution_state(uint64_t n) {
   static const char *const names[] = {"EMPTY", "READY", "RUNNING", "YIELDED",
     "EXITED", "FAULTED", "SYSCALL", "INTERRUPTED", "QUARANTINED"};
-  return n < 8 ? names[n] : "invalid";
+  return n < 9 ? names[n] : "invalid";
 }
 static const char *reclamation(uint64_t n) {
   static const char *const names[] = {"not requested", "PENDING", "BLOCKED", "COMPLETE"};
@@ -368,15 +368,9 @@ static display_t show_irq_request_status(console_command_output_t output) {
   return DISPLAY_OK;
 }
 
-static display_t show_context(console_command_output_t output, uint32_t id, uint64_t instance, uint64_t *observed_instance) {
-  orgos_system_context_result_t r = orgos_system_get_context(id, instance);
-  if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
-    return unavailable(output, r.call, r.result);
-  *observed_instance = r.info.instance;
-  if (r.info.state == IPC_SYSTEM_CONTEXT_EMPTY)
-    return formatted(output, "Context %llu: EMPTY (no instance)\r\n",
-        (unsigned long long)r.info.id) ? DISPLAY_OK : DISPLAY_OUTPUT_ERROR;
-  if (!text(output, "Context:\r\n")) return DISPLAY_OUTPUT_ERROR;
+static display_t show_context(console_command_output_t output,
+    orgos_system_process_result_t r) {
+  if (!text(output, "Process:\r\n")) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"id",
           (unsigned long long)r.info.id)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"instance",
@@ -401,16 +395,19 @@ static display_t show_context(console_command_output_t output, uint32_t id, uint
           (unsigned long long)r.info.resumptions)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"yields",
           (unsigned long long)r.info.yields)) return DISPLAY_OUTPUT_ERROR;
+  if (!formatted(output,"  execution result: 0x%016llx\r\n  kernel failures: 0x%016llx\r\n",
+      (unsigned long long)r.info.result,(unsigned long long)r.info.kernel_failures))
+    return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output, "  live application: %s\r\n",
           r.info.live_application ? "Yes" : "No")) return DISPLAY_OUTPUT_ERROR;
   return DISPLAY_OK;
 }
 
 static display_t show_context_mapping(console_command_output_t output, uint32_t id, uint64_t instance) {
-  orgos_system_context_mapping_result_t r = orgos_system_get_context_mapping(id, instance);
+  orgos_system_process_mapping_result_t r = orgos_system_get_process_mapping(id, instance);
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
-  if (!text(output, "Context mapping (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
+  if (!text(output, "Process mapping (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output,"  process backing: %s%s\r\n",
       r.info.space_allocated ? "allocated" : "none",
       r.info.space_corrupt ? ", quarantined" : "")) return DISPLAY_OUTPUT_ERROR;
@@ -458,10 +455,10 @@ static display_t show_context_mapping(console_command_output_t output, uint32_t 
 }
 
 static display_t show_context_fault(console_command_output_t output, uint32_t id, uint64_t instance) {
-  orgos_system_context_fault_result_t r = orgos_system_get_context_fault(id, instance);
+  orgos_system_process_fault_result_t r = orgos_system_get_process_fault(id, instance);
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
-  if (!text(output, "Context fault (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
+  if (!text(output, "Process fault (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"id",
           (unsigned long long)r.info.id)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"instance",
@@ -485,10 +482,10 @@ static display_t show_context_fault(console_command_output_t output, uint32_t id
 }
 
 static display_t show_context_timeout(console_command_output_t output, uint32_t id, uint64_t instance) {
-  orgos_system_context_timeout_result_t r = orgos_system_get_context_timeout(id, instance);
+  orgos_system_process_timeout_result_t r = orgos_system_get_process_timeout(id, instance);
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
-  if (!text(output, "Context timeout (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
+  if (!text(output, "Process timeout (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"id",
           (unsigned long long)r.info.id)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"instance",
@@ -514,13 +511,13 @@ static display_t show_context_timeout(console_command_output_t output, uint32_t 
 }
 
 static display_t show_context_diagnostic(console_command_output_t output, uint32_t id, uint64_t instance) {
-  orgos_system_context_diagnostic_result_t r = orgos_system_get_context_diagnostic(id, instance);
+  orgos_system_process_diagnostic_result_t r = orgos_system_get_process_diagnostic(id, instance);
   if (r.call.status || r.result != IPC_SYSTEM_AVAILABLE)
     return unavailable(output, r.call, r.result);
   if (!r.info.applicable)
     return text(output, "Calculation diagnostic: not applicable\r\n") ?
         DISPLAY_OK : DISPLAY_OUTPUT_ERROR;
-  if (!text(output, "Context diagnostic (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
+  if (!text(output, "Process diagnostic (retained evidence):\r\n")) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"id",
           (unsigned long long)r.info.id)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"instance",
@@ -1209,38 +1206,124 @@ console_command_result_t console_system_irq(const char *args,
   }
   return COMMAND_CONTINUE;
 }
-console_command_result_t console_system_el0ctx(const char *args,
+static const char *application_name(uint64_t selector) {
+  return selector==1 ? "console" : selector==2 ? "diagnostic" : "unavailable";
+}
+static bool image_identity(console_command_output_t output,const unsigned char *image) {
+  if (!text(output,"  image: ")) return false;
+  for (unsigned int n=0;n<32;n++) if (!formatted(output,"%02x",image[n])) return false;
+  return text(output,"\r\n");
+}
+console_command_result_t console_system_process(const char *args,
     console_command_output_t output) {
-  if (!console_arg_word(&args, "status"))
-    return message(output, "Usage: el0ctx status [slot]\r\n");
-  uint32_t first=0;
-  bool selected=!console_arg_end(args);
-  if (selected && (!console_arg_u32(&args,&first) || !console_arg_end(args)))
-    return message(output,"Usage: el0ctx status [slot]\r\n");
-  orgos_system_mapping_result_t mapping=orgos_system_get_mapping();
-  if (mapping.call.status || mapping.result!=IPC_SYSTEM_AVAILABLE)
-    return finish(unavailable(output,mapping.call,mapping.result));
-  uint32_t last=(uint32_t)mapping.info.contexts;
-  if (first>=last) return message(output,"Process slot outside configured capacity.\r\n");
-  if (selected) last=first+1U;
-  for (uint32_t id = first; id < last; id++) {
-    uint64_t instance = 0;
-    NEXT(show_context(output, id, 0, &instance));
-    if (!instance) continue;
-    // Each detail call pins the identity just observed. No native frame IPC.
-    display_t d = show_context_mapping(output, id, instance);
-    if (d == DISPLAY_OUTPUT_ERROR) return COMMAND_OUTPUT_ERROR;
-    if (d == DISPLAY_STOP) continue;
-    d = show_context_fault(output, id, instance);
-    if (d == DISPLAY_OUTPUT_ERROR) return COMMAND_OUTPUT_ERROR;
-    if (d == DISPLAY_STOP) return COMMAND_CONTINUE;
-    d = show_context_timeout(output, id, instance);
-    if (d == DISPLAY_OUTPUT_ERROR) return COMMAND_OUTPUT_ERROR;
-    if (d == DISPLAY_STOP) return COMMAND_CONTINUE;
-    d = show_context_diagnostic(output, id, instance);
-    if (d == DISPLAY_OUTPUT_ERROR) return COMMAND_OUTPUT_ERROR;
-    if (d == DISPLAY_STOP) return COMMAND_CONTINUE;
+  bool list=console_arg_command(&args,"list");
+  uint32_t slot=0;
+  if (!list && (!console_arg_word(&args,"status") ||
+      !console_arg_u32(&args,&slot) || !console_arg_end(args)))
+    return message(output,"Usage: process list | status <slot>\r\n");
+  orgos_system_process_table_result_t table=orgos_system_get_process_table();
+  if (table.call.status || table.result!=IPC_SYSTEM_AVAILABLE)
+    return finish(unavailable(output,table.call,table.result));
+  if (slot>=table.capacity)
+    return message(output,"Process slot outside configured capacity.\r\n");
+  if (list && !formatted(output,"Processes: capacity %llu occupied %llu available %llu\r\n",
+      (unsigned long long)table.capacity,(unsigned long long)table.occupied,
+      (unsigned long long)table.available)) return COMMAND_OUTPUT_ERROR;
+  uint32_t end=list ? (uint32_t)table.capacity : slot+1;
+  for (;slot<end;slot++) {
+    orgos_system_process_slot_result_t found=orgos_system_get_process_slot(slot);
+    if (!found.call.status && found.result==IPC_SYSTEM_ABSENT) {
+      if (!list) return message(output,"Process slot EMPTY (no instance).\r\n");
+      continue;
+    }
+    if (found.call.status || found.result!=IPC_SYSTEM_AVAILABLE)
+      return finish(unavailable(output,found.call,found.result));
+    if (!found.instance) {
+      if (!formatted(output,"  slot %u QUARANTINED: allocated backing; no admitted instance.\r\n",slot))
+        return COMMAND_OUTPUT_ERROR;
+      continue;
+    }
+    // Pin this reference for the entire inspection, including evidence pages.
+    uint64_t instance=found.instance;
+    orgos_system_process_result_t r=orgos_system_get_process(slot,instance);
+    if (r.call.status || r.result!=IPC_SYSTEM_AVAILABLE)
+      return finish(unavailable(output,r.call,r.result));
+    if (list) {
+      if (!formatted(output,"  slot %u instance %llu %s %s %s %s\r\n",slot,
+          (unsigned long long)instance,application_name(r.info.application_selector),
+          execution_state(r.info.state),lifetime_name(r.info.lifetime),
+          reclamation(r.info.reclamation))) return COMMAND_OUTPUT_ERROR;
+      continue;
+    }
+    NEXT(show_context(output,r));
+    if (!formatted(output,"  application: %s\r\n  address-space ownership: %s; backing %s%s\r\n",
+        application_name(r.info.application_selector),
+        r.info.association_available ? "available" : "unavailable",
+        r.info.space_allocated ? "allocated" : "none",
+        r.info.space_corrupt ? ", quarantined" : "")) return COMMAND_OUTPUT_ERROR;
+    if (r.info.association_available && !image_identity(output,r.info.image))
+      return COMMAND_OUTPUT_ERROR;
+    // Mapping absence does not suppress independently retained exception data.
+#define DETAIL(call) do { display_t d=(call); \
+    if (d==DISPLAY_STOP || d==DISPLAY_OUTPUT_ERROR) return finish(d); } while (0)
+    if (r.info.association_available) DETAIL(show_context_mapping(output,slot,instance));
+    DETAIL(show_context_fault(output,slot,instance));
+    DETAIL(show_context_timeout(output,slot,instance));
+    DETAIL(show_context_diagnostic(output,slot,instance));
+#undef DETAIL
   }
+  if (list) {
+    orgos_system_process_slot_result_t end_record=orgos_system_get_process_slot(end);
+    if (end_record.call.status || end_record.result!=IPC_SYSTEM_END)
+      return finish(unavailable(output,end_record.call,end_record.result));
+  }
+  return COMMAND_CONTINUE;
+}
+console_command_result_t console_system_application(const char *args,
+    console_command_output_t output) {
+  bool list=console_arg_command(&args,"list");
+  const char *name=NULL;
+  if (!list) {
+    if (!console_arg_word(&args,"status"))
+      return message(output,"Usage: application list | status <name>\r\n");
+    if (console_arg_command(&args,"console")) name="console";
+    else if (console_arg_command(&args,"diagnostic")) name="diagnostic";
+    else return message(output,"Application name unavailable; use application list.\r\n");
+  }
+  orgos_system_catalogue_result_t table=orgos_system_get_catalogue();
+  if (table.call.status || table.result!=IPC_SYSTEM_AVAILABLE)
+    return finish(unavailable(output,table.call,table.result));
+  bool found=false;
+  uint64_t selectors=0;
+  for (uint32_t n=0;n<table.count;n++) {
+    orgos_system_application_result_t r=orgos_system_get_application(n);
+    if (r.call.status || r.result!=IPC_SYSTEM_AVAILABLE)
+      return finish(unavailable(output,r.call,r.result));
+    if ((selectors & (1U<<r.info.selector)) ||
+        r.info.boot_selected!=(table.boot_selector==r.info.selector))
+      return message(output,"Malformed catalogue association.\r\n");
+    selectors|=1U<<r.info.selector;
+    if (!list && (name[0]=='c' ? r.info.selector!=1 : r.info.selector!=2)) continue;
+    found=true;
+    if (!formatted(output,"Application %s selector %llu boot-selected %s\r\n",
+        r.info.name,(unsigned long long)r.info.selector,r.info.boot_selected ? "Yes" : "No"))
+      return COMMAND_OUTPUT_ERROR;
+    if (list) continue;
+    if (!image_identity(output,r.info.image)) return COMMAND_OUTPUT_ERROR;
+#define FIELD(member) if (!number(output,#member,r.info.member)) return COMMAND_OUTPUT_ERROR
+    FIELD(entry); FIELD(payload_bytes); FIELD(text_start); FIELD(text_bytes);
+    FIELD(text_mapped); FIELD(constants_start); FIELD(constants_bytes);
+    FIELD(constants_mapped); FIELD(data_start); FIELD(data_bytes);
+    FIELD(bss_start); FIELD(bss_bytes); FIELD(writable_start);
+    FIELD(writable_bytes); FIELD(stack_start); FIELD(stack_bytes);
+#undef FIELD
+  }
+  orgos_system_application_result_t end=orgos_system_get_application((uint32_t)table.count);
+  if (end.call.status || end.result!=IPC_SYSTEM_END)
+    return finish(unavailable(output,end.call,end.result));
+  if (table.boot_selector && !(selectors & (1U<<table.boot_selector)))
+    return message(output,"Configured boot image unavailable.\r\n");
+  if (!found && !list) return message(output,"Application is not embedded.\r\n");
   return COMMAND_CONTINUE;
 }
 console_command_result_t console_system_terminal(const char *args,

@@ -68,10 +68,10 @@ At every console boot, enter:
 
 ```text
 help
-el0ctx status
-el0ctx status 0
-el0ctx status 2
-el0ctx status 3
+process list
+process status 0
+process status 2
+process status 3
 kmap
 supervisor status
 page
@@ -91,7 +91,7 @@ UART operation and completed IRQ capture. Wait at least two seconds, then:
 restart
 supervisor previous
 supervisor status
-el0ctx status
+process list
 irq
 page
 ```
@@ -177,20 +177,12 @@ target latency; the physical exercises above remain required.
 
 ## Memory and scaling
 
-Current Cortex-A72/GNU kernel builds have these raw sizes and complete
-physical reservation ends, including NOLOAD storage:
-
-| Catalogue | Production bytes / end | Development bytes / end |
-| --- | --- | --- |
-| Console | 462,848 / `0x202000` | 606,208 / `0x299000` |
-| Diagnostic | 417,792 / `0x1f7000` | 561,152 / `0x28e000` |
-| Both | 544,768 / `0x216000` | 688,128 / `0x2ad000` |
-
-Development includes capacity-sized preservation snapshots in BSS.
-Production diagnostic uses one protected 2 MiB block; other matrix
-selections use two, unchanged.
-Every reservation remains below 16 MiB. The linked legacy data/stacks
-remain 32/8 KiB; runtime process capacity does not multiply them.
+Use `make ... profile` for current raw sizes and complete physical
+reservation ends, including NOLOAD storage. The console payload includes
+structured catalogue/process commands. Development includes bounded
+peer-preservation snapshots in BSS. Every reservation remains below the
+16 MiB link bound. The linked legacy data/stacks remain 32/8 KiB; runtime
+process capacity does not multiply them.
 
 A runtime space still owns ten allocator pages: 40 KiB for one console, 160
 KiB at four-process occupancy. Metadata capacity grows statically; address
@@ -220,7 +212,7 @@ Target regressions in sustained MIDI or service gaps require investigation.
 | Process records, factory records, MIDI cleanup records | Migrated to configured process capacity |
 | Endpoint sender masks | Removed; live claimed-process eligibility |
 | Context/terminal/IRQ attribution and codecs | Migrated process selectors; exact request/instance checks |
-| Console `el0ctx status` | Enumerates reported configured capacity |
+| Console process commands | Enumerate capacity and pin exact references for detail |
 | Catalogue capacity two | Independent immutable image catalogue |
 | Five table pages per hierarchy | Independent address-space geometry |
 | Two linked serial-test spaces/reservations | Deliberately retained legacy provisioning |

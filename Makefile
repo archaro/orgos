@@ -50,7 +50,7 @@ SUPPORTED_DIAGNOSTICS := none page page-run el1-svc el0-serial contexts \
   dma-owner dma-cache dma-edge dma-completion ep0-match ep0-late \
   ep0-recovery out-stop cancellation route-fault disable-fault noops \
   midi-out midi-wrap raw-out raw-in midi-in-stress midi-backpressure \
-  exact-dma-in exact-dma-out foreground-profile console-fault \
+  exact-dma-in exact-dma-out foreground-profile console-peers console-fault \
   console-watchdog console-completion
 ifneq ($(words $(value DIAG)),1)
 $(error DIAG must select exactly one named procedure)

@@ -88,7 +88,7 @@ static void supervisor_protocol(void) {
   assert(absent.status==0 && absent.length==160);
   for(size_t j=8;j<160;j++) assert(!reply[j]);
   supervisor_present=true;
-  transfer(44,NULL,0,256,SYSCALL_ENOSYS);
+  transfer(48,NULL,0,256,SYSCALL_ENOSYS);
   transfer(39+(1ULL<<32),NULL,0,256,SYSCALL_ENOSYS);
   // Presentation must distinguish proven absence from inability to query.
   command(console_system_supervisor, "previous",sizeof(rendered)-1);

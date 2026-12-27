@@ -1122,15 +1122,15 @@ static void system_cases(void) {
       "authorized raw CTR source", 0);
   unsigned char request[16] = {1};
   for (unsigned int i = 0; i < 8; i++) request[8+i] = peer.instance >> (8U*i);
-  information_transfer(0, 6, IPC_SYSTEM_CONTEXT, request, 16, 256,
-      SYSCALL_OK, IPC_SYSTEM_CONTEXT_SIZE);
+  information_transfer(0, 6, IPC_SYSTEM_PROCESS, request, 16, 256,
+      SYSCALL_OK, IPC_SYSTEM_PROCESS_SIZE);
   check(!memory_u64(memory_reply) && memory_u64(memory_reply + 8) == 1 &&
       memory_u64(memory_reply + 16) == peer.instance,
       "peer observation retains trusted instance identity", 0);
   uint64_t stale = peer.instance == UINT64_MAX ? peer.instance - 1 : peer.instance + 1;
   for (unsigned int i = 0; i < 8; i++) request[8+i] = stale >> (8U*i);
-  information_transfer(0, 6, IPC_SYSTEM_CONTEXT_MAPPING, request, 16, 256,
-      SYSCALL_OK, IPC_SYSTEM_CONTEXT_MAPPING_SIZE);
+  information_transfer(0, 6, IPC_SYSTEM_PROCESS_MAPPING, request, 16, 256,
+      SYSCALL_OK, IPC_SYSTEM_PROCESS_MAPPING_SIZE);
   check(memory_u64(memory_reply) == IPC_SYSTEM_STALE,
       "stale context detail observation is explicit", 0);
   memset(request, 0, sizeof(request)); request[0] = 1;

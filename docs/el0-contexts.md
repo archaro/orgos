@@ -131,7 +131,7 @@ fault evidence, and explicitly terminates, reclaims and destroys its
 owners. The catalogue specifies build/boot selection; no UART diagnostic
 start/resume exists.
 
-EL0 `el0ctx status` uses public observations. Native
+EL0 `process list` uses public observations. Native
 creation/resume/destruction remain trusted mechanisms used by automatic
 supervision and fixed procedures. No privileged interactive command exposes
 them; no application can select a diagnostic frame or invoke a privileged

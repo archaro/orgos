@@ -27,7 +27,7 @@ static enum { INITIAL, DISCOVERY, EXECUTING, RETIRING, FINISHED } phase;
 static usb_device_t target;
 static uint64_t began, retirement_began;
 static unsigned int noops;
-static bool prepared;
+static bool prepared, peer_entry;
 
 static void finish(const char *result) {
   console_printf("Development %s: %s\n", DEVELOPMENT_NAME, result);
@@ -99,6 +99,7 @@ void development_prepare(void) {
     finish("REFUSED before setup: execution/terminal ownership"); return;
   }
   prepared = true;
+  if (DEVELOPMENT_PROCEDURE==DEV_CONSOLE_PEERS) development_console_peers_prepare();
   began = timer_now_us();
   // Reserve physical test endpoints from their first enumeration. This is
   // explicit trusted boot policy, never a forced takeover of existing I/O.
@@ -334,9 +335,13 @@ static void profile(void) {
   finish("FINISHED (timing observation)");
 }
 void development_step(void) {
+  peer_entry=false;
   if (DEVELOPMENT_PROCEDURE == DEV_NONE || phase == FINISHED || !prepared)
     return;
   if (DEVELOPMENT_PROCEDURE == DEV_FOREGROUND_PROFILE) { profile(); return; }
+  if (DEVELOPMENT_PROCEDURE==DEV_CONSOLE_PEERS) {
+    peer_entry=development_console_peers_step();return;
+  }
   if (supervisor_probe()) return;
   if (DEVELOPMENT_PROCEDURE == DEV_MULTIPROCESS) {
     if (development_multiprocess_step()) finish("FINISHED (mixed-image procedure)");
@@ -491,4 +496,8 @@ void development_step(void) {
   }
   // FINISHED is execution completion, never an aggregate PASS verdict.
   finish("FINISHED; inspect procedure-specific outcomes above");
+}
+
+void development_console_step(void) {
+  if (!peer_entry) console_session_step();
 }

@@ -21,11 +21,11 @@ controls, instance-owned MIDI resources and SysEx. Drivers are not isolated
 service processes; there is no general EL0-to-EL0 IPC or scheduler.
 
 The independently linked console owns editing, parsing, presentation,
-verification and paced generation. Default boot admits context 0 with eight
-independent instance-bound grants. Fresh-instance replacement consumes
-native cleanup and terminal epochs. Trusted boot, exception and panic
-output remains separate. Both firmware environments have no privileged
-interactive interpreter or editor.
+verification and paced generation. Default boot admits an available console
+process with eight independent instance-bound grants. Fresh-instance
+replacement consumes native cleanup and terminal epochs. Trusted boot,
+exception and panic output remains separate. Both firmware environments
+have no privileged interactive interpreter or editor.
 
 Application capacities are 128 KiB text, 32 KiB constants, 16 KiB private
 writable storage and 4 KiB stack per context. Occupied content, rounded
@@ -78,7 +78,7 @@ overrides the default `aarch64-linux-gnu-` prefix. `Makefile` defines the
 compilation/linkage. The image is statically linked, with no PIC/PIE or
 runtime relocation. `make userspace` separately builds every selected checked
 application image. The normal `CATALOG=console BOOT=console` build embeds
-it and automatically starts context 0 after trusted initialization. `exit`,
+it and automatically admits a console process after initialization. `exit`,
 Ctrl-D and `restart` lead to a fresh instance after authoritative cleanup.
 `CATALOG=diagnostic BOOT=none` embeds the ordinary example without
 automatic admission. Fixed development procedures retain their own
@@ -117,3 +117,7 @@ console commands for each physical Pi build.
 [Configured process capacity](process-capacity-testing.md) describes full
 multiprocess dispatch, high-slot ownership and physical acceptance. Process
 creation and termination remain trusted kernel management operations.
+
+[Structured process observation](process-observation.md) defines catalogue
+and exact-instance IPC, ordinary console commands and the console-peer
+hardware acceptance schedule.

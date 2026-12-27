@@ -42,8 +42,8 @@ Boot `obj/production/console-console/kernel8.img`. At the ordinary
 protected prompt enter:
 
 ```text
-el0ctx status 0
-el0ctx status 1
+process status 0
+process status 1
 kmap
 supervisor status
 memory
@@ -65,7 +65,7 @@ before each replacement, then enter:
 restart
 supervisor previous
 supervisor status
-el0ctx status 0
+process status 0
 irq
 page
 ```
@@ -97,7 +97,7 @@ window use:
 
 ```text
 help
-el0ctx status 0
+process status 0
 kmap
 usb devices
 midi port list

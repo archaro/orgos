@@ -14,8 +14,8 @@ listed=re.search(r'SUPPORTED_DIAGNOSTICS := (.*)',make_text).group(1).split()
 assert set(listed)==set(NAMES)
 
 for name in NAMES:
-  configuration(name,'both' if name=='multiprocess' else ('diagnostic' if name=='processes' else 'console'),
-                'console' if name in ('foreground-profile','console-fault','console-watchdog','console-completion') else 'none',0,
+  configuration(name,'both' if name in ('multiprocess','console-peers') else ('diagnostic' if name=='processes' else 'console'),
+                'console' if name in ('foreground-profile','console-peers','console-fault','console-watchdog','console-completion') else 'none',0,
                 3 if name in PHYSICAL else 0,0,
                 0x1000000 if name.startswith('exact-dma-') else 0,30000)
 configuration('watchdog','diagnostic','none',process_capacity()-1,0,0,0,30000)
