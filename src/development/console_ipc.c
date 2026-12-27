@@ -154,7 +154,7 @@ static bool prepare(unsigned int caller, const uint64_t args[6]) {
   el0_context_info_t info;
   el0_context_get_info(caller, &info);
   ok &= info.state == EL0_CONTEXT_SYSCALL && info.kernel_failures == 0 &&
-      info.address_space_ok && info.stack_mapping.valid;
+      el0_context_info_switch_valid(&info) && info.stack_mapping.valid;
   check(ok, "pending production request and trusted kernel return", caller);
   idle();
   return ok;

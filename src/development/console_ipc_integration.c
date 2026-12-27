@@ -314,7 +314,7 @@ static bool step(unsigned int id, bool fault) {
   const user_space_t *description = el0_context_slot_space(id);
   const mmu_address_space_t *space = description ? description->space : NULL;
   bool ok = space && info.state == state && info.resumptions == n + 1U &&
-      !info.yields && !info.kernel_failures && info.address_space_ok &&
+      !info.yields && !info.kernel_failures && el0_context_info_switch_valid(&info) &&
       info.stack_mapping.valid &&
       info.address_space_root == space->root_physical &&
       info.entered_root == space->root_physical &&
@@ -506,7 +506,7 @@ static bool calibration(void) {
       IPC_CLIENT_RECORD, sizeof(record));
   ok = info.state == EL0_CONTEXT_EXITED && info.result == 1 &&
       info.resumptions == 2 && !info.yields && !info.kernel_failures &&
-      info.address_space_ok && frame.x[0] == 1 &&
+      el0_context_info_switch_valid(&info) && frame.x[0] == 1 &&
       frame.elr == (uintptr_t)ipc_client_exit_resume &&
       record.failure == IPC_CLIENT_FAIL_BYTES &&
       record.detail == IPC_CLIENT_REPLY_OFFSET && !record.done &&

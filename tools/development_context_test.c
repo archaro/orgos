@@ -1,6 +1,8 @@
 #include "process_reference_model.h"
 // Fixed context coordinator; model entry hardware, preserve real peer checks.
 #include <assert.h>
+// This diagnostic-coordinator model never owns an APPLICATION service claim.
+bool el0_context_syscall_owned(unsigned int id) { (void)id; return false; }
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>

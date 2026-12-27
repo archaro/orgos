@@ -217,7 +217,7 @@ static void check_fault_test(unsigned int id, const el0_context_info_t *info,
     diag->stack_ok = false;
   diag->fault_test_passed = diag->context_failures == 0 &&
       info->kernel_failures == 0 && diag->stack_ok &&
-      info->address_space_ok && info->stack_mapping.valid;
+      el0_context_info_switch_valid(info) && info->stack_mapping.valid;
 }
 
 bool el0_context_diag_resume(process_ref_t reference) {
@@ -275,7 +275,7 @@ bool el0_context_diag_resume(process_ref_t reference) {
       info.state == EL0_CONTEXT_EXITED &&
       info.resumptions == EL0_CONTEXT_SLICES && info.yields == 5U &&
       info.result == 42U && diag->stack_ok && diag->context_failures == 0U &&
-      info.kernel_failures == 0U && info.address_space_ok &&
+      info.kernel_failures == 0U && el0_context_info_switch_valid(&info) &&
       info.stack_mapping.valid;
   return true;
 }

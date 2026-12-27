@@ -56,10 +56,16 @@ captures its own timeout evidence regardless of observer arming.
 
 Armed capture occurs before dispatch and before watchdog redirection can
 restore idle TTBR0 or clear the active owner. The record preserves the
-original frame and machine state. Dispatch uses the existing source
-quiescence and GIC EOI path. Exact frame/register/VBAR comparisons still
-make corruption fatal. Only the subsequent owned watchdog operation can
-select a different, separately retained trusted continuation and idle root.
+original frame and machine state.
+
+The execution-evidence member is the single retained source for machine
+registers, the trusted continuation and returned registers. Compact IRQ
+summaries and paged evidence encode that same snapshot.
+
+Dispatch uses the existing source quiescence and GIC EOI path. Exact
+frame/register/VBAR comparisons still make corruption fatal. Only the
+subsequent owned watchdog operation can select a different, separately
+retained trusted continuation and idle root.
 
 The historical verdict is finalized at capture. It covers vector, mode,
 source, accounting, permanent kernel controls/VBAR/handler/stack,

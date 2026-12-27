@@ -293,7 +293,7 @@ void runtime_factory_tests(void) {
   modeled_irq_source=GIC_IRQ_UART0;exception_irq_entry(&irq,0x410004);
   static kernel_irq_record_t old[2],later[2];
   assert(kernel_irq_read(old) && old[0].observed &&
-      old[0].mmu.ttbr0==x.space->space->root_physical);
+      old[0].execution.machine.ttbr0==x.space->space->root_physical);
   assert(mmu_restore_kernel_space() && user_space_return(x));
   user_space_ref_t stale=a;
   paddr_t old_root=x.space->space->root_physical;

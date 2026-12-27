@@ -197,7 +197,7 @@ static void generalized_process_release_failure(void) {
   assert(el0_context_destroy(process)==PROCESS_CORRUPT);
   el0_context_info_t retained=info(0);
   assert(retained.instance==process.instance && retained.space_corrupt &&
-      retained.space_allocated && retained.lifetime==EL0_INSTANCE_TERMINATED);
+      el0_context_info_allocated(&retained) && retained.lifetime==EL0_INSTANCE_TERMINATED);
   assert(el0_context_get_fault(process,&after) && !memcmp(&before,&after,sizeof(before)));
   assert(el0_context_destroy(process)==PROCESS_CORRUPT &&
       el0_context_create_application(0,test_application(),NULL)==PROCESS_REJECTED &&

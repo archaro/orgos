@@ -40,6 +40,9 @@ The process retains one termination-evidence record and the original saved
 frame. Fault and watchdog details share storage, selected by termination
 kind. Getters construct independent snapshots; the supervisor retains its
 own snapshot before destroying a completed process.
+Allocation presence and switch validity are derived from copied lifecycle
+and root observations. They are not independently mutable process fields.
+An allocation-presence observation does not replace factory page accounting.
 Destruction rejects both empty slots and live processes.
 
 Slot-only info/frame enumeration, empty-slot selection and scoped space

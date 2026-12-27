@@ -123,7 +123,7 @@ void development_watchdog(unsigned int id) {
       after.lifetime == EL0_INSTANCE_TERMINATED &&
       after.reclamation == INSTANCE_RECLAIM_PENDING &&
       after.instance == before.instance && !after.kernel_failures &&
-      after.address_space_ok &&
+      el0_context_info_switch_valid(&after) &&
       timeout.execution.context_id == id &&
       timeout.execution.instance == before.instance &&
       timeout.execution.entry == after.resumptions &&
@@ -181,7 +181,7 @@ void development_watchdog(unsigned int id) {
       timeout.evidence.process.instance == before.instance &&
       timeout.evidence.machine.ttbr0 == after.address_space_root &&
       timeout.evidence.returned_machine.ttbr0 == after.restored_root &&
-      irq_evidence[1].mmu.ttbr0 == after.address_space_root;
+      irq_evidence[1].execution.machine.ttbr0 == after.address_space_root;
   console_printf("Watchdog involuntary interruption: %s; context %u instance %llu\n",
       pass ? "PASS" : "FAIL", id, (unsigned long long)before.instance);
   if (timeout.execution.instance &&

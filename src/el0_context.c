@@ -334,7 +334,7 @@ static process_result_t create(unsigned int id, const application_t *application
   contexts[id] = (el0_slot_t){.owner=creation.owner,.space=description,
       .saved=prepared,.info={.state=EL0_CONTEXT_READY,.workload=workload,
         .instance=creation.process.instance,.lifetime=EL0_INSTANCE_LIVE,
-        .reclamation=INSTANCE_RECLAIM_NONE,.space_allocated=true,.virtual_stack=image->stack.start,
+        .reclamation=INSTANCE_RECLAIM_NONE,.virtual_stack=image->stack.start,
         .physical_stack=description->stack.physical.start,
         .physical_data=description->writable.physical.start,
         .address_space_root=description->space->root_physical}};
@@ -349,7 +349,7 @@ rollback: {
     if (released != USER_SPACE_OK) {
       // An uncertain candidate can never be reused or reported as EMPTY.
       contexts[id] = (el0_slot_t){.owner=creation.owner,.space=description,
-          .info={.state=EL0_CONTEXT_QUARANTINED,.space_allocated=true,
+          .info={.state=EL0_CONTEXT_QUARANTINED,
               .space_corrupt=true}};
       result = USER_SPACE_CORRUPT;
     }
@@ -594,10 +594,6 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
   ctx->info.restored_root = mmu_current_root();
   if (!kernel || ctx->info.restored_root != kernel->root_physical)
     return false;
-  ctx->info.address_space_ok =
-      ctx->info.entered_root == ctx->info.address_space_root &&
-      ctx->info.trapped_root == ctx->info.address_space_root &&
-      ctx->info.entered_root != ctx->info.restored_root;
   // The EL1 PC, mode, GPRs and original SP_EL0 come only from trusted
   // storage for this switch. Never retain that stack pointer after return.
   if (ctx->info.state == EL0_CONTEXT_FAULTED)
@@ -642,9 +638,6 @@ bool el0_context_handle_interrupt(exception_frame_t *frame,
   if (!idle || ctx->info.restored_root != idle->root_physical)
     exception_panic(frame->vector, frame->esr, frame->elr,
         frame->far, frame->spsr);
-  ctx->info.address_space_ok = ctx->info.entered_root ==
-      ctx->info.address_space_root && ctx->info.trapped_root ==
-      ctx->info.entered_root && ctx->info.restored_root != ctx->info.entered_root;
   // Same full trusted continuation as synchronous return. Original IRQ
   // state is retained separately; no synchronous syndrome is fabricated.
   execution_evidence_finalize(&ctx->evidence, kernel_return);

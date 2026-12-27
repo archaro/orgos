@@ -12,11 +12,8 @@ typedef struct {
   uint32_t source;
   uint64_t entry, handler, sp, count_before, count_after, vbar;
   paddr_t handler_pa, stack_pa, interrupted_pa;
-  mmu_info_t mmu;
   exception_frame_t frame;
   bool redirected;
-  exception_frame_t continuation;
-  mmu_info_t returned_mmu;
 } kernel_irq_record_t;
 #ifdef __aarch64__
 __attribute__((always_inline)) static inline void

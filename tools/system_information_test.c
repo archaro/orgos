@@ -168,14 +168,15 @@ bool kernel_irq_read(kernel_irq_record_t r[2]) {
   for(unsigned int i=0;i<2;i++) r[i]=(kernel_irq_record_t){
     .observed=irq_present,.sequence=irq_token,
     .execution={.owner=i?EXECUTION_OWNER_PROCESS:EXECUTION_OWNER_KERNEL,
-      .process={i?irq_process_slot:0,i?irq_process_instance:0},.entry=i?12:0,.captured=true},
+      .process={i?irq_process_slot:0,i?irq_process_instance:0},.entry=i?12:0,.captured=true,
+      .continuation={.elr=0xffffff8000082000ULL,
+        .sp=0xffffff8000100000ULL,.spsr=5}},
     .complete=true,.verified=true,.source=i?30:153,
     .entry=0xffffff8000080000ULL,.handler=0xffffff8000081000ULL,
     .handler_pa=0x81000,.sp=0xffffff8000100000ULL,.stack_pa=0xffff0,
     .frame={.elr=0x800010300,.sp=EL0_STACK_TOP,.spsr=0x200,
       .x={0xdeadbeefcafebabeULL}},.count_before=4,.count_after=5,
-    .redirected=i!=0,.continuation={.elr=0xffffff8000082000ULL,
-      .sp=0xffffff8000100000ULL,.spsr=5}};
+    .redirected=i!=0};
   return available;
 }
 uint64_t irq_count(void) {return 123;}
@@ -327,7 +328,7 @@ static bool diagnostic_start(unsigned int id,el0_workload_t workload,
   if(id>=PROCESS_CAPACITY || claim>=0 || contexts[id].state!=EL0_CONTEXT_EMPTY)return false;
   contexts[id]=(el0_context_info_t){.state=EL0_CONTEXT_READY,.workload=workload,
     .instance=++diagnostic_instance,.lifetime=EL0_INSTANCE_LIVE,
-    .space_allocated=true,.address_space_ok=true,.stack_mapping={.checked=true,.valid=true}};
+    .address_space_root=0x3000,.entered_root=0x3000,.trapped_root=0x3000,.restored_root=0x1000,.stack_mapping={.checked=true,.valid=true}};
   diagnostic_frames[id]=*frame;
   memset(diagnostic_stacks[id],0,sizeof(diagnostic_stacks[id]));
   return true;
@@ -940,7 +941,7 @@ static void high_slot_observations(void) {
   unsigned int high=PROCESS_CAPACITY-1U;
   el0_context_info_t saved=contexts[high];
   contexts[high]=(el0_context_info_t){.state=EL0_CONTEXT_READY,
-      .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,.space_allocated=true,.instance=4096+high};
+      .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,.instance=4096+high};
   uint64_t instance=contexts[high].instance;
   application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0,contexts[0].instance);
   assert(application_authority_grant(APPLICATION_GRANT_OBSERVATION,test_reference(high)));
@@ -996,10 +997,10 @@ int main(int argc,char **argv) {
     trusted_print=false;
   }
   contexts[0]=(el0_context_info_t){.state=EL0_CONTEXT_READY,.instance=5,
-    .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,.space_allocated=true};
+    .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,};
   contexts[1]=(el0_context_info_t){.state=EL0_CONTEXT_READY,.instance=6,
     .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,
-    .space_allocated=true,.reclamation=INSTANCE_RECLAIM_PENDING};
+    .reclamation=INSTANCE_RECLAIM_PENDING};
   system_information_init();system_information_init();assert(parses==1);
   independent();grants();wire_shapes();
   if(argc>1 && !strcmp(argv[1],"unsupported")) {

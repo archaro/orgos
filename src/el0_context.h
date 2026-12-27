@@ -73,14 +73,23 @@ typedef struct {
   paddr_t physical_stack;
   paddr_t physical_data;
   el0_stack_probe_t stack_mapping;
-  bool address_space_ok;
-  bool space_allocated;
   bool space_corrupt; // Ownership/release failure; retained record cannot reuse.
   uint64_t address_space_root;
   uint64_t entered_root;  // Actual TTBR0 read at the assembly entry callback.
   uint64_t trapped_root; // Actual TTBR0 on the owned synchronous exception.
   uint64_t restored_root; // Actual TTBR0 read before the trusted EL1 return.
 } el0_context_info_t;
+
+// Pure observation adapters. Neither flag has independently mutable state.
+static inline bool el0_context_info_allocated(const el0_context_info_t *info) {
+  return info->state!=EL0_CONTEXT_EMPTY;
+}
+static inline bool el0_context_info_switch_valid(const el0_context_info_t *info) {
+  return info->entered_root && info->restored_root &&
+      info->entered_root==info->address_space_root &&
+      info->trapped_root==info->address_space_root &&
+      info->entered_root!=info->restored_root;
+}
 
 typedef struct {
   exception_frame_t frame; // Includes raw ESR/FAR, fault PC and every GPR.
@@ -158,7 +167,7 @@ bool el0_context_user_memory_ready(unsigned int id);
 // foreground copy. Does not expose mutable process or saved-frame storage.
 const user_space_t *el0_context_memory_space(unsigned int id);
 // Global structural observation: no active/borrowed execution transition,
-// serial diagnostic or service claim on either slot. Does not itself
+// serial diagnostic or service claim on any process. Does not itself
 // validate mappings/backing; combine with user_memory_ready for admission.
 bool el0_context_foreground_quiescent(void);
 

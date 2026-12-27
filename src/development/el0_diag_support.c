@@ -19,8 +19,6 @@ bool el0_diag_same_context(const el0_context_info_t *a,
       a->entered_root == b->entered_root &&
       a->trapped_root == b->trapped_root &&
       a->restored_root == b->restored_root &&
-      a->address_space_ok == b->address_space_ok &&
-      a->space_allocated == b->space_allocated &&
       a->space_corrupt == b->space_corrupt &&
       a->stack_mapping.read_physical == b->stack_mapping.read_physical &&
       a->stack_mapping.write_physical == b->stack_mapping.write_physical &&

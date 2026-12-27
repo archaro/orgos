@@ -37,7 +37,9 @@ for environment in ('production','development'):
     assert symbols['__kernel_code_bytes']+expected_data<=symbols['__image_phys_end']-0x80000
     assert 'el0_kernel_context_return' in symbols
     for retired in ('user_space_static','user_space_reservations_valid',
-                    'mmu_activate_address_space','user_space_borrow_valid'):
+                    'mmu_activate_address_space','user_space_borrow_valid',
+                    'user_space_factory_owned','mmu_register_user_space',
+                    'mmu_unregister_user_space'):
       assert retired not in symbols
     assert 'mmu_activate_process_space' in symbols and 'mmu_activate_borrowed_space' in symbols
     assert 'syscall_resume' in symbols and 'usb_service' in symbols
@@ -52,8 +54,12 @@ for environment in ('production','development'):
         [cross+'nm','-u',str(build/'kernel/xhci_completion.o')],text=True)
     assert not re.search(r'\b(cache_|dma_|mmio_|kernel_device_pointer|'
                          r'xhci_(read|write|probe))',completion_dependencies)
+    for retired in ('user_space','user_space_registry','midi_port_io',
+                    'memory_observation_authority','usb_policy_authority',
+                    'midi_policy_authority','midi_provision_authority'):
+      assert str(build/('kernel/'+retired+'.o')) not in objects
     user_storage=subprocess.check_output(
-        [cross+'nm',str(build/'kernel/user_space.o')],text=True)
+        [cross+'nm',str(build/'kernel/user_space_factory.o')],text=True)
     static_storage=re.findall(r'\b[bd] (pages|spaces|refs|descriptions)$',
         user_storage,re.MULTILINE)
     assert not static_storage, (build,static_storage)

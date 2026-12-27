@@ -56,12 +56,13 @@ void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
   r->frame = *frame; r->entry = pc;
   kernel_observation_t o; kernel_observe(&o);
   r->handler = o.pc; r->sp = o.sp;
-  mmu_get_info(&r->mmu); r->vbar = kernel_read_vbar();
+  mmu_info_t before;mmu_get_info(&before);
+  r->execution.machine=before;r->vbar=kernel_read_vbar();
   const mmu_address_space_t *upper = mmu_high_address_space();
-  if (!upper || r->mmu.ttbr1 != upper->root_physical ||
-      r->mmu.tcr != MMU_TCR_DUAL_4K ||
-      r->mmu.mair != MMU_MAIR_DEVICE_NC_WB ||
-      (r->mmu.sctlr & 0x81005) != 0x81005 ||
+  if (!upper || r->execution.machine.ttbr1 != upper->root_physical ||
+      r->execution.machine.tcr != MMU_TCR_DUAL_4K ||
+      r->execution.machine.mair != MMU_MAIR_DEVICE_NC_WB ||
+      (r->execution.machine.sctlr & 0x81005) != 0x81005 ||
       r->vbar != (uintptr_t)exception_vectors ||
       !high_code(r->handler) || !stack(r->sp))
     exception_panic(frame->vector, frame->esr, frame->elr,
@@ -74,6 +75,8 @@ void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
     // watchdog redirection can restore idle/clear the running association.
     bool owned = el0_context_capture_execution(frame, &r->execution) ||
         el0_test_capture_execution(frame, &r->execution);
+    if (memcmp(&before,&r->execution.machine,sizeof(before)))
+      exception_panic(frame->vector,frame->esr,frame->elr,frame->far,frame->spsr);
     mapping_valid &= owned && r->execution.captured &&
         r->execution.instruction.valid && r->execution.stack_valid &&
         r->execution.stack_mapping_valid &&
@@ -84,7 +87,6 @@ void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
   } else {
     execution_evidence_t *e = &r->execution;
     e->owner = EXECUTION_OWNER_KERNEL;
-    e->machine = r->mmu;
     e->captured = true;
     const mmu_address_space_t *idle = mmu_kernel_address_space();
     if (idle) e->root = idle->root_physical;
@@ -120,14 +122,14 @@ void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
     r->interrupted_mapping_valid = i->valid &&
         actual(frame->elr, &r->interrupted_pa, false);
     mapping_valid &= idle && e->stack_valid && e->stack_mapping_valid &&
-        r->mmu.ttbr0 == e->root && r->interrupted_mapping_valid;
+        r->execution.machine.ttbr0 == e->root && r->interrupted_mapping_valid;
   }
   r->count_before = irq_count();
   r->source = irq_dispatch_observed(frame);
   r->count_after = irq_count();
   mmu_info_t after; mmu_get_info(&after);
   if (memcmp(&r->frame,frame,sizeof(*frame)) ||
-      memcmp(&r->mmu,&after,sizeof(after)) ||
+      memcmp(&r->execution.machine,&after,sizeof(after)) ||
       r->vbar != kernel_read_vbar())
     exception_panic(frame->vector, frame->esr, frame->elr,
         frame->far, frame->spsr);
@@ -135,14 +137,14 @@ void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
     // Dispatch/EOI above must preserve EVERYTHING, even for the watchdog.
     // Only this separate owned operation may construct a continuation.
     r->redirected = r->source == GIC_IRQ_EXECUTION_TIMER &&
-        el0_context_handle_interrupt(frame, &r->continuation);
+        el0_context_handle_interrupt(frame, &r->execution.continuation);
     if (!r->redirected)
-      r->continuation = r->frame;
-    if (memcmp(frame, &r->continuation, sizeof(*frame)))
+      r->execution.continuation = r->frame;
+    if (memcmp(frame, &r->execution.continuation, sizeof(*frame)))
       exception_panic(frame->vector, frame->esr, frame->elr,
           frame->far, frame->spsr);
-    mmu_get_info(&r->returned_mmu);
-    mmu_info_t expected = r->mmu;
+    mmu_get_info(&r->execution.returned_machine);
+    mmu_info_t expected = r->execution.machine;
     if (r->redirected) {
       const mmu_address_space_t *idle = mmu_kernel_address_space();
       if (!idle || path != 1U || (frame->spsr & 0x1fU) != 5U ||
@@ -154,12 +156,10 @@ void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
       exception_panic(frame->vector, frame->esr, frame->elr,
           frame->far, frame->spsr);
     }
-    if (memcmp(&expected, &r->returned_mmu, sizeof(expected)) ||
+    if (memcmp(&expected, &r->execution.returned_machine, sizeof(expected)) ||
         r->vbar != kernel_read_vbar())
       exception_panic(frame->vector, frame->esr, frame->elr,
           frame->far, frame->spsr);
-    r->execution.continuation = r->continuation;
-    r->execution.returned_machine = r->returned_mmu;
     r->execution.continuation_valid = true; // Exact comparison above.
     r->execution.finalized = true;
     r->complete = true;

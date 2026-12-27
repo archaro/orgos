@@ -93,7 +93,7 @@ static uint32_t observe(uint64_t operation,uint32_t index,
       if (!el0_context_get_info(index,&info)) return IPC_SYSTEM_UNAVAILABLE;
       if (!info.instance && info.state==EL0_CONTEXT_EMPTY) return IPC_SYSTEM_ABSENT;
       v[0]=index; v[1]=info.instance; v[2]=state(info.state);
-      v[3]=info.space_allocated; v[4]=info.space_corrupt;
+      v[3]=el0_context_info_allocated(&info); v[4]=info.space_corrupt;
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_CATALOGUE:
@@ -146,8 +146,8 @@ static uint32_t observe(uint64_t operation,uint32_t index,
       const user_space_t *space=el0_context_space((process_ref_t){index,i->instance});
       const application_t *a=space ? application_image_owner(space->image) : NULL;
       v[12]=a ? a->selector : 0; v[13]=a!=NULL;
-      v[14]=i->space_allocated; v[15]=i->space_corrupt;
-      v[16]=i->address_space_ok; v[17]=i->kernel_failures; v[18]=i->result;
+      v[14]=el0_context_info_allocated(i); v[15]=i->space_corrupt;
+      v[16]=el0_context_info_switch_valid(i); v[17]=i->kernel_failures; v[18]=i->result;
       if (a) for (unsigned int n=0;n<4;n++) v[19+n]=obs_get64(a->image.identity.bytes+8*n);
       return IPC_SYSTEM_AVAILABLE;
     }
@@ -165,7 +165,7 @@ static uint32_t observe(uint64_t operation,uint32_t index,
       v[7] = i->stack_mapping.valid; // stack_valid
       v[8] = i->stack_mapping.read_physical; // read_pa
       v[9] = i->stack_mapping.write_physical; // write_pa
-      v[10] = i->address_space_ok; // space_ok
+      v[10] = el0_context_info_switch_valid(i); // space_ok
       v[11] = i->entered_root; // entered_root
       v[12] = i->trapped_root; // trapped_root
       v[13] = i->restored_root; // restored_root
@@ -173,7 +173,7 @@ static uint32_t observe(uint64_t operation,uint32_t index,
       v[15] = i->result; // result
       v[16] = i->expected_daif; // expected_daif
       v[17] = i->resumptions != 0; // switch_checked
-      v[18] = i->space_allocated;
+      v[18] = el0_context_info_allocated(i);
       v[19] = i->space_corrupt;
       return IPC_SYSTEM_AVAILABLE;
     }

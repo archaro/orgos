@@ -53,14 +53,14 @@ static void structured_protocol(void) {
   assert(orgos_system_get_process_slot(PROCESS_CAPACITY+1).call.status==SYSCALL_EINVAL);
   assert(orgos_system_get_process(high,0).call.status==SYSCALL_EINVAL);
   contexts[high]=(el0_context_info_t){.state=EL0_CONTEXT_QUARANTINED,
-    .space_allocated=true,.space_corrupt=true};
+    .space_corrupt=true};
   orgos_system_process_slot_result_t quarantine=orgos_system_get_process_slot(high);
   assert(!quarantine.call.bad_reply && !quarantine.instance && quarantine.state==8);
   char quarantined_args[32];snprintf(quarantined_args,sizeof(quarantined_args),"status %u",high);
   command(console_system_process,quarantined_args,sizeof(rendered)-1);
   assert(strstr(rendered,"QUARANTINED") && strstr(rendered,"no admitted instance"));
   contexts[high]=(el0_context_info_t){.state=EL0_CONTEXT_READY,.instance=9001,
-    .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,.space_allocated=true};
+    .workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE,};
   console_image_slot=(int)high;
   orgos_system_process_slot_result_t found=orgos_system_get_process_slot(high);
   assert(!found.call.bad_reply && found.instance==9001 && found.slot==high);
@@ -82,7 +82,7 @@ static void structured_protocol(void) {
   assert(orgos_system_get_process(high,found.instance).result==IPC_SYSTEM_STALE);
   contexts[high]=(el0_context_info_t){
     .state=EL0_CONTEXT_QUARANTINED,.instance=9002,.workload=EL0_WORKLOAD_APPLICATION,
-    .lifetime=EL0_INSTANCE_TERMINATED,.space_allocated=true,.space_corrupt=true,
+    .lifetime=EL0_INSTANCE_TERMINATED,.space_corrupt=true,
     .reclamation=INSTANCE_RECLAIM_BLOCKED};
   process=orgos_system_get_process(high,9002);
   assert(!process.call.bad_reply && !process.info.association_available && process.info.space_corrupt &&

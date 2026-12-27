@@ -112,9 +112,9 @@ physical reservation ends, including NOLOAD storage:
 
 | Catalogue | Production bytes / end | Development bytes / end |
 | --- | --- | --- |
-| Console | 471,040 / `0x1fa000` | 618,496 / `0x287000` |
-| Diagnostic | 421,888 / `0x1ee000` | 569,344 / `0x27b000` |
-| Both | 557,056 / `0x20f000` | 708,608 / `0x29d000` |
+| Console | 471,040 / `0x1f8000` | 622,592 / `0x285000` |
+| Diagnostic | 421,888 / `0x1ec000` | 565,248 / `0x277000` |
+| Both | 557,056 / `0x20d000` | 708,608 / `0x29a000` |
 
 All reservations remain below 16 MiB. Production console and diagnostic use
 one protected 2 MiB block; other matrix selections use two. Runtime backing

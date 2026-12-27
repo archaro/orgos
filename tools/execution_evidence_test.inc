@@ -137,7 +137,7 @@ static void execution_evidence_tests(void) {
       e->entry==timeout.execution.entry && e->machine.ttbr0==e->root &&
       e->returned_machine.ttbr0!=e->root &&
       !memcmp(&historical[1].frame,&timeout.interrupted,sizeof(el1)) &&
-      !memcmp(&historical[1].continuation,&timeout.evidence.continuation,
+      !memcmp(&historical[1].execution.continuation,&timeout.evidence.continuation,
           sizeof(el1)) && timeout.interrupted.esr==0xbaad);
   description->image=(const application_image_t *)1;
   description->space=(const mmu_address_space_t *)1;

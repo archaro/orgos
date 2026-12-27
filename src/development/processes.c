@@ -86,7 +86,7 @@ void development_processes(void) {
       el0_context_info_t info;
       pass &= el0_context_get_info(slot,&info) &&
           info.completion_reason==EL0_COMPLETION_APPLICATION_EXIT &&
-          info.exit_status==0 && info.address_space_ok && info.stack_mapping.valid;
+          info.exit_status==0 && el0_context_info_switch_valid(&info) && info.stack_mapping.valid;
     }
     if (!pass) break;
     stale=diagnostic_reference(0);

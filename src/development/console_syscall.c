@@ -164,7 +164,7 @@ static bool step(unsigned int id, unsigned int n) {
   el0_context_get_frame(id, &frame);
   bool ok = info.state == EL0_CONTEXT_YIELDED && info.yields == 0 &&
       info.result == 0 && info.resumptions == n + 1U &&
-      !info.kernel_failures && info.address_space_ok &&
+      !info.kernel_failures && el0_context_info_switch_valid(&info) &&
       info.stack_mapping.valid;
   check(ok, "serviced call, no diagnostic yield/result mutation", id);
   if (!ok)
@@ -203,7 +203,7 @@ static bool finish(unsigned int id) {
   el0_context_get_frame(id, &frame);
   bool ok = info.state == EL0_CONTEXT_EXITED && info.result == 42 &&
       info.yields == 0 && info.resumptions == SYSCALL_DIAG_CALLS + 1 &&
-      !info.kernel_failures && info.address_space_ok &&
+      !info.kernel_failures && el0_context_info_switch_valid(&info) &&
       frame.elr == (uintptr_t)syscall_diag_exit_resume;
   check(ok, "finite exit at narrowly admitted diagnostic site", id);
   if (ok)
@@ -353,7 +353,7 @@ static bool faults(void) {
       el0_context_fault_t fault;
       el0_context_get_info(id, &info);
       check(info.state == EL0_CONTEXT_FAULTED && info.yields == 0 &&
-          !info.kernel_failures && info.address_space_ok &&
+          !info.kernel_failures && el0_context_info_switch_valid(&info) &&
           el0_context_get_fault(diagnostic_reference(id), &fault) &&
           fault.frame.elr == (uintptr_t)cases[n].pc &&
           fault.frame.esr == cases[n].syndrome,

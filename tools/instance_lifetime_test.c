@@ -535,7 +535,7 @@ static void terminated_case(unsigned int mode) {
   process_ref_t denied = {0};
   assert(!instance_authority_bind(&denied, test_reference(0)));
   assert(!denied.instance);
-  assert(info(0).space_allocated); // Retained allocator backing cannot be released.
+  assert((info(0).state!=EL0_CONTEXT_EMPTY)); // Retained allocator backing cannot be released.
   memset(el0_context_slot_space(0)->writable.alias, 0x71, EL0_APP_DATA_BYTES);
   snapshot();
   for (unsigned int n = 0; n < 3; n++) {

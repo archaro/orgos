@@ -140,7 +140,7 @@ static bool completed(unsigned int slot) {
   return el0_context_get_info(slot,&info) &&
       info.lifetime==EL0_INSTANCE_TERMINATED &&
       info.completion_reason==EL0_COMPLETION_APPLICATION_EXIT && !info.exit_status &&
-      info.address_space_ok && info.stack_mapping.valid && context_calls[slot] &&
+      el0_context_info_switch_valid(&info) && info.stack_mapping.valid && context_calls[slot] &&
       echo_calls[slot];
 }
 static bool destroy(unsigned int slot) {
