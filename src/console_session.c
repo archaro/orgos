@@ -14,20 +14,16 @@
 #include "uart.h"
 #include <stdarg.h>
 
-enum {
-  SESSION_IDLE, SESSION_START, SESSION_GRANT, SESSION_EXECUTE,
-  SESSION_RECLAIM, SESSION_PACE, SESSION_DEGRADED
-};
-_Static_assert(SESSION_DEGRADED == IPC_SYSTEM_SUPERVISOR_PHASE_DEGRADED,
-    "Supervisor phase encoding");
 _Static_assert(CONSOLE_BOOT_GRANTS == 255U, "All eight independent grants");
 
 // This policy consumes lifetime/terminal ownership; it never owns cleanup.
 static struct {
-  unsigned int phase, degraded;
+  console_phase_t phase;
+  console_degraded_t degraded;
   process_ref_t process;
   bool automatic, started, booted, cancel_pending;
-  uint64_t required, assigned, stage_since, admitted, running;
+  console_grants_t required, assigned;
+  uint64_t stage_since, admitted, running;
   uint64_t next_start, last_clock, attempts, replacements, terminations;
   uint64_t unexpected_total, short_chain, failures[CONSOLE_FAILURE_LIMIT];
   unsigned int failure_count;
@@ -81,14 +77,14 @@ static void notice_step(void) {
     session.notice_sent++;
   }
 }
-static void degrade(unsigned int reason) {
+static void degrade(console_degraded_t reason) {
   static const char *const names[] = {"none", "admission", "required grant",
     "terminal request", "handover timeout", "cleanup timeout",
     "unexpected termination cutoff", "immediate completion loop",
     "destruction barrier", "execution check", "instance identity", "clock"};
-  if (session.phase == SESSION_DEGRADED) return;
+  if (session.phase == CONSOLE_PHASE_DEGRADED) return;
   session.degraded = reason;
-  session.phase = SESSION_DEGRADED;
+  session.phase = CONSOLE_PHASE_DEGRADED;
   notice_format("Console degraded: %s (%u), context %u instance %llu; "
       "launch %u grants %llu/%llu; previous outcome %llu "
       "status-valid %llu status %d. "
@@ -108,7 +104,7 @@ static bool clock_read(uint64_t *now) {
   *now = timer_now_us();
   if (*now < session.last_clock) {
     cancel_owned();
-    degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_CLOCK); return false;
+    degrade(CONSOLE_DEGRADED_CLOCK); return false;
   }
   session.last_clock = *now;
   return true;
@@ -116,7 +112,7 @@ static bool clock_read(uint64_t *now) {
 static bool expired(uint64_t now) {
   return now - session.stage_since >= CONSOLE_RECOVERY_TIMEOUT_US;
 }
-static void remember(unsigned int outcome, uint64_t now,
+static void remember(console_outcome_t outcome, uint64_t now,
     const el0_context_info_t *info) {
   session.previous = (console_supervisor_previous_t){
     .context = session.process.slot, .instance = session.process.instance,
@@ -147,8 +143,8 @@ static void remember(unsigned int outcome, uint64_t now,
 // setup fails. Status separately identifies the failed candidate and grant.
 static void remember_bootstrap(uint64_t now, const el0_context_info_t *info) {
   if (!session.previous.outcome ||
-      session.previous.outcome == IPC_SYSTEM_SUPERVISOR_OUTCOME_BOOTSTRAP)
-    remember(IPC_SYSTEM_SUPERVISOR_OUTCOME_BOOTSTRAP, now, info);
+      session.previous.outcome == CONSOLE_OUTCOME_BOOTSTRAP)
+    remember(CONSOLE_OUTCOME_BOOTSTRAP, now, info);
 }
 static void cancel_owned(void) {
   // Never terminate/reset a replacement identified only by a numeric slot.
@@ -169,43 +165,43 @@ static void unexpected(uint64_t now) {
   count(&session.unexpected_total);
 }
 static void completed(const el0_context_info_t *info) {
-  unsigned int outcome = IPC_SYSTEM_SUPERVISOR_OUTCOME_NONE;
+  console_outcome_t outcome = CONSOLE_OUTCOME_NONE;
   if (info->termination == EL0_TERMINATION_EXECUTION_TIMEOUT)
-    outcome = IPC_SYSTEM_SUPERVISOR_OUTCOME_WATCHDOG;
+    outcome = CONSOLE_OUTCOME_WATCHDOG;
   else if (info->state == EL0_CONTEXT_FAULTED)
-    outcome = IPC_SYSTEM_SUPERVISOR_OUTCOME_FAULT;
+    outcome = CONSOLE_OUTCOME_FAULT;
   else if (info->completion_reason == EL0_COMPLETION_APPLICATION_EXIT)
     outcome = info->exit_status == CONSOLE_EXIT_RESTART ?
-        IPC_SYSTEM_SUPERVISOR_OUTCOME_RESTART : info->exit_status ?
-        IPC_SYSTEM_SUPERVISOR_OUTCOME_NONZERO :
-        IPC_SYSTEM_SUPERVISOR_OUTCOME_COMPLETED;
+        CONSOLE_OUTCOME_RESTART : info->exit_status ?
+        CONSOLE_OUTCOME_NONZERO :
+        CONSOLE_OUTCOME_COMPLETED;
   else if (info->lifetime == EL0_INSTANCE_TERMINATED)
-    outcome = IPC_SYSTEM_SUPERVISOR_OUTCOME_TRUSTED;
+    outcome = CONSOLE_OUTCOME_TRUSTED;
   if (!outcome) return;
   uint64_t now;
   if (!clock_read(&now)) return;
   if (!session.started && session.automatic) {
     cancel_owned();
     remember_bootstrap(now, info);
-    degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_HANDOVER_TIMEOUT);
+    degrade(CONSOLE_DEGRADED_HANDOVER_TIMEOUT);
     return;
   }
   remember(outcome, now, info);
   count(&session.terminations);
-  session.phase = SESSION_RECLAIM;
+  session.phase = CONSOLE_PHASE_RECLAIM;
   session.stage_since = now;
-  if (outcome != IPC_SYSTEM_SUPERVISOR_OUTCOME_COMPLETED &&
-      outcome != IPC_SYSTEM_SUPERVISOR_OUTCOME_RESTART) unexpected(now);
+  if (outcome != CONSOLE_OUTCOME_COMPLETED &&
+      outcome != CONSOLE_OUTCOME_RESTART) unexpected(now);
   if (session.started && now - session.running < CONSOLE_SHORT_RUN_US)
     count(&session.short_chain);
   else session.short_chain = 0;
   // The third event reaches the cutoff; no fourth admission is attempted.
   if (window(now) >= CONSOLE_FAILURE_LIMIT)
-    degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_UNEXPECTED_LIMIT);
+    degrade(CONSOLE_DEGRADED_UNEXPECTED_LIMIT);
   else if (session.short_chain >= CONSOLE_FAILURE_LIMIT)
-    degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_SHORT_LOOP);
+    degrade(CONSOLE_DEGRADED_SHORT_LOOP);
 }
-static void execution_failed(unsigned int outcome, unsigned int reason) {
+static void execution_failed(console_outcome_t outcome, console_degraded_t reason) {
   uint64_t now = timer_now_us();
   el0_context_info_t info;
   cancel_owned();
@@ -215,8 +211,8 @@ static void execution_failed(unsigned int outcome, unsigned int reason) {
   degrade(reason);
 }
 
-static console_session_launch_result_t admit(uint64_t required,
-    process_ref_t *process, uint64_t *assigned) {
+static console_session_launch_result_t admit(console_grants_t required,
+    process_ref_t *process, console_grants_t *assigned) {
 #if !APPLICATION_BOOT_CONSOLE
   (void)required; (void)process; (void)assigned;
   return CONSOLE_SESSION_UNAVAILABLE;
@@ -239,21 +235,21 @@ static console_session_launch_result_t admit(uint64_t required,
     if (!(call)) { return (failure); } \
     *assigned |= (bit); \
   } } while (0)
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_USB_POLICY, application_authority_grant(APPLICATION_GRANT_USB_POLICY,*process),
+  GRANT(CONSOLE_GRANT_USB_POLICY, application_authority_grant(APPLICATION_GRANT_USB_POLICY,*process),
       CONSOLE_SESSION_POLICY_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_OBSERVATION, application_authority_grant(APPLICATION_GRANT_OBSERVATION,*process),
+  GRANT(CONSOLE_GRANT_OBSERVATION, application_authority_grant(APPLICATION_GRANT_OBSERVATION,*process),
       CONSOLE_SESSION_OBSERVATION_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_IRQ_CONTROL, system_irq_authority_grant(*process),
+  GRANT(CONSOLE_GRANT_IRQ_CONTROL, system_irq_authority_grant(*process),
       CONSOLE_SESSION_CONTROL_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_AUDIT_CONTROL, system_audit_authority_grant(*process),
+  GRANT(CONSOLE_GRANT_AUDIT_CONTROL, system_audit_authority_grant(*process),
       CONSOLE_SESSION_CONTROL_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_MIDI_POLICY, application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,*process),
+  GRANT(CONSOLE_GRANT_MIDI_POLICY, application_authority_grant(APPLICATION_GRANT_MIDI_POLICY,*process),
       CONSOLE_SESSION_MIDI_POLICY_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_MSI_CONTROL, system_msi_authority_grant(*process),
+  GRANT(CONSOLE_GRANT_MSI_CONTROL, system_msi_authority_grant(*process),
       CONSOLE_SESSION_MSI_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_USB_HARDWARE, usb_hardware_authority_grant(*process),
+  GRANT(CONSOLE_GRANT_USB_HARDWARE, usb_hardware_authority_grant(*process),
       CONSOLE_SESSION_USB_HARDWARE_GRANT_FAILED);
-  GRANT(IPC_SYSTEM_CONSOLE_GRANT_MIDI_PROVISION, application_authority_grant(APPLICATION_GRANT_MIDI_PROVISION,*process),
+  GRANT(CONSOLE_GRANT_MIDI_PROVISION, application_authority_grant(APPLICATION_GRANT_MIDI_PROVISION,*process),
       CONSOLE_SESSION_MIDI_PROVISION_GRANT_FAILED);
 #undef GRANT
   return terminal_request_grant(*process) ?
@@ -266,7 +262,7 @@ void console_session_boot(bool automatic) {
   session.automatic = automatic;
   session.required = automatic ? CONSOLE_BOOT_GRANTS : 0;
   session.stage_since = session.last_clock = timer_now_us();
-  session.phase = automatic ? SESSION_START : SESSION_IDLE;
+  session.phase = automatic ? CONSOLE_PHASE_START : CONSOLE_PHASE_IDLE;
 }
 static void automatic_start(void) {
   uint64_t now;
@@ -274,27 +270,27 @@ static void automatic_start(void) {
   el0_context_info_t info;
   if (!el0_context_foreground_quiescent() ||
       terminal_get_info().state != TERMINAL_KERNEL) {
-    if (expired(now)) degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_HANDOVER_TIMEOUT);
+    if (expired(now)) degrade(CONSOLE_DEGRADED_HANDOVER_TIMEOUT);
     return;
   }
-  session.process.instance = session.assigned = 0;
+  session.process.instance = 0; session.assigned = 0;
   session.started = false; session.running = 0;
   session.admitted = session.stage_since = now;
   count(&session.attempts);
   session.launch = admit(CONSOLE_BOOT_GRANTS, &session.process,
       &session.assigned);
   if (session.launch == CONSOLE_SESSION_STARTED) {
-    session.phase = SESSION_GRANT;
+    session.phase = CONSOLE_PHASE_GRANT;
     if (session.attempts > 1) count(&session.replacements);
     return;
   }
   cancel_owned();
   remember_bootstrap(now, context(&info) ? &info : NULL);
-  unsigned int reason = session.launch == CONSOLE_SESSION_GRANT_FAILED ?
-      IPC_SYSTEM_SUPERVISOR_DEGRADED_TERMINAL_REQUEST :
+  console_degraded_t reason = session.launch == CONSOLE_SESSION_GRANT_FAILED ?
+      CONSOLE_DEGRADED_TERMINAL_REQUEST :
       session.process.instance ?
-          IPC_SYSTEM_SUPERVISOR_DEGRADED_REQUIRED_GRANT :
-          IPC_SYSTEM_SUPERVISOR_DEGRADED_ADMISSION;
+          CONSOLE_DEGRADED_REQUIRED_GRANT :
+          CONSOLE_DEGRADED_ADMISSION;
   degrade(reason);
 }
 static void reclaim(void) {
@@ -302,7 +298,7 @@ static void reclaim(void) {
   if (!clock_read(&now)) return;
   el0_context_info_t info;
   if (!context(&info)) {
-    degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_IDENTITY);
+    degrade(CONSOLE_DEGRADED_IDENTITY);
     return;
   }
   session.previous.reclamation = info.reclamation;
@@ -311,45 +307,45 @@ static void reclaim(void) {
       info.reclamation != INSTANCE_RECLAIM_COMPLETE ||
       session.previous.terminal != TERMINAL_KERNEL) {
     if (session.automatic && expired(now))
-      degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_CLEANUP_TIMEOUT);
+      degrade(CONSOLE_DEGRADED_CLEANUP_TIMEOUT);
     return;
   }
   // Capture evidence above before destruction releases the slot's record.
   if (el0_context_destroy(session.process) != PROCESS_OK) {
-    degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_DESTROY); return;
+    degrade(CONSOLE_DEGRADED_DESTROY); return;
   }
   session.process.instance = 0;
-  session.phase = SESSION_PACE;
+  session.phase = CONSOLE_PHASE_PACE;
   session.stage_since = now;
   session.next_start = now > UINT64_MAX-CONSOLE_RESTART_DELAY_US ?
       UINT64_MAX : now+CONSOLE_RESTART_DELAY_US;
 }
 void console_session_step(void) {
-  if (session.phase == SESSION_DEGRADED) {
+  if (session.phase == CONSOLE_PHASE_DEGRADED) {
     notice_step();
     if (session.cancel_pending) cancel_owned();
     return; // No automatic retry or context reuse, even after late cleanup.
   }
-  if (session.phase == SESSION_IDLE) return;
-  if (session.phase == SESSION_START) { automatic_start(); return; }
-  if (session.phase == SESSION_PACE) {
+  if (session.phase == CONSOLE_PHASE_IDLE) return;
+  if (session.phase == CONSOLE_PHASE_START) { automatic_start(); return; }
+  if (session.phase == CONSOLE_PHASE_PACE) {
     uint64_t now;
     if (!clock_read(&now) || now < session.next_start) return;
-    session.phase = SESSION_START; session.stage_since = now; return;
+    session.phase = CONSOLE_PHASE_START; session.stage_since = now; return;
   }
-  if (session.phase == SESSION_RECLAIM) { reclaim(); return; }
+  if (session.phase == CONSOLE_PHASE_RECLAIM) { reclaim(); return; }
   el0_context_info_t info;
   if (!context(&info)) {
-    execution_failed(IPC_SYSTEM_SUPERVISOR_OUTCOME_IDENTITY,
-        IPC_SYSTEM_SUPERVISOR_DEGRADED_IDENTITY); return;
+    execution_failed(CONSOLE_OUTCOME_IDENTITY,
+        CONSOLE_DEGRADED_IDENTITY); return;
   }
   if (info.lifetime == EL0_INSTANCE_TERMINATED || info.state == EL0_CONTEXT_FAULTED) {
     completed(&info); return;
   }
   terminal_info_t terminal = terminal_get_info();
   if (!owner(terminal)) {
-    execution_failed(IPC_SYSTEM_SUPERVISOR_OUTCOME_EXECUTION,
-        IPC_SYSTEM_SUPERVISOR_DEGRADED_EXECUTION); return;
+    execution_failed(CONSOLE_OUTCOME_EXECUTION,
+        CONSOLE_DEGRADED_EXECUTION); return;
   }
   if (terminal.state == TERMINAL_GRANT_PENDING) {
     uint64_t now;
@@ -357,7 +353,7 @@ void console_session_step(void) {
     if (session.automatic && expired(now)) {
       cancel_owned();
       remember_bootstrap(now, context(&info) ? &info : NULL);
-      degrade(IPC_SYSTEM_SUPERVISOR_DEGRADED_HANDOVER_TIMEOUT);
+      degrade(CONSOLE_DEGRADED_HANDOVER_TIMEOUT);
     }
     return;
   }
@@ -365,21 +361,21 @@ void console_session_step(void) {
       (info.state != EL0_CONTEXT_READY && info.state != EL0_CONTEXT_YIELDED) ||
       !el0_context_foreground_quiescent() ||
       !el0_context_user_memory_ready(session.process.slot)) {
-    execution_failed(IPC_SYSTEM_SUPERVISOR_OUTCOME_EXECUTION,
-        IPC_SYSTEM_SUPERVISOR_DEGRADED_EXECUTION); return;
+    execution_failed(CONSOLE_OUTCOME_EXECUTION,
+        CONSOLE_DEGRADED_EXECUTION); return;
   }
   if (!session.started) {
     if (!clock_read(&session.running)) return;
     session.started = true;
   }
-  session.phase = SESSION_EXECUTE;
+  session.phase = CONSOLE_PHASE_EXECUTE;
   if (!syscall_resume(session.process)) {
-    execution_failed(IPC_SYSTEM_SUPERVISOR_OUTCOME_EXECUTION,
-        IPC_SYSTEM_SUPERVISOR_DEGRADED_EXECUTION); return;
+    execution_failed(CONSOLE_OUTCOME_EXECUTION,
+        CONSOLE_DEGRADED_EXECUTION); return;
   }
   if (context(&info)) completed(&info);
-  else execution_failed(IPC_SYSTEM_SUPERVISOR_OUTCOME_IDENTITY,
-      IPC_SYSTEM_SUPERVISOR_DEGRADED_IDENTITY);
+  else execution_failed(CONSOLE_OUTCOME_IDENTITY,
+      CONSOLE_DEGRADED_IDENTITY);
   el0_context_reclaim_step(); // Normal owner progress after the released claim.
 }
 void console_session_status(console_supervisor_status_t *s) {

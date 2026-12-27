@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "el0_context.h"
-#include "system_abi.h"
+#include "terminal.h"
 
 typedef enum {
   CONSOLE_SESSION_STARTED, CONSOLE_SESSION_UNAVAILABLE,
@@ -16,21 +16,87 @@ typedef enum {
   CONSOLE_SESSION_SPACE_CORRUPT
 } console_session_launch_result_t;
 
+typedef enum {
+  CONSOLE_PHASE_IDLE,
+  CONSOLE_PHASE_START,
+  CONSOLE_PHASE_GRANT,
+  CONSOLE_PHASE_EXECUTE,
+  CONSOLE_PHASE_RECLAIM,
+  CONSOLE_PHASE_PACE,
+  CONSOLE_PHASE_DEGRADED,
+} console_phase_t;
+typedef enum {
+  CONSOLE_DEGRADED_NONE,
+  CONSOLE_DEGRADED_ADMISSION,
+  CONSOLE_DEGRADED_REQUIRED_GRANT,
+  CONSOLE_DEGRADED_TERMINAL_REQUEST,
+  CONSOLE_DEGRADED_HANDOVER_TIMEOUT,
+  CONSOLE_DEGRADED_CLEANUP_TIMEOUT,
+  CONSOLE_DEGRADED_UNEXPECTED_LIMIT,
+  CONSOLE_DEGRADED_SHORT_LOOP,
+  CONSOLE_DEGRADED_DESTROY,
+  CONSOLE_DEGRADED_EXECUTION,
+  CONSOLE_DEGRADED_IDENTITY,
+  CONSOLE_DEGRADED_CLOCK,
+} console_degraded_t;
+typedef enum {
+  CONSOLE_OUTCOME_NONE,
+  CONSOLE_OUTCOME_COMPLETED,
+  CONSOLE_OUTCOME_RESTART,
+  CONSOLE_OUTCOME_NONZERO,
+  CONSOLE_OUTCOME_FAULT,
+  CONSOLE_OUTCOME_WATCHDOG,
+  CONSOLE_OUTCOME_TRUSTED,
+  CONSOLE_OUTCOME_EXECUTION,
+  CONSOLE_OUTCOME_IDENTITY,
+  CONSOLE_OUTCOME_BOOTSTRAP,
+} console_outcome_t;
+typedef uint32_t console_grants_t;
+enum {
+  CONSOLE_GRANT_USB_POLICY=1U<<0,
+  CONSOLE_GRANT_OBSERVATION=1U<<1,
+  CONSOLE_GRANT_IRQ_CONTROL=1U<<2,
+  CONSOLE_GRANT_AUDIT_CONTROL=1U<<3,
+  CONSOLE_GRANT_MIDI_POLICY=1U<<4,
+  CONSOLE_GRANT_MSI_CONTROL=1U<<5,
+  CONSOLE_GRANT_USB_HARDWARE=1U<<6,
+  CONSOLE_GRANT_MIDI_PROVISION=1U<<7,
+};
+
 typedef struct {
-  uint64_t automatic, phase, degraded, context, instance;
-  uint64_t required_grants, assigned_grants, attempts, replacements;
-  uint64_t terminations, unexpected_total, unexpected_window, short_chain;
-  uint64_t previous_instance, previous_outcome, previous_exit_valid;
+  bool automatic;
+  console_phase_t phase;
+  console_degraded_t degraded;
+  unsigned int context;
+  uint64_t instance;
+  console_grants_t required_grants, assigned_grants;
+  uint64_t attempts, replacements, terminations, unexpected_total;
+  unsigned int unexpected_window;
+  uint64_t short_chain, previous_instance;
+  console_outcome_t previous_outcome;
+  bool previous_exit_valid;
   int32_t previous_exit_status;
-  uint64_t last_launch, stage_since, admitted_at, running_at, next_start, now;
-  uint64_t reclamation, terminal;
+  console_session_launch_result_t last_launch;
+  uint64_t stage_since, admitted_at, running_at, next_start, now;
+  instance_reclaim_state_t reclamation;
+  terminal_state_t terminal;
 } console_supervisor_status_t;
 typedef struct {
-  uint64_t context, instance, outcome, termination, completion, exit_valid;
+  unsigned int context;
+  uint64_t instance;
+  console_outcome_t outcome;
+  el0_termination_t termination;
+  el0_completion_reason_t completion;
+  bool exit_valid;
   int32_t exit_status;
-  uint64_t admitted_at, running_at, ended_at, reclamation, terminal;
-  uint64_t launch_result, required_grants, assigned_grants;
-  uint64_t fault_valid, timeout_valid, context_state, kernel_failures;
+  uint64_t admitted_at, running_at, ended_at;
+  instance_reclaim_state_t reclamation;
+  terminal_state_t terminal;
+  console_session_launch_result_t launch_result;
+  console_grants_t required_grants, assigned_grants;
+  bool fault_valid, timeout_valid;
+  el0_context_state_t context_state;
+  uint64_t kernel_failures;
 } console_supervisor_previous_t;
 
 // Once after trusted boot initialization, before any application entry.

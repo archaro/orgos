@@ -1,5 +1,6 @@
 #include "ipc_internal.h"
 #include "ipc_abi.h"
+#include "system_abi.h"
 #include "el0_context.h"
 #include "application_authority.h"
 #include "console_session.h"

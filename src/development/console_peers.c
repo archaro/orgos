@@ -61,7 +61,7 @@ bool development_console_peers_step(void) {
   // Never interleave trusted output with application UART ownership.
   if (terminal_get_info().state!=TERMINAL_KERNEL) return false;
   console_supervisor_status_t status;console_session_status(&status);
-  if (status.phase==IPC_SYSTEM_SUPERVISOR_PHASE_DEGRADED) valid=false;
+  if (status.phase==CONSOLE_PHASE_DEGRADED) valid=false;
   console_supervisor_previous_t old;
   if (captured && console_session_previous(&old) && old.instance!=previous) {
     previous=old.instance;

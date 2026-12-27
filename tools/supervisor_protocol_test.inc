@@ -4,17 +4,18 @@ static bool supervisor_present=true, supervisor_watchdog;
 static unsigned int supervisor_reads;
 void console_session_status(console_supervisor_status_t *s) {
   supervisor_reads++;
-  *s=(console_supervisor_status_t){.automatic=1,.phase=3,.context=0,.instance=5,
+  *s=(console_supervisor_status_t){.automatic=true,.phase=CONSOLE_PHASE_EXECUTE,.context=0,.instance=5,
     .required_grants=255,.assigned_grants=255,.attempts=2,.replacements=1,
     .terminations=1,.previous_instance=supervisor_present ? old_console : 0,
-    .previous_outcome=supervisor_present ? 3 : 0,
-    .previous_exit_valid=supervisor_present,.previous_exit_status=supervisor_present ? INT32_MIN : 0,.terminal=2};
+    .previous_outcome=supervisor_present ? CONSOLE_OUTCOME_NONZERO : CONSOLE_OUTCOME_NONE,
+    .previous_exit_valid=supervisor_present,.previous_exit_status=supervisor_present ? INT32_MIN : 0,.terminal=TERMINAL_APPLICATION};
 }
 bool console_session_previous(console_supervisor_previous_t *p) {
   supervisor_reads++;
   *p=(console_supervisor_previous_t){.context=0,.instance=old_console,
-    .outcome=supervisor_watchdog ? 5 : 4,.termination=supervisor_watchdog ? 4 : 2,
-    .reclamation=3,.required_grants=255,.assigned_grants=255,
+    .outcome=supervisor_watchdog ? CONSOLE_OUTCOME_WATCHDOG : CONSOLE_OUTCOME_FAULT,
+    .termination=supervisor_watchdog ? EL0_TERMINATION_EXECUTION_TIMEOUT : EL0_TERMINATION_FAULT,
+    .reclamation=INSTANCE_RECLAIM_BLOCKED,.required_grants=255,.assigned_grants=255,
     .fault_valid=!supervisor_watchdog,.timeout_valid=supervisor_watchdog};
   return supervisor_present;
 }

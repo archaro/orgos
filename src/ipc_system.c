@@ -9,6 +9,7 @@
 #include "application_authority.h"
 #include "system_information.h"
 #include "system_control.h"
+#include "ipc_system_codec.h"
 #include "kernel_status.h"
 #include "kernel_address.h"
 #include "kernel_image_layout.h"
@@ -311,19 +312,19 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_IRQ_REQUEST: {
-      system_irq_outcome_t r = system_irq_request(sender, index);
-      v[0] = r.outcome; // outcome
-      v[1] = r.action; // action
+      system_irq_outcome_t r = system_irq_request(sender, index==IPC_SYSTEM_ARM ? SYSTEM_IRQ_ARM : SYSTEM_IRQ_CLEAR);
+      v[0] = ipc_irq_state_code(r.outcome); // outcome
+      v[1] = ipc_irq_action_code(r.action); // action
       v[2] = r.serial; // serial
-      v[3] = r.reason; // reason
+      v[3] = ipc_irq_reason_code(r.reason); // reason
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_IRQ_REQUEST_STATUS: {
       system_irq_outcome_t r = system_irq_request_status(sender);
-      v[0] = r.outcome; // outcome
-      v[1] = r.action; // action
+      v[0] = ipc_irq_state_code(r.outcome); // outcome
+      v[1] = ipc_irq_action_code(r.action); // action
       v[2] = r.serial; // serial
-      v[3] = r.reason; // reason
+      v[3] = ipc_irq_reason_code(r.reason); // reason
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_TERMINAL: {

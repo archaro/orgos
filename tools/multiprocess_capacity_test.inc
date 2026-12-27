@@ -105,7 +105,7 @@ static void console_peers_native(void) {
     uint64_t before=native_entries;
     if (!development_console_peers_step()) console_session_step();
     assert(native_entries-before<=1);
-    if (session.phase==SESSION_EXECUTE && el0_context_live(session.process) &&
+    if (session.phase==CONSOLE_PHASE_EXECUTE && el0_context_live(session.process) &&
         info(0).lifetime==EL0_INSTANCE_TERMINATED &&
         info(PROCESS_CAPACITY-1).lifetime==EL0_INSTANCE_TERMINATED &&
         terminated<2) {
@@ -294,7 +294,7 @@ static void multiprocess_capacity_tests(void) {
   for (unsigned int n=0;n<PROCESS_CAPACITY;n++)
     assert(el0_context_create_application(n,test_application(),&processes[n])==PROCESS_OK);
   console_session_boot(true);supervisor_tick();
-  assert(session.phase==SESSION_DEGRADED && session.attempts==1 && !session.process.instance);
+  assert(session.phase==CONSOLE_PHASE_DEGRADED && session.attempts==1 && !session.process.instance);
   for (unsigned int n=0;n<PROCESS_CAPACITY;n++) {
     assert(el0_context_live(processes[n]) && !info(n).resumptions);
     assert(native_retire(processes[n]));
@@ -303,7 +303,7 @@ static void multiprocess_capacity_tests(void) {
   session=(__typeof__(session)){0};factory_injection_clear();fail_acquire=1;
   uint64_t before_sequence=native_process_sequence();
   console_session_boot(true);supervisor_tick();
-  assert(session.phase==SESSION_DEGRADED && session.attempts==1 && !session.process.instance &&
+  assert(session.phase==CONSOLE_PHASE_DEGRADED && session.attempts==1 && !session.process.instance &&
       session.assigned==0 && native_process_sequence()==before_sequence);
   for (unsigned int n=0;n<PROCESS_CAPACITY;n++) assert(el0_context_empty(n));
   factory_injection_clear();

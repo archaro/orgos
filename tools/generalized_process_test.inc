@@ -169,12 +169,12 @@ static void generalized_process_tests(void) {
   // and entry audit rather than replacing the supervisor's admission API.
   supervisor_fresh();factory_injection_clear();fail_acquire=1;
   console_session_boot(true);supervisor_tick();
-  assert(session.phase==SESSION_DEGRADED && el0_context_empty(0) &&
+  assert(session.phase==CONSOLE_PHASE_DEGRADED && el0_context_empty(0) &&
       session.launch==CONSOLE_SESSION_SPACE_UNAVAILABLE && !session.process.instance);
   after=factory_stats();assert(!memcmp(&baseline,&after,sizeof(after)));
   supervisor_fresh();factory_injection_clear();fail_entry=true;
   console_session_boot(true);supervisor_tick();fail_entry=false;
-  assert(session.phase==SESSION_DEGRADED && el0_context_empty(0) &&
+  assert(session.phase==CONSOLE_PHASE_DEGRADED && el0_context_empty(0) &&
       session.launch==CONSOLE_SESSION_ADMISSION_FAILED && !session.process.instance);
   after=factory_stats();assert(!memcmp(&baseline,&after,sizeof(after)));
   factory_injection_clear();

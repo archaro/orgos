@@ -21,6 +21,10 @@ require automatic console startup. Other procedures require `BOOT=none`.
 
 ## Trusted boot policy
 
+The native supervisor owns typed phases, outcomes, degradation reasons and
+grant masks. System IPC encodes copied observations explicitly; wire values
+do not define the supervisor's internal state or grant authority.
+
 Admission returns a kernel-private exact process reference retained by the
 supervisor. Grant assignment, terminal handover, entry, cancellation,
 evidence reads and destruction use that same association. An unexpected slot

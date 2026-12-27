@@ -1,9 +1,13 @@
 #pragma once
-#include "system_abi.h"
+#include "console_session.h"
 
 // Trusted administrative-console boot policy. Each bit is a separate live
 // instance-bound grant; this mask is observation, never service authority.
-#define CONSOLE_BOOT_GRANTS 255U
+#define CONSOLE_BOOT_GRANTS (CONSOLE_GRANT_USB_POLICY | \
+    CONSOLE_GRANT_OBSERVATION | CONSOLE_GRANT_IRQ_CONTROL | \
+    CONSOLE_GRANT_AUDIT_CONTROL | CONSOLE_GRANT_MIDI_POLICY | \
+    CONSOLE_GRANT_MSI_CONTROL | CONSOLE_GRANT_USB_HARDWARE | \
+    CONSOLE_GRANT_MIDI_PROVISION)
 #define CONSOLE_RESTART_DELAY_US 250000ULL
 #define CONSOLE_RECOVERY_TIMEOUT_US 5000000ULL
 #define CONSOLE_FAILURE_WINDOW_US 10000000ULL

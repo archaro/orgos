@@ -57,7 +57,7 @@ static bool supervisor_probe(void) {
       DEVELOPMENT_PROCEDURE != DEV_CONSOLE_COMPLETION) return false;
   console_supervisor_status_t status;
   console_session_status(&status);
-  if (status.phase != IPC_SYSTEM_SUPERVISOR_PHASE_DEGRADED) return true;
+  if (status.phase != CONSOLE_PHASE_DEGRADED) return true;
   console_supervisor_previous_t previous;
   if (console_session_previous(&previous)) {
     console_printf("Supervisor cutoff: attempts %llu outcome %llu status %d "
