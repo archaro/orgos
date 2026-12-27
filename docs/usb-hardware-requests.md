@@ -305,6 +305,74 @@ application. Deferred submission removes the long-lived IPC claim; it does
 not make EL1 nonblocking. The EL0 execution watchdog does not bound these
 EL1 calls. Measured maxima are observations, not real-time guarantees.
 
+Reset polling uses a 500 ms elapsed-time budget, including GET_STATUS
+latency, rather than a count of polling iterations. Checked expiry prevents
+another poll; a poll returning after expiry cannot begin acknowledgement.
+A synchronous control request already in progress can overrun that budget;
+subsequent acknowledgement, verification and the 50 ms recovery interval
+are separate work. The budget is not a 500 ms bound on the complete reset
+or enumeration call.
+
+The foreground waits have these distinct owners:
+
+| Owner | Current wait |
+| --- | --- |
+| xHCI command submission | Up to one second per command completion |
+| EP0 control transfer | Up to one second per transfer completion |
+| Hub debounce | 100 ms stable connection, 25 ms sampling delays, 2 s polling budget |
+| Hub reset | 1 ms polling delays, 500 ms polling budget, 50 ms recovery |
+| MIDI startup quirk | Synchronous Bulk OUT completion followed by 20 ms settling |
+| Enumeration | Composes the hub, command, descriptor and quirk operations |
+
+These waits occur in automatic enumeration as well as explicit requests.
+Hub-change processing precedes ordinary MIDI service; lifecycle operations
+can also wait for Stop Endpoint or Disable Slot commands. Limiting one
+operation per foreground pass does not bound the time spent in that pass.
+
+Removing the waits requires persistent command/control ownership and
+bounded submission/completion steps before the hub and enumeration callers
+can return between stages. Their current stack-local state and reply
+buffers cannot survive a return. A retained operation must pin its original
+connection epoch, managed-record incarnation, generation, slot and exact
+requester where applicable. Timeout or revocation must stop new stages
+without treating outstanding hardware work as safely cancelled. The event
+ring retains a single foreground consumer. Waiting code must not call the
+whole USB service or enter an application.
+
+For physical reset/enumeration acceptance, build:
+
+```sh
+make -j4 CATALOG=console BOOT=console FIRMWARE=production profile
+make CATALOG=console BOOT=console FIRMWARE=production userspace-check
+```
+
+Boot `obj/production/console-console/kernel8.img` on the Pi 4B. With the
+test device initially unplugged, enter:
+
+```text
+usb auto off
+usb hubports cached
+```
+
+Connect a supported test device to an unused connection. Inspect
+`usb hubports cached` and `usb auto ports` to identify its internal hub
+port N, then enter these commands with N and the returned request ID I:
+
+```text
+usb enumerate port N
+usb requests
+usb request status N I
+usb request timing N I
+usb devices
+usb request ack N I
+usb auto on
+```
+
+Require successful enumeration and ACTIVE device state, or an attributable
+failure retaining its original ownership. Save owner duration and maximum
+MIDI service gap. Healthy hardware does not reproduce the slow-control
+deadline cases; the native hub-reset fixture supplies those timed inputs.
+
 ## Console and diagnostic separation
 
 With hardware authority, EL0 supports `usb enumerate port N`, `usb recover

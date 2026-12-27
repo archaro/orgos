@@ -627,10 +627,14 @@ usb_hub_result_t usb_hub_port_reset(
 
   uint64_t started = timer_now_us();
 
-  for (unsigned int ms = 0; ms < USB_HUB_RESET_TIMEOUT_MS; ms++) {
+  // The budget is elapsed time, including GET_STATUS latency. Counting
+  // iterations would allow 500 slow control transfers before timing out.
+  const uint64_t budget_us=USB_HUB_RESET_TIMEOUT_MS*1000ULL;
+  while (timer_now_us()-started < budget_us) {
     // Poll using GET_STATUS. A completed reset should
     // clear PORT_RESET and set C_PORT_RESET.
     timer_delay_ms(1);
+    if (timer_now_us()-started >= budget_us) break;
 
     usb_hub_port_t current;
     status = usb_hub_port_status(port, &current);
@@ -641,6 +645,10 @@ usb_hub_result_t usb_hub_port_reset(
     result->after_status = current.status;
     result->after_change = current.change;
     result->elapsed_ms = (uint32_t)((timer_now_us() - started) / 1000ULL);
+    // An in-flight control operation has its own completion deadline and
+    // cannot be preempted here. Expiry never authorizes another poll,
+    // acknowledgement, retry or release of hardware-owned resources.
+    if (timer_now_us()-started >= budget_us) return USB_HUB_RESET_TIMEOUT;
 
     if (usb_hub_overcurrent(&current))
       return USB_HUB_OVERCURRENT;
@@ -738,6 +746,7 @@ usb_hub_result_t usb_hub_port_reset(
     return USB_HUB_OK;
   }
 
+  result->elapsed_ms=(uint32_t)((timer_now_us()-started)/1000ULL);
   return USB_HUB_RESET_TIMEOUT;
 }
 
