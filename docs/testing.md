@@ -85,6 +85,9 @@ These execute production C mechanisms against modeled CPU, timer, UART,
 MMIO and USB edges. They cover multi-page copies and scrubbing, descriptor
 rejection, FDT/RAM bounds, grants, lifetime/cleanup gates, service codecs,
 bounded application work, native MIDI queues/claims and completion owners.
+The xHCI construction fixture exercises the shared internal-hub/downstream
+device path with both context sizes, prepared topology checks, uncertain
+command retry barriers and allocation/DMA-publication failure retention.
 Image checks inspect actual link inputs, firmware selection, application
 payload separation and privileged UART input ownership.
 

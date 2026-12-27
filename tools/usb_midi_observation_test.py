@@ -15,6 +15,7 @@ fixtures = {
     "service-fault": ["tools/usb_service_fault_test.c"],
     "lifecycle": ["tools/usb_lifecycle_test.c"],
     "completion": ["tools/xhci_completion_test.c", "src/xhci_completion.c"],
+    "xhci-construction": ["tools/xhci_construction_test.c"],
     "xhci-owners": ["tools/xhci_owner_test.c", "src/xhci_device.c",
         "src/xhci_control.c", "src/xhci_bulk_in.c", "src/xhci_bulk_out.c",
         "src/xhci_completion.c"],

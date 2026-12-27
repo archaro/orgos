@@ -14,9 +14,8 @@
 static xhci_device_t devices[XHCI_MAX_DEVICES];
 #define internal_hub devices[0]
 static bool hub_configuration_attempted, hub_configured;
-static bool address_attempted, slot_requested;
-static uint8_t internal_hub_slot;
-static xhci_address_info_t address_info;
+// Copied hub observation returned by repeated inspection, not live authority.
+static xhci_address_info_t hub_address_info;
 typedef enum {
   XHCI_DMA_RELEASE_NOT_READY,
   XHCI_DMA_RELEASE_BUSY,
@@ -296,6 +295,25 @@ static bool xhci_stop_verified( xhci_command_result_t result,
   return endpoint_state == XHCI_EP_STATE_STOPPED;
 }
 
+static xhci_slot_result_t enable_reserved_slot(xhci_device_t *device,
+    const xhci_info_t *controller,xhci_slot_info_t *result) {
+  xhci_trb_t command={.control=XHCI_TRB_ENABLE_SLOT<<XHCI_TRB_TYPE_SHIFT};
+  xhci_command_completion_t completion={0};
+  xhci_command_result_t status=xhci_command_submit(&command,&completion);
+  result->command_result=status;
+  result->completion_code=completion.completion_code;
+  result->controller_status=completion.controller_status;
+  result->slot_id=completion.slot_id;
+  if (status!=XHCI_COMMAND_OK) return XHCI_SLOT_COMMAND_FAILED;
+  if (!completion.slot_id || completion.slot_id>controller->max_slots)
+    return XHCI_SLOT_INVALID_ID;
+  for (unsigned int n=0;n<XHCI_MAX_DEVICES;n++)
+    if (&devices[n]!=device && devices[n].slot_id==completion.slot_id)
+      return XHCI_SLOT_INVALID_ID;
+  device->slot_id=completion.slot_id;
+  return XHCI_SLOT_OK;
+}
+
 xhci_slot_result_t xhci_enable_slot(xhci_slot_info_t *result) {
   const xhci_controller_status_t *health = xhci_controller_status();
   if (!result)
@@ -305,7 +323,7 @@ xhci_slot_result_t xhci_enable_slot(xhci_slot_info_t *result) {
   result->root_port = 1U;
   result->command_result = XHCI_COMMAND_UNAVAILABLE;
 
-  if (slot_requested)
+  if (internal_hub.lifecycle.slot_requested)
     return XHCI_SLOT_ALREADY_REQUESTED;
 
   if (!health->running || !health->verified ||
@@ -321,33 +339,10 @@ xhci_slot_result_t xhci_enable_slot(xhci_slot_info_t *result) {
   if (!xhci_probe(&controller) || controller.max_slots == 0)
     return XHCI_SLOT_NOT_READY;
 
-  // The USB 2.0 Supported Protocol capability reports Slot Type 0.
-  // All other Enable Slot command fields are zero.
-  xhci_trb_t command = {
-    .parameter = 0,
-    .status = 0,
-    .control = XHCI_TRB_ENABLE_SLOT << XHCI_TRB_TYPE_SHIFT
-  };
-
-  // Conservatively reserve this attempt. If completion is lost,
-  // another Enable Slot could allocate an additional device slot.
-  slot_requested = true;
-
-  xhci_command_completion_t completion;
-  xhci_command_result_t status = xhci_command_submit(&command, &completion);
-  result->command_result = status;
-  result->completion_code = completion.completion_code;
-  result->controller_status = completion.controller_status;
-  result->slot_id = completion.slot_id;
-
-  if (status != XHCI_COMMAND_OK)
-    return XHCI_SLOT_COMMAND_FAILED;
-
-  if (completion.slot_id == 0 || completion.slot_id > controller.max_slots)
-    return XHCI_SLOT_INVALID_ID;
-
-  internal_hub_slot = completion.slot_id;
-  return XHCI_SLOT_OK;
+  // Reserve before submission. An uncertain completion cannot be retried.
+  internal_hub.lifecycle.slot_requested=true;
+  internal_hub.root_port=1U;
+  return enable_reserved_slot(&internal_hub,&controller,result);
 }
 
 xhci_slot_result_t xhci_enable_downstream_slot(uint8_t hub_port,
@@ -385,40 +380,7 @@ xhci_slot_result_t xhci_enable_downstream_slot(uint8_t hub_port,
   if (!device)
     return failure;
 
-  // Enable Slot reserves a controller slot.
-  // Topology is programmed later by Address Device.
-  xhci_trb_t command = {
-    .parameter = 0U,
-    .status = 0U,
-    .control = XHCI_TRB_ENABLE_SLOT << XHCI_TRB_TYPE_SHIFT
-  };
-
-  xhci_command_completion_t completion = {0};
-  xhci_command_result_t status = xhci_command_submit(&command, &completion);
-
-  result->command_result = status;
-  result->completion_code = completion.completion_code;
-  result->controller_status = completion.controller_status;
-  result->slot_id = completion.slot_id;
-
-  if (status != XHCI_COMMAND_OK)
-    return XHCI_SLOT_COMMAND_FAILED;
-
-  if (completion.slot_id == 0U || completion.slot_id > controller.max_slots)
-    return XHCI_SLOT_INVALID_ID;
-
-  // Never associate one controller slot with
-  // two software contexts.
-  for (unsigned int i = 0U; i < XHCI_MAX_DEVICES; i++) {
-    if (&devices[i] != device && devices[i].slot_id == completion.slot_id)
-      return XHCI_SLOT_INVALID_ID;
-  }
-
-  // The software connection was reserved before
-  // submission. Now bind the hardware slot to it.
-  device->slot_id = completion.slot_id;
-
-  return XHCI_SLOT_OK;
+  return enable_reserved_slot(device,&controller,result);
 }
 
 static bool xhci_device_alloc_buffers(xhci_device_t *device,
@@ -471,164 +433,8 @@ failed:
   return false;
 }
 
-xhci_device_result_t xhci_device_prepare(xhci_device_info_t *result) {
-  const xhci_controller_status_t *health = xhci_controller_status();
-  if (!result)
-    return XHCI_DEVICE_NOT_READY;
-
-  *result = (xhci_device_info_t){0};
-
-  if (internal_hub.prepared)
-    return XHCI_DEVICE_ALREADY_PREPARED;
-
-  if (!health->running || !health->verified ||
-      internal_hub_slot == 0)
-    return XHCI_DEVICE_NOT_READY;
-
-  xhci_info_t controller;
-  xhci_port_t port;
-  if (!xhci_probe(&controller) ||
-      !xhci_port_read(1U, &port) ||
-      !port.connected || !port.enabled || !port.powered ||
-      port.resetting || port.speed != 3U ||
-      internal_hub_slot > controller.max_slots)
-    return XHCI_DEVICE_NOT_READY;
-
-  uint32_t hccparams = xhci_read(XHCI_HCCPARAMS1);
-  uint32_t context_size =
-      (hccparams & XHCI_CONTEXT_SIZE_FLAG) ? 64U : 32U;
-  if (!xhci_device_alloc_buffers(&internal_hub, context_size))
-    return XHCI_DEVICE_ALLOCATION_FAILED;
-
-  internal_hub.slot_id = internal_hub_slot;
-  internal_hub.root_port = 1U;
-  internal_hub.hub_slot = 0U;
-  internal_hub.hub_port = 0U;
-  internal_hub.speed = port.speed;
-  internal_hub.ep0.max_packet = XHCI_EP0_MAX_PACKET;
-  internal_hub.route_string = 0U;
-
-  // Context offsets are measured in context entries,
-  // not necessarily in 32-byte units.
-  uint32_t *control = internal_hub.input.virtual;
-  uint32_t *slot = (uint32_t *)((uint8_t *)control + context_size);
-  uint32_t *ep0 = (uint32_t *)((uint8_t *)slot + context_size);
-  // Input Control Context:
-  // Add Context flags: A0 (Slot) and A1 (EP0).
-  control[1] = 0x00000003U;
-  // Slot Context DW0:
-  // Context Entries = 1, Speed = High Speed (3).
-  slot[0] = (1U << 27) | (3U << 20);
-  // Slot Context DW1:
-  // Root Hub Port Number = 1.
-  slot[1] = 1U << 16;
-  // Endpoint 0 Context DW1:
-  // Maximum Packet Size = 64.
-  // Endpoint Type = 4 (Control).
-  // Error Count = 3.
-  ep0[1] = (XHCI_EP0_MAX_PACKET << 16) |
-      (XHCI_EP0_TYPE_CONTROL << 3) | (3U << 1);
-  // Endpoint 0 Context DW2/DW3:
-  // Dequeue pointer and initial DCS = 1.
-  uint64_t dequeue = internal_hub.ep0.ring.bus | 1ULL;
-  ep0[2] = (uint32_t)dequeue;
-  ep0[3] = (uint32_t)(dequeue >> 32);
-  // Endpoint 0 Context DW4: Average TRB Length.
-  // Control endpoints use 8 bytes (xHCI section 6.2.3).
-  ep0[4] = 8U;
-  // Return inspection values before transferring DMA ownership.
-  result->slot_id = internal_hub_slot;
-  result->root_port = 1U;
-  result->speed = port.speed;
-  result->context_size = (uint8_t)context_size;
-  result->max_packet_size = XHCI_EP0_MAX_PACKET;
-  result->input_context = internal_hub.input.bus;
-  result->output_context = internal_hub.output.bus;
-  result->ep0_ring = internal_hub.ep0.ring.bus;
-  result->input_add_flags = control[1];
-  result->slot_dword0 = slot[0];
-  result->slot_dword1 = slot[1];
-  result->ep0_dword1 = ep0[1];
-  result->ep0_dword2 = ep0[2];
-  result->ep0_dword3 = ep0[3];
-
-  // The input context and ring will be read by the controller.
-  // The output context will be written by the controller.
-  if (!dma_begin_device(&internal_hub.input, DMA_TO_DEVICE))
-    goto dma_failed;
-
-  if (!dma_begin_device(&internal_hub.output, DMA_BIDIRECTIONAL))
-    goto dma_failed;
-
-  if (!dma_begin_device(&internal_hub.ep0.ring, DMA_BIDIRECTIONAL))
-    goto dma_failed;
-
-  // DCBAA is already device-owned. Update only the relevant
-  // entry, then clean its cache line for PCIe visibility.
-  uint64_t *dcbaa = xhci_controller_dcbaa()->virtual;
-  dcbaa[internal_hub_slot] = internal_hub.output.bus;
-
-  cache_info_t cache;
-  if (!xhci_cache_get_page_geometry(&cache))
-    goto published_failed;
-
-  uintptr_t address = (uintptr_t)&dcbaa[internal_hub_slot];
-  address &= ~(uintptr_t)(cache.data_line_size - 1U);
-  if (!cache_clean((const void *)address, cache.data_line_size))
-    goto published_failed;
-
-  xhci_barrier();
-
-  result->dcbaa_entry = dcbaa[internal_hub_slot];
-  internal_hub.prepared = true;
-  return XHCI_DEVICE_OK;
-
-published_failed:
-  // The DCBAA entry may already be visible to the controller.
-  // Preserve all DMA allocations for safe diagnosis.
-  return XHCI_DEVICE_DMA_FAILED;
-
-dma_failed:
-  // Keep handed-off allocations alive. This is conservative;
-  // cleanup can be generalised with the device lifecycle.
-  return XHCI_DEVICE_DMA_FAILED;
-}
-
-xhci_device_result_t xhci_downstream_prepare(
-    uint8_t hub_port, uint8_t speed, xhci_device_info_t *result) {
-  const xhci_controller_status_t *health = xhci_controller_status();
-
-  if (!result)
-    return XHCI_DEVICE_NOT_READY;
-
-  *result = (xhci_device_info_t){0};
-  // Locate the context reserved for this physical
-  // connection before Enable Slot was submitted.
-  xhci_device_t *device = xhci_device_by_connection(
-      internal_hub.root_port, internal_hub.slot_id, hub_port);
-
-  if (!device)
-    return XHCI_DEVICE_NOT_READY;
-
-  if (device->prepared)
-    return XHCI_DEVICE_ALREADY_PREPARED;
-
-  // For now, support the single downstream Full-Speed
-  // device attached directly to our four-port hub.
-  if (hub_port == 0U || hub_port > USB_HUB_PORTS || speed != 1U ||
-      !device->lifecycle.slot_requested || device->slot_id == 0U ||
-      device->hub_port != hub_port ||
-      device->hub_slot != internal_hub.slot_id ||
-      device->root_port != internal_hub.root_port || !internal_hub.prepared ||
-      !internal_hub.addressed || !health->running || !health->verified)
-    return XHCI_DEVICE_NOT_READY;
-
-  xhci_info_t controller;
-  if (!xhci_probe(&controller) ||
-      device->slot_id > controller.max_slots ||
-      device->slot_id == internal_hub.slot_id)
-    return XHCI_DEVICE_NOT_READY;
-
+static xhci_device_result_t prepare_contexts(xhci_device_t *device,
+    uint8_t speed,uint16_t max_packet,uint32_t route,xhci_device_info_t *result) {
   uint32_t hccparams = xhci_read(XHCI_HCCPARAMS1);
   uint32_t context_size = (hccparams & XHCI_CONTEXT_SIZE_FLAG) ? 64U : 32U;
 
@@ -638,8 +444,8 @@ xhci_device_result_t xhci_downstream_prepare(
   // Topology was reserved before Enable Slot.
   // Preparation must not change device ownership.
   device->speed = speed;
-  device->ep0.max_packet = 8U;
-  device->route_string = hub_port;
+  device->ep0.max_packet = max_packet;
+  device->route_string = route;
 
   // Input Context layout:
   //   Context 0: Input Control Context
@@ -654,8 +460,8 @@ xhci_device_result_t xhci_downstream_prepare(
 
   // Slot Context DW0:
   //   Context Entries = 1
-  //   Speed = 1 (Full Speed)
-  //   Route String = downstream port number
+  //   Speed and route supplied by the admitted topology
+  //   Route String = zero for the root hub, port for a downstream device
   slot[0] = (1U << 27) | ((uint32_t)speed << 20) | device->route_string;
 
   // Slot Context DW1:
@@ -668,7 +474,7 @@ xhci_device_result_t xhci_downstream_prepare(
   slot[2] = (uint32_t)device->hub_slot | ((uint32_t)device->hub_port << 8);
 
   // EP0 Context DW1:
-  //   Initial Full-Speed MPS = 8
+  //   Initial MPS = 64 for the hub, 8 for a Full-Speed child
   //   Endpoint Type = Control (4)
   //   Error Count = 3
   ep0[1] = ((uint32_t)device->ep0.max_packet << 16) |
@@ -724,6 +530,69 @@ xhci_device_result_t xhci_downstream_prepare(
   result->dcbaa_entry = dcbaa[device->slot_id];
   device->prepared = true;
   return XHCI_DEVICE_OK;
+}
+
+xhci_device_result_t xhci_device_prepare(xhci_device_info_t *result) {
+  const xhci_controller_status_t *health = xhci_controller_status();
+  if (!result)
+    return XHCI_DEVICE_NOT_READY;
+
+  *result = (xhci_device_info_t){0};
+
+  if (internal_hub.prepared)
+    return XHCI_DEVICE_ALREADY_PREPARED;
+
+  if (!health->running || !health->verified ||
+      internal_hub.slot_id == 0)
+    return XHCI_DEVICE_NOT_READY;
+
+  xhci_info_t controller;
+  xhci_port_t port;
+  if (!xhci_probe(&controller) ||
+      !xhci_port_read(1U, &port) ||
+      !port.connected || !port.enabled || !port.powered ||
+      port.resetting || port.speed != 3U ||
+      internal_hub.slot_id > controller.max_slots)
+    return XHCI_DEVICE_NOT_READY;
+
+  return prepare_contexts(&internal_hub,port.speed,XHCI_EP0_MAX_PACKET,0,result);
+}
+
+xhci_device_result_t xhci_downstream_prepare(
+    uint8_t hub_port, uint8_t speed, xhci_device_info_t *result) {
+  const xhci_controller_status_t *health = xhci_controller_status();
+
+  if (!result)
+    return XHCI_DEVICE_NOT_READY;
+
+  *result = (xhci_device_info_t){0};
+  // Locate the context reserved for this physical
+  // connection before Enable Slot was submitted.
+  xhci_device_t *device = xhci_device_by_connection(
+      internal_hub.root_port, internal_hub.slot_id, hub_port);
+
+  if (!device)
+    return XHCI_DEVICE_NOT_READY;
+
+  if (device->prepared)
+    return XHCI_DEVICE_ALREADY_PREPARED;
+
+  // Support Full-Speed devices attached directly to the four-port hub.
+  if (hub_port == 0U || hub_port > USB_HUB_PORTS || speed != 1U ||
+      !device->lifecycle.slot_requested || device->slot_id == 0U ||
+      device->hub_port != hub_port ||
+      device->hub_slot != internal_hub.slot_id ||
+      device->root_port != internal_hub.root_port || !internal_hub.prepared ||
+      !internal_hub.addressed || !health->running || !health->verified)
+    return XHCI_DEVICE_NOT_READY;
+
+  xhci_info_t controller;
+  if (!xhci_probe(&controller) ||
+      device->slot_id > controller.max_slots ||
+      device->slot_id == internal_hub.slot_id)
+    return XHCI_DEVICE_NOT_READY;
+
+  return prepare_contexts(device,speed,8U,hub_port,result);
 }
 
 bool xhci_bulk_ring_init(dma_buffer_t *buffer) {
@@ -999,142 +868,8 @@ xhci_hub_result_t xhci_hub_configure(
   return XHCI_HUB_OK;
 }
 
-xhci_address_result_t xhci_address_device( xhci_address_info_t *result) {
-  const xhci_controller_status_t *health = xhci_controller_status();
-  if (!result)
-    return XHCI_ADDRESS_NOT_READY;
-
-  *result = (xhci_address_info_t){0};
-
-  if (address_attempted) {
-    if (internal_hub.addressed)
-      *result = address_info;
-    return XHCI_ADDRESS_ALREADY_ATTEMPTED;
-  }
-
-  if (!internal_hub.prepared || internal_hub_slot == 0 ||
-      !health->running || !health->verified ||
-      health->command_outstanding || health->command_ring_failed)
-    return XHCI_ADDRESS_NOT_READY;
-
-  if (internal_hub.input.owner != DMA_OWNER_DEVICE ||
-      internal_hub.output.owner != DMA_OWNER_DEVICE ||
-      internal_hub.ep0.ring.owner != DMA_OWNER_DEVICE)
-    return XHCI_ADDRESS_NOT_READY;
-
-  xhci_port_t port;
-  if (!xhci_port_read(1U, &port) || !port.connected || !port.enabled ||
-      !port.powered || port.resetting || port.speed != 3U)
-    return XHCI_ADDRESS_NOT_READY;
-
-  xhci_info_t controller;
-  if (!xhci_probe(&controller) || internal_hub_slot > controller.max_slots)
-    return XHCI_ADDRESS_NOT_READY;
-
-  result->slot_id = internal_hub_slot;
-  result->command_result = XHCI_COMMAND_UNAVAILABLE;
-
-  // The input context must be 16-byte aligned.
-  if ((internal_hub.input.bus & 0x0fULL) != 0)
-    return XHCI_ADDRESS_NOT_READY;
-
-  xhci_trb_t command = {
-    .parameter = internal_hub.input.bus,
-    .status = 0,
-    .control = (XHCI_TRB_ADDRESS_DEVICE << XHCI_TRB_TYPE_SHIFT) |
-        ((uint32_t)internal_hub_slot << 24)
-  };
-  // BSR bit 9 is zero: issue USB SET_ADDRESS.
-  // Never blindly resubmit if completion is lost.
-  address_attempted = true;
-  xhci_command_completion_t completion;
-  xhci_command_result_t status = xhci_command_submit( &command, &completion);
-  result->command_result = status;
-  result->completion_code = completion.completion_code;
-  result->controller_status = completion.controller_status;
-  result->elapsed_us = completion.elapsed_us;
-
-  if (status != XHCI_COMMAND_OK)
-    return XHCI_ADDRESS_COMMAND_FAILED;
-
-  if (completion.slot_id != internal_hub_slot)
-    return XHCI_ADDRESS_BAD_SLOT;
-
-  // The controller has written the Output Device Context.
-  // Invalidate only the relevant cache lines, while keeping
-  // the allocation under device ownership.
-  cache_info_t cache;
-  if (!xhci_cache_get_page_geometry(&cache))
-    return XHCI_ADDRESS_VERIFY_FAILED;
-
-  uint32_t size = internal_hub.context_size;
-  uint8_t *output = internal_hub.output.virtual;
-  if (!cache_invalidate(output, 2U * size))
-    return XHCI_ADDRESS_VERIFY_FAILED;
-
-  uint32_t *slot = (uint32_t *)output;
-  uint32_t *ep0 = (uint32_t *)(output + size);
-  result->slot_dword3 = slot[3];
-  result->ep0_dword0 = ep0[0];
-  result->usb_address = (uint8_t)(slot[3] & 0xffU);
-  result->slot_state = (uint8_t)((slot[3] >> 27) & 0x1fU);
-  result->ep0_state = (uint8_t)(ep0[0] & 0x07U);
-
-  // Addressed = 2; endpoint Running = 1.
-  if (result->usb_address == 0 || result->usb_address > 127 ||
-      result->slot_state != 2U || result->ep0_state != 1U)
-    return XHCI_ADDRESS_VERIFY_FAILED;
-
-  internal_hub.addressed = true;
-  address_info = *result;
-  return XHCI_ADDRESS_OK;
-}
-
-xhci_address_result_t xhci_address_downstream(
-    uint8_t slot_id, xhci_address_info_t *result) {
-  const xhci_controller_status_t *health = xhci_controller_status();
-
-  if (!result)
-    return XHCI_ADDRESS_NOT_READY;
-
-  *result = (xhci_address_info_t){0};
-
-  // Address only the context owning this slot.
-  // Unknown or ambiguous slot ownership is
-  // not permission to issue a hardware command.
-  xhci_device_t *device = xhci_downstream_by_slot(slot_id);
-  if (!device)
-    return XHCI_ADDRESS_NOT_READY;
-
-  // Never repeat Address Device after an uncertain completion.
-  if (device->lifecycle.address_attempted)
-    return XHCI_ADDRESS_ALREADY_ATTEMPTED;
-
-  // The parent hub must already be registered as a hub
-  // in the xHCI Output Slot Context.
-  if (!hub_configured || !internal_hub.addressed || !device->prepared ||
-      device->addressed || device->slot_id == 0U ||
-      device->hub_slot != internal_hub.slot_id || !health->running ||
-      !health->verified || health->command_outstanding || health->command_ring_failed)
-    return XHCI_ADDRESS_NOT_READY;
-
-  if (device->input.owner != DMA_OWNER_DEVICE ||
-      device->output.owner != DMA_OWNER_DEVICE ||
-      device->ep0.ring.owner != DMA_OWNER_DEVICE)
-    return XHCI_ADDRESS_NOT_READY;
-
-  // Ensure the expected downstream topology is present.
-  if (device->root_port != 1U || device->hub_port == 0U ||
-      device->hub_port > USB_HUB_PORTS || device->speed != 1U ||
-      device->route_string != device->hub_port ||
-      device->ep0.max_packet != 8U)
-    return XHCI_ADDRESS_NOT_READY;
-
-  xhci_info_t controller;
-  if (!xhci_probe(&controller) || device->slot_id > controller.max_slots ||
-      device->slot_id == internal_hub.slot_id)
-    return XHCI_ADDRESS_NOT_READY;
-
+static xhci_address_result_t address_contexts(xhci_device_t *device,
+    xhci_address_info_t *result) {
   // Input Context must be aligned to at least 16 bytes.
   if (device->input.bus & 0x0fULL)
     return XHCI_ADDRESS_NOT_READY;
@@ -1155,7 +890,7 @@ xhci_address_result_t xhci_address_downstream(
       ((slot[1] >> 16) & 0xffU) != device->root_port ||
       (slot[2] & 0xffU) != device->hub_slot ||
       ((slot[2] >> 8) & 0xffU) != device->hub_port ||
-      ((ep0[1] >> 16) & 0xffffU) != 8U)
+      ((ep0[1] >> 16) & 0xffffU) != device->ep0.max_packet)
     return XHCI_ADDRESS_NOT_READY;
 
   result->slot_id = device->slot_id;
@@ -1163,7 +898,7 @@ xhci_address_result_t xhci_address_downstream(
 
   // Address Device Command:
   //   Parameter: Input Context bus address
-  //   Slot ID:   downstream device slot
+  //   Slot ID:   the reserved device slot
   //   BSR = 0:   controller performs SET_ADDRESS
   xhci_trb_t command = {
     .parameter = device->input.bus,
@@ -1211,6 +946,91 @@ xhci_address_result_t xhci_address_downstream(
 
   device->addressed = true;
   return XHCI_ADDRESS_OK;
+}
+
+xhci_address_result_t xhci_address_device( xhci_address_info_t *result) {
+  const xhci_controller_status_t *health = xhci_controller_status();
+  if (!result)
+    return XHCI_ADDRESS_NOT_READY;
+
+  *result = (xhci_address_info_t){0};
+
+  if (internal_hub.lifecycle.address_attempted) {
+    if (internal_hub.addressed)
+      *result = hub_address_info;
+    return XHCI_ADDRESS_ALREADY_ATTEMPTED;
+  }
+
+  if (!internal_hub.prepared || internal_hub.slot_id == 0 ||
+      !health->running || !health->verified ||
+      health->command_outstanding || health->command_ring_failed)
+    return XHCI_ADDRESS_NOT_READY;
+
+  if (internal_hub.input.owner != DMA_OWNER_DEVICE ||
+      internal_hub.output.owner != DMA_OWNER_DEVICE ||
+      internal_hub.ep0.ring.owner != DMA_OWNER_DEVICE)
+    return XHCI_ADDRESS_NOT_READY;
+
+  xhci_port_t port;
+  if (!xhci_port_read(1U, &port) || !port.connected || !port.enabled ||
+      !port.powered || port.resetting || port.speed != 3U)
+    return XHCI_ADDRESS_NOT_READY;
+
+  xhci_info_t controller;
+  if (!xhci_probe(&controller) || internal_hub.slot_id > controller.max_slots)
+    return XHCI_ADDRESS_NOT_READY;
+
+  xhci_address_result_t status=address_contexts(&internal_hub,result);
+  if (status==XHCI_ADDRESS_OK) hub_address_info=*result;
+  return status;
+}
+
+xhci_address_result_t xhci_address_downstream(
+    uint8_t slot_id, xhci_address_info_t *result) {
+  const xhci_controller_status_t *health = xhci_controller_status();
+
+  if (!result)
+    return XHCI_ADDRESS_NOT_READY;
+
+  *result = (xhci_address_info_t){0};
+
+  // Address only the context owning this slot.
+  // Unknown or ambiguous slot ownership is
+  // not permission to issue a hardware command.
+  xhci_device_t *device = xhci_downstream_by_slot(slot_id);
+  if (!device)
+    return XHCI_ADDRESS_NOT_READY;
+
+  // Never repeat Address Device after an uncertain completion.
+  if (device->lifecycle.address_attempted)
+    return XHCI_ADDRESS_ALREADY_ATTEMPTED;
+
+  // The parent hub must already be registered as a hub
+  // in the xHCI Output Slot Context.
+  if (!hub_configured || !internal_hub.addressed || !device->prepared ||
+      device->addressed || device->slot_id == 0U ||
+      device->hub_slot != internal_hub.slot_id || !health->running ||
+      !health->verified || health->command_outstanding || health->command_ring_failed)
+    return XHCI_ADDRESS_NOT_READY;
+
+  if (device->input.owner != DMA_OWNER_DEVICE ||
+      device->output.owner != DMA_OWNER_DEVICE ||
+      device->ep0.ring.owner != DMA_OWNER_DEVICE)
+    return XHCI_ADDRESS_NOT_READY;
+
+  // Ensure the expected downstream topology is present.
+  if (device->root_port != 1U || device->hub_port == 0U ||
+      device->hub_port > USB_HUB_PORTS || device->speed != 1U ||
+      device->route_string != device->hub_port ||
+      device->ep0.max_packet != 8U)
+    return XHCI_ADDRESS_NOT_READY;
+
+  xhci_info_t controller;
+  if (!xhci_probe(&controller) || device->slot_id > controller.max_slots ||
+      device->slot_id == internal_hub.slot_id)
+    return XHCI_ADDRESS_NOT_READY;
+
+  return address_contexts(device,result);
 }
 
 xhci_ep0_update_result_t xhci_downstream_ep0_update(uint8_t slot_id,
