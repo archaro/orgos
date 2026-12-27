@@ -21,8 +21,12 @@ typedef struct {
 } port_retired_event_t;
 
 typedef struct {
-  uint32_t serial;
-  midi_port_info_t previous;
+  // Only the binding changes during one immutable definition lifetime.
+  struct {
+    midi_port_state_t state;
+    uint32_t generation;
+    uint8_t slot_id;
+  } previous;
   uint32_t opened_generation;
   uint32_t open_token;
   uint64_t cable_overflow_base;
@@ -75,12 +79,14 @@ bool midi_ports_define(unsigned int id, const midi_port_key_t *key) {
       return false;
   }
 
-  ports[id - 1U].definition = (midi_port_info_t){
+  // Publish definition and fresh runtime together. No lazy cross-record
+  // serial synchronisation or inherited history survives numeric ID reuse.
+  ports[id - 1U] = (logical_port_t){.definition={
     .id = id,
     .key = *key,
     .state = MIDI_PORT_UNBOUND,
     .definition_serial = next_definition_serial++
-  };
+  }};
   return true;
 }
 
@@ -89,7 +95,7 @@ static bool midi_ports_clear_registry(unsigned int id) {
       ports[id - 1U].retains)
     return false;
 
-  ports[id - 1U].definition = (midi_port_info_t){0};
+  ports[id - 1U] = (logical_port_t){0};
   return true;
 }
 
@@ -243,39 +249,21 @@ static bool port_update(unsigned int id, midi_port_info_t *info) {
   if (id == 0U || id > MIDI_PORT_CAPACITY)
     return false;
 
-  port_runtime_t *runtime = &ports[id - 1U].runtime;
-  midi_port_info_t current = {0};
+  const midi_port_info_t *current=&ports[id-1U].definition;
+  if (!current->id) return false;
+  port_runtime_t *runtime=&ports[id-1U].runtime;
 
-  if (!midi_ports_get(id, &current)) {
-    // Explicitly clearing a port definition also
-    // destroys its old application-owned state.
-    *runtime = (port_runtime_t){0};
-    return false;
-  }
-
-  if (runtime->serial != current.definition_serial) {
-    // A newly defined port must not inherit events
-    // or ownership from an old definition with
-    // the same numeric ID.
-    *runtime = (port_runtime_t){0};
-    runtime->serial = current.definition_serial;
-    runtime->previous = current;
-    runtime->previous.state = MIDI_PORT_UNBOUND;
-    runtime->previous.generation = 0U;
-    runtime->previous.slot_id = 0U;
-  }
-
-  bool changed = runtime->previous.state != current.state ||
-      runtime->previous.generation != current.generation ||
-      runtime->previous.slot_id != current.slot_id;
+  bool changed = runtime->previous.state != current->state ||
+      runtime->previous.generation != current->generation ||
+      runtime->previous.slot_id != current->slot_id;
 
   if (changed) {
     if (runtime->previous.state == MIDI_PORT_BOUND &&
-        runtime->previous.key.direction == MIDI_PORT_IN &&
+        current->key.direction == MIDI_PORT_IN &&
         runtime->opened_generation == runtime->previous.generation) {
 
       uint32_t old_generation = runtime->previous.generation;
-      unsigned int old_cable = runtime->previous.key.cable;
+      unsigned int old_cable = current->key.cable;
       // Preserve accepted events before releasing
       // the former logical input subscription.
       port_retire(runtime, id, old_generation, old_cable);
@@ -292,16 +280,18 @@ static bool port_update(unsigned int id, midi_port_info_t *info) {
       }
     }
 
-    port_save_change(runtime, id, &current);
+    port_save_change(runtime, id, current);
     // A previous open never authorises a different
     // binding, even on the same physical socket.
     runtime->opened_generation = 0U;
     runtime->open_token = 0U;
-    runtime->previous = current;
+    runtime->previous.state=current->state;
+    runtime->previous.generation=current->generation;
+    runtime->previous.slot_id=current->slot_id;
   }
 
   if (info)
-    *info = current;
+    *info = *current;
 
   return true;
 }
@@ -314,7 +304,7 @@ void midi_port_io_service(void) {
 static midi_status_t port_lookup(unsigned int id, midi_port_info_t *info) {
   if (id == 0U || id > MIDI_PORT_CAPACITY)
     return MIDI_STATUS_INVALID_ARGUMENT;
-  if (!midi_ports_get(id, info))
+  if (!ports[id-1U].definition.id)
     return MIDI_STATUS_NOT_DEFINED;
   return port_update(id, info) ? MIDI_STATUS_OK : MIDI_STATUS_FAILED;
 }
@@ -467,7 +457,7 @@ midi_status_t midi_port_get_handle_info(const midi_port_handle_t *handle,
   info->status = status;
   if (handle->active && handle->port >= 1U && handle->port <= MIDI_PORT_CAPACITY) {
     port_runtime_t *runtime = &ports[handle->port - 1U].runtime;
-    if (runtime->serial == handle->definition_serial) {
+    if (ports[handle->port-1U].definition.definition_serial == handle->definition_serial) {
       for (unsigned int i = 0U; i < runtime->retired_depth; i++) {
         unsigned int index = (runtime->retired_head + i) % PORT_RETIRED_CAPACITY;
         if (runtime->retired[index].open_token == handle->open_token)
@@ -658,7 +648,7 @@ midi_status_t midi_port_close(midi_port_handle_t *handle) {
   }
   // Only discard events owned by this definition/open; never a replacement.
   port_runtime_t *runtime = &ports[handle->port - 1U].runtime;
-  if (runtime->serial == handle->definition_serial) {
+  if (ports[handle->port-1U].definition.definition_serial == handle->definition_serial) {
     for (unsigned int i = 0U; i < runtime->retired_depth;) {
       unsigned int index = (runtime->retired_head + i) % PORT_RETIRED_CAPACITY;
       if (runtime->retired[index].open_token == handle->open_token)
@@ -696,10 +686,6 @@ midi_status_t midi_port_undefine(unsigned int id) {
 
   if (!midi_ports_clear_registry(id))
     return MIDI_STATUS_FAILED;
-
-  // No old events, changes or permissions may
-  // survive reuse of this numeric port ID.
-  *runtime = (port_runtime_t){0};
 
   return MIDI_STATUS_OK;
 }

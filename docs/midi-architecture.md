@@ -246,9 +246,13 @@ adapts eligible enumerated devices to that registry. Provisioning remains an
 internal/system concern; there is no implemented configuration-file format here.
 
 The same owner implements native operations and retains definitions for
-public resources. Definition and runtime state share one record. A handle
-pins definition serial, generation, cable/direction and a unique open token. A
-SysEx session additionally pins its exclusive claim. Reconnection, redefinition
+public resources. Definition and runtime state share one record.
+Creation and removal reset that record directly. Runtime retains
+only the previous binding needed to retire old input; the definition key
+and serial have one authoritative copy.
+A handle pins definition serial, generation, cable/direction and a unique
+open token. A SysEx session additionally pins its exclusive claim.
+Reconnection, redefinition
 and another open cannot retarget those capabilities. IN/OUT are independent even
 though each direction shares appropriate device services with other cables.
 
