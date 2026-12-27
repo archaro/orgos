@@ -48,7 +48,7 @@ typedef struct {
 
 // Serial foreground diagnostic only; not a program loader or syscall ABI.
 bool el0_test_run(el0_test_result_t *result);
-// Shared stack admission checks for the two serial EL0 diagnostics.
+// Architectural transition fixture with scoped factory backing; no process admission.
 #if ORGOS_DEVELOPMENT
 bool el0_test_active(void);
 bool el0_test_capture_execution(const exception_frame_t *frame,

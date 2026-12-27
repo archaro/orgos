@@ -34,7 +34,7 @@ orgos_memory_summary_result_t orgos_memory_get_summary(void) {
   for (unsigned int i = 0; i < 7; i++)
     if (reply[i] > 1)
       return (orgos_memory_summary_result_t){.call = bad()};
-  if (reply[88] > 1 || reply[89] > 1 || reply[7] || !zero(reply + 90, 6))
+  if (reply[88] > 1 || reply[89] > 1 || reply[7] || !zero(reply + 90, 6) || reply[136]>1 || !zero(reply+137,7))
     return (orgos_memory_summary_result_t){.call = bad()};
   orgos_memory_summary_t s = {
     .board_valid = reply[0], .installed_valid = reply[1],
@@ -51,7 +51,12 @@ orgos_memory_summary_result_t orgos_memory_get_summary(void) {
     .fdt_reservations = get32(reply + 100), .address_cells = get32(reply + 104),
     .size_cells = get32(reply + 108), .physical_banks = get32(reply + 112),
     .physical_reservations = get32(reply + 116),
-    .physical_bytes = get64(reply + 120), .fdt_bytes = get64(reply + 128)
+    .physical_bytes = get64(reply + 120), .fdt_bytes = get64(reply + 128),
+    .user_accounting_valid=reply[136],.permanent_bytes=get64(reply+144),
+    .image_storage_bytes=get64(reply+152),.process_metadata_bytes=get64(reply+160),
+    .user_pages=get64(reply+168),.live_process_pages=get64(reply+176),
+    .retained_process_pages=get64(reply+184),.quarantined_user_pages=get64(reply+192),
+    .unadmitted_user_pages=get64(reply+200)
   };
   bool invalid = (!s.board_valid && s.board_revision) ||
       (!s.installed_valid && s.installed_bytes) ||
@@ -83,6 +88,18 @@ orgos_memory_summary_result_t orgos_memory_get_summary(void) {
       s.fdt_reservations > IPC_MEMORY_FDT_RESERVATION_CAPACITY ||
       s.physical_banks > IPC_MEMORY_BANK_CAPACITY ||
       s.physical_reservations > IPC_MEMORY_PHYSICAL_RESERVATION_CAPACITY;
+  uint64_t remainder=s.user_pages;
+  const uint64_t categories[]={s.live_process_pages,s.retained_process_pages,
+      s.quarantined_user_pages,s.unadmitted_user_pages};
+  for (unsigned int n=0;n<4;n++) {
+    if (categories[n]>remainder) invalid=true;
+    else remainder-=categories[n];
+  }
+  invalid=invalid || remainder || !s.permanent_bytes ||
+      s.permanent_bytes>IPC_MEMORY_KERNEL_CAPACITY || (s.permanent_bytes&4095) ||
+      s.image_storage_bytes>s.permanent_bytes || s.process_metadata_bytes>s.permanent_bytes ||
+      (!s.user_accounting_valid && s.user_pages) ||
+      (s.allocator_valid && s.user_pages>s.allocated_pages);
   if (invalid)
     return (orgos_memory_summary_result_t){.call = bad()};
   return (orgos_memory_summary_result_t){.call = call, .info = s};

@@ -28,6 +28,7 @@
 #include "application_image.h"
 #include "application.build.h"
 #include "kernel_map.h"
+#include "kernel_roots.h"
 #include "foreground_timing.h"
 #include "terminal.h"
 #include "development.h"
@@ -62,8 +63,11 @@ static void kernel_memory_report(void) {
   memory_value("Protected blocks", blocks);
   memory_value("Protected end", blocks * KERNEL_IMAGE_BLOCK_SIZE);
   memory_value("Reserved table pages", KERNEL_BOOT_TABLE_PAGES +
-      KERNEL_UPPER_TABLE_CAPACITY + LEGACY_USER_SPACE_COUNT*ORGOS_DEVELOPMENT * KERNEL_USER_TABLES + 1);
-  memory_value("Active upper tables", KERNEL_UPPER_BASE_TABLES + blocks);
+      KERNEL_UPPER_TABLE_CAPACITY + 1);
+  const mmu_address_space_t *upper=mmu_high_address_space();
+  kernel_roots_t *roots=kernel_roots_current();
+  memory_value("Active upper tables",upper ? upper->table_count : 0);
+  memory_value("Registered TTBR0 roots",roots ? roots->count : 0);
   memory_value("Reservation overhead", reserved - code - data);
   uint64_t payloads=0;
   for (unsigned int n=0;n<application_catalogue_count();n++) {
@@ -82,10 +86,15 @@ static void kernel_memory_report(void) {
       (uintptr_t)__application_storage_start;
   memory_value("Aggregate image storage",storage);
   memory_value("Inter-image padding",storage-payloads);
-  memory_value("Linked legacy private data", LEGACY_USER_SPACE_COUNT *
-      (EL0_APP_DATA_BYTES));
-  memory_value("Linked legacy user stacks", LEGACY_USER_SPACE_COUNT *
-      (EL0_STACK_TOP - EL0_STACK_VA));
+  user_space_accounting_t user;
+  bool user_valid=user_space_get_accounting(&user);
+  memory_value("Fixed process/factory metadata (linked subset)",user.metadata_bytes);
+  if (user_valid) {
+    memory_value("User allocation pages",user.pages);
+    memory_value("Live/retained process pages",user.live_pages+user.retained_pages);
+    memory_value("Quarantined user pages",user.quarantined_pages);
+    memory_value("Unadmitted user pages",user.unadmitted_pages);
+  }
   memory_value("Application descriptor", application_catalogue_count()*sizeof(application_t));
   page_stats_t pages;
   if (!page_get_stats(&pages)) {
@@ -95,7 +104,7 @@ static void kernel_memory_report(void) {
   uint64_t runtime = pages.allocated_pages * (uint64_t)PAGE_SIZE;
   memory_value("Runtime allocated", runtime);
   memory_value("Total allocated  ", reserved + runtime);
-  console_puts("  Data includes tables, buffers and stack capacity.\n");
+  console_puts("  Linked data includes permanent tables, metadata and kernel stack.\n");
 }
 
 static unsigned int current_el(void) {

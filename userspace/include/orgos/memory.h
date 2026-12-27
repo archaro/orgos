@@ -17,6 +17,10 @@ typedef struct {
   uint32_t fdt_banks, fdt_reservations, address_cells, size_cells;
   uint32_t physical_banks, physical_reservations;
   uint64_t physical_bytes, fdt_bytes;
+  bool user_accounting_valid;
+  uint64_t permanent_bytes, image_storage_bytes, process_metadata_bytes;
+  uint64_t user_pages, live_process_pages, retained_process_pages;
+  uint64_t quarantined_user_pages, unadmitted_user_pages;
 } orgos_memory_summary_t;
 
 typedef struct {

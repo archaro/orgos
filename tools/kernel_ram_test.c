@@ -78,8 +78,10 @@ static void build(const physmem_map_t *m) {
   for (unsigned int t = count; t < KERNEL_UPPER_TABLE_CAPACITY; t++)
     for (unsigned int p = 0; p < 512; p++)
       assert(upper_pages[t][p] == UINT64_C(0xa5a5a5a5a5a5a5a5));
-  assert(kernel_user_valid(user_space_static(0)));
-  assert(kernel_user_valid(user_space_static(1)));
+  if (mapping_borrows[0].space) {
+    assert(kernel_user_valid(mapping_space(0)));
+    assert(kernel_user_valid(mapping_space(1)));
+  }
   assert(inspect(layout.text.start).access_permissions == 2 &&
       !inspect(layout.text.start).pxn && inspect(layout.text.start).uxn);
   assert(inspect(layout.rodata.start).access_permissions == 2 &&
@@ -151,18 +153,18 @@ static void audit_every_word(const physmem_map_t *m) {
       upper_pages[t][i]=old;
     }
   }
-  for (unsigned int id=0;id<EL0_CONTEXT_COUNT;id++) {
+  for (unsigned int id=0;id<MAPPING_WITNESSES;id++) {
     for (unsigned int t=0;t<KERNEL_USER_TABLES;t++) {
       for (unsigned int i=0;i<MMU_TABLE_ENTRIES;i++) {
         uint64_t old=tables[id][t][i];
         for (unsigned int b=0;b<sizeof(bits)/sizeof(bits[0]);b++) {
           tables[id][t][i]=old^(1ULL<<bits[b]);
-          assert(!kernel_user_valid(user_space_static(id)));
+          assert(!kernel_user_valid(mapping_space(id)));
         }
         tables[id][t][i]=old;
       }
     }
-    assert(kernel_user_valid(user_space_static(id)));
+    assert(kernel_user_valid(mapping_space(id)));
   }
   assert(kernel_upper_valid(&upper,m,&layout));
   physmem_map_t changed=*m;
@@ -175,6 +177,7 @@ static void audit_every_word(const physmem_map_t *m) {
 
 int main(void) {
   assert(!capacity_regression_main()); // actual EL0 protection/admission checks
+  mapping_acquire();
   const fdt_memory_range_t reported[] = {
     {0, 0x3b300000}, {0x40000000, 0xbc000000},
     {0x100000000ULL, 0x80000000}, {0x180000000ULL, 0x80000000}
@@ -197,7 +200,7 @@ int main(void) {
   }
   for (paddr_t pa = 0x3b200000; pa < 0x3b400000; pa += PAGE_SIZE)
     assert((inspect(pa).kind != MMU_DESC_UNMAPPED) == described(&m, pa));
-  audit_corruption(&m, 0x3b300000, 0x3b2ff000);allocator(&m);
+  audit_corruption(&m, 0x3b300000, 0x3b2ff000);mapping_release();allocator(&m);
   assert(!page_claim_run(0x3b300000, 1));
   // Aligned, leading/trailing edges, single-block, shared block and union.
   const fdt_memory_range_t cases[][4] = {

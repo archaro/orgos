@@ -1,4 +1,4 @@
-# Two explicitly executed processes
+# Explicit process execution
 
 OrgOS normally configures four processes, with selectors 0 through 3.
 Trusted callers explicitly create and enter each process; there is no
@@ -13,7 +13,7 @@ occupancy and high-slot replacement through the same mechanisms.
 allocator-backed space capacity. Native regressions exercise capacities
 two, four and six. `EL0_CONTEXT_COUNT` is the internal context spelling of
 that same capacity. The two-image catalogue, five-page hierarchy geometry,
-two legacy serial-test spaces, domain resource pools and two architectural
+domain resource pools and two architectural
 IRQ observation paths have independent limits.
 
 Runtime data, stacks and tables are independently allocated. Every image
@@ -28,7 +28,7 @@ discovers every occupied peer.
 Trusted management uses [exact process references](instance-lifetime.md).
 Neither the slot number nor a reference supplies resource authority.
 
-`el0_context.c` owns the two execution slots, persistent raw frames,
+`el0_context.c` owns the configured execution slots, persistent raw frames,
 lifecycle, stack ownership, selected address spaces and trusted EL1
 return transitions. Its diagnostic initial frame comes from trusted kernel
 code:
@@ -52,10 +52,10 @@ decides diagnostic PASS/FAIL. Its separate state contains only the variant
 and verification results; lifecycle and saved frames are not duplicated.
 Read-only frame/info snapshots keep private execution storage out of the
 diagnostic interface. `user_space_factory.c` owns process allocation and
-immutable descriptions. `user_space.c` retains linked development
-serial-test provisioning. `el0_stack.c` observes their trusted backing
-aliases and probes explicit selected/peer descriptions, never aliases
-derived from user SP or binary peer inference.
+immutable descriptions. `user_space.c` pins permanent kernel extents and
+uses the same ledger for every user space. `el0_stack.c` observes trusted
+backing aliases and probes explicit selected/peer descriptions, never
+aliases derived from user SP or binary peer inference.
 
 Fixed development procedures call the diagnostic interface. Production
 firmware excludes diagnostic payloads, oracles and admission entries.
@@ -180,10 +180,11 @@ status and target before inspecting fixed high backing and reporting PASS.
 Unexpected owned faults retain their raw frame without reading user
 memory. These checks do not authorize resuming the faulting instruction.
 
-The separate serial EL0 diagnostic uses permanently linked development
-backing. It never borrows a process's allocator pages. It requires quiescent
-foreground execution, but a suspended or terminated process can retain its
-own independent backing throughout the serial test.
+The separate serial architectural diagnostic creates two factory spaces
+and holds scoped borrows. It does not borrow an admitted process's pages.
+It requires idle foreground quiescence and enough free factory capacity;
+suspended or terminated processes retain their independent backing. Both
+diagnostic spaces are destroyed after recoverable completion.
 
 [`ipc integration`](ipc-integration.md) explicitly steps two private clients
 through production IPC calls and resumed verification. It compares the

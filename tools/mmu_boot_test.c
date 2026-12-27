@@ -2,6 +2,7 @@
 // Actual MMU boot sequence. Only architectural registers, AT responses,
 // bootstrap storage and CPU-pointer/PA correspondence are modeled.
 #include <assert.h>
+#include "page.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,13 +19,16 @@
 #define exception_vectors boot_test_vectors
 #include "../src/mmu.c"
 
-extern const void *native_user_table_storage(unsigned int slot);
 static uint64_t bootstrap_l2[512] __attribute__((aligned(4096)));
 static uint64_t bootstrap_l3[KERNEL_IMAGE_L3_CAPACITY][512]
     __attribute__((aligned(4096)));
+#ifndef BOOT_IDLE_PA
+#define BOOT_IDLE_PA 0x210000
+#define BOOT_UPPER_PA 0x220000
+#endif
 static mmu_info_t hardware={.id_aa64mmfr0=1,.sctlr=0x81005,
     .tcr=MMU_TCR_DUAL_4K,.mair=MMU_MAIR_DEVICE_NC_WB,
-    .ttbr0=0x210000,.ttbr1=0x30000};
+    .ttbr0=BOOT_IDLE_PA,.ttbr1=0x30000};
 static uint64_t daif;
 static unsigned int upper_switches, lower_switches, registration_audits;
 static bool empty_registry;
@@ -39,16 +43,10 @@ bool __real_kernel_pointer_physical(const void *,size_t,paddr_t *);
 bool __wrap_kernel_pointer_physical(const void *p,size_t n,paddr_t *pa) {
   if((uintptr_t)p>=KERNEL_BASE)
     return __real_kernel_pointer_physical(p,n,pa);
-  return host_range(p,n,upper_pages,sizeof(upper_pages),0x220000,pa) ||
-      host_range(p,n,kernel_idle_root,sizeof(kernel_idle_root),0x210000,pa) ||
-      host_range(p,n,native_user_table_storage(0),
-          2*KERNEL_USER_TABLES*MMU_PAGE_SIZE,0x200000,pa) ||
+  return host_range(p,n,upper_pages,sizeof(upper_pages),BOOT_UPPER_PA,pa) ||
+      host_range(p,n,kernel_idle_root,sizeof(kernel_idle_root),BOOT_IDLE_PA,pa) ||
       host_range(p,n,__application_storage_start,(uintptr_t)__application_storage_end-(uintptr_t)__application_storage_start+1,
-          0x100000,pa) ||
-      host_range(p,n,__app_data0_start,EL0_APP_DATA_BYTES+1,0x2fe000,pa) ||
-      host_range(p,n,__app_data1_start,EL0_APP_DATA_BYTES+1,0x302000,pa) ||
-      host_range(p,n,__el0_stack_bottom,4097,0x2fc000,pa) ||
-      host_range(p,n,__el0_stack1_bottom,4097,0x2fd000,pa);
+          0x100000,pa);
 }
 void *__wrap_kernel_ram_pointer(paddr_t pa,size_t n) {
   if(pa==0x10000 && n<=sizeof(bootstrap_l2))return bootstrap_l2;
@@ -128,6 +126,10 @@ int main(int argc,char **argv) {
       {0x100000000ULL,0x80000000},{0x180000000ULL,0x80000000}}};
   for(unsigned int n=0;n<memory.bank_count;n++)
     memory.described_ram_bytes+=memory.banks[n].size;
+  memory.reservation_count=2;
+  memory.reservations[0]=(physmem_reservation_t){0x80000,
+      (uintptr_t)__image_phys_end-0x80000,PHYSMEM_RESERVED_KERNEL};
+  memory.reservations[1]=(physmem_reservation_t){0,PAGE_SIZE,PHYSMEM_RESERVED_LOW_PAGE};
   bool ok=mmu_init(&memory);
   if(bad_idle || bad_boot || empty_registry) {
     assert(!ok && !ready && !upper_switches && !lower_switches && !daif &&
@@ -142,12 +144,12 @@ int main(int argc,char **argv) {
   if(!ok) {fprintf(stderr,"MMU boot failed: %s\n",mmu_init_error());return 1;}
   assert(upper_switches==1 && !lower_switches && !daif && registration_audits &&
       roots.count==KERNEL_PERMANENT_ROOTS && kernel_roots_current()==&roots && mmu_kernel_valid());
-#if ORGOS_DEVELOPMENT
-  assert(mmu_activate_address_space(user_space_static(0)->space));
-  assert(mmu_current_root()==user_space_static(0)->space->root_physical);
-  assert(mmu_restore_kernel_space() && lower_switches==2 && mmu_kernel_valid());
-#else
   assert(mmu_restore_kernel_space() && !lower_switches && mmu_kernel_valid());
-#endif
-  puts("MMU boot: actual initialization, 8 GiB RAM map, registry audit and static selection PASS");
+  assert(page_init(&memory));
+  page_stats_t statistics;
+  assert(page_get_stats(&statistics) && !statistics.allocated_pages);
+  assert(!page_claim_run((uintptr_t)__image_phys_end-PAGE_SIZE,1));
+  assert(page_claim_run((uintptr_t)__image_phys_end,1));
+  assert(page_free_run((uintptr_t)__image_phys_end,1));
+  puts("MMU boot: actual initialization, 8 GiB RAM map, idle-only registry, no user preallocation and exact reservation end PASS");
 }

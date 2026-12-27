@@ -15,12 +15,19 @@
 #include "startup_observations.h"
 #include "physmem.h"
 #include "page.h"
+#include "user_space_factory.h"
 #include "el0_context.h"
 #include "../userspace/applications/console/memory_commands.h"
 
 static fdt_memory_map_t firmware;
 static physmem_map_t physical, saved_physical;
-static bool available = true;
+static bool available = true, accounting_available=true;
+static user_space_accounting_t modeled_accounting={.metadata_bytes=16384};
+bool user_space_get_accounting(user_space_accounting_t *out) {
+  *out=(user_space_accounting_t){.metadata_bytes=16384};
+  if (!available || !accounting_available) return false;
+  *out=modeled_accounting;return true;
+}
 static unsigned int parses, calls, sender;
 static int claim_id = -1, corrupt = -1;
 static unsigned char corruption;
@@ -121,7 +128,7 @@ static void protocol(void) {
   unsigned char request[9] = {0};
   for (uint64_t op = 0; op < 6; op++) {
     size_t length = op < 2 ? 0 : 8;
-    size_t capacity = op == 0 ? 136 : op == 1 ? 16 : 32;
+    size_t capacity = op == 0 ? IPC_MEMORY_SUMMARY_SIZE : op == 1 ? 16 : 32;
     rejected(op, request, length + 1, capacity, SYSCALL_EINVAL);
     if (length) rejected(op, request, length - 1, capacity, SYSCALL_EINVAL);
     rejected(op, request, length, capacity - 1, SYSCALL_ENOBUFS);
@@ -131,9 +138,9 @@ static void protocol(void) {
       rejected(op, request, length, capacity, SYSCALL_EINVAL); request[3] = 0;
     }
   }
-  rejected(6, NULL, 0, 136, SYSCALL_ENOSYS);
-  rejected(UINT64_MAX, NULL, 0, 136, SYSCALL_ENOSYS);
-  rejected(1ULL << 32, NULL, 0, 136, SYSCALL_ENOSYS);
+  rejected(6, NULL, 0, IPC_MEMORY_SUMMARY_SIZE, SYSCALL_ENOSYS);
+  rejected(UINT64_MAX, NULL, 0, IPC_MEMORY_SUMMARY_SIZE, SYSCALL_ENOSYS);
+  rejected(1ULL << 32, NULL, 0, IPC_MEMORY_SUMMARY_SIZE, SYSCALL_ENOSYS);
   sender = 1;
   orgos_memory_summary_result_t public = orgos_memory_get_summary();
   assert(!public.call.status && !public.call.bad_reply);
@@ -141,13 +148,13 @@ static void protocol(void) {
     rejected(op, NULL, 0, 0, SYSCALL_EACCES);
   sender = 0;
   contexts[0].workload = EL0_WORKLOAD_DIAGNOSTIC;
-  rejected(0, NULL, 0, 136, SYSCALL_EACCES);
+  rejected(0, NULL, 0, IPC_MEMORY_SUMMARY_SIZE, SYSCALL_EACCES);
   contexts[0].workload = EL0_WORKLOAD_APPLICATION;
 }
 
 static void malformed(void) {
   forced = true;
-  const orgos_ipc_result_t failures[] = {{0, 135}, {0, 137}, {1, 0},
+  const orgos_ipc_result_t failures[] = {{0, IPC_MEMORY_SUMMARY_SIZE-1}, {0, IPC_MEMORY_SUMMARY_SIZE+1}, {1, 0},
     {SYSCALL_EFAULT, 1}, {SYSCALL_ENOBUFS - 1, 0}};
   for (unsigned int i = 0; i < sizeof(failures)/sizeof(failures[0]); i++) {
     forced_result = failures[i];
@@ -158,11 +165,14 @@ static void malformed(void) {
   orgos_memory_summary_result_t error = orgos_memory_get_summary();
   assert(error.call.status == SYSCALL_ENOENT && !error.call.bad_reply);
   forced = false;
-  const unsigned int offsets[] = {0,1,2,3,4,5,6,7,88,89,90,91,92,93,94,95};
+  const unsigned int offsets[] = {0,1,2,3,4,5,6,7,88,89,90,91,92,93,94,95,136,137,143};
   for (unsigned int i = 0; i < sizeof(offsets)/sizeof(offsets[0]); i++) {
     corrupt = offsets[i]; corruption = 2;
     assert(orgos_memory_get_summary().call.bad_reply);
   }
+  corrupt=168;corruption=1;assert(orgos_memory_get_summary().call.bad_reply);
+  corrupt=176;corruption=1;assert(orgos_memory_get_summary().call.bad_reply);
+  corrupt=151;corruption=0xff;assert(orgos_memory_get_summary().call.bad_reply);
   corrupt = 48; corruption = 1; assert(orgos_memory_get_summary().call.bad_reply);
   corrupt = 20; corruption = 3; assert(orgos_memory_get_summary().call.bad_reply);
   corrupt = 96; corruption = 255; assert(orgos_memory_get_summary().call.bad_reply);
@@ -298,6 +308,21 @@ int main(int argc, char **argv) {
     s = orgos_memory_get_summary();
     assert(s.info.allocated_pages == 1 && s.info.free_pages == 124 && s.info.reserved_pages == 3);
     assert(page_free(page));
+    paddr_t allocated[40];
+    for (unsigned int n=0;n<40;n++) assert(page_alloc(&allocated[n]));
+    modeled_accounting=(user_space_accounting_t){.metadata_bytes=16384,.pages=40,
+        .live_pages=10,.retained_pages=10,.quarantined_pages=10,.unadmitted_pages=10};
+    s=orgos_memory_get_summary();
+    assert(!s.call.bad_reply && s.info.user_accounting_valid && s.info.user_pages==40 &&
+        s.info.live_process_pages==10 && s.info.retained_process_pages==10 &&
+        s.info.quarantined_user_pages==10 && s.info.unadmitted_user_pages==10);
+    corrupt=168;corruption=41;assert(orgos_memory_get_summary().call.bad_reply);
+    corrupt=192;corruption=11;assert(orgos_memory_get_summary().call.bad_reply);
+    corrupt=136;corruption=0;assert(orgos_memory_get_summary().call.bad_reply);corrupt=-1;
+    accounting_available=false;s=orgos_memory_get_summary();
+    assert(!s.call.bad_reply && !s.info.user_accounting_valid && !s.info.user_pages);
+    accounting_available=true;modeled_accounting=(user_space_accounting_t){.metadata_bytes=16384};
+    for (unsigned int n=0;n<40;n++) assert(page_free(allocated[n]));
   }
   inventories(); protocol(); presentation();
   // Malformed decoder fixtures, independent of valid observation availability.

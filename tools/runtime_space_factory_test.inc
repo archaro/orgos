@@ -57,9 +57,9 @@ bool __wrap_kernel_user_build(const user_space_t *d) {
   user_space_t *bad=(user_space_t *)d;
   mmu_table_ref_t *refs=(mmu_table_ref_t *)d->tables;
   switch(mutate_build) {
-    case 1:bad->writable=user_space_static(0)->writable;break;
-    case 2:bad->stack=user_space_static(1)->stack;break;
-    case 3:refs[4]=user_space_static(1)->tables[4];break;
+    case 1:bad->writable.physical=user_space_boot_layout()->stack;break;
+    case 2:bad->stack.physical=user_space_boot_layout()->bss;break;
+    case 3:refs[4]=refs[1];break;
     case 4:refs[1].level=3;break;
     case 5:bad->writable.alias++;break;
     case 6:refs[2].entries++;break;
@@ -72,7 +72,7 @@ bool __wrap_kernel_user_build(const user_space_t *d) {
   return !fail_build && __real_kernel_user_build(d);
 }
 bool __wrap_kernel_user_valid(const user_space_t *d) {
-  if(d && d!=user_space_static(0) && d!=user_space_static(1)) {
+  if(d) {
     candidate_validations++;
     if(fail_validation || candidate_validations==fail_validation_at)return false;
   }
@@ -96,27 +96,6 @@ static void factory_injection_clear(void) {
   fail_build=fail_validation=fail_registration=unexpected_selection=false;
   native_alias_failure(0);
 }
-static unsigned char factory_saved_data[2][EL0_APP_DATA_BYTES];
-static unsigned char factory_saved_stack[2][EL0_STACK_BYTES];
-static uint64_t factory_saved_tables[2][5][512];
-static void factory_static_save(void) {
-  for(unsigned int n=0;n<2;n++) {
-    const user_space_t *s=user_space_static(n);
-    memcpy(factory_saved_data[n],s->writable.alias,EL0_APP_DATA_BYTES);
-    memcpy(factory_saved_stack[n],s->stack.alias,EL0_STACK_BYTES);
-    for(unsigned int t=0;t<5;t++)
-      memcpy(factory_saved_tables[n][t],s->tables[t].entries,4096);
-  }
-}
-static void factory_static_unchanged(void) {
-  for(unsigned int n=0;n<2;n++) {
-    const user_space_t *s=user_space_static(n);
-    assert(!memcmp(factory_saved_data[n],s->writable.alias,EL0_APP_DATA_BYTES));
-    assert(!memcmp(factory_saved_stack[n],s->stack.alias,EL0_STACK_BYTES));
-    for(unsigned int t=0;t<5;t++)
-      assert(!memcmp(factory_saved_tables[n][t],s->tables[t].entries,4096));
-  }
-}
 static void failed_factory(page_stats_t baseline) {
   uint64_t sequence=native_process_sequence();
   kernel_roots_t before;memcpy(&before,kernel_roots_current(),sizeof(before));
@@ -133,9 +112,9 @@ static void failed_factory(page_stats_t baseline) {
   for(unsigned int n=0;n<successful;n++)
     assert(freed_pa[n]==acquired_pa[successful-1-n] &&
         freed_count[n]==acquired_count[successful-1-n]);
-  assert(kernel_roots_current()->count==3 && mmu_kernel_valid());
+  assert(kernel_roots_current()->count==1 && mmu_kernel_valid());
   assert(!memcmp(&before,kernel_roots_current(),sizeof(before)));
-  assert(invalidations==native_invalidations);factory_static_unchanged();
+  assert(invalidations==native_invalidations);assert(mmu_kernel_valid());
 }
 static void factory_initial_bytes(const user_space_t *s) {
   const application_image_t *i=s->image;
@@ -156,7 +135,7 @@ void runtime_factory_tests(void) {
   assert(page_init(&map));
   page_stats_t baseline=factory_stats();
   assert(baseline.free_pages==64 && !page_allocation_valid(0x310000,1));
-  factory_injection_clear();factory_static_save();
+  factory_injection_clear();assert(mmu_kernel_valid());
   generalized_process_tests();
   extern void mixed_image_tests(void);
   mixed_image_tests();
@@ -166,7 +145,13 @@ void runtime_factory_tests(void) {
   fixed_process_script=false;application_status=-7;
   assert(process_rounds==8 && process_passes==1);
   puts("Fixed process procedure: actual creation/alternating execution/fault/destruction/8 reuse rounds PASS");
+  extern void native_serial_failure_expected(void);
+  for (unsigned int n=1;n<=2*USER_SPACE_ALLOCATIONS;n++) {
+    factory_injection_clear();fail_acquire=n;native_serial_failure_expected();
+  }
+  factory_injection_clear();fail_registration=true;native_serial_failure_expected();
   factory_injection_clear();
+  puts("Serial diagnostic: recoverable first/second space allocation and registration failures restore accounting PASS");
   user_space_ref_t a;
   assert(user_space_create(test_application(),USER_SPACE_APPLICATION,&a)==USER_SPACE_OK);
   unsigned int stages=construction_calls;
@@ -202,10 +187,15 @@ void runtime_factory_tests(void) {
   assert(!el0_context_associated((process_ref_t){a.slot,a.generation}) &&
       !usb_policy_authority_grant((process_ref_t){a.slot,a.generation}));
   kernel_roots_t *registry=kernel_roots_current();
-  paddr_t static_root=registry->spaces[2]->root_physical;
+  paddr_t saved_root=registry->spaces[2]->root_physical;
   registry->spaces[2]->root_physical=registry->spaces[1]->root_physical;
   assert(!kernel_roots_valid(registry));
-  registry->spaces[2]->root_physical=static_root;
+  registry->spaces[2]->root_physical=saved_root;
+  uint64_t saved_generation=registry->generations[1];
+  registry->generations[1]=0;
+  assert(!kernel_roots_valid(registry) && !kernel_roots_users_valid(registry,false));
+  registry->generations[1]=saved_generation;
+  assert(!user_space_registration_valid(x.space,0));
   assert(kernel_user_valid(x.space) && kernel_user_valid(y.space));
   user_space_ref_t untouched={9,99};page_stats_t full=factory_stats();
   assert(user_space_create(test_application(),USER_SPACE_APPLICATION,&untouched)==USER_SPACE_UNAVAILABLE &&
@@ -259,7 +249,8 @@ void runtime_factory_tests(void) {
   assert(mmu_activate_borrowed_space(x));
   assert(user_space_mapping_probe(x,y));
   assert(user_space_destroy(a)==USER_SPACE_REJECTED && !user_space_return(x));
-  assert(!mmu_activate_address_space(x.space->space));
+  user_space_borrow_t no_token=x;no_token.token=0;
+  assert(!mmu_activate_borrowed_space(no_token));
   assert(mmu_restore_kernel_space());
   assert(user_space_return(x) && user_space_return(y));
   assert(!mmu_activate_borrowed_space(x) && !user_space_return(x));
@@ -273,8 +264,7 @@ void runtime_factory_tests(void) {
   assert(el0_context_create_application(0,test_application(),NULL)==PROCESS_UNAVAILABLE);
   assert(user_space_destroy(b)==USER_SPACE_OK);
   assert((el0_context_create_application(0,test_application(),NULL) == PROCESS_OK));trap=CALL;
-  assert(info(0).address_space_root!=user_space_static(0)->space->root_physical &&
-      info(0).address_space_root!=attached->space->root_physical);
+  assert(info(0).address_space_root!=attached->space->root_physical);
   assert(el0_context_resume(test_reference(0)));
   el0_syscall_request_t request;
   assert(el0_context_syscall_begin(0,&request));
@@ -294,7 +284,7 @@ void runtime_factory_tests(void) {
   uint64_t original=attached->tables[4].entries[0];
   attached->tables[4].entries[0]^=1;
   assert(user_space_destroy(a)==USER_SPACE_CORRUPT);
-  assert(native_invalidations==invalid_before && kernel_roots_current()->count==5);
+  assert(native_invalidations==invalid_before && kernel_roots_current()->count==3);
   attached->tables[4].entries[0]=original;
   // Retain an actual EL1 IRQ observation with this factory root selected.
   assert(user_space_borrow(a,&x));kernel_irq_arm();
@@ -322,12 +312,12 @@ void runtime_factory_tests(void) {
     assert(repeated.space->space->root_physical==old_root &&
         repeated.space->writable.physical.start==old_data);
     assert(!mmu_activate_borrowed_space(x) &&
-        !mmu_activate_address_space(x.space->space) &&
+        !user_space_lease_valid(x) &&
         user_space_destroy(stale)==USER_SPACE_REJECTED);
     forbid_inspection=native_forbid_live_audit=true;
     assert(kernel_irq_read(later) && !memcmp(old,later,sizeof(old)));
     forbid_inspection=native_forbid_live_audit=false;
-    assert(user_space_return(repeated));factory_static_unchanged();
+    assert(user_space_return(repeated));assert(mmu_kernel_valid());
   }
   uint64_t invalidations=native_invalidations;
   assert(user_space_destroy(a)==USER_SPACE_OK);
@@ -336,7 +326,7 @@ void runtime_factory_tests(void) {
   assert(user_space_destroy(b)==USER_SPACE_OK);
   page_stats_t after=factory_stats();assert(!memcmp(&after,&baseline,sizeof(after)));
   extern bool development_space_factory_run(void);
-  assert(development_space_factory_run());factory_static_unchanged();
+  assert(development_space_factory_run());assert(mmu_kernel_valid());
   extern void native_factory_ram_base(paddr_t);
   native_factory_ram_base(0x100000000ULL);
   physmem_map_t high={.bank_count=2,.reservation_count=1,
@@ -351,8 +341,25 @@ void runtime_factory_tests(void) {
   assert(mmu_restore_kernel_space() && user_space_return(x) && user_space_return(y));
   assert(user_space_destroy(a)==USER_SPACE_OK && user_space_destroy(b)==USER_SPACE_OK);
   after=factory_stats();assert(!memcmp(&after,&high_before,sizeof(after)));
+  // Newly free low RAM is valid backing too; no linked-slot PA assumption.
+  native_factory_ram_base(0x1000);
+  physmem_map_t low={.bank_count=2,.reservation_count=2,
+    .banks={{0,0x41000},{0x80000,0x27c000}},
+    .reservations={{0,4096,PHYSMEM_RESERVED_LOW_PAGE},
+      {0x80000,0x27c000,PHYSMEM_RESERVED_KERNEL}}};
+  assert(page_init(&low));page_stats_t low_before=factory_stats();
+  assert(low_before.free_pages==64);
+  assert(user_space_create(test_application(),USER_SPACE_APPLICATION,&a)==USER_SPACE_OK &&
+      user_space_create(test_application(),USER_SPACE_APPLICATION,&b)==USER_SPACE_OK);
+  assert(user_space_borrow(a,&x) && user_space_borrow(b,&y));
+  assert(x.space->space->root_physical<user_space_boot_layout()->kernel.start &&
+      kernel_user_alias_fault(x.space,x.space->stack.physical.start)==7);
+  assert(mmu_activate_borrowed_space(x) && user_space_mapping_probe(x,y));
+  assert(mmu_restore_kernel_space() && user_space_return(x) && user_space_return(y));
+  assert(user_space_destroy(a)==USER_SPACE_OK && user_space_destroy(b)==USER_SPACE_OK);
+  after=factory_stats();assert(!memcmp(&after,&low_before,sizeof(after)));
   native_factory_ram_base(0x310000);assert(page_init(&map));
-  factory_static_unchanged();
+  assert(mmu_kernel_valid());
   extern void process_identity_exhaustion_test(void);
   process_identity_exhaustion_test();
   factory_injection_clear();
@@ -362,22 +369,22 @@ void runtime_factory_tests(void) {
   assert(user_space_return(x));
   fail_release=3;uint64_t tlb_before=native_invalidations;
   assert(user_space_destroy(a)==USER_SPACE_CORRUPT &&
-      native_invalidations==tlb_before+1 && kernel_roots_current()->count==3);
+      native_invalidations==tlb_before+1 && kernel_roots_current()->count==1);
   assert(user_space_destroy(a)==USER_SPACE_CORRUPT &&
       !mmu_activate_borrowed_space(x) && page_allocation_valid(held_root,1));
   after=factory_stats();assert(after.allocated_pages==baseline.allocated_pages+8);
-  assert(mmu_kernel_valid());factory_static_unchanged();
+  assert(mmu_kernel_valid());assert(mmu_kernel_valid());
   puts("Factory invariant failure: unreachable metadata, 8 owned pages held, no false reclamation PASS");
   factory_injection_clear();unexpected_selection=true;
   untouched=(user_space_ref_t){9,99};
   assert(user_space_create(test_application(),USER_SPACE_APPLICATION,&untouched)==USER_SPACE_CORRUPT && !free_calls &&
       untouched.slot==9 && untouched.generation==99);
   after=factory_stats();assert(after.allocated_pages==baseline.allocated_pages+18);
-  // Restore only modeled hardware to finish static regression tests. The
+  // Restore only modeled hardware to finish the invariant checks. The
   // factory cannot recycle either quarantined record or its held ledger.
   kernel_root_write(mmu_kernel_address_space()->root_physical);
   unexpected_selection=false;
-  assert(mmu_kernel_valid());factory_static_unchanged();
+  assert(mmu_kernel_valid());assert(mmu_kernel_valid());
   puts("Factory unexpected root: all candidate pages held, no unsafe rollback PASS");
   puts("Runtime factory: real allocation/rollback/registry/borrow/destruction PASS");
 }

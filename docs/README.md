@@ -9,9 +9,9 @@ planned application and operating-system work from implemented features.
 OrgOS boots core 0 of a Raspberry Pi 4B into a fixed higher-half AArch64
 EL1 kernel. TTBR1 supplies kernel code, data, stacks and MMIO mappings.
 TTBR0 selects an empty idle root or an exact process-owned allocator root.
-Development also retains separate linked serial-test roots. Exceptions and
-IRQ handlers execute high; owned user faults return to a trusted high
-kernel continuation.
+Development architectural diagnostics use scoped factory borrows.
+Exceptions and IRQ handlers execute high; owned user faults return to a
+trusted high kernel continuation.
 
 USB/MIDI drivers and service handlers run as privileged C in a serial
 foreground loop. Protected APPLICATION contexts use copied synchronous IPC
@@ -42,7 +42,7 @@ execution](higher-half-kernel.md)
 - [Protected physical image capacity](protected-image.md)
 - [Exception frames, dispatch, IRQs and return](exceptions.md)
 - [Serial EL0 execution and isolation diagnostic](el0-testing.md)
-- [Two cooperative EL0 contexts and private stacks](el0-contexts.md)
+- [Explicit process execution and private stacks](el0-contexts.md)
 - [Controlled user-memory access](user-memory.md)
 - [Memory information service and observations](memory-information.md)
 - [System information, architectural observation and control](system-information.md)
@@ -121,3 +121,6 @@ creation and termination remain trusted kernel management operations.
 [Structured process observation](process-observation.md) defines catalogue
 and exact-instance IPC, ordinary console commands and the console-peer
 hardware acceptance schedule.
+
+[Dynamic user-space acceptance](dynamic-user-spaces.md) covers idle-only
+boot, scoped diagnostics, allocation accounting and physical commands.

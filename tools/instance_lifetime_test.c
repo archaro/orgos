@@ -44,6 +44,7 @@ static unsigned int multiprocess_passes;
 static uint64_t native_entries;
 static unsigned int process_rounds, process_passes;
 static void supervisor_tests(void);
+extern void native_accounting_expect(uint64_t,uint64_t,uint64_t,uint64_t);
 static unsigned int console_peer_passes;
 static void execution_evidence_tests(void);
 static bool masked, timer_enabled;

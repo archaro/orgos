@@ -99,7 +99,7 @@ unsigned int kernel_user_alias_fault(const user_space_t *space,
   vaddr_t code = space->diagnostic.range.start;
   if (address >= KERNEL_RAM_LIMIT) return 0;
   // CPU-only factory backing can be anywhere in RAM, including above the
-  // static image's first GiB. These lower L1 entries are all absent.
+  // kernel image's first GiB. These lower L1 entries are all absent.
   if (address >= MMU_L1_SIZE) return 5U;
   if ((space->diagnostic.executable && address >= code &&
        address < space->diagnostic.range.end))

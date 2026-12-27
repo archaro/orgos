@@ -2,17 +2,17 @@
 
 The kernel has a bounded construction owner sized by `PROCESS_CAPACITY`,
 normally four spaces. Each explicitly selects an immutable canonical
-catalogue image and uses the same canonical user layout as the linked
-development serial-test spaces. Each runtime space owns ten physical pages
-from the page allocator: one contiguous four-page writable run, one stack
-page and five separately acquired table pages. Metadata remains in fixed
-kernel storage. Registration does not create a process or grant execution,
-terminal, service or device authority.
+catalogue image and uses the fixed application virtual layout. Each runtime
+space owns ten physical pages from the page allocator: one contiguous
+four-page writable run, one stack page and five separately acquired table
+pages. Metadata remains in fixed kernel storage. Registration does not
+create a process or grant execution, terminal, service or device authority.
 
 Ordinary processes and console supervision own factory spaces through exact
-process attachments. Only the separate development serial diagnostic uses
-linked backing. Process and factory capacity use the same configured limit.
-The immutable catalogue contains one or two independently linked images.
+process attachments. Unadmitted architectural diagnostics use scoped
+factory borrows, including the serial EL0 transition test. Process and
+factory capacity use the same configured limit. The immutable catalogue
+contains one or two independently linked images.
 
 ## References, borrows and publication
 
@@ -30,8 +30,8 @@ Its handle contains the exact owner, an independently nonrepeating borrow
 token and the canonical description pointer. Returning a borrow requires
 the exact token, idle execution and an inactive space. Reusing a metadata
 slot or taking another borrow of the same generation cannot make an old
-borrow valid. Raw runtime metadata pointers do not authorize root
-selection; `mmu_activate_address_space()` accepts only permanent roots.
+borrow valid. Raw metadata pointers do not authorize root selection.
+`mmu_restore_kernel_space()` explicitly selects the permanent idle root.
 `mmu_activate_borrowed_space()` checks the whole borrow and foreground
 quiescence before using the existing root-switch mechanism.
 
@@ -62,9 +62,9 @@ actual allocator RAM bank and every page is currently allocated and
 unavailable. It proves allocation state, not ownership. The independent
 factory ledger establishes which acquisition belongs to this owner.
 Reservations remain unavailable through the existing allocator. Factory
-validation also excludes the complete permanent kernel reservation and
-both static private reservations, rejects duplicate or overlapping ledger
-entries, and checks all other live factory ledgers.
+validation excludes the complete permanent kernel reservation, rejects
+duplicate or overlapping ledger entries and checks all other held factory
+ledgers, including quarantined allocations.
 
 Trusted aliases are derived from ledger PAs, checked for alignment and
 complete extent, and converted back to the identical PA before access. The
@@ -89,14 +89,14 @@ the allocator search cursor need not be restored.
 
 ## Registered root set and validation
 
-The dense root registry contains idle and occupied factory spaces.
-Production registry capacity is idle plus process capacity, normally five
-roots. Development adds its two permanent serial-test roots, normally
-seven. Each user entry retains its canonical owner and exact generation.
-Only occupied entries are scanned. Boot initializes permanent entries
-before structural validation; hardware publication and external registry
-access follow successful checks. Registration validates ownership, complete
-sealed mappings, stable metadata and distinct object/root identity before
+The dense root registry contains idle and occupied factory spaces. Registry
+capacity is idle plus factory capacity, normally five roots in both
+firmware selections. Idle is the only non-factory TTBR0 registration. Each
+user entry retains its canonical owner and exact generation. Only occupied
+entries are scanned. Boot initializes permanent entries before structural
+validation; hardware publication and external registry access follow
+successful checks. Registration validates ownership, complete sealed
+mappings, stable metadata and distinct object/root identity before
 publication. Duplicate registration, foreign descriptions, duplicate roots
 and malformed hierarchies reject without changing selection or registration
 state.
@@ -104,10 +104,9 @@ state.
 Every established full-audit boundary still validates the permanent
 upper/idle environment and every registered user hierarchy. The same
 builder-independent expected descriptor comparisons, zero holes,
-permissions, absent aliases and guards remain in force. Static spaces
-retain linker/storage provenance; runtime spaces add allocator and ledger
-provenance. Production runtime mappings exclude diagnostic executable
-leaves; production contains no static application hierarchies.
+permissions, absent aliases and guards remain in force. Every user root
+has allocator-ledger provenance and a nonzero factory generation. Production
+mappings exclude diagnostic executable leaves.
 
 The narrower already-audited synchronous-claim check still validates live
 hardware/root correspondence and every registered owner's metadata,
@@ -116,8 +115,8 @@ Root activation retains pre-write and post-write full checks and the
 existing fatal post-write invariant path. Runtime selection rejects
 execution transitions and active service claims.
 
-With no runtime spaces, production audits only idle/upper mappings;
-development also audits its two serial-test hierarchies. Normal production
+With no factory spaces, both firmware selections audit only idle and upper
+mappings. Normal production
 console execution registers one occupied user hierarchy. Each additional
 runtime owner adds a five-page hierarchy (2,560 descriptor words), exact
 process/generation checks, allocation-bit/alias and cross-ledger checks.
@@ -200,10 +199,10 @@ factory, registry, builder, exact mapping validator and root-selection
 logic against modeled hardware/PA aliases. It injects failure at each
 acquisition and init/link/map/seal stage, both complete-mapping audits and
 registration. It checks reverse rollback, unchanged outputs/process
-sequence/accounting/registry/static backing, and rejects forged backing,
-aliases, extents and table refs. It corrupts every runtime table word and
-checks duplicate registrations/roots and active/borrowed/claimed/attached
-destruction rejection.
+sequence/accounting/registry and unrelated process state, and rejects
+forged backing, aliases, extents and table refs. It corrupts every runtime
+table word and checks duplicate registrations/roots and
+active/borrowed/claimed/attached destruction rejection.
 
 Reuse tests repeatedly recycle the same metadata and PAs, reject old
 references/borrows and preserve actual retained IRQ copies without live
@@ -219,7 +218,8 @@ recoverable cases restore their allocator baselines.
 The fixed `space-factory` development procedure runs the actual factory,
 allocator, registry and hardware AT probes without executing a process.
 It selects two spaces, checks RX/RO/RW mappings, stack bounds, guards,
-low/high private/table aliases, immutable sharing and static preservation.
+low/high private/table aliases, immutable sharing and preservation of the
+other borrowed owner during reuse.
 Eight destroy/reconstruct rounds dirty and reinitialize private contents,
 require root/private PA reuse, and require allocator-baseline restoration.
 It reports elapsed microseconds for eight

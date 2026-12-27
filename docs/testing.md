@@ -101,24 +101,25 @@ cleanup and replacement-safe coordination.
 It executes the actual `mmu_init()` boot path in production and development
 modes with modeled architecture registers and CPU aliases. The fixture
 checks registry initialization before structural validation/publication,
-the 8 GiB RAM layout and static root selection. Malformed bootstrap tables,
+the 8 GiB RAM layout, idle-only registry and zero user preallocation at
+one and two protected blocks. Malformed bootstrap tables,
 idle roots and registries must reject before TTBR1 publication. Run this
 fixture alone with `python3 tools/mmu_boot_test.py`.
 Native-only inclusion of the real context owner tests instance exhaustion
 without exposing a firmware counter setter or admission hook. The RAM suite
 reuses its checked image fixture for physical mapping and allocator bounds.
 
-The application runtime suite also links the production static provisioner,
-builder, exact mapping validator and stack probe. Native models supply
-pointer/PA correspondence and hardware translation responses. Negative
-cases substitute peer backing/tables, image associations, aliases, physical
-extents, registrations, roots and mapping attributes. They check rejected
-construction, admission and copies preserve storage and peer state. A
-production-mode fixture verifies diagnostic executable mappings remain
-excluded. The RAM suite corrupts every table word and checks a synthetic
-linked reservation extending beyond the final private writable extent. The
-fixed watchdog procedure also verifies retained lower-EL IRQ mappings
-through the production observer after the application has terminated.
+The application runtime suite also links the production allocator-backed
+factory, builder, exact mapping validator and stack probe. Native models
+supply pointer/PA correspondence and hardware translation responses.
+Negative cases substitute peer backing/tables, image associations, aliases,
+physical extents, registrations, roots and mapping attributes. They check
+rejected construction, admission and copies preserve storage and peer
+state. A production-mode fixture verifies diagnostic executable mappings
+remain excluded. The RAM suite corrupts every table word and checks a
+synthetic linked reservation ending exactly at the kernel stack. The fixed
+watchdog procedure also verifies retained lower-EL IRQ mappings through the
+production observer after the application has terminated.
 
 Native fixtures can also run under address/undefined-behavior sanitizers:
 

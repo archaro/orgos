@@ -42,13 +42,12 @@ bool mmu_init(const physmem_map_t *memory);
 // Static boot-failure stage; not a recoverable runtime error interface.
 const char *mmu_init_error(void);
 
-// One permanent idle TTBR0 root and occupied factory roots. Development
-// also retains two serial-test roots. Admitted mappings remain immutable.
+// One permanent idle TTBR0 root and occupied factory roots.
+// Admitted mappings remain immutable.
 const mmu_address_space_t *mmu_kernel_address_space(void);
 // Only an admitted SEALED space can be selected; invalid requests do not
 // change hardware or active identity. Foreground or owned exception return
 // only, including the application watchdog's explicit IRQ continuation.
-bool mmu_activate_address_space(const mmu_address_space_t *space);
 bool mmu_restore_kernel_space(void);
 bool mmu_activate_process_space(process_ref_t process);
 // Runtime selection requires a current scoped borrow, not a raw pointer.

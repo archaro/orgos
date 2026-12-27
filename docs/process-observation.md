@@ -112,16 +112,16 @@ physical reservation ends, including NOLOAD storage:
 
 | Catalogue | Production bytes / end | Development bytes / end |
 | --- | --- | --- |
-| Console | 466,944 / `0x203000` | 614,400 / `0x2a5000` |
-| Diagnostic | 421,888 / `0x1f8000` | 569,344 / `0x29a000` |
-| Both | 552,960 / `0x218000` | 700,416 / `0x2ba000` |
+| Console | 471,040 / `0x1fa000` | 618,496 / `0x287000` |
+| Diagnostic | 421,888 / `0x1ee000` | 569,344 / `0x27b000` |
+| Both | 557,056 / `0x20f000` | 708,608 / `0x29d000` |
 
-All reservations remain below 16 MiB. Production diagnostic uses one
-protected 2 MiB block; other matrix selections use two. Runtime backing
+All reservations remain below 16 MiB. Production console and diagnostic use
+one protected 2 MiB block; other matrix selections use two. Runtime backing
 remains ten allocator pages (40 KiB) per admitted process, including
-retained terminated instances. The peer procedure therefore retains
-120 KiB for its two diagnostic instances and console. Its preservation
-snapshots use bounded development BSS, independently of the process pool.
+retained terminated instances. The peer procedure therefore retains 120 KiB
+for its two diagnostic instances and console. Its preservation snapshots
+use bounded development BSS, independently of the process pool.
 
 Catalogue queries inspect one canonical entry. Occupancy scans configured
 process records once; slot and exact-instance queries inspect only the

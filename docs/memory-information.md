@@ -82,7 +82,7 @@ serialized. All replies fit the existing 256-byte transport bound.
 
 | Operation | Number | Exact request | Exact successful reply | Authority |
 | --- | --- | --- | --- | --- |
-| SUMMARY | 0 | Empty | 136 bytes | Public APPLICATION |
+| SUMMARY | 0 | Empty | 208 bytes | Public APPLICATION |
 | STARTUP_ADDRESS | 1 | Empty | 16 bytes | Memory observation |
 | FDT_BANK | 2 | 8-byte index | 32 bytes | Memory observation |
 | FDT_RESERVATION | 3 | 8-byte index | 32 bytes | Memory observation |
@@ -110,6 +110,14 @@ SUMMARY fields:
 | 104/108 | Two u32 | FDT root address/size cells |
 | 112/116 | Two u32 | Processed bank/reservation counts |
 | 120/128 | Two u64 | Processed/FDT described RAM bytes |
+| 136 | Bool byte | User allocation accounting validity |
+| 137..143 | Seven zero bytes | Reserved |
+| 144 | u64 | Complete permanent kernel reservation bytes |
+| 152 | u64 | Shared image storage bytes, a permanent subset |
+| 160 | u64 | Fixed process/factory metadata bytes, a permanent subset |
+| 168 | u64 | Total allocator-owned user pages |
+| 176/184 | Two u64 | Live/retained process pages |
+| 192/200 | Two u64 | Quarantined/unadmitted user pages |
 
 The first seven flags are board revision, installed estimate, ARM allocation,
 firmware UART rate, UART configuration, mapped RAM and page statistics.
@@ -195,3 +203,26 @@ rounded. Existing reservations still exclude allocation and do not create
 RAM where the inventory contains a hole. The
 [address-space contract](address-spaces.md)
 defines bounds, capacity and mapping/allocator responsibilities.
+
+
+## User allocation accounting
+
+The factory derives user-page totals from its authoritative acquisition
+ledgers, independently of descriptions and retained historical addresses.
+Process lifetime distinguishes live and retained backing; uncertain and
+partial release remains quarantined. Scoped unadmitted diagnostic backing
+has its own category. The four categories are disjoint and sum to total
+user pages, itself a subset of the allocator's allocated pages. Invalid
+ledger/accounting observations have zero counts and an explicit false
+validity flag. No address or factory reference is exposed by these totals.
+
+Permanent reservation, embedded shared storage and fixed process/factory
+record-storage sizes remain separately visible. The metadata field covers
+process/factory records and the creation transaction, not unrelated kernel
+or subsystem metadata. The latter two are subsets of
+permanent storage and must not be added to it. All dynamic storage is
+counted only through allocator pages. `memory` and `page` show these totals;
+`process` shows exact-instance allocation/lifetime state. Ordinary idle
+boot has no user allocations. See [dynamic user-space
+acceptance](dynamic-user-spaces.md) for creation, retained termination,
+quarantine and destruction checks.

@@ -654,7 +654,7 @@ bool el0_context_resume(process_ref_t reference) {
   if (!mmu_activate_process_space(reference))
     return false;
   // Probe this real owner even when it is the sole process. Enumerate
-  // actual peers only; linked serial diagnostic spaces are not processes.
+  // actual process peers only; unadmitted diagnostic borrows are separate.
   foreground_timing_token_t timing=foreground_timing_begin();
   bool valid=el0_stack_probe(ctx->space,&ctx->info.stack_mapping);
   for (unsigned int peer=0; valid && peer<EL0_CONTEXT_COUNT; peer++) {
@@ -700,3 +700,5 @@ bool el0_context_space_attached(const user_space_t *space) {
       return true;
   return false;
 }
+
+uint64_t el0_context_storage_bytes(void) { return sizeof(contexts)+sizeof(creation); }

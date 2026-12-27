@@ -220,6 +220,7 @@ static void multiprocess_capacity_tests(void) {
   assert(el0_context_terminate(processes[high]));el0_context_reclaim_step();
   assert(info(high).reclamation==INSTANCE_RECLAIM_PENDING &&
       el0_context_destroy(processes[high])==PROCESS_REJECTED);
+  native_accounting_expect(10*(PROCESS_CAPACITY-1),10,0,0);
   assert(!process_observation(0,IPC_SYSTEM_PROCESS,processes[high],observation).status &&
       obs_get64(observation+48)==IPC_SYSTEM_RECLAIM_PENDING);
   assert(el0_context_live(processes[0]));rx_empty=true;el0_context_reclaim_step();
@@ -237,6 +238,7 @@ static void multiprocess_capacity_tests(void) {
   midi_close_failed=true;midi_close_blocked=false;el0_context_reclaim_step();
   assert(!process_observation(0,IPC_SYSTEM_PROCESS,processes[high],observation).status &&
       obs_get64(observation+48)==IPC_SYSTEM_RECLAIM_BLOCKED);
+  native_accounting_expect(10*(PROCESS_CAPACITY-1),10,0,0);
   assert(info(high).reclamation==INSTANCE_RECLAIM_BLOCKED &&
       el0_context_destroy(processes[high])==PROCESS_REJECTED);
   midi_close_failed=false;el0_context_reclaim_step();

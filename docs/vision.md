@@ -243,8 +243,8 @@ system.
 Potential work includes:
 
 - Execution contexts and scheduling.
-- Extend the fixed-address higher-half kernel and two static EL0 contexts
-  into a working process/address-space model. Executables may initially
+- Extend the fixed-address higher-half kernel and explicitly owned EL0
+  processes into a working process/address-space model. Executables may initially
   use fixed virtual addresses.
 - Privilege levels and protected address spaces.
 - IPC and service discovery.
@@ -268,9 +268,10 @@ OrgOS provides the following working infrastructure:
 - Core-0 AArch64 bootstrap and fixed higher-half EL1 execution.
 - Permanent high exception vectors and kernel stack.
 - Recoverable diagnostic traps and owned EL0 fault containment.
-- Two static cooperative EL0 contexts with independent user-only TTBR0
-  roots, shared immutable diagnostic/application code and constants, and
-  isolated private application data/BSS and stack backing.
+- Configurable process capacity with allocator-backed user-only TTBR0
+  roots, per-instance writable data/BSS and stacks, canonical image
+  association and exact lifetime references. Immutable image backing is
+  shared between instances of the same catalogue entry.
 - Workload-specific controlled copies and an EL0 system-call ABI with NOP,
   trusted caller identification, IPC_CALL and normal APPLICATION EXIT,
   dispatched in foreground EL1 with retained signed completion status.

@@ -7,13 +7,11 @@ bool kernel_roots_valid(const kernel_roots_t *roots) {
       roots->count > KERNEL_ROOT_CAPACITY || roots->owners[0] ||
       roots->generations[0])
     return false;
-  for (unsigned int n=1;n<KERNEL_PERMANENT_ROOTS;n++)
-    if (roots->generations[n] || roots->owners[n] != user_space_static(n-1) ||
-        roots->spaces[n] != user_space_static(n-1)->space) return false;
   bool active_owned = false;
   for (unsigned int i = 0; i < roots->count; i++) {
     const mmu_address_space_t *space = roots->spaces[i];
-    if (!space || space->state != (space == roots->active ?
+    if ((i && (!roots->owners[i] || !roots->generations[i])) ||
+        !space || space->state != (space == roots->active ?
         MMU_SPACE_ACTIVE : MMU_SPACE_SEALED))
       return false;
     active_owned |= space == roots->active;
@@ -54,11 +52,13 @@ static bool select_registered(kernel_roots_t *roots,
   return true;
 }
 
-bool kernel_roots_select(kernel_roots_t *roots,
-    const mmu_address_space_t *target, uint64_t generation, uint64_t borrow) {
-  if (generation && !user_space_borrow_valid(target,generation,borrow))
+bool kernel_roots_select_idle(kernel_roots_t *roots) {
+  return roots && roots->count && select_registered(roots,roots->spaces[0],0);
+}
+bool kernel_roots_select_borrowed(kernel_roots_t *roots, user_space_borrow_t borrow) {
+  if (!el0_context_foreground_quiescent() || !user_space_lease_valid(borrow))
     return false;
-  return select_registered(roots,target,generation);
+  return select_registered(roots,borrow.space->space,borrow.owner.generation);
 }
 
 bool kernel_roots_select_process(kernel_roots_t *roots, process_ref_t process) {
@@ -74,8 +74,8 @@ bool kernel_roots_users_valid(const kernel_roots_t *roots, bool full) {
   if (!kernel_roots_valid(roots)) return false;
   for (unsigned int i = 1; i < roots->count; i++) {
     const user_space_t *d = roots->owners[i];
-    if (!d || d->space != roots->spaces[i] ||
-        !user_space_registration_valid(d, roots->generations[i]) ||
+    if (!d || !user_space_registration_valid(d, roots->generations[i]) ||
+        d->space != roots->spaces[i] ||
         d->space->tables != d->tables ||
         d->space->table_count != KERNEL_USER_TABLES ||
         d->space->root_physical != d->tables[0].physical ||

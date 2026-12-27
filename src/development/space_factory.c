@@ -11,37 +11,28 @@
 #include "string.h"
 
 // Fixed live-fixture snapshots, not historical observation authority.
-static unsigned char saved_data[2][EL0_APP_DATA_BYTES];
-static unsigned char saved_stack[2][EL0_STACK_BYTES];
-static uint64_t saved_tables[2][KERNEL_USER_TABLES][MMU_TABLE_ENTRIES];
-static unsigned char saved_desc[2][sizeof(user_space_t)];
-static unsigned char saved_space[2][sizeof(mmu_address_space_t)];
-static unsigned char saved_refs[2][KERNEL_USER_TABLES*sizeof(mmu_table_ref_t)];
-static void snapshot(void) {
-  for (unsigned int n=0; n<2; n++) {
-    const user_space_t *s=user_space_static(n);
-    memcpy(saved_data[n],s->writable.alias,sizeof(saved_data[n]));
-    memcpy(saved_stack[n],s->stack.alias,sizeof(saved_stack[n]));
-    memcpy(saved_desc[n],s,sizeof(*s));
-    memcpy(saved_space[n],s->space,sizeof(*s->space));
-    memcpy(saved_refs[n],s->tables,sizeof(saved_refs[n]));
-    for (unsigned int t=0; t<KERNEL_USER_TABLES; t++)
-      memcpy(saved_tables[n][t],s->tables[t].entries,MMU_PAGE_SIZE);
-  }
+static unsigned char saved_data[EL0_APP_DATA_BYTES];
+static unsigned char saved_stack[EL0_STACK_BYTES];
+static uint64_t saved_tables[KERNEL_USER_TABLES][MMU_TABLE_ENTRIES];
+static user_space_t saved_desc;
+static mmu_address_space_t saved_space;
+static mmu_table_ref_t saved_refs[KERNEL_USER_TABLES];
+static void snapshot(const user_space_t *s) {
+  memcpy(saved_data,s->writable.alias,sizeof(saved_data));
+  memcpy(saved_stack,s->stack.alias,sizeof(saved_stack));
+  saved_desc=*s;saved_space=*s->space;
+  memcpy(saved_refs,s->tables,sizeof(saved_refs));
+  for (unsigned int t=0;t<KERNEL_USER_TABLES;t++)
+    memcpy(saved_tables[t],s->tables[t].entries,MMU_PAGE_SIZE);
 }
-static bool preserved(void) {
-  for (unsigned int n=0; n<2; n++) {
-    const user_space_t *s=user_space_static(n);
-    if (memcmp(saved_desc[n],s,sizeof(*s)) ||
-        memcmp(saved_space[n],s->space,sizeof(*s->space)) ||
-        memcmp(saved_refs[n],s->tables,sizeof(saved_refs[n])) ||
-        memcmp(saved_data[n],s->writable.alias,sizeof(saved_data[n])) ||
-        memcmp(saved_stack[n],s->stack.alias,sizeof(saved_stack[n])))
-      return false;
-    for (unsigned int t=0; t<KERNEL_USER_TABLES; t++)
-      if (memcmp(saved_tables[n][t],s->tables[t].entries,MMU_PAGE_SIZE))
-        return false;
-  }
+static bool preserved(const user_space_t *s) {
+  if (memcmp(&saved_desc,s,sizeof(*s)) ||
+      memcmp(&saved_space,s->space,sizeof(*s->space)) ||
+      memcmp(saved_refs,s->tables,sizeof(saved_refs)) ||
+      memcmp(saved_data,s->writable.alias,sizeof(saved_data)) ||
+      memcmp(saved_stack,s->stack.alias,sizeof(saved_stack))) return false;
+  for (unsigned int t=0;t<KERNEL_USER_TABLES;t++)
+    if (memcmp(saved_tables[t],s->tables[t].entries,MMU_PAGE_SIZE)) return false;
   return true;
 }
 static bool initialized(const user_space_t *s) {
@@ -68,7 +59,6 @@ bool development_space_factory_run(void) {
       terminal_get_info().state != TERMINAL_KERNEL) return false;
   page_stats_t baseline, after;
   if (!page_get_stats(&baseline)) return false;
-  snapshot();
   bool pass=true;
   uint64_t empty_cost=audit_cost(&pass), populated_cost=0;
   user_space_ref_t a={0}, b={0};
@@ -79,6 +69,7 @@ bool development_space_factory_run(void) {
   if (pass) {held_x=user_space_borrow(a,&x);pass=held_x;}
   if (pass) {held_y=user_space_borrow(b,&y);pass=held_y;}
   if (pass) {
+    snapshot(y.space);
     populated_cost=audit_cost(&pass);
     mmu_descriptor_info_t tx,ty;
     pass &= page_get_stats(&after) &&
@@ -115,15 +106,16 @@ bool development_space_factory_run(void) {
         x.space->stack.physical.start==stack &&
         !mmu_activate_borrowed_space(stale) &&
         user_space_destroy(old)==USER_SPACE_REJECTED &&
-        initialized(x.space) && initialized(y.space) && preserved();
+        initialized(x.space) && initialized(y.space) && preserved(y.space);
     console_printf("Factory selection/reuse round %u: %s\n",round,
         pass ? "PASS" : "FAIL");
   }
+  if (held_y) pass=preserved(y.space) && pass;
   if (held_x) pass=user_space_return(x) && pass;
   if (held_y) pass=user_space_return(y) && pass;
   if (a.generation) pass=(user_space_destroy(a)==USER_SPACE_OK) && pass;
   if (b.generation) pass=(user_space_destroy(b)==USER_SPACE_OK) && pass;
-  pass &= preserved() && page_get_stats(&after) &&
+  pass &= page_get_stats(&after) &&
       !memcmp(&after,&baseline,sizeof(after)) && mmu_kernel_valid();
   console_printf("Full MMU audit, 8 calls, empty/two runtime spaces us: %llu/%llu\n",
       (unsigned long long)empty_cost,(unsigned long long)populated_cost);

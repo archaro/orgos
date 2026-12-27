@@ -12,12 +12,14 @@ queues and parsers per virtual cable, nonblocking output queueing, streamed
 SysEx, device-generation ownership, and logical IN/OUT ports with
 application capability handles.
 
-Two static, isolated EL0 contexts have independent private writable backing
-and share immutable application code/constants. Foreground syscalls and
-bounded copied IPC serve echo, raw console, time, USB, memory, system and
-MIDI requests. Reusable clients provide structured observations, independent
-administrative controls and instance-owned MIDI resources/SysEx. Drivers
-and handlers execute at EL1; they are not isolated service processes.
+The configured process pool normally supports four isolated instances. Each
+owns allocator-backed writable storage, stack and translation tables;
+instances share immutable backing only when they select the same image.
+Foreground syscalls and bounded copied IPC serve echo, raw console, time,
+USB, memory, system and MIDI requests. Reusable clients provide structured
+observations, independent administrative controls and instance-owned MIDI
+resources/SysEx. Drivers and handlers execute at EL1; they are not isolated
+service processes.
 
 The independently linked EL0 console starts automatically with local
 editing, command parsing/presentation, MIDI verification and paced output.

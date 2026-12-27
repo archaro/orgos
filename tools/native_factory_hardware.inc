@@ -15,6 +15,11 @@ bool native_factory_pointer(const void *p, size_t n, paddr_t *pa) {
   return address(p,n,factory_ram,sizeof(factory_ram),factory_ram_base,pa);
 }
 void *kernel_ram_pointer(paddr_t pa, size_t n) {
+#ifdef INSTANCE_LIFETIME_TEST
+  extern const void *native_serial_code(paddr_t,size_t);
+  const void *code=native_serial_code(pa,n);
+  if (code) return (void *)code;
+#endif
   if (pa < factory_ram_base || pa-factory_ram_base >= sizeof(factory_ram) ||
       n > sizeof(factory_ram)-(pa-factory_ram_base)) return NULL;
   unsigned char *p=factory_ram+(pa-factory_ram_base);
@@ -25,16 +30,7 @@ void native_alias_failure(unsigned int n) {native_bad_alias=n;alias_calls=0;}
 kernel_roots_t *kernel_roots_current(void) { return &native_roots; }
 void native_factory_registry_init(void) {
   idle.state=MMU_SPACE_ACTIVE;
-  native_roots=(kernel_roots_t){.active=&idle,.count=KERNEL_PERMANENT_ROOTS,
-      .spaces={&idle,
-#if ORGOS_DEVELOPMENT
-      users[0],users[1]
-#endif
-      },.owners={NULL,
-#if ORGOS_DEVELOPMENT
-      user_space_static(0),user_space_static(1)
-#endif
-      }};
+  native_roots=(kernel_roots_t){.active=&idle,.count=1,.spaces={&idle}};
 }
 bool native_registry_valid(void) {
   if (!native_roots.count) return current_root==idle.root_physical;
@@ -56,9 +52,7 @@ const mmu_address_space_t *native_selected_space(void) {
   for (unsigned int n=0;n<native_roots.count;n++)
     if (native_roots.spaces[n]->root_physical==current_root)
       return native_roots.spaces[n];
-  for(unsigned int n=0;n<2;n++)
-    if(users[n] && users[n]->root_physical==current_root)return users[n];
-  return &idle;
+  return current_root==idle.root_physical ? &idle : NULL;
 }
 
 bool kernel_ram_address(paddr_t pa,uint64_t n,vaddr_t *va) {

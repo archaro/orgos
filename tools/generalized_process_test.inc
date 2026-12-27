@@ -56,7 +56,7 @@ static void failed_process(process_result_t expected) {
   if (peer_space) assert(!memcmp(peer_saved_data,peer_space->writable.alias,
       sizeof(peer_saved_data)) && !memcmp(peer_saved_stack,peer_space->stack.alias,
       sizeof(peer_saved_stack)));
-  factory_static_unchanged();
+  assert(mmu_kernel_valid());
 }
 static void generalized_process_tests(void) {
   page_stats_t baseline=factory_stats();
@@ -119,7 +119,7 @@ static void generalized_process_tests(void) {
   assert(el0_context_create_application(0,test_application(),&unchanged_output)==PROCESS_REJECTED);
   assert(unchanged_output.slot==9 && unchanged_output.instance==88);
   assert(el0_context_destroy(first)==PROCESS_REJECTED && el0_context_live(first));
-  assert(!mmu_activate_address_space(x->space));
+  assert(!mmu_activate_borrowed_space((user_space_borrow_t){.space=x}));
   assert(mmu_activate_process_space(first));
   assert(el0_context_create_application(0,test_application(),NULL)==PROCESS_REJECTED);
   assert(mmu_restore_kernel_space());
@@ -203,6 +203,7 @@ static void generalized_process_release_failure(void) {
       el0_context_create_application(0,test_application(),NULL)==PROCESS_REJECTED &&
       user_space_destroy(owner)==USER_SPACE_CORRUPT && !mmu_activate_process_space(process));
   assert(native_process_sequence()==sequence && !el0_context_empty(0));
+  native_accounting_expect(0,0,8,0);
   page_stats_t held=factory_stats();
   assert(held.allocated_pages==baseline.allocated_pages+8 && mmu_kernel_valid());
   factory_injection_clear();
@@ -305,6 +306,7 @@ static void generalized_creation_quarantine(void) {
   memset(values,0,sizeof(values));
   assert(native_process_observation(IPC_SYSTEM_PROCESS_TABLE,(process_ref_t){slot,0},values)==IPC_SYSTEM_AVAILABLE &&
       values[0]==PROCESS_CAPACITY && values[1]==1 && values[2]==PROCESS_CAPACITY-1);
+  native_accounting_expect(0,0,10,0);
   puts("Structured observation: actual unpublished high-slot quarantine has no fabricated process reference PASS");
 }
 #endif

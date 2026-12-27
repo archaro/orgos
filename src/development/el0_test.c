@@ -5,6 +5,8 @@
 #include "mmu.h"
 #include "string.h"
 #include "application_image.h"
+#include "development.h"
+#include "page.h"
 
 extern const char el0_test_check_resume[], el0_test_privileged[];
 extern const char el0_test_fault_resume[], el0_test_exit_resume[];
@@ -29,6 +31,7 @@ static enum test_stage stage;
 static exception_frame_t *kernel_context;
 static el0_test_result_t report;
 static uint64_t entries;
+static user_space_borrow_t serial_space;
 
 bool el0_test_capture_execution(const exception_frame_t *frame,
     execution_evidence_t *e) {
@@ -36,7 +39,8 @@ bool el0_test_capture_execution(const exception_frame_t *frame,
       (frame->spsr & 0x1fU)) return false;
   *e = (execution_evidence_t){.owner = EXECUTION_OWNER_SERIAL,
       .entry = entries};
-  execution_evidence_capture(e, user_space_static(0), frame);
+  if (!user_space_lease_valid(serial_space)) return false;
+  execution_evidence_capture(e, serial_space.space, frame);
   return e->captured;
 }
 
@@ -89,7 +93,7 @@ static bool memory_fault(exception_frame_t *frame,
     el0_test_memory_fault_t test, vaddr_t site, const char *resume,
     vaddr_t target, bool write, bool execute) {
   unsigned int alias_fault =
-      kernel_user_alias_fault(user_space_static(0), target);
+      kernel_user_alias_fault(serial_space.space, target);
   uint64_t expected_esr = ((execute ? 0x20ULL : 0x24ULL) << 26) |
       (1ULL << 25) | (write ? 1ULL << 6 : 0) |
       (test == EL0_TEST_KERNEL_READ ? alias_fault : 0xfU);
@@ -213,38 +217,52 @@ bool el0_test_run(el0_test_result_t *result) {
     return false;
 
   report = (el0_test_result_t){0};
-  report.mappings = mappings_ready();
-  if (report.mappings &&
-      !mmu_activate_address_space(user_space_static(0)->space))
-    report.mappings = false;
-  el0_stack_probe_t probe;
-  if (report.mappings && (!el0_stack_probe(user_space_static(0), &probe) ||
-       !el0_stack_peer_probe(user_space_static(0),user_space_static(1)))) {
-    if (!mmu_restore_kernel_space())
-      exception_panic(4, 0, (uintptr_t)el0_test_run, 0, 5);
-    report.mappings = false;
+  page_stats_t baseline,after;
+  user_space_ref_t owners[2]={0};
+  user_space_borrow_t borrows[2]={0};
+  bool held[2]={false,false}, selected=false;
+  bool accounting=page_get_stats(&baseline);
+  report.mappings = accounting && mappings_ready();
+  for (unsigned int n=0;n<2 && report.mappings;n++) {
+    report.mappings=user_space_create(development_application(),USER_SPACE_DIAGNOSTIC,
+        &owners[n])==USER_SPACE_OK;
+    if (report.mappings) {
+      held[n]=user_space_borrow(owners[n],&borrows[n]);
+      report.mappings=held[n];
+    }
   }
   if (report.mappings) {
-    // This NOLOAD page is reserved with the kernel, not allocated or
-    // shared with drivers. Clear it on every serial diagnostic run.
-    memset(user_space_static(0)->stack.alias, 0, EL0_STACK_TOP -
-        EL0_STACK_VA);
-    memset(user_space_static(0)->writable.alias, 0,
-           EL0_APP_DATA_BYTES);
-    el0_test_prepare_stack(user_space_static(0)->stack.alias,
-        EL0_STACK_VA);
+    serial_space=borrows[0];
+    selected=mmu_activate_borrowed_space(serial_space);
+    report.mappings=selected && user_space_mapping_probe(serial_space,borrows[1]);
+  }
+  if (report.mappings) {
+    // Factory construction zeroed all private backing. This known stack
+    // instruction tests UXN, without creating an admitted process.
+    el0_test_prepare_stack(serial_space.space->stack.alias,EL0_STACK_VA);
     report.kernel_failures = el0_test_enter();
     if (!mmu_restore_kernel_space())
       exception_panic(4, 0, (uintptr_t)el0_test_run, 0, 5);
-    // Only dedicated diagnostic sentinels are checked: IRQ-driven kernel
-    // state is expected to change normally while the test is running.
+    selected=false;
     report.kernel_memory_unchanged =
         el0_test_kernel_canary == EL0_TEST_KERNEL_CANARY;
     report.code_unchanged = *(const volatile uint64_t *)kernel_ram_pointer(
         (uintptr_t)&el0_test_code_canary,8) == EL0_TEST_CODE_CANARY;
   }
+  // Restore idle before expiring leases or releasing any allocation. An
+  // uncertain transition/ownership failure never authorizes forced release.
+  if (selected && !mmu_restore_kernel_space())
+    exception_panic(4, 0, (uintptr_t)el0_test_run, 0, 5);
+  serial_space=(user_space_borrow_t){0};
+  for (unsigned int n=0;n<2;n++) {
+    if (held[n] && !user_space_return(borrows[n])) accounting=false;
+    if (owners[n].generation && user_space_destroy(owners[n])!=USER_SPACE_OK)
+      accounting=false;
+  }
+  accounting=accounting && page_get_stats(&after) &&
+      !memcmp(&baseline,&after,sizeof(after));
   *result = report;
-  return report.mappings && report.completed && report.svc_roundtrip &&
+  return accounting && report.mappings && report.completed && report.svc_roundtrip &&
       report.privileged_fault && report.failures == 0U &&
       report.kernel_failures == 0U && report.stack_read &&
       report.kernel_memory_unchanged && report.code_unchanged &&

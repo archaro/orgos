@@ -2,38 +2,33 @@
 
 The fixed higher-half [kernel](higher-half-kernel.md) uses TTBR1 for all
 ordinary EL1 memory. TTBR0 selects an empty idle root or an exact
-process-owned factory root. Development retains separate static roots for
-the serial EL0 diagnostic. Roots are physically distinct, sealed before
-activation and never edited while admitted. The [space
+process-owned factory root. Development diagnostics select unadmitted
+factory spaces through scoped borrows. Roots are physically distinct,
+sealed before activation and never edited while admitted. The [space
 factory](user-space-factory.md) constructs and releases the private
 allocator-backed spaces used by ordinary processes. There is no general
 scheduler or virtual-memory manager.
 
-## Mapping descriptions and static ownership
+## Mapping descriptions and allocation ownership
 
-`kernel_layout_t` describes permanent physical sections and linked
-reservations. It records the two static stacks and writable extents as
-reservations, without selecting a process image or defining user mappings.
-The complete image end comes from `__image_phys_end`; it is not inferred
-from a particular writable extent. Upper-map construction and validation
-retain section ordering, complete RAM coverage and exact permissions.
+`kernel_layout_t` describes only permanent kernel sections and embedded
+image storage. The complete image end equals the exclusive end of the
+kernel stack. Upper-map construction and validation retain section order,
+complete RAM coverage and exact permissions. User stacks, writable pages
+and tables are outside the linked reservation and allocated on demand.
 
 `user_space_t` binds one address-space object to its selected immutable
 image, private physical extents and high aliases, registered table storage,
 and diagnostic mapping policy. Root identity is the first registered
 table's physical address. The five-table hierarchy is unchanged.
 
-`user_space.c` owns static provisioning. Independent linker symbols and
-fixed C storage anchor each owner's stack, writable pages, table pages,
-references and space object. Descriptions are populated once at boot and
-borrowed read-only afterward. Validation rejects substituted peer storage,
-incorrect aliases or physical extents, foreign image descriptors and
-incorrect table/root registration, even when supplied fields and actual
-leaf descriptors agree with one another. These linked anchors apply to the
-separate development serial roots. Ordinary process backing instead has
-independent allocator-ledger provenance; see [process
-creation](application-admission.md). Neither kind grants authority to
-arbitrary RAM or supplied descriptions.
+`user_space.c` pins the permanent layout and delegates user ownership to
+one factory allocation ledger. The ledger independently anchors each
+owner's extents, alias bindings, selected canonical image and five table
+allocations. Validation rejects substituted peer storage, incorrect
+aliases, foreign image descriptors and incorrect registrations even when
+supplied fields and leaf descriptors agree. Process attachments and scoped
+diagnostic borrows authorize selection; numeric PAs and raw pointers do not.
 
 `kernel_user_build()` and `kernel_user_valid()` consume that description.
 The validator derives every expected entry independently from trusted
@@ -55,10 +50,10 @@ through these descriptions; there is no parallel slot-based backing API.
 
 IRQ, fault and timeout evidence is captured by value under authoritative
 execution ownership. Historical reads do not resolve old root PAs or
-consult current user descriptions, tables, backing or image metadata.
-The [execution evidence contract](execution-evidence.md) defines exact
+consult current user descriptions, tables, backing or image metadata. The
+[execution evidence contract](execution-evidence.md) defines exact
 attribution, validation, bounded retention and finalization before future
-space destruction. Static provisioning and live mapping validation remain
+space destruction. Allocation ownership and live mapping validation remain
 independent requirements. Factory destruction preserves evidence
 finalization and independent resource-reclamation requirements.
 
@@ -132,12 +127,13 @@ Endpoints receive only kernel buffers; IPC adds no mappings or root switches.
 
 ## Firmware, allocation and DMA
 
-The FDT descriptor records PAs. Firmware input and private-copy parsing
-use explicit high RAM aliases; relocation writes directly to high BSS
-and records its checked PA. Reservations compare physical extents.
-The entire physical image, table pages and reserved stack backing are
-excluded from allocation. Page and contiguous-run diagnostics convert
-allocated PAs into high RAM pointers before accessing their bytes.
+The FDT descriptor records PAs. Firmware input and private-copy parsing use
+explicit high RAM aliases; relocation writes directly to high BSS and
+records its checked PA. Reservations compare physical extents. The complete
+permanent kernel reservation is excluded from allocation; user backing
+instead remains allocated until its owner safely releases it. Page and
+contiguous-run diagnostics convert allocated PAs into high RAM pointers
+before accessing their bytes.
 
 Firmware mailbox messages reside in a dedicated aligned high buffer.
 Requests contain its checked 32-bit physical address, while cache
@@ -174,10 +170,11 @@ See [console diagnostics](testing.md),
 RAM banks must be nonempty, page aligned, nonoverlapping, nonoverflowing,
 below 8 GiB and outside the peripheral Device window. Bank order need not
 be sorted. Adjacent banks can jointly cover a whole block; disjoint
-fragments within one block share a single L3 table with absent holes.
-A fragment inside the protected image prefix uses that prefix's existing
-L3 table and retains section permissions. The entire linked kernel must
-be covered by the RAM union. All active table backing is inside its BSS.
+fragments within one block share a single L3 table with absent holes. A
+fragment inside the protected image prefix uses that prefix's existing L3
+table and retains section permissions. The entire linked kernel must be
+covered by the RAM union. All permanent upper-table backing is inside
+kernel BSS; user tables have independent factory allocations.
 
 Each bank contributes at most two partial block boundaries. With the
 16-bank inventory limit, final storage reserves 32 additional L3 pages;

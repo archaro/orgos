@@ -137,18 +137,13 @@ def main(ram_only=False, boot_only=False):
           '.balign 4096\n__application_'+name+'_start:\n.incbin "'+
           str(work/name/'application.bin')+'"\n__application_'+name+'_end:\n'
           for name in ('diagnostic','console'))+
-        '__application_storage_end:\n.section .bss\n.balign 4096\n'+
-        ''.join('.global __app_data' + str(i) + '_start, __app_data' +
-                str(i) + '_end\n__app_data' + str(i) + '_start:\n'
-                '.skip EL0_APP_DATA_BYTES\n__app_data' + str(i) + '_end:\n'
-                for i in range(2)) +
-        ''.join('.global __el0_stack' + suffix + '_bottom, __el0_stack' +
-                suffix + '_top\n__el0_stack' + suffix + '_bottom:\n'
-                '.skip EL0_STACK_BYTES\n__el0_stack' + suffix + '_top:\n'
-                for suffix in ('', '1')) +
-        '.global __image_phys_end\n.set __image_phys_end, 0x307000\n'
+        '__application_storage_end:\n'+
+        '.global __image_phys_end\n.set __image_phys_end, 0x2fc000\n'
         '.global __el0_text_start, __el0_text_end\n'
         '.set __el0_text_start, 0x90000\n.set __el0_text_end, 0x91000\n'
+        ''.join('.global el0_test_'+name+'\n.set el0_test_'+name+', '+hex(0x90010+4*n)+'\n'
+            for n,name in enumerate(('check_resume', 'privileged', 'fault_resume', 'exit_resume', 'memory_begin_resume', 'read_done_resume', 'write_done_resume', 'exec_resume', 'kernel_read', 'kernel_read_resume', 'code_write', 'code_write_resume')))+
+        '.global el0_test_code_canary\n.set el0_test_code_canary,0x90080\n'+
         '.global execution_watchdog_spin, syscall_diag_bad_fault, console_completion_fixture\n'
         '.set execution_watchdog_spin, 0x90000\n'
         '.set syscall_diag_bad_fault, 0x90004\n'
@@ -187,12 +182,7 @@ def main(ram_only=False, boot_only=False):
       # Native models replace only register/AT/barrier and alias boundaries.
       boot = work / "mmu-boot-check"
       boot_backing = work / "boot-backing.S"
-      boot_storage = backing.read_text()
-      # Distinct host end/start pointers model the linked physical gaps.
-      for label in ["__app_data0_end", "__app_data1_end",
-                    "__el0_stack_top", "__el0_stack1_top"]:
-        boot_storage = boot_storage.replace(label+":\n",
-                                            label+":\n.skip 4096\n")
+      boot_storage = backing.read_text().replace(".set __image_phys_end, 0x2fc000\n", "")
       boot_backing.write_text(boot_storage)
       high = 0xffffff8000000000
       symbols = {"__image_phys_start": 0x80000,
@@ -210,30 +200,39 @@ def main(ram_only=False, boot_only=False):
           "-Werror","-fno-pie","-no-pie","-mcmodel=large",
           "-ffunction-sections","-fdata-sections","-Wl,--gc-sections",
           "-Isrc","-I"+str(work),"tools/mmu_boot_test.c",
-          "src/application_image.c","tools/user_space_test.c",
+          "src/application_image.c","src/user_space.c",
           "src/user_space_factory.c","src/page.c","src/kernel_map.c",
           "src/mmu_tables.c","src/kernel_roots.c","src/user_space_registry.c",
           "src/kernel_address.c",
           "-Wl,--wrap=kernel_pointer_physical","-Wl,--wrap=kernel_ram_pointer",
           "-Wl,--wrap=kernel_roots_users_valid",str(boot_backing),
           "-o",str(boot)]
-      boot_command += ["-Wl,--defsym,"+name+"="+hex(value)
-                       for name,value in symbols.items()]
-      for capacity in (2,4,6):
-        for development in [1,0]:
-          run(boot_command+["-UORGOS_DEVELOPMENT",
-              "-DORGOS_DEVELOPMENT="+str(development),"-UPROCESS_CAPACITY",
-              "-DPROCESS_CAPACITY="+str(capacity)]+
-              (["src/development/foreground_timing.c"] if development else []))
-          for case in [[],["bad-idle"],["bad-bootstrap"],["empty-registry"]]:
-            run([str(boot)]+case)
+      for protected in (1,2):
+        selected_symbols=dict(symbols)
+        selected_symbols['__image_protected_blocks']=protected
+        selected_symbols['__image_protected_end']=protected*0x200000
+        selected_symbols['__image_phys_end']=0x1fc000 if protected==1 else 0x2fc000
+        if protected==1:
+          selected_symbols.update(boot_test_bss_end=high+0x1f8000,
+              boot_test_stack_bottom=high+0x1f8000,boot_test_stack_top=high+0x1fc000)
+        selected_command=boot_command+['-Wl,--defsym,'+name+'='+hex(value)
+            for name,value in selected_symbols.items()]
+        if protected==1: selected_command+=['-DBOOT_IDLE_PA=0x150000','-DBOOT_UPPER_PA=0x160000']
+        for capacity in (2,4,6):
+          for development in [1,0]:
+            run(selected_command+["-UORGOS_DEVELOPMENT",
+                "-DORGOS_DEVELOPMENT="+str(development),"-UPROCESS_CAPACITY",
+                "-DPROCESS_CAPACITY="+str(capacity)]+
+                (["src/development/foreground_timing.c"] if development else []))
+            for case in [[],["bad-idle"],["bad-bootstrap"],["empty-registry"]]:
+              run([str(boot)]+case)
       if boot_only:
         return
     executable = work / "capacity-check"
     capacity_command = cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
         "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
         "-Wl,--gc-sections", "-Isrc", "-I" + str(work),
-        "src/application_image.c", "src/kernel_map.c", "tools/user_space_test.c", "src/user_space_factory.c", "src/page.c", "src/el0_stack.c", "src/mmu_tables.c",
+        "src/application_image.c", "src/kernel_map.c", "src/user_space.c", "src/user_space_factory.c", "src/page.c", "src/el0_stack.c", "src/mmu_tables.c",
         "src/kernel_user_code.c", "tools/process_context_test.c", "src/user_memory.c",
         "src/execution_watchdog.c",
         "src/instance_resources.c", "src/midi_resources.c",
@@ -281,7 +280,7 @@ def main(ram_only=False, boot_only=False):
         "-Wl,--defsym,exception_vectors=0x410000",
         "-Wl,--defsym,exception_irq_el1_observed=0x410004",
         "-Wl,--defsym,exception_irq_el0_observed=0x410008", "-Isrc",
-        "-I" + str(work), "src/application_image.c", "src/kernel_map.c", "tools/user_space_test.c", "src/user_space_factory.c", "src/page.c", "src/el0_stack.c",
+        "-I" + str(work), "src/application_image.c", "src/kernel_map.c", "src/user_space.c", "src/user_space_factory.c", "src/page.c", "src/el0_stack.c",
         "src/mmu_tables.c", "src/kernel_user_code.c", "tools/process_context_test.c",
         "src/execution_watchdog.c", "src/kernel_status.c", "tools/serial_execution_test.c",
         "src/user_memory.c", "src/instance_resources.c", "src/midi_resources.c",
@@ -338,7 +337,7 @@ def main(ram_only=False, boot_only=False):
         "-Wl,--defsym,exception_vectors=0x410000",
         "-Wl,--defsym,exception_irq_el1_observed=0x410004",
         "-Wl,--defsym,exception_irq_el0_observed=0x410008", "-Isrc",
-        "-I" + str(work), "src/application_image.c", "src/kernel_map.c", "tools/user_space_test.c", "src/user_space_factory.c", "src/page.c", "src/el0_stack.c",
+        "-I" + str(work), "src/application_image.c", "src/kernel_map.c", "src/user_space.c", "src/user_space_factory.c", "src/page.c", "src/el0_stack.c",
         "src/mmu_tables.c", "src/kernel_user_code.c", "tools/process_context_test.c",
         "src/execution_watchdog.c", "src/kernel_status.c", "tools/serial_execution_test.c",
         "src/user_memory.c", "src/instance_resources.c", "src/midi_resources.c",

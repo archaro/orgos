@@ -8,7 +8,7 @@
 #define IPC_MEMORY_PHYSICAL_BANK 4
 #define IPC_MEMORY_PHYSICAL_RESERVATION 5
 
-#define IPC_MEMORY_SUMMARY_SIZE 136
+#define IPC_MEMORY_SUMMARY_SIZE 208
 #define IPC_MEMORY_ADDRESS_SIZE 16
 #define IPC_MEMORY_INDEX_SIZE 8
 #define IPC_MEMORY_RECORD_SIZE 32
@@ -18,6 +18,7 @@
 #define IPC_MEMORY_FDT_RESERVATION_CAPACITY 64
 #define IPC_MEMORY_PHYSICAL_RESERVATION_CAPACITY 67
 #define IPC_MEMORY_PAGE_BYTES 4096
+#define IPC_MEMORY_KERNEL_CAPACITY 16777216
 
 #define IPC_MEMORY_RECORD_PRESENT 0
 #define IPC_MEMORY_RECORD_END 1
@@ -44,3 +45,9 @@
 // RECORD: u32 result/index/kind/reserved-zero at 0/4/8/12, u64 base/size at
 // 16/24. Non-PRESENT replies have zero kind/base/size. Index==count is END;
 // index>count is EINVAL; unavailable inventories yield UNAVAILABLE.
+
+// SUMMARY extension: bool user-accounting-valid at 136, zeros 137..143;
+// u64 permanent reservation/shared image storage/fixed process metadata at
+// 144/152/160 (subsets, not extra allocations). User allocation page counts:
+// total/live-process/retained-process/quarantined/unadmitted at 168..200.
+// The four categories sum to user total, itself a subset of allocated pages.

@@ -54,9 +54,6 @@ static bool ledger_valid(const factory_record_t *r) {
         !page_allocation_valid(a.address, a.pages) ||
         (uint64_t)a.pages > (UINT64_MAX-a.address)/PAGE_SIZE ||
         overlap(extent(a), layout->kernel)) return false;
-    for (unsigned int s = 0; s < LEGACY_USER_SPACE_COUNT; s++)
-      if (overlap(extent(a), layout->static_stacks[s]) ||
-          overlap(extent(a), layout->static_data[s])) return false;
     for (unsigned int m = 0; m < n; m++)
       if (overlap(extent(a), extent(r->ledger[m]))) return false;
   }
@@ -116,27 +113,13 @@ bool user_space_factory_owned(const user_space_t *d,
        r->space.root_physical == r->ledger[2].address);
 }
 bool user_space_registration_valid(const user_space_t *d, uint64_t gen) {
-  if (!d) return false;
-  if (!gen)
-    return (d == user_space_static(0) || d == user_space_static(1)) &&
-        user_space_owned(d);
+  if (!d || !gen) return false;
   for (unsigned int n = 0; n < USER_SPACE_FACTORY_CAPACITY; n++) {
     factory_record_t *r = &records[n];
     if (d == &r->description)
       return r->generation == gen &&
           (r->state == CONSTRUCTED || r->state == REGISTERED ||
            r->state == RETIRING) && user_space_owned(d);
-  }
-  return false;
-}
-bool user_space_borrow_valid(const mmu_address_space_t *space,
-    uint64_t generation, uint64_t token) {
-  if (!generation || !token) return false;
-  for (unsigned int n = 0; n < USER_SPACE_FACTORY_CAPACITY; n++) {
-    factory_record_t *r = &records[n];
-    if (space == &r->space)
-      return r->state == REGISTERED && r->generation == generation &&
-          !r->process.instance && r->borrow == token && user_space_owned(&r->description);
   }
   return false;
 }
@@ -335,4 +318,35 @@ bool user_space_process_retiring(const user_space_t *space, uint64_t gen) {
           el0_context_release_space(r->process,(user_space_ref_t){n,gen});
   }
   return false;
+}
+
+bool user_space_get_accounting(user_space_accounting_t *out) {
+  if (!out) return false;
+  *out=(user_space_accounting_t){.metadata_bytes=sizeof(records)+el0_context_storage_bytes()};
+  user_space_accounting_t result=*out;
+  if (!user_space_boot_layout()) return false;
+  for (unsigned int n=0;n<USER_SPACE_FACTORY_CAPACITY;n++) {
+    const factory_record_t *r=&records[n];
+    if (r->state==FREE) continue;
+    if (r->acquired>USER_SPACE_ALLOCATIONS) return false;
+    uint64_t pages=0;
+    for (unsigned int a=0;a<r->acquired;a++) {
+      if (r->ledger[a].pages!=(a ? 1U : 4U) ||
+          !page_allocation_valid(r->ledger[a].address,r->ledger[a].pages)) return false;
+      pages+=r->ledger[a].pages;
+    }
+    result.pages+=pages;
+    if (r->state==QUARANTINED) result.quarantined_pages+=pages;
+    else if (!r->process.instance) result.unadmitted_pages+=pages;
+    else {
+      el0_context_info_t info;
+      if (!el0_context_get_info(r->process.slot,&info) ||
+          info.instance!=r->process.instance) return false;
+      if (info.space_corrupt) result.quarantined_pages+=pages;
+      else if (info.lifetime==EL0_INSTANCE_LIVE) result.live_pages+=pages;
+      else if (info.lifetime==EL0_INSTANCE_TERMINATED) result.retained_pages+=pages;
+      else return false;
+    }
+  }
+  *out=result;return true;
 }

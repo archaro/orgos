@@ -1,7 +1,9 @@
 #include "ipc_internal.h"
+#include "ipc_abi.h"
 #include "ipc_application.h"
 #include "syscall_abi.h"
 #include "memory_abi.h"
+_Static_assert(IPC_MEMORY_SUMMARY_SIZE<=IPC_MAX_REPLY,"Memory reply bound");
 #include "memory_information.h"
 #include "memory_observation_authority.h"
 #include "startup_observations.h"
@@ -9,6 +11,10 @@
 #include "page.h"
 #include "mmu.h"
 #include "observation_wire.h"
+#include "user_space_factory.h"
+#include "kernel_image_layout.h"
+_Static_assert(IPC_MEMORY_KERNEL_CAPACITY==KERNEL_IMAGE_LIMIT,"Memory image bound");
+extern char __image_phys_start[],__image_phys_end[];
 
 _Static_assert(IPC_MEMORY_BANK_CAPACITY == FDT_MAX_MEMORY_BANKS &&
     IPC_MEMORY_FDT_RESERVATION_CAPACITY == FDT_MAX_RESERVATIONS &&
@@ -47,6 +53,17 @@ static void summary(unsigned char *reply) {
     obs_put64(reply + 64, pages.reserved_pages);
     obs_put64(reply + 72, pages.allocated_pages);
     obs_put64(reply + 80, pages.free_pages);
+  }
+  user_space_accounting_t user;
+  bool user_valid=user_space_get_accounting(&user);
+  reply[136]=user_valid;
+  obs_put64(reply+144,(uintptr_t)__image_phys_end-(uintptr_t)__image_phys_start);
+  obs_put64(reply+152,(uintptr_t)__application_storage_end-(uintptr_t)__application_storage_start);
+  obs_put64(reply+160,user.metadata_bytes);
+  if (user_valid) {
+    obs_put64(reply+168,user.pages);obs_put64(reply+176,user.live_pages);
+    obs_put64(reply+184,user.retained_pages);obs_put64(reply+192,user.quarantined_pages);
+    obs_put64(reply+200,user.unadmitted_pages);
   }
   reply[88] = fdt != NULL; reply[89] = physical != NULL;
   if (fdt) {

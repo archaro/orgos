@@ -124,20 +124,6 @@ SECTIONS {
   .stack ALIGN(4096) (NOLOAD) : AT(ADDR(.stack) - KERNEL_BASE) ALIGN(4096) {
     __stack_bottom = .; . += 16384; __stack_top = .;
   } :data
-  /* Distinct physical backing extents, excluded from page allocation by
-   * the image reservation. Contexts use the same VAs and private backing.
-   * These symbols are high CPU aliases; admission clears complete extents.
-   */
-  .user_stacks ALIGN(4096) (NOLOAD) :
-      AT(ADDR(.user_stacks) - KERNEL_BASE) ALIGN(4096) {
-    __el0_stack_bottom = .; . += EL0_STACK_BYTES; __el0_stack_top = .;
-    __el0_stack1_bottom = .; . += EL0_STACK_BYTES; __el0_stack1_top = .;
-  } :data
-  .user_data ALIGN(4096) (NOLOAD) :
-      AT(ADDR(.user_data) - KERNEL_BASE) ALIGN(4096) {
-    __app_data0_start = .; . += EL0_APP_DATA_BYTES; __app_data0_end = .;
-    __app_data1_start = .; . += EL0_APP_DATA_BYTES; __app_data1_end = .;
-  } :data
   __kernel_end = .;
   /* Numeric PA contracts for boot, reservations and intentional fault
    * targets. Subtraction is valid here because these named objects have
@@ -148,7 +134,7 @@ SECTIONS {
   __image_phys_end = __kernel_end - KERNEL_BASE;
   /* Numeric byte counts, not pointers. Exclude trailing section page
    * padding; include internal alignment, tables and full stack capacity.
-   * Shared EL0 diagnostic code/backing belongs to this static image.
+   * Shared immutable application/diagnostic code belongs to this image.
    */
   __kernel_code_bytes = ABSOLUTE(
       (__bootstrap_content_end - ADDR(.bootstrap)) +
@@ -160,7 +146,7 @@ SECTIONS {
       __applications_constants_bytes + __applications_template_bytes +
       (__data_content_end - ADDR(.data)) +
       (__bss_content_end - ADDR(.bss)) + SIZEOF(.boot_tables) +
-      SIZEOF(.stack) + SIZEOF(.user_stacks) + SIZEOF(.user_data));
+      SIZEOF(.stack));
   __bss_phys_start = __bss_start - KERNEL_BASE;
   __bss_phys_end = __bss_end - KERNEL_BASE;
   __stack_top_phys = __stack_top - KERNEL_BASE;
@@ -204,25 +190,16 @@ SECTIONS {
          LOADADDR(.el0_text) >= LOADADDR(.text) + SIZEOF(.text) &&
          LOADADDR(.rodata) >= LOADADDR(.el0_text) + SIZEOF(.el0_text) &&
          __data_start >= __rodata_end && __bss_start >= __data_end &&
-         __stack_bottom >= __bss_end && __el0_stack_bottom >= __stack_top &&
-         __app_data0_start >= __el0_stack1_top,
+         __stack_bottom >= __bss_end && __kernel_end == __stack_top,
          "Physical section order")
   ASSERT(__el0_text_end - __el0_text_start == 4096, "EL0 code size")
   INCLUDE catalogue.assert.ld
   ASSERT(SIZEOF(.stack) == 16384, "Kernel stack capacity")
-  ASSERT(LEGACY_USER_SPACE_COUNT == 2 && EL0_STACK_BYTES == 4096 &&
-         SIZEOF(.user_stacks) == LEGACY_USER_SPACE_COUNT * EL0_STACK_BYTES &&
-         __el0_stack_top == __el0_stack1_bottom &&
-         __el0_stack1_top - __el0_stack_bottom ==
-             LEGACY_USER_SPACE_COUNT * EL0_STACK_BYTES,
-         "Private stack capacity/order")
-  ASSERT(SIZEOF(.user_data) == LEGACY_USER_SPACE_COUNT * EL0_APP_DATA_BYTES &&
-         __app_data0_end - __app_data0_start == EL0_APP_DATA_BYTES &&
-         __app_data1_end - __app_data1_start == EL0_APP_DATA_BYTES &&
-         __app_data0_end == __app_data1_start &&
-         (__app_data0_start & (EL0_APP_PAGE_SIZE - 1)) == 0 &&
-         (__app_data1_start & (EL0_APP_PAGE_SIZE - 1)) == 0,
-         "Private application data capacity/alignment/order")
+  ASSERT(__image_phys_end == LOADADDR(.stack) + SIZEOF(.stack) &&
+         __bss_phys_end <= __stack_bottom - KERNEL_BASE &&
+         __kernel_code_bytes + __kernel_data_bytes <=
+             __image_phys_end - __image_phys_start,
+         "Complete permanent reservation accounting")
   ASSERT((exception_vectors & 2047) == 0, "VBAR alignment")
   ASSERT(exception_vector_table_end - exception_vectors == 2048,
          "Vector slots")

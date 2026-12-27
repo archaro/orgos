@@ -8,7 +8,7 @@ distinct from privileged diagnostic execution fixtures.
 
 The generated fixed-test policy selects the ordinary diagnostic image when
 included, otherwise the console image, for non-supervisor procedures and
-permanent serial-test spaces. Each creation call passes that canonical
+scoped serial-test spaces. Each creation call passes that canonical
 selection explicitly. Supervisor probes select console; `multiprocess`
 selects each image by name. Privileged DIAGNOSTIC entries remain separate
 linked executable fixtures with their existing zero-data initialization.
@@ -97,9 +97,9 @@ checks; an unavailable device, interrupt route or allocator is not PASS.
   Register/stack integrity and translation evidence
 
 - **`el0-serial`**: Serial fixed EL0 arithmetic, SVC and expected
-  protection faults; Idle, context 0 stack unowned; Exact fault sites,
-  canaries, RX/RW-XN boundaries and return integrity; context 1 need not be
-  EMPTY
+  protection faults; idle foreground and room for two scoped factory
+  borrows; exact fault sites, canaries, RX/RW-XN boundaries, return
+  integrity and allocator-baseline restoration. No process slot is used.
 
 - **`contexts`**: Two cooperative contexts, Idle and EMPTY; Interleaved
   slices, 42 result, peer frame/data/stack preservation, deterministic
@@ -138,7 +138,7 @@ checks; an unavailable device, interrupt route or allocator is not PASS.
 - **`space-factory`**: Idle, EMPTY ordinary contexts, KERNEL terminal;
   construct/select/probe two allocator-backed spaces, eight repeated
   destruction/reconstruction rounds with root/private PA reuse, immutable
-  sharing, static preservation and allocator-baseline restoration. No
+  sharing, peer preservation and allocator-baseline restoration. No
   ordinary process admission; print zero/two-runtime full-audit costs.
 
 - **`multiprocess`**: Requires `CATALOG=both BOOT=none`. Fill configured

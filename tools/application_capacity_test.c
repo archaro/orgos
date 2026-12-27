@@ -17,12 +17,19 @@
 #include "../src/midi_resources.h"
 #include "../src/midi_output.h"
 #include "../src/page.h"
+#include "../src/kernel_roots.h"
 
-extern const void *native_user_table_storage(unsigned int slot);
-extern unsigned char __el0_stack_bottom[], __el0_stack1_bottom[];
-static uint64_t (*tables[LEGACY_USER_SPACE_COUNT])[MMU_TABLE_ENTRIES];
-static mmu_table_ref_t *refs[LEGACY_USER_SPACE_COUNT];
-static mmu_address_space_t *users[LEGACY_USER_SPACE_COUNT];
+// Two borrowed spaces are a bounded mapping-test policy, not process slots.
+#define MAPPING_WITNESSES 2U
+static user_space_ref_t mapping_owners[MAPPING_WITNESSES];
+static user_space_borrow_t mapping_borrows[MAPPING_WITNESSES];
+static uint64_t *tables[MAPPING_WITNESSES][KERNEL_USER_TABLES];
+static mmu_table_ref_t *refs[MAPPING_WITNESSES];
+static mmu_address_space_t *users[MAPPING_WITNESSES];
+static const user_space_t *mapping_space(unsigned int n) {
+  assert(n<MAPPING_WITNESSES && mapping_borrows[n].space);
+  return mapping_borrows[n].space;
+}
 static mmu_address_space_t idle = {.root_physical = 0x210000};
 static paddr_t current_root = 0x210000;
 static kernel_layout_t layout;
@@ -40,21 +47,15 @@ static bool address(const void *p, size_t n, const void *base,
 }
 
 bool kernel_pointer_physical(const void *p, size_t n, paddr_t *result) {
-#ifndef RAM_ONLY_TEST
   extern bool native_factory_pointer(const void *, size_t, paddr_t *);
   if (native_factory_pointer(p, n, result)) return true;
+#ifdef INSTANCE_LIFETIME_TEST
+  extern volatile uint64_t el0_test_kernel_canary;
+  if (address(p,n,(const void *)&el0_test_kernel_canary,8,0x150000,result)) return true;
 #endif
-  extern unsigned char __app_data0_start[], __app_data1_start[];
-  return address(p, n, __application_storage_start, (uintptr_t)__application_storage_end-(uintptr_t)__application_storage_start,
-             0x100000, result) ||
-      address(p, n, native_user_table_storage(0),
-          LEGACY_USER_SPACE_COUNT * KERNEL_USER_TABLES * MMU_PAGE_SIZE,
-          0x200000, result) ||
-      address(p, n, __el0_stack_bottom, EL0_STACK_BYTES, 0x2fc000, result) ||
-      address(p, n, __el0_stack1_bottom, EL0_STACK_BYTES, 0x2fd000, result) ||
-      address(p, n, __app_data0_start, EL0_APP_DATA_BYTES, 0x2fe000, result) ||
-      address(p, n, __app_data1_start, EL0_APP_DATA_BYTES,
-             0x2fe000 + EL0_APP_DATA_BYTES, result);
+  return address(p,n,__application_storage_start,
+      (uintptr_t)__application_storage_end-(uintptr_t)__application_storage_start,
+      0x100000,result);
 }
 
 bool mmu_enabled(void) { return true; }
@@ -65,24 +66,10 @@ paddr_t mmu_current_root(void) { return current_root; }
 bool native_forbid_live_audit;
 bool mmu_kernel_valid(void) {
   assert(!native_forbid_live_audit);
-#ifndef RAM_ONLY_TEST
   extern bool native_registry_valid(void);
   return native_registry_valid();
-#else
-  return current_root == idle.root_physical;
-#endif
 }
 #ifdef INSTANCE_LIFETIME_TEST
-#ifdef RAM_ONLY_TEST
-bool mmu_activate_address_space(const mmu_address_space_t *space) {
-  current_root = space->root_physical;
-  return true;
-}
-bool mmu_restore_kernel_space(void) {
-  current_root = idle.root_physical;
-  return true;
-}
-#endif
 extern void instance_lifetime_test(void);
 #else
 bool uart_rx_discard_pending(void) { return true; }
@@ -107,12 +94,6 @@ midi_status_t midi_port_sysex_end(midi_port_sysex_t *s) {
 
 
 // These tests reject entry before any architecture transition.
-#ifdef RAM_ONLY_TEST
-bool mmu_activate_address_space(const mmu_address_space_t *space) {
-  (void)space; abort();
-}
-bool mmu_restore_kernel_space(void) { abort(); }
-#endif
 uint64_t el0_context_switch(void) { abort(); }
 void exception_panic(uint64_t vector, uint64_t esr, uint64_t pc,
     uint64_t far, uint64_t spsr) {
@@ -135,15 +116,8 @@ bool mmu_user_mappings_ready(void) {
 }
 bool mmu_user_mappings_live(void) { return mmu_user_mappings_ready(); }
 bool mmu_inspect(uint64_t va, mmu_descriptor_info_t *result) {
-#ifndef RAM_ONLY_TEST
   extern const mmu_address_space_t *native_selected_space(void);
   return mmu_space_inspect(native_selected_space(),va,result);
-#else
-  for (unsigned int i=0; i<EL0_CONTEXT_COUNT; i++)
-    if (users[i]->root_physical == current_root)
-      return mmu_space_inspect(users[i], va, result);
-  return false;
-#endif
 }
 void mmu_get_info(mmu_info_t *info) {
   *info=(mmu_info_t){.ttbr0=mmu_current_root(),.tcr=MMU_TCR_DUAL_4K,
@@ -153,12 +127,10 @@ uint64_t native_translations;
 bool mmu_translate_user(uint64_t va, bool write, mmu_translation_t *result) {
   native_translations++;
   mmu_descriptor_info_t info;
-#ifndef RAM_ONLY_TEST
   if (va >= KERNEL_BASE) {
     *result=(mmu_translation_t){.virtual_address=va,.fault=true,
       .fault_status=0xf};return true;
   }
-#endif
   if (!mmu_inspect(va, &info)) return false;
   bool fault=info.kind == MMU_DESC_UNMAPPED ||
       (write && info.access_permissions != 1U);
@@ -169,6 +141,14 @@ bool mmu_translate_user(uint64_t va, bool write, mmu_translation_t *result) {
   return true;
 }
 
+void native_accounting_expect(uint64_t live,uint64_t retained,uint64_t quarantined,uint64_t unadmitted) {
+  user_space_accounting_t a;page_stats_t pages;
+  assert(user_space_get_accounting(&a) && page_get_stats(&pages));
+  assert(a.live_pages==live && a.retained_pages==retained &&
+      a.quarantined_pages==quarantined && a.unadmitted_pages==unadmitted &&
+      a.pages==live+retained+quarantined+unadmitted &&
+      a.pages<=pages.allocated_pages && a.metadata_bytes>sizeof(a));
+}
 static void mapped(unsigned int id, vaddr_t va, paddr_t pa, bool write,
     bool execute) {
   mmu_descriptor_info_t info;
@@ -185,41 +165,58 @@ static void absent(unsigned int id, vaddr_t va) {
   assert(info.kind == MMU_DESC_UNMAPPED);
 }
 
+static void mapping_acquire(void) {
+  for (unsigned int n=0;n<MAPPING_WITNESSES;n++) {
+    assert(user_space_create(test_application(),USER_SPACE_APPLICATION,&mapping_owners[n])==USER_SPACE_OK);
+    assert(user_space_borrow(mapping_owners[n],&mapping_borrows[n]));
+    const user_space_t *d=mapping_borrows[n].space;
+    refs[n]=(mmu_table_ref_t *)d->tables;
+    users[n]=(mmu_address_space_t *)d->space;
+    for (unsigned int t=0;t<KERNEL_USER_TABLES;t++) tables[n][t]=refs[n][t].entries;
+  }
+}
+static void mapping_release(void) {
+  for (unsigned int n=0;n<MAPPING_WITNESSES;n++) {
+    assert(user_space_return(mapping_borrows[n]));
+    assert(user_space_destroy(mapping_owners[n])==USER_SPACE_OK);
+    mapping_borrows[n]=(user_space_borrow_t){0};
+    mapping_owners[n]=(user_space_ref_t){0};
+  }
+}
 static void mappings(void) {
   const application_image_t *a = &test_application()->image;
   layout = (kernel_layout_t){
-    .kernel = {0x80000, 0x307000},
+    .kernel = {0x80000, 0x2fc000},
     .text = {0x81000, 0x90000}, .el0_text = {0x90000, 0x91000},
     .rodata = {0x91000, 0x140000}, .data = {0x140000, 0x141000},
     .bss = {0x141000, 0x2f8000}, .stack = {0x2f8000, 0x2fc000},
-    .static_stacks = {{0x2fc000, 0x2fd000}, {0x2fd000, 0x2fe000}},
     .application_storage = {0x100000,0x100000+(uintptr_t)__application_storage_end-
-        (uintptr_t)__application_storage_start},
-    .static_data = {{0x2fe000, 0x2fe000 + EL0_APP_DATA_BYTES},
-      {0x2fe000 + EL0_APP_DATA_BYTES, 0x2fe000 + 2 * EL0_APP_DATA_BYTES}}
+        (uintptr_t)__application_storage_start}
   };
-  assert(user_space_init(&layout,test_application()));
-  if (!ORGOS_DEVELOPMENT) return;
-  for (unsigned int id = 0; id < LEGACY_USER_SPACE_COUNT; id++) {
-    tables[id]=(uint64_t (*)[MMU_TABLE_ENTRIES])native_user_table_storage(id);
-    refs[id]=(mmu_table_ref_t *)user_space_static(id)->tables;
-    users[id]=(mmu_address_space_t *)user_space_static(id)->space;
-  }
-  assert(layout.kernel.end > layout.static_data[1].end);
-  for (unsigned int id = 0; id < LEGACY_USER_SPACE_COUNT; id++) {
-    assert(kernel_user_build(user_space_static(id)));
-    assert(kernel_user_valid(user_space_static(id)));
+  assert(user_space_init(&layout));
+  extern void native_factory_registry_init(void);
+  native_factory_registry_init();
+  physmem_map_t memory={.bank_count=1,.reservation_count=1,
+      .banks={{0,0x350000}},.reservations={{0,0x310000,PHYSMEM_RESERVED_KERNEL}}};
+  assert(page_init(&memory));
+  assert(kernel_roots_current()->count==1);
+  page_stats_t empty;assert(page_get_stats(&empty) && !empty.allocated_pages);
+  assert(execution_watchdog_init());
+  mapping_acquire();
+  native_accounting_expect(0,0,0,20);
+  for (unsigned int id = 0; id < MAPPING_WITNESSES; id++) {
+    assert(kernel_user_valid(mapping_space(id)));
     for (unsigned int page = 0; page < EL0_APP_DATA_PAGES; page++) {
       uint64_t offset = page * EL0_APP_PAGE_SIZE;
       mapped(id, EL0_APP_DATA_VA + offset,
-          user_space_static(id)->writable.physical.start + offset, true,
+          mapping_space(id)->writable.physical.start + offset, true,
               false);
       mapped(id, EL0_APP_DATA_VA + offset + EL0_APP_PAGE_SIZE - 1,
-          user_space_static(id)->writable.physical.start + offset +
+          mapping_space(id)->writable.physical.start + offset +
               EL0_APP_PAGE_SIZE - 1,
           true, false);
-      absent(id, user_space_static(id)->writable.physical.start + offset);
-      absent(id, user_space_static(1U - id)->writable.physical.start +
+      absent(id, mapping_space(id)->writable.physical.start + offset);
+      absent(id, mapping_space(1U - id)->writable.physical.start +
           offset);
       unsigned int leaf = (EL0_APP_DATA_VA / EL0_APP_PAGE_SIZE + page) % 512;
       uint64_t original = tables[id][4][leaf];
@@ -227,7 +224,7 @@ static void mappings(void) {
         original ^ (1ULL << 6), original + EL0_APP_PAGE_SIZE};
       for (unsigned int n = 0; n < sizeof(corrupt) / sizeof(corrupt[0]); n++) {
         tables[id][4][leaf] = corrupt[n];
-        assert(!kernel_user_valid(user_space_static(id)));
+        assert(!kernel_user_valid(mapping_space(id)));
       }
       tables[id][4][leaf] = original;
     }
@@ -248,7 +245,7 @@ static void mappings(void) {
     unsigned int unused = a->text.mapping_end / EL0_APP_PAGE_SIZE % 512;
     tables[id][4][unused] = tables[id][4][EL0_APP_TEXT_VA /
         EL0_APP_PAGE_SIZE % 512];
-    assert(!kernel_user_valid(user_space_static(id)));
+    assert(!kernel_user_valid(mapping_space(id)));
     tables[id][4][unused] = 0;
     absent(id, EL0_STACK_GUARD_VA);
     absent(id, EL0_STACK_TOP);
@@ -257,11 +254,11 @@ static void mappings(void) {
   assert(mmu_user_mappings_ready());
   paddr_t end = layout.kernel.end;
   layout.kernel.end = KERNEL_IMAGE_LIMIT + EL0_APP_PAGE_SIZE;
-  assert(!kernel_user_valid(user_space_static(0)));
+  assert(!kernel_user_valid(mapping_space(0)));
   layout.kernel.end = end;
-  layout.static_data[1].start = layout.static_data[0].start;
-  assert(!kernel_user_valid(user_space_static(0)));
-  layout.static_data[1].start = layout.static_data[0].end;
+  layout.stack.end-=MMU_PAGE_SIZE;
+  assert(!kernel_user_valid(mapping_space(0)));
+  layout.stack.end+=MMU_PAGE_SIZE;
 }
 
 static void snapshot(void) {
@@ -325,22 +322,22 @@ static void admission_and_copies(void) {
 // Negative construction must not clear any owner's registered table storage.
 static uint64_t table_snapshot[2][KERNEL_USER_TABLES][MMU_TABLE_ENTRIES];
 static void reject_description(unsigned int slot, const user_space_t *bad) {
-  const user_space_t *good=user_space_static(slot);
+  const user_space_t *good=mapping_space(slot);
   assert(!user_space_owned(bad));
   assert(!kernel_user_valid(bad));
   paddr_t instruction=UINT64_MAX;
   assert(!kernel_user_instruction_valid(bad, test_application()->image.entry,
       &instruction) && instruction==UINT64_MAX);
-  for (unsigned int i=0;i<2;i++)
-    memcpy(table_snapshot[i], tables[i], sizeof(table_snapshot[i]));
+  for (unsigned int i=0;i<2;i++) for (unsigned int t=0;t<KERNEL_USER_TABLES;t++)
+    memcpy(table_snapshot[i][t], tables[i][t], MMU_PAGE_SIZE);
   mmu_address_space_t original=*good->space;
   *users[slot]=(mmu_address_space_t){0};
   assert(!kernel_user_build(bad));
   mmu_address_space_t empty={0};
   assert(!memcmp(good->space, &empty, sizeof(empty)));
   *users[slot]=original;
-  for (unsigned int i=0;i<2;i++)
-    assert(!memcmp(table_snapshot[i], tables[i], sizeof(table_snapshot[i])));
+  for (unsigned int i=0;i<2;i++) for (unsigned int t=0;t<KERNEL_USER_TABLES;t++)
+    assert(!memcmp(table_snapshot[i][t], tables[i][t], MMU_PAGE_SIZE));
   current_root=good->space->root_physical;
   el0_stack_probe_t probe;
   assert(!el0_stack_probe(bad, &probe));
@@ -351,8 +348,8 @@ static void ownership_descriptions(void) {
   assert(!user_space_owned(NULL) && !kernel_user_valid(NULL));
   assert(!kernel_user_build(NULL));
   for (unsigned int id=0;id<2;id++) {
-    const user_space_t *good=user_space_static(id);
-    const user_space_t *peer=user_space_static(1U-id);
+    const user_space_t *good=mapping_space(id);
+    const user_space_t *peer=mapping_space(1U-id);
     assert(user_space_owned(good) && kernel_user_valid(good));
     application_image_t foreign_image=*good->image;
     mmu_address_space_t foreign_space=*good->space;
@@ -432,16 +429,16 @@ static void ownership_descriptions(void) {
         &instruction));
     assert(kernel_user_instruction_valid(good,good->diagnostic.range.start,
         &instruction)==!!ORGOS_DEVELOPMENT);
-    current_root=good->space->root_physical;
+    assert(mmu_activate_borrowed_space(mapping_borrows[id]));
     el0_stack_probe_t probe;
     assert(el0_stack_probe(good,&probe) && probe.valid && el0_stack_peer_probe(good,peer));
     assert(!el0_stack_peer_probe(good,good));
     assert(el0_stack_probe(good,&probe));
-    current_root=idle.root_physical;
+    assert(mmu_restore_kernel_space());
     assert(!el0_stack_probe(good,&probe));
     assert(kernel_user_valid(good));
   }
-  puts("User spaces: static provenance/image/aliases/registration/permissions/probes PASS");
+  puts("User spaces: allocator-ledger provenance/image/aliases/registration/permissions/probes PASS");
 }
 
 static void ownership_consumers(void) {
@@ -470,16 +467,11 @@ int main(void) {
   assert(application_catalogue_init());
   assert(application_image_valid(&test_application()->image));
   mappings();
-#ifndef RAM_ONLY_TEST
-  extern void native_factory_registry_init(void);
-  native_factory_registry_init();
-  physmem_map_t memory={.bank_count=1,.reservation_count=1,
-      .banks={{0,0x350000}},.reservations={{0,0x310000,PHYSMEM_RESERVED_KERNEL}}};
-  assert(page_init(&memory));
-  assert(execution_watchdog_init());
-#endif
-  if (ORGOS_DEVELOPMENT) ownership_descriptions();
+  ownership_descriptions();
+  mapping_release();
+  native_accounting_expect(0,0,0,0);
   admission_and_copies();
+  native_accounting_expect(20,0,0,0);
   ownership_consumers();
   snapshot();
   assert(!application_image_descriptor_valid(test_application(),NULL));
@@ -503,19 +495,14 @@ int main(void) {
     unchanged();
   }
   puts("Application capacity: multi-page mapping/admission/copies PASS");
+  assert(el0_context_terminate(test_reference(1)));
+  native_accounting_expect(10,10,0,0);
   for (unsigned int id=0;id<2;id++) assert(native_retire(test_reference(id)));
+  native_accounting_expect(0,0,0,0);
 #ifdef INSTANCE_LIFETIME_TEST
   instance_lifetime_test();
 #endif
   return 0;
 }
 
-#ifndef RAM_ONLY_TEST
 #include "native_factory_hardware.inc"
-#endif
-
-#ifdef RAM_ONLY_TEST
-void *kernel_ram_pointer(paddr_t pa, size_t n) {
-  (void)pa; (void)n; return NULL; // No allocator-backed RAM in this fixture.
-}
-#endif

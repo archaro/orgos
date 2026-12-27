@@ -61,7 +61,7 @@ identity cannot be acquired by branching to a particular PC.
 `mmu_activate_process_space(reference)` resolves a live exact process and
 its attached factory generation. The root selector resolves that
 association once within the selection boundary before the existing
-pre/post-switch full MMU audits. `mmu_activate_address_space()` cannot
+pre/post-switch full MMU audits. Raw metadata pointers cannot
 select runtime roots by raw pointer. Diagnostic selection instead requires
 a current transient factory borrow; process attachment refuses outstanding
 borrows and prevents new diagnostic borrows or external return/destruction
@@ -113,7 +113,7 @@ remains readable. There is no live-reset or detach/re-attach bypass.
 Development coordinators explicitly terminate their own exact workloads,
 run ordinary reclamation and destroy them.
 
-## Console and remaining static provisioning
+## Console and architectural diagnostic spaces
 
 Automatic console startup uses normal process creation. The supervisor
 assigns eight independent grants, requests terminal ownership and explicitly
@@ -123,12 +123,11 @@ applies restart pacing before fresh creation. Admission/allocation failure
 causes retained degraded status; no static fallback exists. Partial grant
 failure terminates/revokes the candidate and keeps cleanup barriers intact.
 
-Production registers only idle plus occupied factory spaces. It contains no
-static user table storage or static user mappings. Development retains the
-two linked roots used by the separate serial EL0 test and its explicit
-peer-alias probe. Their linked private reservations remain in both builds;
-retiring those reservations and the separate legacy diagnostic is deferred.
-They are never ordinary process backing or a console fallback.
+Both firmware selections register only idle plus occupied factory spaces.
+Every user root has a nonzero ownership generation. Architectural tests
+select exact scoped borrows; process execution selects an exact process
+attachment. Only immutable code/payloads and permanent kernel tables remain
+linked. No private user backing or slot-associated root is preallocated.
 
 See [the factory](user-space-factory.md), [instance
 resources](instance-lifetime.md) and [physical process

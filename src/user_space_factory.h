@@ -42,11 +42,18 @@ bool user_space_factory_owned(const user_space_t *d,
     const kernel_layout_t *layout);
 bool user_space_registration_valid(const user_space_t *d,
     uint64_t generation);
-bool user_space_borrow_valid(const mmu_address_space_t *space,
-    uint64_t generation, uint64_t token);
 bool user_space_lease_valid(user_space_borrow_t borrow);
 bool user_space_retiring(const user_space_t *d, uint64_t generation);
 
 // Bounded S1E0R/W and descriptor observations; never executes EL0 code.
 bool user_space_mapping_probe(user_space_borrow_t selected,
     user_space_borrow_t peer);
+
+// Copied ledger totals, not allocation capabilities. Categories are disjoint;
+// quarantine includes incomplete or uncertain releases. Metadata is a subset
+// of the permanent kernel reservation, never additional allocated pages.
+typedef struct {
+  uint64_t pages, live_pages, retained_pages, quarantined_pages, unadmitted_pages;
+  uint64_t metadata_bytes;
+} user_space_accounting_t;
+bool user_space_get_accounting(user_space_accounting_t *accounting);

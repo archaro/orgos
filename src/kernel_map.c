@@ -54,8 +54,7 @@ bool kernel_layout_valid(const kernel_layout_t *layout) {
     return false;
   const kernel_range_t ordered[] = {
     layout->text, layout->el0_text, layout->rodata, layout->data,
-    layout->bss, layout->stack, layout->static_stacks[0],
-    layout->static_stacks[1], layout->static_data[0], layout->static_data[1]
+    layout->bss, layout->stack
   };
   if (!range_valid(layout->kernel) || layout->kernel.start != 0x80000U ||
       layout->text.start < 0x81000U ||
@@ -74,7 +73,7 @@ bool kernel_layout_valid(const kernel_layout_t *layout) {
       layout->application_storage.end <= layout->rodata.end &&
       layout->application_storage.end - layout->application_storage.start == end - first &&
       layout->el0_text.end - layout->el0_text.start == MMU_PAGE_SIZE &&
-      user_space_reservations_valid(layout);
+      layout->stack.end == layout->kernel.end;
 }
 
 static bool in_range(vaddr_t address, kernel_range_t range) {

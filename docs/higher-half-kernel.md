@@ -24,20 +24,19 @@ with explicit permissions and page alignment:
 | `.el0_text` | Low PA | Same | RX |
 | `.rodata` | Base + PA | Explicit LMA | R |
 | `.data` | Base + PA | Explicit LMA | RW |
-| `.bss`, `.stack`, `.user_stacks`, `.user_data` | Base + PA | NOLOAD | RW |
+| `.bss`, `.stack` | Base + PA | NOLOAD | RW |
 
 ELF flags describe load segments; page-table permissions are stricter.
 The low bootstrap mapping is retired before C entry; its high alias and
 the high alias of user code are RO/XN. User code is executable only at EL0
 under a user root. See [page permissions](address-spaces.md#permissions).
 
-Kernel BSS, the kernel stack and user stack backing share the writable data
-segment; bootstrap tables have their own low RW segment. The two private
-application data extents and two user stack backing pages are distinct
-reservations, accessed by the kernel through high pointers and mapped at a
-common user VA in separate roots. The entire physical image, including
-NOLOAD storage, must end at or below 16 MiB. Active protected coverage
-rounds that end up to a 2 MiB boundary; the capacity is not an allocator
+Kernel BSS and the kernel stack share the writable data segment; bootstrap
+tables have their own low RW segment. User writable data, stacks and five
+translation pages per space are separately allocated on demand. The
+complete linked reservation ends exactly at the kernel stack's exclusive
+end and must remain below 16 MiB. Active protected coverage rounds that
+end up to a 2 MiB boundary; unused protected coverage is not an allocator
 reservation. Vector alignment is 2048 bytes with sixteen 128-byte slots.
 
 GNU's static large code model supports references from high C to the
@@ -131,8 +130,8 @@ blocks are deduplicated, and protected blocks reuse their existing L3s.
 Inactive L3 capacity is zero and unlinked. The bound E <= 32 follows from
 two boundaries per bank and the 16-bank inventory limit. All storage is
 static BSS, independent of the page allocator. Ordinary process spaces
-separately allocate five table pages each. Production has no static user
-table storage; development retains linked serial-test roots. Bootstrap
+and unadmitted diagnostic spaces separately allocate five table pages
+each. No user hierarchy has permanent linked table storage. Bootstrap
 upper capacity remains eighteen pages, plus three temporary lower pages.
 Each user root has five independent pages, including application leaves in
 the stack L3. The idle lower root is a separate empty page. All table
@@ -185,18 +184,17 @@ user permissions, including compiler-generated references and helpers.
 The current kernel build uses static, non-PIC/non-PIE linking without
 runtime relocation. An [independent application build](userspace-images.md)
 provides a fixed userspace linker layout, checked payload and metadata.
-The kernel embeds the payload in rodata and maps it in both sealed roots.
-Trusted [application admission](application-admission.md) and an ordinary
-C diagnostic image are available. [Reusable startup](
-application-startup.md) supports ordinary main() and typed syscall/IPC
-wrappers, without a general application loader. The existing
-diagnostics' private writable page must accommodate their data, buffers and
-stack; ordinary high globals are not user storage.
-Diagnostic code constants still need copying into that private page before
-IPC user-copy admission. Applications may use their actual constants and
-private data directly through [controlled copies](user-memory.md).
-These are application-enabling constraints, not facilities supplied by the
-diagnostic execution model.
+The kernel embeds each selected immutable payload in rodata and maps its
+pages into associated factory spaces. Trusted
+[application admission](application-admission.md) selects a canonical image;
+[reusable startup](application-startup.md) supports ordinary `main()` and
+typed syscall/IPC wrappers without a general application loader.
+
+Each user space has 16 KiB private writable capacity and a separate 4 KiB
+stack. Diagnostic workloads stage IPC bytes in their private stack;
+APPLICATION clients use actual constants and private data through
+[controlled copies](user-memory.md). Ordinary high globals remain kernel
+storage, never user backing.
 
 ## Resource bounds
 

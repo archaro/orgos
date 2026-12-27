@@ -7,7 +7,6 @@
 typedef struct { paddr_t start, end; } kernel_range_t;
 typedef struct {
   kernel_range_t kernel, text, el0_text, rodata, data, bss, stack;
-  // Linked reservations, not process ownership or expected user mappings.
-  kernel_range_t static_stacks[LEGACY_USER_SPACE_COUNT], static_data[LEGACY_USER_SPACE_COUNT], application_storage;
+  kernel_range_t application_storage;
 } kernel_layout_t;
 

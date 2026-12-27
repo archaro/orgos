@@ -24,7 +24,7 @@ commands**: the trusted procedure runs automatically at boot. Require:
 - Eight `Factory selection/reuse round N: PASS` rows (N=0..7).
 - `Allocator-backed space factory: PASS`, then FINISHED.
 - Final allocated/free/reserved/total counts equal the original baseline,
-  with both static descriptions, tables and backing unchanged.
+  with the other borrowed owner unchanged throughout recycling.
 
 PASS includes exact root/private PA reuse, stale-handle rejection and
 absence of low/high backing/table aliases and guards. Neither REFUSED,

@@ -24,8 +24,22 @@ for environment in ('production','development'):
     assert symbols['__image_phys_end']<=0x1000000
     assert symbols['__stack_top']-symbols['__stack_bottom']==16384
     assert symbols['__el0_text_end']-symbols['__el0_text_start']==4096
-    assert symbols['__app_data1_end']-symbols['__app_data1_start']==16384
+    assert '.user_stacks' not in image_elf.named and '.user_data' not in image_elf.named
+    assert symbols['__kernel_end']==symbols['__stack_top']
+    assert symbols['__image_phys_end']==symbols['__stack_top']-0xffffff8000000000
+    assert max(p[4]+p[6] for p in image_elf.segments if p[0]==1)==symbols['__image_phys_end']
+    expected_data=(symbols['__rodata_content_end']-symbols['__rodata_start']-
+        symbols['__applications_payload_bytes']+symbols['__applications_constants_bytes']+
+        symbols['__applications_template_bytes']+symbols['__data_content_end']-
+        symbols['__data_start']+symbols['__bss_content_end']-symbols['__bss_start']+
+        image_elf.named['.boot_tables'][5]+image_elf.named['.stack'][5])
+    assert symbols['__kernel_data_bytes']==expected_data
+    assert symbols['__kernel_code_bytes']+expected_data<=symbols['__image_phys_end']-0x80000
     assert 'el0_kernel_context_return' in symbols
+    for retired in ('user_space_static','user_space_reservations_valid',
+                    'mmu_activate_address_space','user_space_borrow_valid'):
+      assert retired not in symbols
+    assert 'mmu_activate_process_space' in symbols and 'mmu_activate_borrowed_space' in symbols
     assert 'syscall_resume' in symbols and 'usb_service' in symbols
     command=json.loads((build/'commands/kernel-link').read_text())['command']
     objects=[x for x in command if x.endswith('.o')]
@@ -42,7 +56,7 @@ for environment in ('production','development'):
         [cross+'nm',str(build/'kernel/user_space.o')],text=True)
     static_storage=re.findall(r'\b[bd] (pages|spaces|refs|descriptions)$',
         user_storage,re.MULTILINE)
-    assert bool(static_storage)==(environment=='development'), (build,static_storage)
+    assert not static_storage, (build,static_storage)
     if environment=='production':
       assert not any('/kernel/development/' in obj for obj in objects)
       assert symbols['__el0_content_end']==symbols['__el0_text_start']

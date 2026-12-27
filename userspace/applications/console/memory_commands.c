@@ -33,7 +33,18 @@ static console_command_result_t pages(console_command_output_t output,
           (unsigned long long)s->allocated_pages,
           (unsigned long long)s->free_pages))
     return COMMAND_OUTPUT_ERROR;
-  return COMMAND_CONTINUE;
+  if (!formatted(output,"  Permanent kernel reservation: %llu bytes\r\n"
+      "  Shared image storage (subset): %llu bytes\r\n"
+      "  Fixed process/factory metadata (subset): %llu bytes\r\n",
+      (unsigned long long)s->permanent_bytes,(unsigned long long)s->image_storage_bytes,
+      (unsigned long long)s->process_metadata_bytes)) return COMMAND_OUTPUT_ERROR;
+  if (!s->user_accounting_valid)
+    return message(output,"  User allocation accounting unavailable.\r\n");
+  return formatted(output,"  User pages (allocated subset): %llu\r\n"
+      "    Live processes: %llu; retained: %llu; quarantined: %llu; unadmitted: %llu\r\n",
+      (unsigned long long)s->user_pages,(unsigned long long)s->live_process_pages,
+      (unsigned long long)s->retained_process_pages,(unsigned long long)s->quarantined_user_pages,
+      (unsigned long long)s->unadmitted_user_pages) ? COMMAND_CONTINUE : COMMAND_OUTPUT_ERROR;
 }
 
 console_command_result_t console_memory(const char *args,

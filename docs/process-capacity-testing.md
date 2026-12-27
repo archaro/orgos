@@ -181,13 +181,13 @@ Use `make ... profile` for current raw sizes and complete physical
 reservation ends, including NOLOAD storage. The console payload includes
 structured catalogue/process commands. Development includes bounded
 peer-preservation snapshots in BSS. Every reservation remains below the
-16 MiB link bound. The linked legacy data/stacks remain 32/8 KiB; runtime
-process capacity does not multiply them.
+16 MiB link bound. No user data, stack or translation-table backing is
+linked or preallocated.
 
 A runtime space still owns ten allocator pages: 40 KiB for one console, 160
 KiB at four-process occupancy. Metadata capacity grows statically; address
 spaces allocate only on creation. Registry capacity is five roots in
-production and seven in development; traversal uses actual occupancy.
+both firmware selections; traversal uses actual occupancy.
 
 Native occupancy checks establish one runtime hierarchy audit and eight
 selected-stack AT operations for one process at capacities four and six.
@@ -215,7 +215,6 @@ Target regressions in sustained MIDI or service gaps require investigation.
 | Console process commands | Enumerate capacity and pin exact references for detail |
 | Catalogue capacity two | Independent immutable image catalogue |
 | Five table pages per hierarchy | Independent address-space geometry |
-| Two linked serial-test spaces/reservations | Deliberately retained legacy provisioning |
 | Two IRQ samples and IRQ evidence indices | Architectural EL1/EL0 observation paths |
 | Zero/one booleans and two-valued enums | Value-domain bounds, unrelated to process selectors |
 | MIDI resources/sessions and USB requests | Independent domain limits; safe exhaustion retained |
@@ -224,6 +223,5 @@ Target regressions in sustained MIDI or service gaps require investigation.
 | Capacity-two native pair regressions | Deliberate test configuration, alongside four/six coverage |
 
 All configured production slots use the same admission and ownership
-contracts. Retirement of legacy static reservations, comprehensive
-observation redesign and public process launch remain outside this
-contract.
+contracts. Architectural serial tests use scoped factory borrows; public
+process launch remains outside this contract.

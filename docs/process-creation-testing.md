@@ -27,8 +27,8 @@ and full allocator-count restoration. A fault fixture still has APPLICATION
 identity and uses the same process/factory destruction path.
 
 Record creation/destruction totals and the 64-call full-audit totals with
-zero and two processes. Development also retains the separate serial test
-roots, so those audit costs include them. Report the totals and image
+zero and two processes. Both firmware selections have an idle-only
+permanent TTBR0 registry. Report the totals and image
 selection; do not equate these with production costs or add nested rows.
 
 ## Production console and resource cleanup
@@ -112,9 +112,9 @@ Wait at least two seconds between replacements. After the window enter
 ownership. Record resume/trap, dispatch, full MMU, root selection,
 stack/peer probes, claim admission, reclamation and creation/destruction
 rows. Compare matching board, image, USB setup and traffic; rows overlap.
-Development has additional permanent diagnostic roots. Production normally
-audits only the one occupied process hierarchy, whereas development also
-audits those permanent roots. Native tests do not prove target latency.
+Both selections audit the actual occupied user hierarchies; unadmitted
+diagnostic roots contribute only while their factory spaces exist. Native
+tests do not prove target latency.
 
 Build and boot each of these separately:
 

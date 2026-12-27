@@ -113,7 +113,7 @@ typedef enum {
 // Trusted transactional creation targets EMPTY only. Factory initializes
 // private data/stack once. No process, PID or output is published on failure.
 // Diagnostic creation preserves its distinct zero-data/frame contract and
-// is absent from production. APPLICATION uses the singleton checked image.
+// is absent from production. APPLICATION uses its selected canonical catalogue image.
 process_result_t el0_context_create_diagnostic(unsigned int slot,
     const application_t *application,
     const exception_frame_t *initial, process_ref_t *created);
@@ -193,3 +193,6 @@ bool el0_context_capture_execution(const exception_frame_t *frame,
 // Retained attachment blocks independent factory destruction. The private
 // process release path authorizes destruction without detaching early.
 bool el0_context_space_attached(const user_space_t *space);
+
+// Fixed persistent process metadata, a subset of linked kernel storage.
+uint64_t el0_context_storage_bytes(void);

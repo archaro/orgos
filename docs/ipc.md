@@ -4,7 +4,7 @@ Development procedures are selected at build time; the
 [fixed catalogue](development-diagnostics.md) defines their execution and
 ownership contracts.
 
-OrgOS copies byte messages between the two static EL0 clients and trusted
+OrgOS copies byte messages between admitted EL0 processes and trusted
 kernel-owned endpoints executing at EL1. The transport is synchronous and
 bounded. It does not communicate between independently scheduled user
 processes or provide protected service processes, discovery, dynamic
