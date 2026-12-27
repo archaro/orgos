@@ -61,10 +61,6 @@ static void input_count(midi_input_record_t *input,
         input->info.sysex_aborts++;
         break;
     }
-
-    input->info.last = *event;
-    input->info.last_cable = batch->cable;
-    input->info.have_last = true;
   }
 }
 

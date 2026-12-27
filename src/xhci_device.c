@@ -491,16 +491,9 @@ static xhci_device_result_t prepare_contexts(xhci_device_t *device,
   result->speed = device->speed;
   result->context_size = (uint8_t)context_size;
   result->max_packet_size = device->ep0.max_packet;
-  result->input_context = device->input.bus;
-  result->output_context = device->output.bus;
-  result->ep0_ring = device->ep0.ring.bus;
-  result->input_add_flags = control[1];
   result->slot_dword0 = slot[0];
   result->slot_dword1 = slot[1];
   result->slot_dword2 = slot[2];
-  result->ep0_dword1 = ep0[1];
-  result->ep0_dword2 = ep0[2];
-  result->ep0_dword3 = ep0[3];
 
   // Make contexts and ring available for DMA.
   if (!dma_begin_device(&device->input, DMA_TO_DEVICE))
@@ -698,8 +691,6 @@ xhci_bulk_config_result_t xhci_downstream_bulk_configure(
   result->slot_id = device->slot_id;
   result->in_ring = device->bulk_in.ring.bus;
   result->out_ring = device->bulk_out.ring.bus;
-  result->in_context = in[1];
-  result->out_context = out[1];
 
   // Publish the rings before the controller can use them.
   if (!dma_begin_device(&device->bulk_in.ring, DMA_BIDIRECTIONAL))
@@ -820,7 +811,6 @@ xhci_hub_result_t xhci_hub_configure(
 
   result->slot_id = internal_hub.slot_id;
   result->ports = ports;
-  result->tt_think_time = tt_think_time;
   result->slot_dword0 = slot[0];
   result->slot_dword1 = slot[1];
   result->slot_dword2 = slot[2];
@@ -856,9 +846,7 @@ xhci_hub_result_t xhci_hub_configure(
     return XHCI_HUB_DMA_FAILED;
 
   uint32_t *output_slot = (uint32_t *)output;
-  result->output_dword0 = output_slot[0];
   result->output_dword1 = output_slot[1];
-  result->output_dword2 = output_slot[2];
   if (!(output_slot[0] & XHCI_SLOT_HUB_FLAG) ||
       ((output_slot[1] >> 24) & 0xffU) != ports ||
       ((output_slot[2] >> 16) & 3U) != tt_think_time)
@@ -933,8 +921,6 @@ static xhci_address_result_t address_contexts(xhci_device_t *device,
 
   uint32_t *output_slot = (uint32_t *)output;
   uint32_t *output_ep0 = (uint32_t *)(output + size);
-  result->slot_dword3 = output_slot[3];
-  result->ep0_dword0 = output_ep0[0];
   result->usb_address = (uint8_t)(output_slot[3] & 0xffU);
   result->slot_state = (uint8_t)((output_slot[3] >> 27) & 0x1fU);
   result->ep0_state = (uint8_t)(output_ep0[0] & 0x07U);
@@ -1102,8 +1088,6 @@ xhci_ep0_update_result_t xhci_downstream_ep0_update(uint8_t slot_id,
   input_ep0[1] = (input_ep0[1] & 0x0000ffffU) |
       ((uint32_t)max_packet_size << 16);
 
-  result->input_dword1 = input_ep0[1];
-  result->new_mps = max_packet_size;
 
   // Publish the Input Control Context and Input EP0
   // Context. Include the intervening Slot Context.

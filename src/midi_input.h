@@ -45,9 +45,6 @@ typedef struct {
   unsigned int queue_peak;
   unsigned int pending_aborts;
 
-  bool have_last;
-  uint8_t last_cable;
-  midi_stream_event_t last;
   // Generation-lifetime loss counters; closing a cable preserves counters.
   // queue_depth/queue_peak above are aggregate device-wide event counts.
   midi_input_cable_info_t cable[MIDI_INPUT_MAX_CABLES];

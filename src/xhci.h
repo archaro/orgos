@@ -439,17 +439,10 @@ typedef struct {
   uint8_t speed;
   uint8_t context_size;
   uint16_t max_packet_size;
-  uint64_t input_context;
-  uint64_t output_context;
-  uint64_t ep0_ring;
   uint64_t dcbaa_entry;
-  uint32_t input_add_flags;
   uint32_t slot_dword0;
   uint32_t slot_dword1;
   uint32_t slot_dword2;
-  uint32_t ep0_dword1;
-  uint32_t ep0_dword2;
-  uint32_t ep0_dword3;
 } xhci_device_info_t;
 
 xhci_device_result_t xhci_device_prepare(xhci_device_info_t *result);
@@ -472,8 +465,6 @@ typedef struct {
   uint8_t ep0_state;
   uint8_t completion_code;
   uint32_t controller_status;
-  uint32_t slot_dword3;
-  uint32_t ep0_dword0;
   uint64_t elapsed_us;
   xhci_command_result_t command_result;
 } xhci_address_info_t;
@@ -496,8 +487,6 @@ typedef struct {
   uint8_t completion_code;
   uint8_t ep0_state;
   uint16_t old_mps;
-  uint16_t new_mps;
-  uint32_t input_dword1;
   uint32_t output_dword1;
   uint64_t elapsed_us;
   xhci_command_result_t command_result;
@@ -530,14 +519,11 @@ typedef enum {
 typedef struct {
   uint8_t slot_id;
   uint8_t ports;
-  uint8_t tt_think_time;
   uint8_t completion_code;
   uint32_t slot_dword0;
   uint32_t slot_dword1;
   uint32_t slot_dword2;
-  uint32_t output_dword0;
   uint32_t output_dword1;
-  uint32_t output_dword2;
   xhci_command_result_t command_result;
 } xhci_hub_info_t;
 
@@ -560,8 +546,6 @@ typedef struct {
   uint8_t completion_code;
   uint8_t in_state;
   uint8_t out_state;
-  uint32_t in_context;
-  uint32_t out_context;
   uint64_t in_ring;
   uint64_t out_ring;
   xhci_command_result_t command_result;
