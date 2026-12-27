@@ -701,12 +701,13 @@ static uint32_t observe(uint64_t operation, uint32_t index, uint64_t identity,
 }
 ipc_result_t ipc_usb_observation(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply, size_t capacity) {
-  if (!el0_context_application_claim(sender,NULL)) return (ipc_result_t){SYSCALL_EACCES, 0};
-  size_t expected, size;bool restricted;unsigned int kind;const uint64_t *limits;
-  if (!shape(operation, &expected, &size, &restricted, &kind, &limits))
-    return (ipc_result_t){SYSCALL_ENOSYS, 0};
-  if (restricted && !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))
+  size_t expected, size;bool restricted=false;unsigned int kind;const uint64_t *limits;
+  bool supported=shape(operation, &expected, &size, &restricted, &kind, &limits);
+  if (restricted ?
+      !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender) :
+      !el0_context_application_claim(sender,NULL))
     return (ipc_result_t){SYSCALL_EACCES, 0};
+  if (!supported) return (ipc_result_t){SYSCALL_ENOSYS, 0};
   obs_request_t decoded;
   if (!obs_request_parse(request,length,expected,kind,&decoded))
     return (ipc_result_t){SYSCALL_EINVAL,0};

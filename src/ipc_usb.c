@@ -10,11 +10,11 @@
 ipc_result_t ipc_usb(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
-  if (!el0_context_application_claim(sender,NULL))
+  if (operation==IPC_USB_SET_AUTO_ENABLED ?
+      !application_authority_authorized(APPLICATION_GRANT_USB_POLICY,sender) :
+      !el0_context_application_claim(sender,NULL))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   if (operation == IPC_USB_SET_AUTO_ENABLED) {
-    if (!application_authority_authorized(APPLICATION_GRANT_USB_POLICY,sender))
-      return (ipc_result_t){SYSCALL_EACCES, 0};
     if (length != IPC_USB_SET_AUTO_ENABLED_REQUEST_SIZE || request[0] > 1)
       return (ipc_result_t){SYSCALL_EINVAL, 0};
     usb_auto_enum_set_enabled(request[0] != 0);

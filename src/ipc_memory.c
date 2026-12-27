@@ -94,13 +94,14 @@ static uint32_t physical_kind(physmem_reservation_kind_t kind) {
 ipc_result_t ipc_memory(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
-  if (!el0_context_application_claim(sender,NULL))
+  bool restricted=operation!=IPC_MEMORY_SUMMARY &&
+      operation<=IPC_MEMORY_PHYSICAL_RESERVATION;
+  if (restricted ?
+      !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender) :
+      !el0_context_application_claim(sender,NULL))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   if (operation > IPC_MEMORY_PHYSICAL_RESERVATION)
     return (ipc_result_t){SYSCALL_ENOSYS, 0};
-  if (operation != IPC_MEMORY_SUMMARY &&
-      !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))
-    return (ipc_result_t){SYSCALL_EACCES, 0};
   bool indexed = operation >= IPC_MEMORY_FDT_BANK;
   if (length != (indexed ? IPC_MEMORY_INDEX_SIZE : 0) ||
       (indexed && (!request || obs_get32(request + 4))))

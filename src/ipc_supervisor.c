@@ -11,9 +11,9 @@ _Static_assert(IPC_SYSTEM_AVAILABLE == OBS_PRESENT,
 ipc_result_t ipc_console_supervisor(unsigned int sender, uint64_t op,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
-  if (!el0_context_application_claim(sender,NULL) ||
-      (op >= IPC_SYSTEM_SUPERVISOR_FAULT &&
-       !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender)))
+  if (op >= IPC_SYSTEM_SUPERVISOR_FAULT ?
+      !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender) :
+      !el0_context_application_claim(sender,NULL))
     return (ipc_result_t){SYSCALL_EACCES,0};
   size_t size;
   switch (op) {

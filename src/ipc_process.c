@@ -242,7 +242,6 @@ static uint32_t observe(uint64_t operation,uint32_t index,
 }
 ipc_result_t ipc_process_observation(unsigned int sender,uint64_t operation,
     const unsigned char *request,size_t length,unsigned char *reply,size_t capacity) {
-  if (!el0_context_application_claim(sender,NULL)) return (ipc_result_t){SYSCALL_EACCES,0};
   size_t expected,size;
   unsigned int access;
   switch (operation) {
@@ -264,9 +263,11 @@ ipc_result_t ipc_process_observation(unsigned int sender,uint64_t operation,
       size = IPC_SYSTEM_PROCESS_TIMEOUT_SIZE; access = 1; break;
     case IPC_SYSTEM_PROCESS_DIAGNOSTIC: expected = 16;
       size = IPC_SYSTEM_PROCESS_DIAGNOSTIC_SIZE; access = 1; break;
-    default: return (ipc_result_t){SYSCALL_ENOSYS,0};
+    default: return (ipc_result_t){el0_context_application_claim(sender,NULL) ?
+        SYSCALL_ENOSYS : SYSCALL_EACCES,0};
   }
-  if (access && !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))
+  if (access ? !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender) :
+      !el0_context_application_claim(sender,NULL))
     return (ipc_result_t){SYSCALL_EACCES,0};
   if (length!=expected || (expected && (!request || obs_get32(request+4))))
     return (ipc_result_t){SYSCALL_EINVAL,0};

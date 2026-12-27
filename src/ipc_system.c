@@ -669,15 +669,15 @@ ipc_result_t ipc_system(unsigned int sender, uint64_t operation,
     return ipc_console_supervisor(sender, operation, request, length, reply, capacity);
   if (operation == IPC_SYSTEM_SET_MSI_MODE)
     return ipc_system_msi_policy(sender, request, length, reply, capacity);
-  if (!el0_context_application_claim(sender,NULL))
-    return (ipc_result_t){SYSCALL_EACCES, 0};
-  size_t expected, size; unsigned int access;
-  if (!shape(operation, &expected, &size, &access))
-    return (ipc_result_t){SYSCALL_ENOSYS, 0};
-  if ((access == 1 && !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender)) ||
-      (access == 2 && !system_irq_authority_authorized(sender)) ||
-      (access == 3 && !system_audit_authority_authorized(sender)))
-    return (ipc_result_t){SYSCALL_EACCES, 0};
+  size_t expected, size; unsigned int access=0;
+  bool supported=shape(operation, &expected, &size, &access);
+  bool authorized=access==1 ?
+      application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender) :
+      access==2 ? system_irq_authority_authorized(sender) :
+      access==3 ? system_audit_authority_authorized(sender) :
+      el0_context_application_claim(sender,NULL);
+  if (!authorized) return (ipc_result_t){SYSCALL_EACCES, 0};
+  if (!supported) return (ipc_result_t){SYSCALL_ENOSYS, 0};
   if (length != expected || (expected && (!request || obs_get32(request + 4))))
     return (ipc_result_t){SYSCALL_EINVAL, 0};
   if (capacity < size) return (ipc_result_t){SYSCALL_ENOBUFS, 0};

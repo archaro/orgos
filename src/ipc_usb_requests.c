@@ -15,7 +15,6 @@ ipc_result_t ipc_usb_requests(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
   uint64_t handler_started = timer_now_us();
-  if (!el0_context_application_claim(sender,NULL)) return (ipc_result_t){SYSCALL_EACCES, 0};
   size_t expected, size;
   bool submit = operation >= IPC_USB_REQUEST_ENUMERATE &&
       operation <= IPC_USB_REQUEST_LIFECYCLE_REFRESH;
@@ -26,12 +25,12 @@ ipc_result_t ipc_usb_requests(unsigned int sender, uint64_t operation,
     case IPC_USB_REQUEST_INSPECT: expected = 16; size = IPC_USB_REQUEST_INFO_SIZE; break;
     case IPC_USB_REQUEST_ACKNOWLEDGE: expected = 16; size = IPC_USB_REQUEST_ACK_SIZE; break;
     case IPC_USB_REQUEST_TIMING: expected = 16; size = IPC_USB_REQUEST_TIMING_SIZE; break;
-    default: return (ipc_result_t){SYSCALL_ENOSYS, 0};
+    default: return (ipc_result_t){el0_context_application_claim(sender,NULL) ?
+        SYSCALL_ENOSYS : SYSCALL_EACCES,0};
   }
   bool hardware = usb_hardware_authority_authorized(sender);
-  bool observer = application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender);
-  if ((submit || operation == IPC_USB_REQUEST_ACKNOWLEDGE) ? !hardware :
-      (!hardware && !observer)) return (ipc_result_t){SYSCALL_EACCES, 0};
+  if (!hardware && ((submit || operation == IPC_USB_REQUEST_ACKNOWLEDGE) ||
+      !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))) return (ipc_result_t){SYSCALL_EACCES, 0};
   if (length != expected || !request ||
       (!submit && obs_get32(request + 4)) ||
       (submit && obs_get64(request + 24)))

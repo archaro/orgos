@@ -196,12 +196,13 @@ ipc_result_t ipc_midi_observation(unsigned int sender, uint64_t operation,
     return ipc_midi_ports(sender, operation, request, length, reply, capacity);
   if (operation >= IPC_MIDI_AUTO_STATUS)
     return ipc_midi_policy(sender, operation, request, length, reply, capacity);
-  if (!el0_context_application_claim(sender,NULL)) return (ipc_result_t){SYSCALL_EACCES, 0};
-  size_t expected, size;bool restricted;unsigned int kind;const uint64_t *limits;
-  if (!shape(operation, &expected, &size, &restricted, &kind, &limits))
-    return (ipc_result_t){SYSCALL_ENOSYS, 0};
-  if (restricted && !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))
+  size_t expected, size;bool restricted=false;unsigned int kind;const uint64_t *limits;
+  bool supported=shape(operation, &expected, &size, &restricted, &kind, &limits);
+  if (restricted ?
+      !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender) :
+      !el0_context_application_claim(sender,NULL))
     return (ipc_result_t){SYSCALL_EACCES, 0};
+  if (!supported) return (ipc_result_t){SYSCALL_ENOSYS, 0};
   obs_request_t decoded;
   if (!obs_request_parse(request,length,expected,kind,&decoded))
     return (ipc_result_t){SYSCALL_EINVAL,0};

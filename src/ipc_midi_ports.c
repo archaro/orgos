@@ -44,7 +44,6 @@ static uint32_t definition(uint32_t id, uint32_t serial,
 ipc_result_t ipc_midi_ports(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
-  if (!el0_context_application_claim(sender,NULL)) return (ipc_result_t){SYSCALL_EACCES, 0};
   size_t expected = 8, size;
   bool admin = false;
   switch (operation) {
@@ -64,9 +63,11 @@ ipc_result_t ipc_midi_ports(unsigned int sender, uint64_t operation,
       size=IPC_MIDI_MUTATION_SIZE; break;
     case IPC_MIDI_CHANGE_DEQUEUE:
       size=IPC_MIDI_CHANGE_SIZE; admin=true; break;
-    default: return (ipc_result_t){SYSCALL_ENOSYS, 0};
+    default: return (ipc_result_t){el0_context_application_claim(sender,NULL) ?
+        SYSCALL_ENOSYS : SYSCALL_EACCES,0};
   }
-  if (admin && !application_authority_authorized(APPLICATION_GRANT_MIDI_PROVISION,sender))
+  if (admin ? !application_authority_authorized(APPLICATION_GRANT_MIDI_PROVISION,sender) :
+      !el0_context_application_claim(sender,NULL))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   if (length != expected || !request) return (ipc_result_t){SYSCALL_EINVAL, 0};
   if (capacity < size) return (ipc_result_t){SYSCALL_ENOBUFS, 0};

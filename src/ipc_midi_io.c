@@ -8,7 +8,6 @@
 
 ipc_result_t ipc_midi_io(unsigned int sender,uint64_t operation,
     const unsigned char *q,size_t length,unsigned char *reply,size_t capacity) {
-  if (!el0_context_application_claim(sender,NULL)) return (ipc_result_t){SYSCALL_EACCES,0};
   size_t expected=8,size;
   switch (operation) {
     case IPC_MIDI_READ:size=IPC_MIDI_EVENT_SIZE;break;
@@ -19,10 +18,12 @@ ipc_result_t ipc_midi_io(unsigned int sender,uint64_t operation,
     case IPC_MIDI_SESSION_GET:case IPC_MIDI_SESSION_NEXT:size=IPC_MIDI_SESSION_SIZE;break;
     case IPC_MIDI_CLEANUP:expected=16;size=IPC_MIDI_CLEANUP_SIZE;break;
     case IPC_MIDI_RESOURCE_READINESS:size=IPC_MIDI_READINESS_SIZE;break;
-    default:return (ipc_result_t){SYSCALL_ENOSYS,0};
+    default:return (ipc_result_t){el0_context_application_claim(sender,NULL) ?
+        SYSCALL_ENOSYS : SYSCALL_EACCES,0};
   }
-  if ((operation == IPC_MIDI_CLEANUP || operation == IPC_MIDI_RESOURCE_READINESS) &&
-      !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender))
+  if ((operation == IPC_MIDI_CLEANUP || operation == IPC_MIDI_RESOURCE_READINESS) ?
+      !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender) :
+      !el0_context_application_claim(sender,NULL))
     return (ipc_result_t){SYSCALL_EACCES,0};
   if (!q || (operation == IPC_MIDI_SYSEX_PAYLOAD ?
       length<16 || length>256 || obs_get32(q+8)>IPC_MIDI_PAYLOAD_MAX ||

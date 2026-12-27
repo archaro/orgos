@@ -14,8 +14,7 @@ _Static_assert(IPC_SYSTEM_SET_MSI_MODE_SIZE <= IPC_MAX_REPLY,
 ipc_result_t ipc_system_msi_policy(unsigned int sender,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
-  if (!el0_context_application_claim(sender,NULL) ||
-      !system_msi_authority_authorized(sender))
+  if (!system_msi_authority_authorized(sender))
     return (ipc_result_t){SYSCALL_EACCES, 0};
   if (length != 8 || !request || obs_get32(request) > 1 ||
       obs_get32(request + 4))

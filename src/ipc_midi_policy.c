@@ -16,15 +16,15 @@ _Static_assert(IPC_MIDI_AUTO_STATUS_SIZE <= IPC_MAX_REPLY,
 ipc_result_t ipc_midi_policy(unsigned int sender, uint64_t operation,
     const unsigned char *request, size_t length, unsigned char *reply,
     size_t capacity) {
-  if (!el0_context_application_claim(sender,NULL))
-    return (ipc_result_t){SYSCALL_EACCES, 0};
   bool set = operation == IPC_MIDI_SET_AUTO_ENABLED;
   bool detail = operation == IPC_MIDI_AUTO_DETAIL;
+  bool authorized=set ?
+      application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,sender) :
+      detail ? application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender) :
+      el0_context_application_claim(sender,NULL);
+  if (!authorized) return (ipc_result_t){SYSCALL_EACCES, 0};
   if (!set && !detail && operation != IPC_MIDI_AUTO_STATUS)
     return (ipc_result_t){SYSCALL_ENOSYS, 0};
-  if ((set && !application_authority_authorized(APPLICATION_GRANT_MIDI_POLICY,sender)) ||
-      (detail && !application_authority_authorized(APPLICATION_GRANT_OBSERVATION,sender)))
-    return (ipc_result_t){SYSCALL_EACCES, 0};
   if (length != (set ? 8U : 0U) ||
       (set && (!request || obs_get32(request) > 1 || obs_get32(request + 4))))
     return (ipc_result_t){SYSCALL_EINVAL, 0};
