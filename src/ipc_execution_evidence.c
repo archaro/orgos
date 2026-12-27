@@ -74,30 +74,32 @@ ipc_result_t ipc_execution_evidence(unsigned int sender,
     return (ipc_result_t){SYSCALL_EINVAL,0};
   // Foreground copied IPC is serialized. These bounded staging records are
   // overwritten per call and never retain source pointers across requests.
-  static el0_context_fault_t fault;
-  static el0_context_timeout_t timeout;
-  static kernel_irq_record_t irq[2];
+  static union {
+    el0_context_fault_t fault;
+    el0_context_timeout_t timeout;
+    kernel_irq_record_t irq[2];
+  } snapshot;
   const execution_evidence_t *e=NULL;
   const exception_frame_t *f=NULL;
   uint64_t actual_token=0;
   uint32_t result=IPC_SYSTEM_AVAILABLE;
   if (kind==IPC_EVIDENCE_IRQ) {
-    if (!kernel_irq_read(irq)) result=IPC_SYSTEM_UNAVAILABLE;
-    else if (!irq[index].observed) result=IPC_SYSTEM_ABSENT;
+    if (!kernel_irq_read(snapshot.irq)) result=IPC_SYSTEM_UNAVAILABLE;
+    else if (!snapshot.irq[index].observed) result=IPC_SYSTEM_ABSENT;
     else {
-      e=&irq[index].execution; f=&irq[index].frame;
-      actual_token=irq[index].sequence;
+      e=&snapshot.irq[index].execution; f=&snapshot.irq[index].frame;
+      actual_token=snapshot.irq[index].sequence;
     }
   } else if (kind==IPC_EVIDENCE_FAULT || kind==IPC_EVIDENCE_TIMEOUT) {
     el0_context_info_t info;
     if (!el0_context_get_info(index,&info)) result=IPC_SYSTEM_UNAVAILABLE;
     else if (info.instance!=instance) result=IPC_SYSTEM_STALE;
     else if (kind==IPC_EVIDENCE_FAULT &&
-        el0_context_get_fault((process_ref_t){index,instance},&fault)) {
-      e=&fault.evidence; f=&fault.frame;
+        el0_context_get_fault((process_ref_t){index,instance},&snapshot.fault)) {
+      e=&snapshot.fault.evidence; f=&snapshot.fault.frame;
     } else if (kind==IPC_EVIDENCE_TIMEOUT &&
-        el0_context_get_timeout((process_ref_t){index,instance},&timeout)) {
-      e=&timeout.evidence; f=&timeout.interrupted;
+        el0_context_get_timeout((process_ref_t){index,instance},&snapshot.timeout)) {
+      e=&snapshot.timeout.evidence; f=&snapshot.timeout.interrupted;
     } else result=IPC_SYSTEM_ABSENT;
   } else {
     console_supervisor_previous_t previous;
@@ -105,11 +107,11 @@ ipc_result_t ipc_execution_evidence(unsigned int sender,
     else if (previous.instance!=instance || previous.context!=index)
       result=IPC_SYSTEM_STALE;
     else if (kind==IPC_EVIDENCE_PREVIOUS_FAULT &&
-        console_session_fault(instance,&fault)) {
-      e=&fault.evidence; f=&fault.frame;
+        console_session_fault(instance,&snapshot.fault)) {
+      e=&snapshot.fault.evidence; f=&snapshot.fault.frame;
     } else if (kind==IPC_EVIDENCE_PREVIOUS_TIMEOUT &&
-        console_session_timeout(instance,&timeout)) {
-      e=&timeout.evidence; f=&timeout.interrupted;
+        console_session_timeout(instance,&snapshot.timeout)) {
+      e=&snapshot.timeout.evidence; f=&snapshot.timeout.interrupted;
     } else result=IPC_SYSTEM_ABSENT;
   }
   uint64_t v[31]={0};

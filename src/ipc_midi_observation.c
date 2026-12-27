@@ -80,6 +80,8 @@ static bool shape(uint64_t op, size_t *length, size_t *size, bool *restricted,
 }
 static uint32_t observe(uint64_t operation, uint32_t index, uint64_t identity,
     const usb_device_t *device, uint64_t *v) {
+  // Mutually exclusive queries refresh the same foreground-only snapshot.
+  static midi_input_info_t i;
   (void)identity;
   switch (operation) {
     case IPC_MIDI_RECEIVER: {
@@ -101,7 +103,6 @@ static uint32_t observe(uint64_t operation, uint32_t index, uint64_t identity,
     }
     case IPC_MIDI_INPUT: {
       // Single foreground claim; refresh this private copy for every query.
-      static midi_input_info_t i;
       if (!midi_input_get_info(device->generation, &i)) return OBS_ABSENT;
       if (i.cables>MIDI_INPUT_MAX_CABLES) return OBS_UNAVAILABLE;
       v[0] = device->generation; // generation
@@ -127,7 +128,6 @@ static uint32_t observe(uint64_t operation, uint32_t index, uint64_t identity,
     }
     case IPC_MIDI_INPUT_CABLE: {
       // Single foreground claim; refresh this private copy for every query.
-      static midi_input_info_t i;
       if (!midi_input_get_info(device->generation, &i)) return OBS_ABSENT;
       if (i.cables>MIDI_INPUT_MAX_CABLES) return OBS_UNAVAILABLE;
       if (index >= i.cables) return OBS_ABSENT;
