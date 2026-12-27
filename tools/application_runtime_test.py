@@ -200,9 +200,9 @@ def main(ram_only=False, boot_only=False):
           "-Werror","-fno-pie","-no-pie","-mcmodel=large",
           "-ffunction-sections","-fdata-sections","-Wl,--gc-sections",
           "-Isrc","-I"+str(work),"tools/mmu_boot_test.c",
-          "src/application_image.c","src/user_space.c",
+          "src/application_image.c",
           "src/user_space_factory.c","src/page.c","src/kernel_map.c",
-          "src/mmu_tables.c","src/kernel_roots.c","src/user_space_registry.c",
+          "src/mmu_tables.c","src/kernel_roots.c",
           "src/kernel_address.c",
           "-Wl,--wrap=kernel_pointer_physical","-Wl,--wrap=kernel_ram_pointer",
           "-Wl,--wrap=kernel_roots_users_valid",str(boot_backing),
@@ -232,7 +232,7 @@ def main(ram_only=False, boot_only=False):
     capacity_command = cc + ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
         "-ffunction-sections", "-fdata-sections", "-fno-pie", "-no-pie",
         "-Wl,--gc-sections", "-Isrc", "-I" + str(work),
-        "src/application_image.c", "src/kernel_map.c", "src/user_space.c", "src/user_space_factory.c", "src/page.c", "src/el0_stack.c", "src/mmu_tables.c",
+        "src/application_image.c", "src/kernel_map.c",  "src/user_space_factory.c", "src/page.c", "src/el0_stack.c", "src/mmu_tables.c",
         "src/kernel_user_code.c", "tools/process_context_test.c", "src/user_memory.c",
         "src/execution_watchdog.c",
         "src/instance_resources.c", "src/midi_resources.c",
@@ -242,7 +242,7 @@ def main(ram_only=False, boot_only=False):
         "tools/kernel_ram_test.c" if ram_only else "tools/application_capacity_test.c",
         str(backing), "-o",
         str(executable)]
-    capacity_command += ["src/kernel_roots.c","src/user_space_registry.c",
+    capacity_command += ["src/kernel_roots.c",
         "src/user_space_probe.c","src/development/foreground_timing.c"]
     run(capacity_command)
     run([str(executable)])
@@ -280,7 +280,7 @@ def main(ram_only=False, boot_only=False):
         "-Wl,--defsym,exception_vectors=0x410000",
         "-Wl,--defsym,exception_irq_el1_observed=0x410004",
         "-Wl,--defsym,exception_irq_el0_observed=0x410008", "-Isrc",
-        "-I" + str(work), "src/application_image.c", "src/kernel_map.c", "src/user_space.c", "src/user_space_factory.c", "src/page.c", "src/el0_stack.c",
+        "-I" + str(work), "src/application_image.c", "src/kernel_map.c",  "src/user_space_factory.c", "src/page.c", "src/el0_stack.c",
         "src/mmu_tables.c", "src/kernel_user_code.c", "tools/process_context_test.c",
         "src/execution_watchdog.c", "src/kernel_status.c", "tools/serial_execution_test.c",
         "src/user_memory.c", "src/instance_resources.c", "src/midi_resources.c",
@@ -291,7 +291,7 @@ def main(ram_only=False, boot_only=False):
         "src/memory_observation_authority.c", "src/system_authority.c",
         "src/ipc_console.c", "common/format.c", "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
         str(backing), "-o", str(lifetime)]
-    lifetime_command += ["src/kernel_roots.c","src/user_space_registry.c",
+    lifetime_command += ["src/kernel_roots.c",
         "src/user_space_probe.c"]
     run(lifetime_command)
     run([str(lifetime)])
@@ -307,7 +307,7 @@ def main(ram_only=False, boot_only=False):
         "-Wl,--wrap=mmu_space_init", "-Wl,--wrap=mmu_space_link_table",
         "-Wl,--wrap=mmu_space_map", "-Wl,--wrap=mmu_space_seal",
         "-Wl,--wrap=kernel_user_build", "-Wl,--wrap=kernel_user_valid",
-        "-Wl,--wrap=mmu_register_user_space",
+        "-Wl,--wrap=kernel_roots_register_user",
         "-Wl,--wrap=user_space_attach",
         "-Wl,--wrap=kernel_user_instruction_valid"]
     run(factory_command)
@@ -337,7 +337,7 @@ def main(ram_only=False, boot_only=False):
         "-Wl,--defsym,exception_vectors=0x410000",
         "-Wl,--defsym,exception_irq_el1_observed=0x410004",
         "-Wl,--defsym,exception_irq_el0_observed=0x410008", "-Isrc",
-        "-I" + str(work), "src/application_image.c", "src/kernel_map.c", "src/user_space.c", "src/user_space_factory.c", "src/page.c", "src/el0_stack.c",
+        "-I" + str(work), "src/application_image.c", "src/kernel_map.c",  "src/user_space_factory.c", "src/page.c", "src/el0_stack.c",
         "src/mmu_tables.c", "src/kernel_user_code.c", "tools/process_context_test.c",
         "src/execution_watchdog.c", "src/kernel_status.c", "tools/serial_execution_test.c",
         "src/user_memory.c", "src/instance_resources.c", "src/midi_resources.c",
@@ -347,7 +347,7 @@ def main(ram_only=False, boot_only=False):
         "src/ipc_midi_policy.c", "src/ipc_system_msi_policy.c",
         "src/memory_observation_authority.c", "src/system_authority.c",
         "src/ipc_console.c", "common/format.c", "tools/application_capacity_test.c", "tools/instance_lifetime_test.c",
-        "src/kernel_roots.c","src/user_space_registry.c","src/user_space_probe.c",
+        "src/kernel_roots.c","src/user_space_probe.c",
         "tools/midi_native_lifetime.c", "src/midi_ports.c",
         "src/midi_input.c", "src/midi_usb_bridge.c", "src/midi_stream.c", "src/usb_midi.c",
         str(backing), "-o", str(native_lifetime)])

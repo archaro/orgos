@@ -52,10 +52,6 @@ bool mmu_restore_kernel_space(void);
 bool mmu_activate_process_space(process_ref_t process);
 // Runtime selection requires a current scoped borrow, not a raw pointer.
 bool mmu_activate_borrowed_space(user_space_borrow_t borrow);
-// Factory-private publication/removal. Removal always invalidates all EL1
-// translations through the established no-ASID sequence before returning.
-bool mmu_register_user_space(const user_space_t *space, uint64_t generation);
-bool mmu_unregister_user_space(const user_space_t *space, uint64_t generation);
 // Actual TTBR0_EL1, including any unexpected ASID/CnP bits for diagnosis.
 paddr_t mmu_current_root(void);
 

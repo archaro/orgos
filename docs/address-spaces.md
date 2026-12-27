@@ -22,8 +22,8 @@ image, private physical extents and high aliases, registered table storage,
 and diagnostic mapping policy. Root identity is the first registered
 table's physical address. The five-table hierarchy is unchanged.
 
-`user_space.c` pins the permanent layout and delegates user ownership to
-one factory allocation ledger. The ledger independently anchors each
+`user_space_factory.c` pins the permanent layout and validates ownership
+against its allocation ledger. The ledger independently anchors each
 owner's extents, alias bindings, selected canonical image and five table
 allocations. Validation rejects substituted peer storage, incorrect
 aliases, foreign image descriptors and incorrect registrations even when

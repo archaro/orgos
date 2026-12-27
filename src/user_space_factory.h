@@ -38,8 +38,6 @@ bool user_space_return(user_space_borrow_t borrow);
 user_space_result_t user_space_destroy(user_space_ref_t owner);
 
 // MMU/construction-owner boundary, not process or observation authority.
-bool user_space_factory_owned(const user_space_t *d,
-    const kernel_layout_t *layout);
 bool user_space_registration_valid(const user_space_t *d,
     uint64_t generation);
 bool user_space_lease_valid(user_space_borrow_t borrow);

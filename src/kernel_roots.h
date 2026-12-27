@@ -25,3 +25,8 @@ void kernel_root_unlock(uint64_t flags);
 bool kernel_root_hw_valid(paddr_t expected);
 void kernel_root_write(paddr_t root); // Unconditional DSB/TTBR/TLBI/DSB/ISB.
 __attribute__((noreturn)) void kernel_root_fatal(void);
+
+// Factory-private publication/removal. Removal always invalidates all EL1
+// translations through the established no-ASID sequence before returning.
+bool kernel_roots_register_user(const user_space_t *space, uint64_t generation);
+bool kernel_roots_unregister_user(const user_space_t *space, uint64_t generation);

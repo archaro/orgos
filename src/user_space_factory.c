@@ -33,6 +33,19 @@ static uint64_t last_generation, last_borrow;
 static bool constructing;
 extern char __el0_text_start[], __el0_text_end[];
 
+// Permanent reservations belong to the same owner as every user ledger.
+static const kernel_layout_t *boot_layout;
+bool user_space_init(const kernel_layout_t *layout) {
+  if (boot_layout || !kernel_layout_valid(layout)) return false;
+  boot_layout=layout;
+  return true;
+}
+const kernel_layout_t *user_space_boot_layout(void) { return boot_layout; }
+bool user_space_policy_valid(const user_space_t *space) {
+  return kernel_layout_valid(boot_layout) && user_space_owned(space) &&
+      application_image_valid(space->image);
+}
+
 static factory_record_t *resolve(user_space_ref_t ref) {
   if (ref.slot >= USER_SPACE_FACTORY_CAPACITY || !ref.generation) return NULL;
   factory_record_t *r = &records[ref.slot];
@@ -85,9 +98,8 @@ static bool backing_valid(user_backing_t b, acquisition_t a) {
   return p && b.alias == p && b.physical.start == a.address &&
       b.physical.end == extent(a).end;
 }
-bool user_space_factory_owned(const user_space_t *d,
-    const kernel_layout_t *layout) {
-  if (!d || !layout || layout != user_space_boot_layout()) return false;
+bool user_space_owned(const user_space_t *d) {
+  if (!d || !boot_layout) return false;
   const factory_record_t *r = NULL;
   for (unsigned int n = 0; n < USER_SPACE_FACTORY_CAPACITY; n++)
     if (d->space == &records[n].space) { r = &records[n]; break; }
@@ -233,7 +245,7 @@ user_space_result_t user_space_create(const application_t *application,
   if (!kernel_user_build(&r->description) ||
       !kernel_user_valid(&r->description)) goto failed;
   r->state = CONSTRUCTED;
-  if (!mmu_register_user_space(&r->description, r->generation)) goto failed;
+  if (!kernel_roots_register_user(&r->description, r->generation)) goto failed;
   r->state = REGISTERED;
   last_generation = r->generation;
   *created = (user_space_ref_t){slot, r->generation};
@@ -275,7 +287,7 @@ static user_space_result_t destroy(user_space_ref_t owner,
       !kernel_user_valid(&r->description) || !mmu_kernel_valid())
     return USER_SPACE_CORRUPT;
   r->state = RETIRING;
-  if (!mmu_unregister_user_space(&r->description, r->generation)) {
+  if (!kernel_roots_unregister_user(&r->description, r->generation)) {
     r->state = REGISTERED; return USER_SPACE_CORRUPT;
   }
   return release(r, USER_SPACE_OK);

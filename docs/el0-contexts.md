@@ -52,8 +52,8 @@ decides diagnostic PASS/FAIL. Its separate state contains only the variant
 and verification results; lifecycle and saved frames are not duplicated.
 Read-only frame/info snapshots keep private execution storage out of the
 diagnostic interface. `user_space_factory.c` owns process allocation and
-immutable descriptions. `user_space.c` pins permanent kernel extents and
-uses the same ledger for every user space. `el0_stack.c` observes trusted
+immutable descriptions, pins permanent kernel extents and uses the same
+ledger for every user space. `el0_stack.c` observes trusted
 backing aliases and probes explicit selected/peer descriptions, never
 aliases derived from user SP or binary peer inference.
 

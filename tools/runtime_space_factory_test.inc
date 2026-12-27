@@ -51,7 +51,7 @@ WRAP(mmu_space_seal,(mmu_address_space_t *s),(s))
 #undef WRAP
 extern bool __real_kernel_user_build(const user_space_t *);
 extern bool __real_kernel_user_valid(const user_space_t *);
-extern bool __real_mmu_register_user_space(const user_space_t *,uint64_t);
+extern bool __real_kernel_roots_register_user(const user_space_t *,uint64_t);
 bool __wrap_kernel_user_build(const user_space_t *d) {
   if (!d) return __real_kernel_user_build(d);
   user_space_t *bad=(user_space_t *)d;
@@ -78,9 +78,9 @@ bool __wrap_kernel_user_valid(const user_space_t *d) {
   }
   return __real_kernel_user_valid(d);
 }
-bool __wrap_mmu_register_user_space(const user_space_t *d,uint64_t generation) {
+bool __wrap_kernel_roots_register_user(const user_space_t *d,uint64_t generation) {
   if(unexpected_selection) {kernel_root_write(d->space->root_physical);return false;}
-  return !fail_registration && __real_mmu_register_user_space(d,generation);
+  return !fail_registration && __real_kernel_roots_register_user(d,generation);
 }
 extern void native_factory_registry_init(void);
 extern uint64_t native_invalidations;
@@ -178,7 +178,7 @@ void runtime_factory_tests(void) {
   user_space_borrow_t first;
   assert(user_space_borrow(a,&first));
   kernel_roots_t one_before=*kernel_roots_current();
-  assert(!mmu_register_user_space(first.space,a.generation));
+  assert(!kernel_roots_register_user(first.space,a.generation));
   assert(!memcmp(&one_before,kernel_roots_current(),sizeof(one_before)));
   assert(user_space_return(first));
   user_space_ref_t b;assert(user_space_create(test_application(),USER_SPACE_APPLICATION,&b)==USER_SPACE_OK);
@@ -204,10 +204,10 @@ void runtime_factory_tests(void) {
   // A registration names canonical owned metadata; duplicate/copy requests
   // cannot publish a second root or borrowed stack-local description.
   kernel_roots_t roots_before=*kernel_roots_current();
-  assert(!mmu_register_user_space(x.space,a.generation));
-  assert(!mmu_register_user_space((const user_space_t *)1,a.generation));
+  assert(!kernel_roots_register_user(x.space,a.generation));
+  assert(!kernel_roots_register_user((const user_space_t *)1,a.generation));
   user_space_t copy=*x.space;
-  assert(!mmu_register_user_space(&copy,a.generation));
+  assert(!kernel_roots_register_user(&copy,a.generation));
   assert(!memcmp(&roots_before,kernel_roots_current(),sizeof(roots_before)));
   user_space_borrow_t invalid=x;invalid.owner.slot=1-a.slot;
   assert(!mmu_activate_borrowed_space(invalid));

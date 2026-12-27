@@ -15,8 +15,8 @@ user VAs, guards, permissions and capacities are unchanged.
 
 ## Ownership, selection and diagnostic scope
 
-`user_space.c` pins the permanent kernel layout; every user ownership check
-uses the factory ledger. Validation retains RAM and allocation membership,
+`user_space_factory.c` pins the permanent kernel layout; every user
+ownership check uses its ledger. Validation retains RAM and allocation membership,
 complete aligned extents, exact direct-map aliases, kernel exclusion,
 mutual non-overlap, canonical image association and every expected mapping
 word, including absent entries and guards. Table PAs never serve as owner
