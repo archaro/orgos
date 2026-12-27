@@ -7,14 +7,13 @@
 #include "xhci.h"
 #include "xhci_transfer.h"
 #include "xhci_hw.h"
+#include "xhci_ring.h"
 #include "xhci_driver.h"
 #include "xhci_device_internal.h"
 #include "xhci_endpoint_internal.h"
 #include "xhci_dma_diag.h"
 
 
-static bool xhci_bulk_out_publish(xhci_device_t *device,
-    unsigned int index, size_t line);
 static bool xhci_bulk_out_owner_valid(const xhci_device_t *device);
 // Retire a definitive completion owner before considering DMA reclamation.
 // Only a complete transfer of the original TD may proceed to that stage.
@@ -26,15 +25,6 @@ static void xhci_bulk_out_completion_finish(xhci_device_t *device);
 static bool xhci_bulk_out_completion_selftest(void);
 #endif
 
-static bool xhci_bulk_out_publish(xhci_device_t *device,
-    unsigned int index, size_t line) {
-
-  xhci_trb_t *ring = device->bulk_out.ring.virtual;
-  uintptr_t address = (uintptr_t)&ring[index];
-  address &= ~(uintptr_t)(line - 1U);
-
-  return cache_clean((const void *)address, line);
-}
 
 xhci_bulk_out_result_t xhci_downstream_bulk_out(uint8_t slot_id,
     const uint8_t *data, uint32_t length, xhci_bulk_out_info_t *result) {
@@ -153,7 +143,7 @@ xhci_bulk_out_result_t xhci_bulk_out_start(
     .length = length
   };
 
-  if (!xhci_bulk_out_publish(device, index, cache.data_line_size)) {
+  if (!xhci_ring_publish(&device->bulk_out.ring, index, cache.data_line_size)) {
     device->bulk_out.failed = true;
 
     if (!dma_end_device(buffer))
@@ -360,34 +350,13 @@ void xhci_bulk_out_async_service(void) {
       continue;
     }
 
-    xhci_trb_t *ring = device->bulk_out.ring.virtual;
-
-    // Once a transfer in the new cycle completes,
-    // the controller has passed the old Link TRB.
-    if (device->bulk_out.wrap_pending) {
-      xhci_trb_t *link = &ring[XHCI_RING_TRBS - 1U];
-
-      link->control =
-          (link->control & ~XHCI_TRB_CYCLE) |
-          (device->bulk_out.cycle ? XHCI_TRB_CYCLE : 0U);
-
-      if (!xhci_bulk_out_publish(device,
-              XHCI_RING_TRBS - 1U, cache.data_line_size)) {
-        device->bulk_out.failed = true;
-        async->state = XHCI_BULK_OUT_ASYNC_FAILED;
-        async->result = XHCI_BULK_OUT_RING_FAILED;
-        continue;
-      }
-
-      device->bulk_out.wrap_pending = false;
-    }
-
-    device->bulk_out.index++;
-
-    if (device->bulk_out.index == XHCI_RING_TRBS - 1U) {
-      device->bulk_out.index = 0U;
-      device->bulk_out.cycle ^= 1U;
-      device->bulk_out.wrap_pending = true;
+    if (!xhci_ring_complete(&device->bulk_out.ring,
+            &device->bulk_out.index, &device->bulk_out.cycle,
+            &device->bulk_out.wrap_pending, cache.data_line_size)) {
+      device->bulk_out.failed = true;
+      async->state = XHCI_BULK_OUT_ASYNC_FAILED;
+      async->result = XHCI_BULK_OUT_RING_FAILED;
+      continue;
     }
 
     xhci_bulk_out_completion_finish(device);

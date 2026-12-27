@@ -88,6 +88,9 @@ bounded application work, native MIDI queues/claims and completion owners.
 The xHCI construction fixture exercises the shared internal-hub/downstream
 device path with both context sizes, prepared topology checks, uncertain
 command retry barriers and allocation/DMA-publication failure retention.
+Endpoint fixtures exercise 300 real owner completions through Bulk IN,
+Bulk OUT and hub-notification ring wrap, plus failed Link TRB publication
+without producer advancement or automatic rearming.
 Image checks inspect actual link inputs, firmware selection, application
 payload separation and privileged UART input ownership.
 

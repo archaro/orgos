@@ -6,6 +6,7 @@
 #include "xhci.h"
 #include "xhci_transfer.h"
 #include "xhci_hw.h"
+#include "xhci_ring.h"
 #include "xhci_driver.h"
 #include "xhci_device_internal.h"
 #include "xhci_endpoint_internal.h"
@@ -16,7 +17,6 @@ static xhci_hub_notify_info_t hub_notify_info;
 static xhci_event_waiter_t *hub_notify_waiter;
 static bool hub_notify_started;
 
-static bool xhci_hub_notify_publish(unsigned int index, size_t line);
 static bool xhci_hub_notify_advance(size_t line);
 static xhci_hub_notify_result_t xhci_hub_notify_arm(void);
 
@@ -164,40 +164,13 @@ bool xhci_hub_notify_get_info(xhci_hub_notify_info_t *info) {
   return hub_notify_started;
 }
 
-static bool xhci_hub_notify_publish(unsigned int index, size_t line) {
-  xhci_trb_t *ring = xhci_internal_hub()->interrupt.ring.virtual;
-  uintptr_t address = (uintptr_t)&ring[index];
-  address &= ~(uintptr_t)(line - 1U);
-
-  return cache_clean((const void *)address, line);
-}
 
 static bool xhci_hub_notify_advance(size_t line) {
-  xhci_device_t *device = xhci_internal_hub();
-  xhci_trb_t *ring = device->interrupt.ring.virtual;
-
-  // The first completed TRB in a new cycle proves
-  // that the controller traversed the old Link TRB.
-  if (device->interrupt.wrap_pending) {
-    xhci_trb_t *link = &ring[XHCI_RING_TRBS - 1U];
-    link->control = (link->control & ~XHCI_TRB_CYCLE) |
-        (device->interrupt.cycle ? XHCI_TRB_CYCLE : 0U);
-
-    if (!xhci_hub_notify_publish(
-        XHCI_RING_TRBS - 1U, line))
-      return false;
-
-    device->interrupt.wrap_pending = false;
-  }
-
-  device->interrupt.index++;
-  if (device->interrupt.index == XHCI_RING_TRBS - 1U) {
-    device->interrupt.index = 0U;
-    device->interrupt.cycle ^= 1U;
-    device->interrupt.wrap_pending = true;
-    hub_notify_info.ring_wraps++;
-  }
-
+  xhci_device_t *device=xhci_internal_hub();
+  if (!xhci_ring_complete(&device->interrupt.ring,
+          &device->interrupt.index, &device->interrupt.cycle,
+          &device->interrupt.wrap_pending, line)) return false;
+  if (!device->interrupt.index) hub_notify_info.ring_wraps++;
   return true;
 }
 
@@ -231,7 +204,7 @@ static xhci_hub_notify_result_t xhci_hub_notify_arm(void) {
   trb->parameter = buffer->bus;
   trb->status = device->interrupt.mps;
   trb->control = (1U << XHCI_TRB_TYPE_SHIFT) | XHCI_TRB_IOC | cycle;
-  if (!xhci_hub_notify_publish(index, cache.data_line_size)) {
+  if (!xhci_ring_publish(&device->interrupt.ring, index, cache.data_line_size)) {
     dma_end_device(buffer);
     return XHCI_HUB_NOTIFY_RING_FAILED;
   }

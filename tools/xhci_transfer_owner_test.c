@@ -11,7 +11,7 @@ static xhci_controller_status_t health = {.running=true,.verified=true};
 static _Alignas(PAGE_SIZE) uint8_t rings[4][PAGE_SIZE], buffers[4][PAGE_SIZE];
 static uint64_t clock_us;
 static unsigned int barriers, doorbells, last_barrier, dma_ends;
-static bool control_timeout;
+static bool control_timeout, fail_clean;
 static uint8_t control_code = XHCI_COMPLETION_SUCCESS;
 
 const xhci_controller_status_t *xhci_controller_status(void) { return &health; }
@@ -20,7 +20,7 @@ bool cache_get_info(cache_info_t *c) {
   *c = (cache_info_t){.data_line_size=64,.instruction_line_size=64};return true;
 }
 bool xhci_cache_get_page_geometry(cache_info_t *c) { return cache_get_info(c); }
-bool cache_clean(const void *p, size_t n) { assert(p && n);return true; }
+bool cache_clean(const void *p, size_t n) { assert(p && n);return !fail_clean; }
 bool cache_invalidate(const void *p, size_t n) { assert(p && n);return true; }
 bool dma_alloc(uint64_t n, uint64_t a, dma_buffer_t *b) {
   (void)n;(void)a;(void)b;abort(); // All fixture backing is pre-provisioned.
@@ -103,7 +103,7 @@ static xhci_device_t *fresh(void) {
     .bulk_out={.ring=buffer(1,true),.buffer=buffer(1,false),.ready=true,.cycle=1},
     .ep0={.ring=buffer(2,true),.buffer=buffer(2,false),.cycle=1}};
   clock_us=0;barriers=doorbells=last_barrier=dma_ends=0;
-  control_timeout=false;control_code=1;
+  control_timeout=false;fail_clean=false;control_code=1;
   return d;
 }
 int main(void) {
@@ -172,6 +172,24 @@ int main(void) {
   assert(xhci_bulk_in_stream_get_stats(2, &stats) && stats.transfers == 300 &&
       stats.ring_wraps == 1 && !stats.failed && !stats.queue_depth);
 
+  // A failed Link TRB publication cannot advance or rearm either owner.
+  d=fresh();d->bulk_out.wrap_pending=true;d->bulk_out.cycle=0;
+  assert(xhci_bulk_out_async_start(2,packet,4)==XHCI_BULK_OUT_OK);
+  complete(d,d->bulk_out.waiter,1,0);fail_clean=true;
+  xhci_bulk_out_async_service();
+  assert(xhci_bulk_out_async_get(2,&out) &&
+      out.result==XHCI_BULK_OUT_RING_FAILED &&
+      out.state==XHCI_BULK_OUT_ASYNC_FAILED &&
+      !d->bulk_out.index && !d->bulk_out.cycle && d->bulk_out.wrap_pending &&
+      dma_ends==1 && doorbells==1);
+  d=fresh();d->bulk_in.wrap_pending=true;d->bulk_in.cycle=0;
+  assert(xhci_bulk_in_stream_start(2)==XHCI_BULK_IN_ARM_OK);
+  complete(d,d->bulk_in.receiver.waiter,1,0);fail_clean=true;
+  xhci_bulk_in_stream_service();
+  assert(xhci_bulk_in_stream_get_stats(2,&stats) && stats.failed &&
+      !d->bulk_in.index && !d->bulk_in.cycle && d->bulk_in.wrap_pending &&
+      dma_ends==1 && doorbells==1);
+
   // Control publication, normal completion and retained timeout/late owner.
   d = fresh();
   xhci_setup_packet_t setup = {.request_type=0x80,.request=6,.length=8};
@@ -193,27 +211,28 @@ int main(void) {
   hub->interrupt = (xhci_interrupt_t){.ring=buffer(3,true),
     .buffer=buffer(3,false),.ready=true,.cycle=1,.mps=1,.dci=5};
   assert(xhci_hub_notify_start() == XHCI_HUB_NOTIFY_OK);
-  bool delivered = false;
-  for (unsigned int i = 0; i < XHCI_EVENT_WAITERS; i++) {
-    const xhci_event_waiter_t *w = xhci_completion_at(i);
-    if (w->active && w->slot_id == 1) {
-      // Exact live owner is normally retained privately by the hub module.
-      // Routing through the pool needs only its copied TRB identity.
-      xhci_event_t e = {.type=XHCI_TRB_TRANSFER_EVENT,.slot_id=1,
+  for (unsigned int completed=0;completed<300;completed++) {
+    bool delivered=false;
+    for (unsigned int i=0;i<XHCI_EVENT_WAITERS;i++) {
+      const xhci_event_waiter_t *w=xhci_completion_at(i);
+      if (!w->active || w->slot_id!=1) continue;
+      xhci_event_t e={.type=XHCI_TRB_TRANSFER_EVENT,.slot_id=1,
         .control=5U<<16,.parameter=w->trb_address,.completion_code=1};
-      xhci_route_target_t target = xhci_completion_target(hub);
-      buffers[3][0] = 2;
-      assert(xhci_completion_deliver(&e, &target) == XHCI_ROUTE_MATCHED);
-      delivered = true;
-      break;
+      xhci_route_target_t target=xhci_completion_target(hub);
+      buffers[3][0]=2;
+      assert(xhci_completion_deliver(&e,&target)==XHCI_ROUTE_MATCHED);
+      delivered=true;break;
     }
+    assert(delivered);xhci_hub_notify_service();
+    xhci_hub_notify_info_t notification;
+    assert(xhci_hub_notify_get_info(&notification) &&
+        notification.state==XHCI_HUB_NOTIFY_COMPLETE && notification.changes==2 &&
+        notification.notifications==completed+1 && dma_ends==completed+1);
+    assert(xhci_hub_notify_resume()==XHCI_HUB_NOTIFY_OK && doorbells==completed+2);
   }
-  assert(delivered);xhci_hub_notify_service();
   xhci_hub_notify_info_t notification;
-  assert(xhci_hub_notify_get_info(&notification) &&
-      notification.state == XHCI_HUB_NOTIFY_COMPLETE && notification.changes == 2 &&
-      notification.notifications == 1 && dma_ends == 1);
-  assert(xhci_hub_notify_resume() == XHCI_HUB_NOTIFY_OK && doorbells == 2);
+  assert(xhci_hub_notify_get_info(&notification) && notification.ring_wraps==1 &&
+      hub->interrupt.index==45 && !hub->interrupt.cycle);
   puts("xHCI transfers: PASS (real OUT/IN wraps, FIFO pause, late owners, EP0 and hub)");
   puts("MMIO/cache/DMA edges modeled; no hardware ordering or delivery claim.");
 }

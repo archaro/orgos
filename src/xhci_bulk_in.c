@@ -6,15 +6,13 @@
 #include "xhci.h"
 #include "xhci_transfer.h"
 #include "xhci_hw.h"
+#include "xhci_ring.h"
 #include "xhci_driver.h"
 #include "xhci_device_internal.h"
 #include "xhci_endpoint_internal.h"
 #include "xhci_dma_diag.h"
 
 
-static bool xhci_bulk_in_publish(xhci_device_t *device,
-    unsigned int index, size_t line);
-static bool xhci_bulk_in_advance(xhci_device_t *device, size_t line);
 static bool xhci_bulk_in_completion_valid(const xhci_event_t *event,
     uint64_t transfer_trb, uint32_t requested);
 static xhci_bulk_in_arm_result_t xhci_bulk_in_stream_start_device(
@@ -27,40 +25,7 @@ static bool xhci_bulk_in_stream_read_device(xhci_device_t *device,
 static xhci_bulk_in_retire_result_t xhci_bulk_in_stream_retire_device(
     xhci_device_t *device);
 
-static bool xhci_bulk_in_publish(xhci_device_t *device,
-    unsigned int index, size_t line) {
 
-  xhci_trb_t *ring = device->bulk_in.ring.virtual;
-  uintptr_t address = (uintptr_t)&ring[index];
-  address &= ~(uintptr_t)(line - 1U);
-
-  return cache_clean((const void *)address, line);
-}
-
-static bool xhci_bulk_in_advance(xhci_device_t *device, size_t line) {
-  xhci_trb_t *ring = device->bulk_in.ring.virtual;
-
-  // Once the first transfer in a new cycle completes,
-  // the controller has traversed the old Link TRB.
-  if (device->bulk_in.wrap_pending) {
-    xhci_trb_t *link = &ring[XHCI_RING_TRBS - 1U];
-    link->control = (link->control & ~XHCI_TRB_CYCLE) |
-        (device->bulk_in.cycle ? XHCI_TRB_CYCLE : 0U);
-    if (!xhci_bulk_in_publish(device, XHCI_RING_TRBS - 1U, line))
-      return false;
-    device->bulk_in.wrap_pending = false;
-  }
-
-  device->bulk_in.index++;
-  // Entry 255 is the Link TRB, not a data TRB.
-  if (device->bulk_in.index == XHCI_RING_TRBS - 1U) {
-    device->bulk_in.index = 0U;
-    device->bulk_in.cycle ^= 1U;
-    device->bulk_in.wrap_pending = true;
-  }
-
-  return true;
-}
 
 xhci_bulk_in_arm_result_t xhci_bulk_in_arm_one(
     xhci_device_t *device) {
@@ -115,7 +80,7 @@ xhci_bulk_in_arm_result_t xhci_bulk_in_arm_one(
 
   uint64_t trb_address = device->bulk_in.ring.bus +
       (uint64_t)index * sizeof(xhci_trb_t);
-  if (!xhci_bulk_in_publish(device, index, cache.data_line_size)) {
+  if (!xhci_ring_publish(&device->bulk_in.ring, index, cache.data_line_size)) {
     receiver->state = XHCI_BULK_IN_FAILED;
     return XHCI_BULK_IN_ARM_RING_FAILED;
   }
@@ -235,7 +200,9 @@ xhci_bulk_in_state_t xhci_downstream_bulk_in_status(
           // Advance the producer before another arm.
           cache_info_t cache;
           if (!xhci_cache_get_page_geometry(&cache) ||
-              !xhci_bulk_in_advance(device, cache.data_line_size)) {
+              !xhci_ring_complete(&device->bulk_in.ring, &device->bulk_in.index,
+                  &device->bulk_in.cycle, &device->bulk_in.wrap_pending,
+                  cache.data_line_size)) {
             receiver->state = XHCI_BULK_IN_FAILED;
           } else {
             receiver->state = XHCI_BULK_IN_COMPLETE;
