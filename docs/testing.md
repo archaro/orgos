@@ -91,6 +91,13 @@ command retry barriers and allocation/DMA-publication failure retention.
 Endpoint fixtures exercise 300 real owner completions through Bulk IN,
 Bulk OUT and hub-notification ring wrap, plus failed Link TRB publication
 without producer advancement or automatic rearming.
+The command fixture runs the actual controller dispatcher against modeled
+MMIO, cache and provisioned DMA. It covers exact persistent references,
+bounded pending polls, command/event-ring wrap, sticky failures and retained
+late completions. The EP0 fixture covers copied setup/result lifetimes,
+independent hub/peer operations, slot reuse, no-data/IN TD wrap and failure
+retention. Neither asynchronous entry point dispatches or waits in these
+models; hardware cache ordering and latency remain physical checks.
 Image checks inspect actual link inputs, firmware selection, application
 payload separation and privileged UART input ownership.
 

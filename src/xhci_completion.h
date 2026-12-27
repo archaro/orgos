@@ -30,8 +30,7 @@ typedef struct {
   bool submitted;
   bool completion_seen;
   uint8_t completion_code;
-  // The synchronous operation has returned,
-  // but the hardware outcome remains unknown.
+  // The operation reported failure, but the hardware outcome is unknown.
   bool uncertain;
   // Retained until a definitive completion or
   // a future, verified cancellation procedure.

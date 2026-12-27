@@ -16,6 +16,9 @@ fixtures = {
     "lifecycle": ["tools/usb_lifecycle_test.c"],
     "hub-reset": ["tools/usb_hub_reset_test.c", "src/usb_hub.c"],
     "completion": ["tools/xhci_completion_test.c", "src/xhci_completion.c"],
+    "xhci-commands": ["tools/xhci_command_async_test.c", "src/xhci_completion.c"],
+    "xhci-controls": ["tools/xhci_control_async_test.c", "src/xhci_device.c",
+        "src/xhci_completion.c"],
     "xhci-construction": ["tools/xhci_construction_test.c"],
     "xhci-owners": ["tools/xhci_owner_test.c", "src/xhci_device.c",
         "src/xhci_control.c", "src/xhci_bulk_in.c", "src/xhci_bulk_out.c",
@@ -50,4 +53,5 @@ with tempfile.TemporaryDirectory(prefix="orgos-usb-midi-") as directory:
         "-idirafter", "userspace/include", "-idirafter",
         "obj/production/console-console/applications/console/include"] if name == "protocol" else [])
     subprocess.run(cc + flags + extra + sources + ["-o", executable], check=True)
-    subprocess.run([executable], check=True)
+    subprocess.run([executable], check=True,
+        timeout=20 if name in {"xhci-commands", "xhci-controls"} else None)

@@ -272,6 +272,51 @@ named target, submit, inspect, discover, ACK and timing clients, independent
 of terminal presentation. They validate exact lengths, reserved headers,
 canonical fields, identities and impossible padding/freshness combinations.
 
+## Persistent native transport operations
+
+The controller owns one persistent command operation. Each device owns one
+persistent EP0 operation, including copied completion data. The native
+`xhci_command_start/poll/reap` and `xhci_control_start/poll/reap` interfaces
+separate submission, bounded completion/deadline work and acknowledgement.
+Submission returns immediately after publishing the operation; OK means
+submitted, not completed. Setup, command and output pointers expire on
+return. No caller stack pointer or callback survives submission.
+
+Each operation has a nonzero boot-unique typed reference. Control references
+also identify their original slot. Zero, stale, peer-slot and recycled-slot
+references fail without advancing another operation, and clear the output
+snapshot. Exhausted identities reject new submission instead of wrapping.
+An unacknowledged result blocks another operation on that same transport
+owner. Independent EP0 records can retain separate operations.
+
+Polling never drains the event ring or waits for hardware. The existing
+single foreground dispatcher delivers events to exact registered waiters.
+`xhci_service` performs bounded operation progress after its event batch,
+including when no event was available. A poll may also advance its selected
+operation and return a copied snapshot. A completion already delivered to
+its waiter takes precedence over a deadline check; no hardware completion
+timestamp is inferred from when the foreground observes it.
+
+Timeout and event/controller errors retain unresolved waiters and DMA
+ownership. Pending and uncertain operations cannot be reaped. A matching
+late completion can release its original waiter, but preserves the failed
+result: it neither retries the operation nor advances its producer. A late
+EP0 completion does not copy uncertain DMA data. Existing verified
+retirement gates still govern allocation release and device-record reuse.
+Reaping acknowledges copied results only; it never frees DMA allocations.
+A terminal control snapshot can become stale after its device is safely
+recycled. Command-ring failure and endpoint failure remain sticky.
+
+The current boot, enumeration and lifecycle callers use blocking adapters
+over this same engine. Those adapters drive the existing dispatcher rather
+than a separate completion implementation. Migrating the higher callers
+requires their own retained stage state and admission coordination; the
+transport foundation alone does not make ordinary USB service nonblocking.
+Request coordinators must still retain the original connection epoch,
+managed-record incarnation, generation, slot and exact requester where
+applicable. A transport reference supplies none of that upper-layer
+authority and is not an application credential.
+
 ## Timing and remaining synchronous execution
 
 TIMING slots are ID, submission duration, admission-to-owner delay, owner
@@ -338,6 +383,20 @@ requester where applicable. Timeout or revocation must stop new stages
 without treating outstanding hardware work as safely cancelled. The event
 ring retains a single foreground consumer. Waiting code must not call the
 whole USB service or enter an application.
+
+For physical command transport acceptance, build and check:
+
+```sh
+make -j4 CATALOG=console BOOT=none FIRMWARE=development DIAG=noops profile
+make CATALOG=console BOOT=none FIRMWARE=development DIAG=noops userspace-check
+```
+
+Boot `obj/development/console-none/kernel8.img`. **No console commands
+apply.** Require initialization success and `600 sequential commands:
+PASS`; the command adapter exercises the persistent engine through ring
+wrap. Native fixtures separately verify returning between pending polls
+and failure/late-completion cases. This procedure does not establish a
+bound on ordinary USB foreground latency.
 
 For physical reset/enumeration acceptance, build:
 

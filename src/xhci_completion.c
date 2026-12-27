@@ -282,7 +282,7 @@ xhci_event_waiter_t *xhci_completion_register(uint8_t type,
   }
 
   // Leave at least one waiter available for
-  // the controller's synchronous command ring.
+  // the controller's command ring.
   //
   // This restriction applies to transfers only;
   // an actual command may consume the reserve.

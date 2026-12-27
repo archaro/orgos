@@ -57,6 +57,11 @@ typedef struct {
   unsigned int index, cycle;
   bool wrap_pending, failed, active;
   xhci_ep0_completion_t completion;
+  xhci_control_ref_t operation;
+  xhci_control_async_info_t async;
+  uint64_t started_us;
+  uint16_t requested;
+  uint8_t operational;
 } xhci_ep0_t;
 typedef struct {
   dma_buffer_t ring, buffer;

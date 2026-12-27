@@ -120,14 +120,17 @@ static void xhci_ep0_mark_uncertain(xhci_device_t *device) {
       device->ep0.completion.waiter);
 }
 
-static xhci_control_result_t xhci_control_transfer( xhci_device_t *device,
-    const xhci_setup_packet_t *setup, xhci_control_info_t *result) {
+static uint64_t last_operation;
+
+static xhci_control_result_t control_start(xhci_device_t *device,
+    const xhci_setup_packet_t *setup, xhci_control_ref_t *created,
+    xhci_control_info_t *result) {
   const xhci_controller_status_t *health = xhci_controller_status();
 
-  if (!result)
+  if (created) *created=(xhci_control_ref_t){0};
+  if (result) *result=(xhci_control_info_t){0};
+  if (!result || !created || last_operation==UINT64_MAX)
     return XHCI_CONTROL_NOT_READY;
-
-  *result = (xhci_control_info_t){0};
 
   if (!device || !setup || setup->length > XHCI_CONTROL_MAX_DATA)
     return XHCI_CONTROL_NOT_READY;
@@ -139,7 +142,9 @@ static xhci_control_result_t xhci_control_transfer( xhci_device_t *device,
   unsigned int count = has_data ? 3U : 2U;
   if (!device->addressed || !device->prepared || device->slot_id == 0U ||
       !health->running || !health->verified || health->command_outstanding ||
-      health->command_ring_failed || device->ep0.active || device->ep0.failed)
+      health->command_ring_failed || device->ep0.active || device->ep0.failed ||
+      device->ep0.operation.id || device->lifecycle.quiesced ||
+      health->dispatch_fault!=XHCI_DISPATCH_NONE)
     return XHCI_CONTROL_NOT_READY;
 
   if (device->ep0.ring.owner != DMA_OWNER_DEVICE)
@@ -236,6 +241,11 @@ static xhci_control_result_t xhci_control_transfer( xhci_device_t *device,
       (uint64_t)first * sizeof(xhci_trb_t);
   device->ep0.completion.waiter = waiter;
 
+  device->ep0.operation=(xhci_control_ref_t){++last_operation,device->slot_id};
+  device->ep0.async=(xhci_control_async_info_t){.state=XHCI_CONTROL_PENDING,
+      .result=XHCI_CONTROL_OK,.transfer=*result};
+  device->ep0.requested=setup->length;
+  device->ep0.operational=controller.capability_length;
   device->ep0.active = true;
   xhci_barrier();
 
@@ -244,77 +254,144 @@ static xhci_control_result_t xhci_control_transfer( xhci_device_t *device,
   xhci_write(controller.doorbell_offset + 4U * device->slot_id, 1U);
   device->ep0.completion.submitted = true;
 
-  uint64_t started = timer_now_us();
-  while (timer_now_us() - started < XHCI_TRANSFER_TIMEOUT_US) {
-    xhci_dispatch_result_t status = xhci_dispatch_wait_step();
-    if (status == XHCI_DISPATCH_READ_ERROR ||
-        status == XHCI_DISPATCH_UNHANDLED)
-      goto event_failed;
+  device->ep0.started_us=timer_now_us();
+  *created=device->ep0.operation;
+  return XHCI_CONTROL_OK;
+}
 
-    if (!waiter->completed) {
-      uint32_t usbsts = xhci_read(controller.capability_length + XHCI_USBSTS);
-      if (usbsts & (XHCI_STS_HALTED | XHCI_STS_HOST_ERROR)) {
-        result->controller_status = usbsts;
-        goto event_failed;
-      }
-      continue;
+xhci_control_result_t xhci_control_start(uint8_t slot_id,
+    const xhci_setup_packet_t *setup, xhci_control_ref_t *created,
+    xhci_control_info_t *initial) {
+  xhci_device_t *device=xhci_device_by_slot(slot_id);
+  if (device!=xhci_internal_hub()) device=xhci_downstream_by_slot(slot_id);
+  return control_start(device,setup,created,initial);
+}
+
+static void control_uncertain(xhci_device_t *device,
+    xhci_control_result_t result) {
+  device->ep0.async.result=result;
+  device->ep0.async.state=XHCI_CONTROL_UNCERTAIN;
+  xhci_ep0_mark_uncertain(device);
+}
+
+static void control_progress(xhci_device_t *device) {
+  xhci_ep0_t *ep=&device->ep0;
+  xhci_control_async_info_t *async=&ep->async;
+  xhci_control_info_t *r=&async->transfer;
+  if (async->state==XHCI_CONTROL_UNCERTAIN) {
+    // The dispatcher reconciles the original late owner. No late success
+    // copies DMA data, advances the producer or changes the failed result.
+    if (ep->completion.completion_seen && !ep->completion.uncertain &&
+        !ep->completion.waiter) {
+      r->completion_code=ep->completion.completion_code;
+      async->state=XHCI_CONTROL_TERMINAL_FAILED;
     }
-
-    // The dispatcher has matched the transfer event
-    // to our slot, endpoint and Status Stage TRB.
-    xhci_event_t event = waiter->event;
-    device->ep0.completion.waiter = NULL;
-    xhci_waiter_release(waiter);
-    device->ep0.completion.completion_seen = true;
-    device->ep0.completion.completion_code = event.completion_code;
-
-    result->event_type = event.type;
-    result->completion_code = event.completion_code;
-    result->endpoint_id = (uint8_t)((event.control >> 16) & 0x1fU);
-    result->event_parameter = event.parameter;
-    result->event_status = event.status;
-    result->elapsed_us = timer_now_us() - started;
-    result->controller_status = xhci_read(
-        controller.capability_length + XHCI_USBSTS);
-
-    if (event.completion_code != XHCI_COMPLETION_SUCCESS) {
-      device->ep0.failed = true;
-      device->ep0.active = false;
-      return XHCI_CONTROL_TRANSFER_FAILED;
-    }
-
-    if (has_data) {
-      if (!dma_end_device(buffer))
-        goto dma_failed;
-      uint8_t *bytes = buffer->virtual;
-      for (unsigned int i = 0; i < setup->length; i++)
-        result->data[i] = bytes[i];
-      result->length = setup->length;
-    }
-
-    if (!xhci_ep0_advance(device, count, cache.data_line_size)) {
-      device->ep0.failed = true;
-      device->ep0.active = false;
-      return XHCI_CONTROL_RING_FAILED;
-    }
-
-    device->ep0.active = false;
-    return XHCI_CONTROL_OK;
+    return;
   }
-  result->elapsed_us = timer_now_us() - started;
-  result->controller_status = xhci_read(
-      controller.capability_length + XHCI_USBSTS);
-  xhci_ep0_mark_uncertain(device);
-  return XHCI_CONTROL_TIMEOUT;
+  if (async->state!=XHCI_CONTROL_PENDING) return;
+  const xhci_controller_status_t *health=xhci_controller_status();
+  r->elapsed_us=timer_now_us()-ep->started_us;
+  r->controller_status=xhci_read(ep->operational+XHCI_USBSTS);
+  xhci_event_waiter_t *waiter=ep->completion.waiter;
+  if (!health->running || !health->verified ||
+      health->dispatch_fault!=XHCI_DISPATCH_NONE || !waiter || !waiter->active) {
+    control_uncertain(device,XHCI_CONTROL_EVENT_FAILED);
+    return;
+  }
+  if (!waiter->completed) {
+    if (r->controller_status & (XHCI_STS_HALTED|XHCI_STS_HOST_ERROR))
+      control_uncertain(device,XHCI_CONTROL_EVENT_FAILED);
+    else if (r->elapsed_us>=XHCI_TRANSFER_TIMEOUT_US)
+      control_uncertain(device,XHCI_CONTROL_TIMEOUT);
+    return;
+  }
+  xhci_event_t event=waiter->event;
+  ep->completion.waiter=NULL;
+  xhci_waiter_release(waiter);
+  ep->completion.completion_seen=true;
+  ep->completion.completion_code=event.completion_code;
+  r->event_type=event.type;r->completion_code=event.completion_code;
+  r->endpoint_id=(uint8_t)((event.control>>16)&0x1fU);
+  r->event_parameter=event.parameter;r->event_status=event.status;
+  ep->active=false;
+  async->state=XHCI_CONTROL_TERMINAL_FAILED;
+  if (event.completion_code!=XHCI_COMPLETION_SUCCESS) {
+    ep->failed=true;async->result=XHCI_CONTROL_TRANSFER_FAILED;
+    return;
+  }
+  if (ep->requested) {
+    if (!dma_end_device(&ep->buffer)) {
+      ep->failed=true;async->result=XHCI_CONTROL_DMA_FAILED;
+      return;
+    }
+    const uint8_t *bytes=ep->buffer.virtual;
+    for (unsigned int i=0;i<ep->requested;i++) r->data[i]=bytes[i];
+    r->length=ep->requested;
+  }
+  cache_info_t cache;
+  unsigned int count=ep->requested ? 3U:2U;
+  if (!xhci_cache_get_page_geometry(&cache) ||
+      !xhci_ep0_advance(device,count,cache.data_line_size)) {
+    ep->failed=true;async->result=XHCI_CONTROL_RING_FAILED;
+    return;
+  }
+  async->state=XHCI_CONTROL_COMPLETE;
+  async->result=XHCI_CONTROL_OK;
+}
 
-event_failed:
-  xhci_ep0_mark_uncertain(device);
-  return XHCI_CONTROL_EVENT_FAILED;
+static xhci_device_t *control_resolve(xhci_control_ref_t operation) {
+  if (!operation.id || !operation.slot_id) return NULL;
+  xhci_device_t *device=xhci_device_by_slot(operation.slot_id);
+  return device && device->ep0.operation.id==operation.id ? device:NULL;
+}
+void xhci_control_service(void) {
+  for (unsigned int i=0;i<XHCI_MAX_DEVICES;i++) {
+    xhci_device_t *device=xhci_device_at(i);
+    if (device->ep0.operation.id) control_progress(device);
+  }
+}
+bool xhci_control_poll(xhci_control_ref_t operation,
+    xhci_control_async_info_t *info) {
+  if (!info) return false;
+  *info=(xhci_control_async_info_t){0};
+  xhci_device_t *device=control_resolve(operation);
+  if (!device) return false;
+  control_progress(device);
+  *info=device->ep0.async;
+  return true;
+}
+bool xhci_control_reap(xhci_control_ref_t operation,
+    xhci_control_async_info_t *info) {
+  if (!info) return false;
+  *info=(xhci_control_async_info_t){0};
+  xhci_device_t *device=control_resolve(operation);
+  if (!device || device->ep0.active || device->ep0.completion.waiter ||
+      device->ep0.completion.uncertain ||
+      (device->ep0.async.state!=XHCI_CONTROL_COMPLETE &&
+       device->ep0.async.state!=XHCI_CONTROL_TERMINAL_FAILED)) return false;
+  *info=device->ep0.async;
+  device->ep0.operation=(xhci_control_ref_t){0};
+  device->ep0.async=(xhci_control_async_info_t){0};
+  device->ep0.started_us=0;device->ep0.requested=0;device->ep0.operational=0;
+  return true;
+}
 
-dma_failed:
-  device->ep0.failed = true;
-  device->ep0.active = false;
-  return XHCI_CONTROL_DMA_FAILED;
+static xhci_control_result_t xhci_control_transfer(xhci_device_t *device,
+    const xhci_setup_packet_t *setup, xhci_control_info_t *result) {
+  xhci_control_ref_t operation;
+  xhci_control_result_t started=control_start(device,setup,&operation,result);
+  if (started!=XHCI_CONTROL_OK) return started;
+  for (;;) {
+    xhci_dispatch_wait_step();
+    xhci_control_async_info_t info;
+    if (!xhci_control_poll(operation,&info)) return XHCI_CONTROL_EVENT_FAILED;
+    if (info.state==XHCI_CONTROL_PENDING) continue;
+    *result=info.transfer;
+    if (info.state==XHCI_CONTROL_UNCERTAIN) return info.result;
+    if (!xhci_control_reap(operation,&info)) return XHCI_CONTROL_EVENT_FAILED;
+    *result=info.transfer;
+    return info.result;
+  }
 }
 
 xhci_control_result_t xhci_control_in(

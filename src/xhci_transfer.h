@@ -174,6 +174,32 @@ typedef struct {
   uint64_t elapsed_us;
 } xhci_control_info_t;
 
+typedef struct { uint64_t id; uint8_t slot_id; } xhci_control_ref_t;
+typedef enum {
+  XHCI_CONTROL_IDLE, XHCI_CONTROL_PENDING, XHCI_CONTROL_COMPLETE,
+  XHCI_CONTROL_TERMINAL_FAILED, XHCI_CONTROL_UNCERTAIN
+} xhci_control_state_t;
+typedef struct {
+  xhci_control_state_t state;
+  xhci_control_result_t result;
+  xhci_control_info_t transfer;
+} xhci_control_async_info_t;
+
+// Foreground-only IN/no-data control operations on the hub or a downstream
+// slot. OK means submitted. Setup and output pointers expire on return;
+// completion data is copied into endpoint-owned storage. Poll never waits
+// or dispatches events. IDs never repeat across slot/record reuse.
+xhci_control_result_t xhci_control_start(uint8_t slot_id,
+    const xhci_setup_packet_t *setup, xhci_control_ref_t *created,
+    xhci_control_info_t *initial);
+bool xhci_control_poll(xhci_control_ref_t operation,
+    xhci_control_async_info_t *info);
+bool xhci_control_reap(xhci_control_ref_t operation,
+    xhci_control_async_info_t *info);
+// Bounded completion/deadline work for the fixed device table, no dispatch.
+void xhci_control_service(void);
+
+// Current synchronous owner adapters share the same persistent engine.
 xhci_control_result_t xhci_control_in(
     const xhci_setup_packet_t *setup, xhci_control_info_t *result);
 xhci_control_result_t xhci_control_no_data(

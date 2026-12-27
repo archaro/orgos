@@ -7,6 +7,7 @@
 #include "xhci.h"
 #include "xhci_transfer.h"
 #include "xhci_hw.h"
+#include "xhci_io.h"
 #include "xhci_driver.h"
 #include "xhci_device_internal.h"
 #include "xhci_endpoint_internal.h"
@@ -61,6 +62,16 @@ static bool controller_configured;
 static unsigned int command_index, event_index;
 static unsigned int command_cycle = 1U, event_cycle = 1U;
 static uint32_t completed_commands;
+static struct {
+  xhci_command_ref_t reference;
+  xhci_command_async_info_t info;
+  xhci_event_waiter_t *waiter;
+  uint64_t started;
+  uint8_t operational;
+} command_operation;
+static uint64_t last_command_operation;
+static void command_progress(void);
+
 static xhci_event_stats_t event_stats;
 static xhci_event_latency_stats_t event_latency_stats;
 static uint32_t event_latency_last_irq;
@@ -287,7 +298,7 @@ xhci_port_clear_result_t xhci_port_clear(
   uint32_t value = (result->before & preserve) | result->acknowledged;
 
   xhci_write(offset, value);
-  __asm__ volatile("dsb sy" ::: "memory");
+  xhci_barrier();
 
   result->after = xhci_read(offset);
   // A concurrent hardware change could set a new flag here.
@@ -353,7 +364,7 @@ xhci_port_reset_result_t xhci_port_reset(
 
   // Set Port Reset. Hardware clears PR when reset completes.
   xhci_write(offset, value);
-  __asm__ volatile("dsb sy" ::: "memory");
+  xhci_barrier();
 
   while (timer_now_us() - started < XHCI_PORT_RESET_TIMEOUT_US) {
     uint32_t current = xhci_read(offset);
@@ -636,7 +647,7 @@ xhci_reset_result_t xhci_reset(xhci_reset_info_t *result) {
   // HCRST when the reset operation completes.
   mmio_write(command_address, result->command_before | XHCI_CMD_HCRST);
 
-  __asm__ volatile("dsb sy" ::: "memory");
+  xhci_barrier();
   uint64_t started = timer_now_us();
   uint64_t deadline = started + XHCI_RESET_TIMEOUT_US;
 
@@ -815,7 +826,7 @@ xhci_configure_result_t xhci_configure(xhci_configure_info_t *result) {
   xhci_write(intr + XHCI_ERSTSZ, 1U);
   xhci_write64(intr + XHCI_ERSTBA_LO, controller_dma.erst.bus);
   xhci_write64(intr + XHCI_ERDP_LO, controller_dma.event_ring.bus);
-  __asm__ volatile("dsb sy" ::: "memory");
+  xhci_barrier();
 
   // Record the programmed bus addresses.
   result->command_ring = controller_dma.command_ring.bus;
@@ -968,7 +979,7 @@ xhci_start_result_t xhci_start(xhci_start_info_t *result) {
 
   // Establish ordering before allowing the VL805
   // to access the prepared DMA memory.
-  __asm__ volatile("dsb sy" ::: "memory");
+  xhci_barrier();
 
   if (!pcie_xhci_enable_bus_master()) {
     // RS has not yet been asserted. Try to restore
@@ -988,7 +999,7 @@ xhci_start_result_t xhci_start(xhci_start_info_t *result) {
   uint64_t started = timer_now_us();
   xhci_write(op + XHCI_USBCMD, result->command_before | XHCI_CMD_RUN);
 
-  __asm__ volatile("dsb sy" ::: "memory");
+  xhci_barrier();
 
   uint64_t deadline = started + XHCI_START_TIMEOUT_US;
   do {
@@ -1050,14 +1061,14 @@ bool xhci_msi_test_set_enabled(bool enabled) {
     xhci_write(intr + XHCI_IMAN, 0U);
     xhci_write(op + XHCI_USBCMD, command & ~XHCI_CMD_INTE);
 
-    __asm__ volatile("dsb sy" ::: "memory");
+    xhci_barrier();
 
     // IP is write-one-to-clear; IE remains zero.
     // This does not consume event-ring TRBs.
     xhci_write(intr + XHCI_IMAN, XHCI_IMAN_IP);
   }
 
-  __asm__ volatile("dsb sy" ::: "memory");
+  xhci_barrier();
 
   uint32_t command_after = xhci_read(op + XHCI_USBCMD);
   uint32_t iman_after = xhci_read(intr + XHCI_IMAN);
@@ -1119,7 +1130,7 @@ static xhci_event_result_t xhci_event_poll(xhci_event_t *result) {
   // EHB is write-one-to-clear. The other ERDP reserved
   // bits remain zero because the ring is TRB-aligned.
   xhci_write64(intr + XHCI_ERDP_LO, next | (1ULL << 3));
-  __asm__ volatile("dsb sy" ::: "memory");
+  xhci_barrier();
 
   return XHCI_EVENT_READY;
 }
@@ -1391,7 +1402,15 @@ xhci_dispatch_result_t xhci_dispatch_wait_step(void) {
   if (status == XHCI_DISPATCH_OK)
     event_stats.sync_in_services += xhci_bulk_in_service_completed();
 
+  command_progress();
+  xhci_control_service();
   return status;
+}
+
+static xhci_service_result_t service_result(xhci_service_result_t result) {
+  command_progress();
+  xhci_control_service();
+  return result;
 }
 
 xhci_service_result_t xhci_service(unsigned int budget) {
@@ -1406,17 +1425,17 @@ xhci_service_result_t xhci_service(unsigned int budget) {
     if (status == XHCI_DISPATCH_READ_ERROR ||
         status == XHCI_DISPATCH_UNHANDLED) {
       event_stats.service_failures++;
-      return XHCI_SERVICE_FAILED;
+      return service_result(XHCI_SERVICE_FAILED);
     }
 
     if (status == XHCI_DISPATCH_NONE)
-      return progressed ?  XHCI_SERVICE_PROGRESS : XHCI_SERVICE_IDLE;
+      return service_result(progressed ? XHCI_SERVICE_PROGRESS : XHCI_SERVICE_IDLE);
 
     event_stats.service_events++;
     progressed = true;
   }
 
-  return XHCI_SERVICE_PROGRESS;
+  return service_result(XHCI_SERVICE_PROGRESS);
 }
 
 xhci_port_event_result_t xhci_port_event_wait(
@@ -1458,18 +1477,19 @@ xhci_port_event_result_t xhci_port_event_wait(
   }
 }
 
-xhci_command_result_t xhci_command_submit(const xhci_trb_t *command,
-    xhci_command_completion_t *result) {
+xhci_command_result_t xhci_command_start(const xhci_trb_t *command,
+    xhci_command_ref_t *created, xhci_command_completion_t *result) {
 
-  if (!command || !result)
+  if (created) *created=(xhci_command_ref_t){0};
+  if (result) *result=(xhci_command_completion_t){0};
+  if (!command || !result || !created || last_command_operation==UINT64_MAX)
     return XHCI_COMMAND_UNAVAILABLE;
-
-  *result = (xhci_command_completion_t){0};
 
   if (!controller_state.running || !controller_state.verified)
     return XHCI_COMMAND_NOT_RUNNING;
 
-  if (controller_state.command_outstanding || controller_state.command_ring_failed)
+  if (controller_state.command_outstanding || controller_state.command_ring_failed ||
+      command_operation.reference.id || controller_state.dispatch_fault!=XHCI_DISPATCH_NONE)
     return XHCI_COMMAND_BUSY;
 
   if (!pcie_xhci_ready() || !pcie_xhci_bar_valid())
@@ -1524,80 +1544,129 @@ xhci_command_result_t xhci_command_submit(const xhci_trb_t *command,
   if (!waiter)
     return XHCI_COMMAND_BUSY;
 
+  command_operation.reference=(xhci_command_ref_t){++last_command_operation};
+  command_operation.info=(xhci_command_async_info_t){
+      .state=XHCI_COMMAND_PENDING,.result=XHCI_COMMAND_OK,.completion=*result};
+  command_operation.waiter=waiter;
+  command_operation.operational=info.capability_length;
   controller_state.command_outstanding = true;
-  uint64_t started = timer_now_us();
-  // Doorbell 0 selects the host-controller command ring.
-  xhci_write(info.doorbell_offset, 0U);
+  command_operation.started=timer_now_us();
+  // The exact persistent owner is installed before the doorbell. The
+  // command and caller's output storage are no longer borrowed after start.
+  xhci_write(info.doorbell_offset,0U);
+  xhci_barrier();
+  *created=command_operation.reference;
+  return XHCI_COMMAND_OK;
+}
 
-  __asm__ volatile("dsb sy" ::: "memory");
-
-  while (timer_now_us() - started < XHCI_COMMAND_TIMEOUT_US) {
-    xhci_dispatch_result_t status = xhci_dispatch_wait_step();
-
-    if (status == XHCI_DISPATCH_READ_ERROR) {
-      xhci_waiter_release(waiter);
-      controller_state.command_ring_failed = true;
-      return XHCI_COMMAND_CACHE_ERROR;
+static void command_failed(xhci_command_result_t result, bool uncertain) {
+  controller_state.command_ring_failed=true;
+  command_operation.info.result=result;
+  command_operation.info.state=uncertain ? XHCI_COMMAND_UNCERTAIN :
+      XHCI_COMMAND_TERMINAL_FAILED;
+}
+static void command_event(const xhci_event_t *event) {
+  xhci_command_completion_t *r=&command_operation.info.completion;
+  r->event_parameter=event->parameter;r->event_status=event->status;
+  r->event_control=event->control;r->event_type=event->type;
+  r->completion_code=event->completion_code;r->slot_id=event->slot_id;
+  xhci_waiter_release(command_operation.waiter);
+  command_operation.waiter=NULL;
+  controller_state.command_outstanding=false;
+}
+static void command_progress(void) {
+  xhci_command_async_info_t *async=&command_operation.info;
+  xhci_event_waiter_t *waiter=command_operation.waiter;
+  if (async->state==XHCI_COMMAND_UNCERTAIN) {
+    if (waiter && waiter->active && waiter->completed) {
+      // A late event resolves the original waiter, never the failed call
+      // or producer position. The ring and original failure stay sticky.
+      xhci_event_t event=waiter->event;
+      command_event(&event);
+      async->state=XHCI_COMMAND_TERMINAL_FAILED;
     }
-
-    if (status == XHCI_DISPATCH_UNHANDLED) {
-      xhci_waiter_release(waiter);
-      controller_state.command_ring_failed = true;
-      return XHCI_COMMAND_BAD_EVENT;
-    }
-
-    if (waiter->completed) {
-      xhci_event_t event = waiter->event;
-      xhci_waiter_release(waiter);
-
-      result->event_parameter = event.parameter;
-      result->event_status = event.status;
-      result->event_control = event.control;
-      result->event_type = event.type;
-      result->completion_code = event.completion_code;
-      result->slot_id = event.slot_id;
-      result->elapsed_us = timer_now_us() - started;
-      result->controller_status = xhci_read(op + XHCI_USBSTS);
-
-      if (event.completion_code != XHCI_COMPLETION_SUCCESS) {
-        controller_state.command_ring_failed = true;
-        return XHCI_COMMAND_FAILED;
-      }
-
-      controller_state.command_outstanding = false;
-
-      if (command_index == 0 && completed_commands != 0) {
-        if (!xhci_command_link_cycle(command_cycle)) {
-          controller_state.command_ring_failed = true;
-          return XHCI_COMMAND_CACHE_ERROR;
-        }
-      }
-
-      command_index++;
-      if (command_index == XHCI_RING_TRBS - 1U) {
-        command_index = 0;
-        command_cycle ^= 1U;
-      }
-      completed_commands++;
-      result->command_number = completed_commands;
-      return XHCI_COMMAND_OK;
-    }
-
-    uint32_t current_status = xhci_read(op + XHCI_USBSTS);
-    if (current_status & (XHCI_STS_HALTED | XHCI_STS_HOST_ERROR)) {
-      result->controller_status = current_status;
-      result->elapsed_us = timer_now_us() - started;
-      xhci_waiter_release(waiter);
-      controller_state.command_ring_failed = true;
-      return XHCI_COMMAND_FAILED;
-    }
+    return;
   }
+  if (async->state!=XHCI_COMMAND_PENDING) return;
+  xhci_command_completion_t *r=&async->completion;
+  r->elapsed_us=timer_now_us()-command_operation.started;
+  r->controller_status=xhci_read(command_operation.operational+XHCI_USBSTS);
+  if (controller_state.dispatch_fault!=XHCI_DISPATCH_NONE) {
+    command_failed(controller_state.dispatch_fault==XHCI_DISPATCH_READ_ERROR ?
+        XHCI_COMMAND_CACHE_ERROR:XHCI_COMMAND_BAD_EVENT,true);
+    return;
+  }
+  if (!waiter || !waiter->active || !controller_state.running ||
+      !controller_state.verified) {
+    command_failed(XHCI_COMMAND_FAILED,true);
+    return;
+  }
+  if (!waiter->completed) {
+    if (r->controller_status & (XHCI_STS_HALTED|XHCI_STS_HOST_ERROR))
+      command_failed(XHCI_COMMAND_FAILED,true);
+    else if (r->elapsed_us>=XHCI_COMMAND_TIMEOUT_US)
+      command_failed(XHCI_COMMAND_TIMEOUT,true);
+    return;
+  }
+  xhci_event_t event=waiter->event;
+  command_event(&event);
+  if (event.completion_code!=XHCI_COMPLETION_SUCCESS) {
+    command_failed(XHCI_COMMAND_FAILED,false);
+    return;
+  }
+  if (command_index==0 && completed_commands &&
+      !xhci_command_link_cycle(command_cycle)) {
+    command_failed(XHCI_COMMAND_CACHE_ERROR,false);
+    return;
+  }
+  if (++command_index==XHCI_RING_TRBS-1U) {
+    command_index=0;command_cycle^=1U;
+  }
+  r->command_number=++completed_commands;
+  async->state=XHCI_COMMAND_COMPLETE;
+  async->result=XHCI_COMMAND_OK;
+}
+bool xhci_command_poll(xhci_command_ref_t operation,
+    xhci_command_async_info_t *info) {
+  if (!info) return false;
+  *info=(xhci_command_async_info_t){0};
+  if (!operation.id || operation.id!=command_operation.reference.id) return false;
+  command_progress();
+  *info=command_operation.info;
+  return true;
+}
+bool xhci_command_reap(xhci_command_ref_t operation,
+    xhci_command_async_info_t *info) {
+  if (!info) return false;
+  *info=(xhci_command_async_info_t){0};
+  if (!operation.id || operation.id!=command_operation.reference.id ||
+      command_operation.waiter ||
+      (command_operation.info.state!=XHCI_COMMAND_COMPLETE &&
+       command_operation.info.state!=XHCI_COMMAND_TERMINAL_FAILED)) return false;
+  *info=command_operation.info;
+  command_operation.reference=(xhci_command_ref_t){0};
+  command_operation.info=(xhci_command_async_info_t){0};
+  command_operation.started=0;command_operation.operational=0;
+  return true;
+}
 
-  result->elapsed_us = timer_now_us() - started;
-  result->controller_status = xhci_read(op + XHCI_USBSTS);
-  xhci_waiter_release(waiter);
-  controller_state.command_ring_failed = true;
-  return XHCI_COMMAND_TIMEOUT;
+xhci_command_result_t xhci_command_submit(const xhci_trb_t *command,
+    xhci_command_completion_t *result) {
+  if (!command || !result) return XHCI_COMMAND_UNAVAILABLE;
+  xhci_command_ref_t operation;
+  xhci_command_result_t started=xhci_command_start(command,&operation,result);
+  if (started!=XHCI_COMMAND_OK) return started;
+  for (;;) {
+    xhci_dispatch_wait_step();
+    xhci_command_async_info_t info;
+    if (!xhci_command_poll(operation,&info)) return XHCI_COMMAND_FAILED;
+    if (info.state==XHCI_COMMAND_PENDING) continue;
+    *result=info.completion;
+    if (info.state==XHCI_COMMAND_UNCERTAIN) return info.result;
+    if (!xhci_command_reap(operation,&info)) return XHCI_COMMAND_FAILED;
+    *result=info.completion;
+    return info.result;
+  }
 }
 
 #if (ORGOS_DEVELOPMENT)
@@ -1670,6 +1739,6 @@ const dma_buffer_t *xhci_controller_dcbaa(void) {
 }
 
 void xhci_barrier(void) {
-  __asm__ volatile("dsb sy" ::: "memory");
+  xhci_io_barrier();
 }
 

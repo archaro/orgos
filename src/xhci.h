@@ -314,6 +314,32 @@ typedef struct {
   uint8_t slot_id;
 } xhci_command_completion_t;
 
+// Exact controller-operation reference, scoped to this boot. Zero is absent.
+typedef struct { uint64_t id; } xhci_command_ref_t;
+typedef enum {
+  XHCI_COMMAND_IDLE, XHCI_COMMAND_PENDING, XHCI_COMMAND_COMPLETE,
+  XHCI_COMMAND_TERMINAL_FAILED, XHCI_COMMAND_UNCERTAIN
+} xhci_command_state_t;
+typedef struct {
+  xhci_command_state_t state;
+  xhci_command_result_t result;
+  xhci_command_completion_t completion;
+} xhci_command_async_info_t;
+
+// Foreground only. OK means submitted; no input/output pointer is retained.
+// Poll performs bounded ownership/completion work, never event dispatch or
+// waiting. The ordinary dispatcher must run between polls. References never
+// repeat; stale/zero references fail and clear the supplied snapshot.
+xhci_command_result_t xhci_command_start(const xhci_trb_t *command,
+    xhci_command_ref_t *created, xhci_command_completion_t *initial);
+bool xhci_command_poll(xhci_command_ref_t operation,
+    xhci_command_async_info_t *info);
+// Only definitive terminal results can be acknowledged. Failure/uncertainty
+// keeps the command ring failed; a late completion never permits a retry.
+bool xhci_command_reap(xhci_command_ref_t operation,
+    xhci_command_async_info_t *info);
+
+// Blocking owner adapter over start/poll/reap for current boot/setup callers.
 xhci_command_result_t xhci_command_submit(
     const xhci_trb_t *command, xhci_command_completion_t *completion);
 
