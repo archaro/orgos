@@ -1,212 +1,42 @@
-# Fixed higher-half kernel
+# Bootstrap and foreground execution
 
-OrgOS links every ordinary EL1 instruction and object at its permanent
-virtual address, `0xffffff8000000000 + PA`. The kernel uses TTBR1 for
-code, constants, initialized data, BSS, its 16 KiB stack and Device MMIO.
-TTBR0 has no privileged kernel identity map during normal operation.
-There are no low service adapters or runtime pointer fixups.
+The Raspberry Pi firmware loads the raw image at PA `0x80000`. Core zero
+enters the AArch64 EL1 bootstrap. Other cores do not run normal kernel work.
+The linker reserves a 16 KiB kernel stack and bounds the complete image,
+including NOLOAD storage, below physical `0x01000000`.
 
-This is a fixed-address, statically linked kernel. PIE, relocation,
-KASLR, scheduling, ASIDs and dynamic process creation remain deferred.
+Bootstrap assembly validates the FDT extent before clearing BSS/table
+storage, creates provisional mappings and branches into the high kernel.
+The temporary lower bootstrap mapping is then retired. Initialization
+relocates the FDT, builds the physical inventory and permanent MMU mapping,
+initializes the allocator, IRQ/watchdog mechanisms and USB infrastructure,
+then applies console boot policy.
 
-## Loading and linking
+TTBR1 maps kernel code, data, stack, RAM aliases and device windows. TTBR0
+selects the empty idle hierarchy or an exact factory-owned user hierarchy.
+Kernel instructions, vectors and C exception handlers execute high.
+The kernel uses a static large code model without PIC/PIE or runtime
+relocation. Ordinary applications are linked separately at fixed low VAs.
 
-Pi firmware loads `kernel8.img` at physical `0x80000`. ELF virtual
-addresses do not determine raw-image offsets: bytes occur at
-`physical load address - 0x80000`. `link.ld` describes six PT_LOADs,
-with explicit permissions and page alignment:
+## Foreground execution
 
-| Region | VMA | Physical storage | ELF flags |
-| --- | --- | --- | --- |
-| `.bootstrap` | `0x80000` | Same | RX, one page |
-| `.boot_tables` | Low | Same, NOLOAD | RW, 21 reserved pages |
-| `.text` | Base + PA | Explicit LMA | RX |
-| `.el0_text` | Low PA | Same | RX |
-| `.rodata` | Base + PA | Explicit LMA | R |
-| `.data` | Base + PA | Explicit LMA | RW |
-| `.bss`, `.stack` | Base + PA | NOLOAD | RW |
+Normal work is serialized in `src/main.c`. Each iteration services USB/MIDI,
+instance reclamation, control requests and the selected development or
+console execution policy. A console step performs at most one application
+entry plus its applicable syscall dispatch. Application presentation and
+input checkpoints allow foreground work between bounded application steps.
 
-ELF flags describe load segments; page-table permissions are stricter.
-The low bootstrap mapping is retired before C entry; its high alias and
-the high alias of user code are RO/XN. User code is executable only at EL0
-under a user root. See [page permissions](address-spaces.md#permissions).
+IRQs record/acknowledge their architectural source. They do not run the
+whole USB service loop, execute application IPC handlers or select arbitrary
+applications. The event ring has one foreground consumer. An EL0 watchdog
+expiry returns through a trusted high continuation; policy then terminates
+the interrupted instance.
 
-Kernel BSS and the kernel stack share the writable data segment; bootstrap
-tables have their own low RW segment. User writable data, stacks and five
-translation pages per space are separately allocated on demand. The
-complete linked reservation ends exactly at the kernel stack's exclusive
-end and must remain below 16 MiB. Active protected coverage rounds that
-end up to a 2 MiB boundary; unused protected coverage is not an allocator
-reservation. Vector alignment is 2048 bytes with sixteen 128-byte slots.
+There is no scheduler, resumable preemption, multicore service execution or
+general EL0-to-EL0 IPC. Foreground code and ownership tables are not
+reentrant. USB command/control adapters can still wait synchronously in
+EL1; the application watchdog does not bound those calls.
 
-GNU's static large code model supports references from high C to the
-intentional low user-code and explicit physical linker symbols. It uses
-link-time-resolved addresses, without PIC, dynamic relocations, GOT,
-PLT or a runtime loader. Ordinary calls and vector-to-C branches target
-high-linked code. Initialized subsystem pointers are high
-because their referenced objects and functions are high-linked.
-
-`__image_phys_start/end` reserve the complete physical image. Ordinary
-`__kernel_start/end`, text/data/BSS and stack symbols are virtual.
-Physical linker contracts include `__image_phys_*`, `__bss_phys_*`,
-`__stack_top_phys`, `__fdt_pointer_phys`, `__boot_upper_phys`,
-`__idle_root_phys` and `__kernel_canary_phys`. They are numeric physical
-addresses, not normal C pointers. The user-code bounds are intentional
-low VAs; the kernel reads that code through a high RAM alias.
-
-## Boot memory report
-
-Before `Console ready.`, boot prints code used, data used, total linked
-use, the image reservation, runtime page allocations and total allocated
-RAM. Values are exact bytes.
-
-Code includes bootstrap, EL1 text and the shared EL0 diagnostic code.
-Actual embedded application instructions also count as code, once.
-Data includes read-only constants, initialized data, BSS, bootstrap tables,
-and full EL1/private stack capacity. Linker content boundaries exclude
-trailing section page padding but include alignment inside each section.
-Application private data pages count at full capacity. Embedded immutable
-page padding is reservation overhead, not executable content; the boot
-report prints those capacities separately. These are linked storage
-requirements, not live stack or buffer usage.
-
-The image reservation is the physical extent from `__image_phys_start` to
-`__image_phys_end`, including section padding and NOLOAD storage. Runtime
-allocation is the page allocator's allocated-page count times page size;
-all such allocations belong to kernel services. Total allocated RAM is
-image reservation plus runtime allocation. Firmware reservations, free
-memory and merely mapped RAM are excluded.
-
-The snapshot follows USB startup, even when USB startup is incomplete.
-Downstream USB enumeration and later allocations happen in the foreground,
-so later `page` statistics can differ. No extra RAM is allocated to produce
-the report. `__kernel_code_bytes` and `__kernel_data_bytes` are absolute
-linker counts; their numeric values are not dereferenced as pointers.
-
-## One-way bootstrap
-
-Only core 0 progresses. Other cores park. The assembly bootstrap expects
-firmware entry at EL2 or EL1 with translation and caches disabled. It
-establishes masked EL1h and checks 4 KiB granules and at least 36 physical
-address bits.
-Direct EL1 entry rejects already-enabled translation or caches. It uses
-an initial physical SP but creates no C frame and makes no C calls.
-
-It clears kernel BSS through physical bounds, stores the firmware FDT PA
-in the backing of the high global, and constructs provisional tables.
-These map the known BCM2711 RAM windows and existing Device windows;
-physical RAM discovery is deliberately deferred to high C. The firmware
-FDT is a trusted boot pointer, bounded below the peripheral region.
-No physical allocation occurs under this provisional map.
-
-The provisional upper map protects high text RX and rodata RO/XN. The
-bootstrap's upper alias is RO/XN. A temporary lower hierarchy maps only
-the bootstrap instruction page as privileged RX. After installing MAIR,
-TCR, TTBRs and caches with barriers/TLB invalidation, assembly loads high
-SP and VBAR, clears FP/LR, and branches to high `kernel_entry`.
-
-The first high instructions select an already-zero, reserved TTBR0
-root and invalidate stale translations before branching to high `main`.
-There is no abandoned low frame, C automatic object, return address or
-compiler tail-call assumption. The bootstrap identity page is absent during
-high kernel execution.
-
-High C validates and copies the FDT into private high BSS, inventories
-actual RAM and reservations, then builds complete inactive final tables.
-Only discovered RAM banks are admitted to the final map. The provisional
-TTBR1 is replaced with the sealed final hierarchy. Every live code,
-data, vector and stack page keeps its PA and cacheability. Active tables
-are never cleared or edited. Bootstrap storage remains reserved, with
-its high alias RO/XN; it is not recycled or used as a runtime service.
-
-## Normal operation
-
-The final upper hierarchy has fifty reserved pages, with exactly `10 +
-ceil(image_end / 2 MiB) + E` registered. E is the number of distinct
-partially populated RAM blocks outside the protected image prefix. Complete
-ordinary blocks use L2 leaves, including unions of adjacent banks. Partial
-leading/trailing blocks use L3 pages; holes stay unmapped. Shared boundary
-blocks are deduplicated, and protected blocks reuse their existing L3s.
-Inactive L3 capacity is zero and unlinked. The bound E <= 32 follows from
-two boundaries per bank and the 16-bank inventory limit. All storage is
-static BSS, independent of the page allocator. Ordinary process spaces
-and unadmitted diagnostic spaces separately allocate five table pages
-each. No user hierarchy has permanent linked table storage. Bootstrap
-upper capacity remains eighteen pages, plus three temporary lower pages.
-Each user root has five independent pages, including application leaves in
-the stack L3. The idle lower root is a separate empty page. All table
-descriptors and TTBR values contain PAs; software accesses entries through
-registered high CPU pointers. Admission checks validate both pointer/PA
-bindings and every expected descriptor, without retaining redundant
-page-table snapshots.
-
-Root switches hold DAIF, validate exact roots, MAIR/TCR/SCTLR, high VBAR,
-EL1h, actual high PC/SP and stack translation, then write TTBR0 with
-barriers and full EL1 TLB invalidation. A failed preflight does not write
-hardware. A failed post-write check is fatal. TTBR1 never changes during
-user switching. There is no fallback to privileged lower mappings.
-
-The foreground loop directly calls high-linked USB, MIDI and console
-services in the existing order. Function pointers, buffers and retained
-subsystem state have normal high semantics. UART and MSI handlers retain
-the existing acknowledgement and EOI paths.
-
-See [address contracts](address-spaces.md),
-[exceptions and returns](exceptions.md),
-[EL0 contexts](el0-contexts.md) and
-[console diagnostics](testing.md).
-
-## Build and validation
-
-`make` compiles `src/*.c` and `src/*.S`, links
-`obj/production/console-console/kernel8.elf` using `link.ld`, then converts
-it to `kernel8.img`. Compiler warnings, C layout assertions and linker
-bounds remain enabled. The linker requires the firmware entry at `0x80000`,
-a one-page bootstrap and user-code page, 2048-byte-aligned vectors and a
-physical image within the shared 16 MiB capacity. The preprocessed script
-also checks table extents and section ordering; see [protected image
-capacity](protected-image.md).
-
-The [build guide](testing.md) describes the current commands
-and validation checks. Physical boot, IRQ timing, DMA integrity and USB/MIDI
-behaviour require Pi validation through the [console diagnostics](testing.md).
-
-## EL0 code and data placement
-
-The fixed EL0 workloads are assembly in `.el0.text`, sharing one read-only
-executable page. Ordinary GNU17 C functions link into high kernel `.text`;
-constants, jump tables, `.data`, `.bss` and referenced helpers also normally
-have privileged high addresses. Placing a function alone in `.el0.text`
-does not make an independently compiled C application runnable at EL0.
-Every instruction and referenced object would need suitable placement and
-user permissions, including compiler-generated references and helpers.
-
-The current kernel build uses static, non-PIC/non-PIE linking without
-runtime relocation. An [independent application build](userspace-images.md)
-provides a fixed userspace linker layout, checked payload and metadata.
-The kernel embeds each selected immutable payload in rodata and maps its
-pages into associated factory spaces. Trusted
-[application admission](application-admission.md) selects a canonical image;
-[reusable startup](application-startup.md) supports ordinary `main()` and
-typed syscall/IPC wrappers without a general application loader.
-
-Each user space has 16 KiB private writable capacity and a separate 4 KiB
-stack. Diagnostic workloads stage IPC bytes in their private stack;
-APPLICATION clients use actual constants and private data through
-[controlled copies](user-memory.md). Ordinary high globals remain kernel
-storage, never user backing.
-
-## Resource bounds
-
-The kernel stack is 16 KiB. Each runtime process has a 4 KiB
-allocator-backed private stack and a distinct 16 KiB private
-application-data extent. Each user root uses five translation-table pages.
-The physical image has a maximum exclusive end of 16 MiB; [protected image
-capacity](protected-image.md) describes the reserved table storage and
-active mapping extent.
-
-Actual code/data sizes and physical addresses come from the selected
-kernel ELF, linker symbols and boot memory report. Page padding is
-reservation overhead. Compiler stack reports describe individual frames,
-not complete interrupt or call-chain usage. IPC stages at most 256 request
-and 256 reply bytes without allocating pages.
+The source boundaries are [entry assembly](../src/boot.S),
+[initialization/loop](../src/main.c), [linker layout](../link.ld),
+[exceptions](../src/exceptions.c) and [IRQs](../src/irq.c).

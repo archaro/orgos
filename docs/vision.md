@@ -61,7 +61,7 @@ progress on either of the others.
 
 Where an architectural change would require coordinated modifications across
 several subsystems, it must either be implemented as a complete, tested unit
-or broken into compatible intermediate stages.
+or broken into independently buildable intermediate stages.
 
 Experimental work should be isolated so that unsuccessful experiments can be
 abandoned without destabilizing the main development line.
@@ -82,8 +82,8 @@ device management, application facilities and higher-level policy.
 
 ### Candidate kernel responsibilities
 
-Subject to design and experimentation, the privileged kernel will eventually
-provide mechanisms such as:
+Subject to design and experimentation, the intended kernel responsibilities
+include:
 
 - Execution-context and thread management.
 - Scheduling.
@@ -93,6 +93,9 @@ provide mechanisms such as:
 - Controlled access to hardware resources.
 - Minimal facilities required to bootstrap system services.
 
+Protected application contexts, address-space isolation, copied IPC and
+instance-bound resource authority already exist. Scheduling and communication
+between independently executing protected services remain outstanding.
 The precise division of responsibilities is not yet fixed.
 
 In particular, the placement of memory allocation policy, device-memory
@@ -126,18 +129,17 @@ This is acceptable at the present stage.
 We should progressively establish the interfaces and mechanisms needed to move
 components across protection boundaries without requiring a wholesale rewrite.
 
-Possible intermediate steps include:
+The protected application, memory-ownership and copied-IPC foundations are
+implemented. Further evolution can build on them through:
 
-1. Clarifying existing module and resource ownership boundaries.
-2. Separating mechanism from policy.
-3. Defining stable service interfaces.
-4. Introducing independent execution contexts.
-5. Implementing appropriate IPC mechanisms.
-6. Establishing address-space isolation.
-7. Migrating selected services out of privileged execution.
-8. Measuring the resulting complexity, latency and reliability.
+1. Scheduling and execution management for the existing process model.
+2. Communication and discovery between protected service processes.
+3. Controlled delegation of device, memory and interrupt authority.
+4. Moving selected drivers/services across protection boundaries.
+5. Service supervision and recovery using the existing lifetime mechanisms.
+6. Measuring complexity, latency and reliability as these boundaries change.
 
-These are possible areas of work, not an obligatory implementation sequence.
+These are areas of remaining work, not an obligatory implementation sequence.
 
 ### What constitutes a microkernel
 
@@ -166,7 +168,7 @@ becoming an excuse for premature complexity.
 The first application is a touchscreen control surface for a Hauptwerk-based
 organ.
 
-The planned hardware includes:
+The target hardware configuration includes:
 
 - Raspberry Pi 4B.
 - 9.3-inch, 1600 × 600 HDMI touchscreen.
@@ -217,13 +219,17 @@ configuration capabilities should follow demonstrated requirements.
 - HDMI display initialization.
 - Basic 2D rendering and text.
 - USB touchscreen support.
-- Input-event processing.
+- Touch-input event processing and delivery to graphical controls.
 - Elementary graphical control framework.
 - SD-card configuration loading.
 - Configuration parsing and validation.
 - Graphical control integration with the MIDI APIs.
-- Incoming MIDI synchronization.
+- Reconciliation of Hauptwerk registration state with graphical controls.
 - Full integration with the organ console and Hauptwerk.
+
+Bidirectional MIDI transport, logical resources and streamed SysEx are
+already implemented. The remaining synchronization work is the organ
+application's state model and incoming MIDI-to-control mappings.
 
 **Horizon I milestone:** OrgOS boots into a functioning configuration-driven
 touchscreen MIDI controller.
@@ -240,257 +246,109 @@ This horizon develops the mechanisms and internal organization needed to
 transform the existing implementation into a maintainable microkernel-based
 system.
 
-Potential work includes:
+### Implemented foundations
 
-- Execution contexts and scheduling.
-- Extend the fixed-address higher-half kernel and explicitly owned EL0
-  processes into a working process/address-space model. Executables may initially
-  use fixed virtual addresses.
-- Privilege levels and protected address spaces.
-- IPC and service discovery.
-- Resource handles and capabilities.
-- Memory allocation and mapping services.
-- Interrupt routing across protection boundaries.
-- Driver isolation.
-- Service lifecycle and restart mechanisms.
-- Fault reporting and recovery.
-- Consistent hardware-driver interfaces.
-- Improved separation between applications, services and kernel mechanisms.
+The current implementation provides:
 
-A useful architectural experiment may be pursued even if no current organ-
-controller feature requires it, provided it is bounded, independently testable
-and does not obstruct other development horizons.
+- Core-0 AArch64 bootstrap, higher-half EL1 execution, permanent exception
+  vectors, FDT relocation and RAM discovery.
+- Kernel mappings, page allocation, DMA ownership/cache synchronization,
+  interrupt handling, PCIe and the supported VL805/internal-hub USB path.
+- A bounded catalogue of independently linked immutable application images.
+- Configurable process capacity, normally four, with multiple same-image or
+  mixed-image instances at identical virtual addresses. Each owns allocated
+  writable storage, stack and translation tables; equal images share immutable
+  backing.
+- Exact process references and transactional creation, with termination,
+  foreground resource reclamation and destruction as distinct operations.
+  Safe root/backing reuse preserves the attribution of captured evidence.
+- Controlled user-memory copies, a syscall ABI, ordinary C startup and
+  freestanding runtime clients, including signed normal completion via EXIT.
+- Bounded copied IPC to static EL1 echo, console, time, USB, memory, system
+  and MIDI endpoints, with independent instance-bound administrative grants.
+- A protected EL0 console with editing, parsing, operational commands,
+  structured observations and automatic fresh-instance recovery. Supervision
+  consumes the general process/lifetime mechanisms.
+- Timer-driven containment of nontrapping applications, retained IRQ/fault/
+  timeout evidence, and cleanup barriers that prevent unsafe reuse.
+- Native and EL0 MIDI APIs for provisioned logical ports, owned input/output
+  resources, event streams, short messages, SysEx, verification and generation.
+- Persistent xHCI command/EP0 operations with exact references, copied results
+  and retained ownership after uncertain completion.
+- Fixed development diagnostics isolated from production firmware, plus a
+  focused suite covering current functionality.
 
-### Existing implementation
+These are working foundations to preserve. The
+[documentation index](README.md) describes their current interfaces;
+[process ownership](el0-contexts.md), [IPC](ipc.md),
+[instance lifetime](instance-lifetime.md),
+[console supervision](console-supervisor.md) and
+[USB requests](usb-hardware-requests.md) define the principal boundaries.
 
-OrgOS provides the following working infrastructure:
+### Outstanding architectural work
 
-- Core-0 AArch64 bootstrap and fixed higher-half EL1 execution.
-- Permanent high exception vectors and kernel stack.
-- Recoverable diagnostic traps and owned EL0 fault containment.
-- Configurable process capacity with allocator-backed user-only TTBR0
-  roots, per-instance writable data/BSS and stacks, canonical image
-  association and exact lifetime references. Immutable image backing is
-  shared between instances of the same catalogue entry.
-- Workload-specific controlled copies and an EL0 system-call ABI with NOP,
-  trusted caller identification, IPC_CALL and normal APPLICATION EXIT,
-  dispatched in foreground EL1 with retained signed completion status.
-- Bounded copied IPC to static kernel-owned EL1 endpoints, with diagnostic
-  echo, raw console I/O, numeric uptime, memory/system information and
-  structured USB/lower MIDI observations. Restricted observations use the
-  independent live instance-bound low-level observation grant.
-  USB enumeration, MIDI attachment and MSI servicing policy each require
-  an independent live instance-bound grant;
-  terminal ownership authorizes only console I/O.
-- Firmware Device Tree processing and private relocation.
-- Memory discovery, persistent TTBR1 kernel mappings and page allocation.
-- DMA allocation and cache synchronization.
-- BCM2711 PCIe support.
-- VL805 xHCI support.
-- USB hub management and device lifecycle.
-- Supported USB-MIDI input and output.
-- MIDI parsing, logical ports and ownership.
-- Interrupt handling, including MSI.
-- UART diagnostics.
-- On-device functional diagnostics and synthetic self-tests.
+Normal execution is still a serial foreground loop with explicit trusted
+process dispatch. Drivers and service endpoints execute at EL1. The current
+IPC transports application requests to those handlers; it does not yet
+communicate between independently executing protected services.
 
-Kernel code, data, drivers and service implementations execute at EL1 in
-the higher half. The idle lower root is empty. User contexts run fixed
-assembly diagnostics or an independently linked ordinary C application
-(diagnostic or console) through trusted admission. Fixed assembly procedures
-are development-only. Trusted automatic supervision and fixed procedures
-consume native admission, syscall service, lifetime and evidence APIs.
-EL0 MIDI clients use structured public services; they do not execute native
-driver code or isolated service processes.
-There is no scheduler, preemption, general executable loader or protected
-driver/service process. IPC endpoints execute at EL1. C modules and MIDI
-handle checks are interfaces within that privileged environment.
+Remaining work includes:
 
-The [console guide](console.md) describes recovery and application commands.
-The [development catalogue](development-diagnostics.md) describes isolated
-fixed diagnostic procedures. The
-[build guide](testing.md) separates image validation from physical device
-operation.
+- Scheduling and execution management for admitted processes, with a defined
+  policy for runnable work and any resumable interruption mechanism.
+- Protected service-to-service IPC, discovery and service bootstrap.
+- Controlled device-memory access, interrupt delivery and resource-authority
+  delegation across protection boundaries.
+- Moving selected drivers and services into protected execution, with
+  lifecycle, supervision and recovery policies for those services.
+- Extending allocation/mapping interfaces where protected services or ordinary
+  applications need capabilities beyond the current trusted mechanisms and
+  observation APIs.
+- General application admission/management beyond the fixed console policy
+  and trusted dispatch, and executable loading beyond the embedded catalogue
+  when required.
+- Reducing synchronous EL1 USB work using the existing persistent transport
+  foundation; its remaining callers are described under engineering debt.
 
-This infrastructure is an asset to preserve, not something to discard simply
-because the final architecture will differ.
-
-It is not necessary to preserve compatibility, but controlled replacement is
-to be preferred over broad rewrites.
-
-### EL0 applications
-
-The interactive EL0 console uses the context, controlled-copy,
-syscall and IPC interfaces. The environment provides code/constants placement,
-private data and stack layout, C startup and ABI wrappers, and an explicit
-application-lifecycle contract. Static capacities are 128 KiB executable,
-32 KiB constants and 16 KiB private writable storage per application, with
-a separate 4 KiB stack. Only occupied immutable pages are mapped. The
-static application environment supplies reusable C
-startup for int main(void), fundamental freestanding headers, four memory
-functions, typed syscall/IPC wrappers and normal completion through EXIT.
-The embedded diagnostic application uses ordinary C startup and the public
-runtime. It is selected at build time and admitted explicitly; there is no
-general executable loader or application manager. Normal APPLICATION
-termination uses EXIT and retains a signed completion status. The console
-selection is the default and starts automatically with explicit trusted
-grants, bounded ASCII line editing and batched public console I/O. Exit,
-Ctrl-D and restart complete an instance; the trusted supervisor waits for
-authoritative cleanup before admitting a fresh one. Completed lines are
-tokenised and dispatched synchronously within EL0 for local help, literal
-echo, context identification, structured
-uptime and USB automatic-enumeration status observations, and normal exit.
-Time and USB endpoints return structured results through reusable
-clients; presentation remains in EL0. A separate context/instance-bound USB
-policy grant, requested
-explicitly at trusted launch, permits on/off without granting general
-administrative privilege. Policy persists beyond application lifetime;
-read-only calls need no grant. Public MIDI event and SysEx I/O use owner-scoped endpoint 7 calls.
-Memory endpoint 5 supplies cached startup observations, immutable firmware
-and processed inventories, and live MMU/page accounting through a reusable
-client. The EL0 `memory`, `fdt memory`, `physmem` and `page` commands replace
-their ordinary EL1 observation paths. Aggregates are public to applications;
-address-bearing records require an independent live observation grant.
-Mailbox refresh and physical memory access are not service operations.
-System endpoint 6 supplies cached FDT/DMA metadata, public cache/IRQ/context/
-terminal/mapping/PCIe summaries and authorized raw observations. Independent
-instance-bound grants control deferred IRQ observation and global MMU audit
-start/stop. Corresponding command presentation runs in EL0; allocator,
-mapping, context execution and physical MSI diagnostics remain in EL1.
-System observation performs no intentional hardware wait or live mailbox
-transaction; services still execute synchronously at EL1.
-USB endpoint 4 also adopts bounded per-port hardware requests under a
-separate live USB hardware grant. Enumeration, recovery and live port
-refresh execute through the existing USB foreground owner after IPC claim
-release. Retained IDs, partial outcomes and explicit acknowledgement keep
-application presentation separate from subsystem responsibility. Queued
-work cancels on requester death; started work stays USB-owned. Synchronous
-EL1 control/command waits remain application-latency debt; deferral is not a
-nonblocking hardware implementation. See
-[USB requests](usb-hardware-requests.md).
-MIDI endpoint 7 supplies public logical definitions, independent authorized
-provisioning, non-consuming binding observations and instance-owned opens.
-A fixed trusted table keeps native handles private and original generations
-pinned; public IDs never repeat in a boot. Cleanup participates in reset and
-replacement barriers, while accepted output stays subsystem-owned. Public event, short-message and SysEx calls retain exact native ownership
-and partial-acceptance semantics. A fixed session table cancels original
-claims before permissions close on application death. Verifier and generator
-policy run in bounded EL0 application cycles. Native setup frontends are
-removed; fixed transport procedures are isolated in development firmware. See [MIDI resources](midi-resources.md),
-[MIDI I/O](midi-io.md) and [application work](midi-work.md).
-Application-independent instance lifetime management revokes permission at
-EXIT, contained fault or trusted cancellation. Resource reclamation is
-separate: reset and replacement retain the old identity, evidence and
-backing until explicit subsystem cleanup completes. Terminal receive-epoch
-handover participates in that barrier. The console consumes the mechanism;
-it does not own it. See [instance lifetime](instance-lifetime.md).
-Input is read in batches of up to 32
-bytes; a 256-byte line buffer accepts 255 ASCII characters and a 128-byte
-presentation buffer coalesces output. Explicit Backspace/DEL correction can
-recover from overflow; uncorrected overflow is discarded. Execution performs
-at most one entry and applicable syscall service per foreground iteration,
-after USB/MIDI service; idle delay applies outside APPLICATION ownership.
-A timer watchdog
-interrupts and terminates a nontrapping APPLICATION entry, with retained
-evidence and normal cleanup barriers. There is no resumable preemption.
-Static build selection, finite buffering,
-absence of cursor navigation/history and the minimal literal command syntax
-remain limits; the terminal endpoint is still an EL1 service.
-
-Ordinary interpretation and presentation run in EL0. Both firmware
-selections exclude the former privileged parser, editor, command table and
-manual launch/recovery frontends. Trusted boot, fault and panic output
-remains independently available. Fixed development procedures use explicit
-typed execution contracts and no interactive diagnostic interpreter.
-
-The [raw console endpoint](ipc.md#raw-console-endpoint) supplies bounded
-READ/WRITE operations with instance-bound authority and explicit side
-effects. Interactive input allows foreground USB/MIDI service opportunities;
-its synchronous EL1 handlers never wait for input or FIFO space.
-The [current interface constraints](el0-contexts.md#reusing-the-interfaces)
-provide the architectural starting point. Scheduling, dynamic loading and
-protected service processes are separate architectural decisions.
+The existing process model, memory isolation, public MIDI resources and
+console lifecycle are not outstanding foundations. Their extension should
+preserve exact identity, independent authority, bounded ownership and safe
+reclamation rather than introduce duplicate infrastructure.
 
 ### Microkernel-oriented design decisions
 
 For new facilities, consider:
 
 - Whether the component conceptually belongs in privileged code.
-- What resources it requires.
-- Who owns those resources.
+- What resources it requires and who owns them.
 - How another execution context could invoke it.
 - Which aspects are policy rather than mechanism.
-- How failures can be contained.
-- Whether its interfaces remain usable after migration.
+- How failures can be contained and resources safely reclaimed.
+- Whether the interface can cross its intended protection boundary.
 
-These considerations should influence design without forcing immediate
-implementation of IPC or process isolation.
+A useful architectural experiment may be pursued without an immediate organ-
+controller requirement, provided it is bounded, independently testable and
+leaves the existing system operational. Existing application IPC/protection
+is the starting point; each additional service boundary needs its own
+justification.
 
-### Horizon II milestone sequence
+### Next Horizon II milestones
 
-The approved direction is incremental; the later execution-model milestones
-and their ordering remain provisional.
+The generalized application/process foundation is implemented. The remaining
+execution-model milestones are:
 
 | Milestone | Objective |
 | --- | --- |
-| H2.9 | Unprivileged console foundations and representative services |
-| H2.10 | Complete console migration, including EL1 interpreter retirement |
-| H2.11 | Generalized application and process model |
 | H2.12 | Scheduling and execution management |
 | H2.13 | Independently executing protected services |
 
-H2.9 establishes application interpretation/presentation, reusable public
-clients, structured IPC, authoritative subsystem mechanisms and explicit
-resource authority. Automatic supervision consumes native lifetime and
-reclamation mechanisms without a privileged interactive recovery path.
-Development diagnostics use
-trusted fixed build selections and are excluded from production firmware.
+Detailed scope and dependencies remain planning decisions. In particular,
+the USB caller refactor is deferred work whose placement relative to these
+milestones is not fixed here. No scheduler or protected driver service is
+implied by the existing explicitly dispatched process pool.
 
-H2.10 is one coherent milestone covering operational command migration and
-retirement of the ordinary privileged interpreter. Current interfaces and
-execution boundaries are described in the [documentation index](README.md),
-[console supervision](console-supervisor.md) and
-[development procedures](development-diagnostics.md).
-The sequence includes:
-
-- Shared formatting/parsing and controlled static application capacity.
-- Application-independent lifetime/reclamation and execution interruption.
-- Memory/allocator and system/hardware information services.
-- USB discovery/status and USB/MIDI administrative controls.
-- MIDI logical port discovery, resource ownership, input, output and SysEx.
-- Remaining useful operational commands and historical diagnostic review.
-- Default console selection, automatic EL0 startup, lifecycle and recovery.
-- EL1 interpreter removal, integrated acceptance and architectural closure.
-
-Completion requires ordinary startup into the EL0 console and ordinary
-system administration from EL0, useful public USB/MIDI application APIs,
-explicit resource ownership/authority, and defined console completion and
-fault recovery. Historical diagnostics must be justifiably migrated,
-isolated or retired; they are not all automatically migration candidates.
-Redundant EL1 handlers should retire progressively after replacement
-acceptance and when recovery needs permit. Interpreter retirement is part
-of H2.10, not a separate major milestone.
-
-The kernel contains neither an ordinary privileged command registration
-table nor an interactive line editor. Essential
-privileged bootstrap, exception and panic reporting may remain separately.
-Timer-driven application interruption precedes fallback removal. The
-mechanism preserves execution evidence separately from watchdog termination
-policy, without introducing a scheduler. The
-[execution watchdog](execution-watchdog.md) regains control from nontrapping
-applications; it does not bound synchronous EL1 hardware work. Console
-supervision consumes application-independent lifetime and cleanup
-mechanisms. Trusted boot
-policy supplies independent live instance-bound administrative grants;
-terminal ownership and image identity confer no administration authority.
-[Console supervision](console-supervisor.md) defines bounded restart pacing,
-failure cutoffs, retained evidence and blocked-cleanup deadlines. Production
-never exposes privileged interactive execution on failure.
-
-H2.11 onward, particularly the dependencies among processes, scheduling
-and protected service execution, remains provisional. The three horizons
-remain independent: Horizon I graphics, touchscreen and configuration work
-does not depend on completing this entire Horizon II sequence.
+The three horizons remain independent. Horizon I graphics, touch input and
+configuration work need not wait for the whole Horizon II sequence.
 
 ## 6. Horizon III — Wider operating-system capabilities
 
@@ -499,17 +357,17 @@ musical instruments.
 
 Potential developments include:
 
-- Introduce position-independent executables, relocation support and
-optional address-space randomization, once the executable-loading and
-process-management foundations are established.
-- Multiple independent applications.
+- Position-independent executables, relocation and optional address-space
+  randomization, building on the existing process model once executable
+  loading is available.
+- A broader application ecosystem beyond the fixed embedded catalogue.
 - Broader graphics and input capabilities.
 - General-purpose storage services.
 - More extensive hardware support.
-- Application installation and management.
+- Runtime application installation and management.
 - More sophisticated service isolation.
 - Multi-user operation.
-- Security and permission management.
+- User identities and permission policy beyond current instance grants.
 - Additional system interfaces and programming facilities.
 
 These are areas for exploration, not commitments to particular
@@ -540,9 +398,31 @@ Examples include:
 
 ### Firmware-derived DMA ceiling
 
-The allocator uses a fixed 3 GiB ceiling. Deriving it from decoded
+DMA allocation uses a fixed 3 GiB ceiling. Deriving it from decoded
 firmware `dma-ranges` remains an implementation task. The configured
 ceiling must agree with the PCIe translation and installed memory.
+
+### Synchronous USB callers
+
+Persistent xHCI command and EP0 start/poll/reap operations are implemented.
+Boot, device setup, hub maintenance, enumeration and lifecycle callers still
+use blocking adapters or explicit delays. Deferred application requests
+release their IPC claim before hardware work, but that work can still stall
+ordinary foreground USB/MIDI and application servicing. The EL0 execution
+watchdog does not bound EL1 waits.
+
+Remaining runtime work is to retain caller stage state and return between
+command/control completion, debounce/reset deadlines, descriptor/configuration
+steps, Stop Endpoint/Disable Slot and MIDI startup settling. Automatic work,
+explicit requests and lifecycle cleanup must share native ownership and
+bounded selection opportunities. Each continuation must validate its original
+connection/record/generation and requester authority where applicable;
+revocation or timeout must not authorize uncertain DMA reuse.
+
+This refactor remains deferred. Bootstrap-only waits can be considered
+separately from runtime responsiveness. Further work must preserve the single
+foreground event consumer, copied results, no speculative retries and safe
+retirement gates. It does not require a generic asynchronous IPC framework.
 
 ### USB-MIDI startup traffic
 
@@ -560,10 +440,11 @@ SuperSpeed topology discovery and enumeration are outstanding.
 
 Do not assume general USB 3.0 device compatibility.
 
-### Additional USB and MIDI hardware testing
+### Broader USB and MIDI coverage
 
-More extensive testing with multiple interfaces, ports, cables and
-simultaneous devices remains useful.
+The established Pi/internal-hub MIDI path is working. Support and validation
+for additional interfaces, ports, cables and simultaneous-device arrangements
+would extend that coverage.
 
 Prioritize these investigations according to demonstrated need and development
 opportunity.
@@ -594,12 +475,12 @@ applications.
 
 Avoid embedding organ-specific behaviour in low-level drivers.
 
-### Stable interfaces
+### Coherent interfaces
 
-Treat existing public interfaces as contracts.
-
-Architectural migration must not casually invalidate consumers or introduce
-incomplete cross-subsystem dependencies.
+Preserve behaviour and ownership contracts while interfaces evolve. OrgOS
+is unreleased: compatibility with previous development versions is not
+required. Update affected interfaces and consumers together rather than
+retaining obsolete compatibility paths or unfinished subsystem dependencies.
 
 ### Observable behaviour
 
@@ -639,7 +520,7 @@ When undertaking OrgOS development:
 2. Identify which horizon the proposed work primarily serves.
 3. Define a bounded objective and explicit stopping point.
 4. Identify dependencies and possible effects on other horizons.
-5. Prefer compatible changes over disruptive redesign.
+5. Update changed interfaces and their consumers as a complete unit.
 6. Preserve existing functionality and ownership contracts.
 7. Validate changes with the target build and relevant on-device diagnostics.
 8. Distinguish build success and synthetic checks from physical validation.
@@ -654,7 +535,7 @@ However, no task should expand its scope merely because it reveals
 opportunities for broader architectural work.
 
 Where an implementation cannot be completed without disruptive, unfinished
-dependencies, stop and propose a smaller compatible work unit.
+dependencies, stop and propose a smaller independently buildable work unit.
 
 ## 10. The destination
 
@@ -675,9 +556,3 @@ experimentation and carefully bounded engineering work.
 progress on the others.**
 
 And, eventually, Doom.
-
-See [public MIDI I/O](midi-io.md) for owner-scoped events, short output,
-fixed SysEx sessions, partial acceptance and application-independent native
-claim reclamation. Public resource and session IDs never expose native
-handles. Target execution and external MIDI delivery require physical
-acceptance; host fixtures model context or USB edges.

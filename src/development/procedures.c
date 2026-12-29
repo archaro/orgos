@@ -58,8 +58,20 @@ static bool supervisor_probe(void) {
   console_supervisor_status_t status;
   console_session_status(&status);
   if (status.phase != CONSOLE_PHASE_DEGRADED) return true;
-  console_supervisor_previous_t previous;
-  if (console_session_previous(&previous)) {
+  console_supervisor_previous_t previous = {0};
+  bool retained = console_session_previous(&previous);
+  bool completion = DEVELOPMENT_PROCEDURE == DEV_CONSOLE_COMPLETION;
+  bool passed = retained && status.attempts == 3 &&
+      status.replacements == 2 && status.terminations == 3 &&
+      status.context == previous.context && status.instance == previous.instance &&
+      previous.instance && previous.launch_result == CONSOLE_SESSION_STARTED &&
+      previous.required_grants &&
+      previous.assigned_grants == previous.required_grants &&
+      !previous.kernel_failures &&
+      status.degraded == (completion ? CONSOLE_DEGRADED_SHORT_LOOP :
+          CONSOLE_DEGRADED_UNEXPECTED_LIMIT) &&
+      status.unexpected_total == (completion ? 0U : 3U);
+  if (retained) {
     console_printf("Supervisor cutoff: attempts %llu outcome %llu status %d "
         "unexpected %llu short %llu; retained instance %llu\n",
         (unsigned long long)status.attempts,
@@ -68,7 +80,8 @@ static bool supervisor_probe(void) {
         (unsigned long long)status.short_chain,
         (unsigned long long)previous.instance);
     el0_context_fault_t f;
-    if (console_session_fault(previous.instance,&f)) {
+    bool fault = console_session_fault(previous.instance,&f);
+    if (fault) {
       console_printf("Retained sync fault PC %016llx ESR %016llx PSTATE %016llx\n",
           (unsigned long long)f.frame.elr, (unsigned long long)f.frame.esr,
           (unsigned long long)f.frame.spsr);
@@ -77,7 +90,8 @@ static bool supervisor_probe(void) {
           (unsigned long long)f.evidence.entry,f.evidence.finalized);
     }
     el0_context_timeout_t t;
-    if (console_session_timeout(previous.instance,&t)) {
+    bool timeout = console_session_timeout(previous.instance,&t);
+    if (timeout) {
       console_printf("Retained watchdog PC %016llx entry %llu deadline/IRQ %llu/%llu\n",
           (unsigned long long)t.interrupted.elr,
           (unsigned long long)t.execution.entry,
@@ -87,7 +101,34 @@ static bool supervisor_probe(void) {
           t.evidence.owner,(unsigned long long)t.evidence.process.instance,
           (unsigned long long)t.evidence.entry,t.evidence.finalized);
     }
+    if (completion) {
+      passed &= status.short_chain == 3 && !fault && !timeout &&
+          previous.outcome == CONSOLE_OUTCOME_COMPLETED && previous.exit_valid &&
+          !previous.exit_status && previous.termination == EL0_TERMINATION_EXIT &&
+          previous.completion == EL0_COMPLETION_APPLICATION_EXIT;
+    } else {
+      bool watchdog = DEVELOPMENT_PROCEDURE == DEV_CONSOLE_WATCHDOG;
+      const execution_evidence_t *e = watchdog ? &t.evidence : &f.evidence;
+      passed &= !previous.exit_valid &&
+          previous.outcome == (watchdog ? CONSOLE_OUTCOME_WATCHDOG :
+              CONSOLE_OUTCOME_FAULT) &&
+          previous.termination == (watchdog ? EL0_TERMINATION_EXECUTION_TIMEOUT :
+              EL0_TERMINATION_FAULT) &&
+          (watchdog ? timeout && !fault : fault && !timeout);
+      if (watchdog ? timeout : fault) {
+        passed &= e->captured && e->finalized && e->continuation_valid &&
+            e->owner == EXECUTION_OWNER_PROCESS && e->entry &&
+            e->process.slot == previous.context &&
+            e->process.instance == previous.instance;
+        if (watchdog)
+          passed &= t.execution.instance == previous.instance &&
+              t.execution.entry == e->entry &&
+              t.execution.deadline <= t.execution.irq_at &&
+              t.execution.irq_at <= t.continued_at;
+      }
+    }
   }
+  verdict("Console recovery cutoff/evidence", passed);
   finish("FINISHED; inspect retained supervisor evidence");
   return true;
 }

@@ -7,6 +7,13 @@ PYTHON ?= python3
 .DEFAULT_GOAL := all
 .DELETE_ON_ERROR:
 
+.PHONY: test test-sanitize
+test:
+	+$(PYTHON) tests/run.py
+
+test-sanitize:
+	+$(PYTHON) tests/run.py --sanitize
+
 ifneq ($(origin APP),undefined)
 $(error APP was removed; use CATALOG=console|diagnostic|both and BOOT=console|none)
 endif
