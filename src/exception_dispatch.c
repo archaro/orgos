@@ -7,8 +7,8 @@
 // An arbitrary SVC is not a kernel service ABI.
 extern const char exception_test_resume[];
 
-void exception_dispatch(exception_frame_t *frame) {
-  if (el0_context_handle_exception(frame))
+void exception_dispatch(exception_frame_t *frame, uint64_t user_tp) {
+  if (el0_context_handle_exception(frame, user_tp))
     return;
 
 #if ORGOS_DEVELOPMENT

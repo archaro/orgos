@@ -7,6 +7,7 @@
 #include "page.h"
 #include "timer.h"
 #include "string.h"
+#include "el0_arch_diag.h"
 
 // Snapshots are fixed-procedure oracles, never a second process owner.
 static unsigned char peer_data[EL0_APP_DATA_BYTES], peer_stack[EL0_STACK_BYTES];
@@ -119,6 +120,7 @@ void development_processes(void) {
       (unsigned long long)create_us,(unsigned long long)destroy_us);
   console_printf("Full MMU audit, 64 calls, empty/two processes us: %llu/%llu\n",
       (unsigned long long)audit_us[0],(unsigned long long)audit_us[1]);
+  if (pass) pass = development_arch_contexts();
   console_printf("Generalized processes: %s\n",pass ? "PASS" : "FAIL");
   // Failures retain uncertain processes; never hide an unsafe cleanup barrier.
 }

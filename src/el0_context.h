@@ -111,8 +111,9 @@ bool el0_context_get_timeout(process_ref_t reference,
 // unchanged-frame/MMU validation when the observer is armed). Consumes an
 // exact owned expiry once. Saves
 // original IRQ state and constructs the separately trusted EL1 continuation.
+// user_tp is the opaque register captured by the lower-EL vector before C.
 bool el0_context_handle_interrupt(exception_frame_t *frame,
-    exception_frame_t *expected_continuation);
+    exception_frame_t *expected_continuation, uint64_t user_tp);
 
 typedef enum {
   PROCESS_OK = USER_SPACE_OK, PROCESS_REJECTED = USER_SPACE_REJECTED,
@@ -209,7 +210,8 @@ bool el0_context_syscall_complete(unsigned int id, int64_t status,
 // APPLICATION only, same owned claim: SYSCALL -> EXITED, release once.
 // Retains the complete frame, diagnostic result and identity until destruction.
 bool el0_context_syscall_exit(unsigned int id, int32_t status);
-bool el0_context_handle_exception(exception_frame_t *frame);
+// user_tp is opaque lower-vector state, never a trusted pointer.
+bool el0_context_handle_exception(exception_frame_t *frame, uint64_t user_tp);
 
 // Exception/armed-IRQ only; copies the active authoritative owner by value.
 bool el0_context_capture_execution(const exception_frame_t *frame,

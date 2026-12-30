@@ -24,8 +24,13 @@ el0_context_switch:
   // Capture original DAIF above, then mask before publishing active entry
   // and programming its deadline. ERET restores the admitted EL0 masks.
   msr daifset, #0xf
-  // x0 = K on entry to C; returned x0 points to the saved user frame.
+  // Private output slot, not part of the common exception frame. Kernel C
+  // runs with TP=0; install the application's opaque TP only at ERET.
+  sub sp, sp, #16
+  mov x1, sp
   bl el0_context_enter
+  ldr x6, [sp]
+  add sp, sp, #16
 
   // Protect pending ELR/SPSR against IRQ entry until ERET restores DAIF.
   msr daifset, #0xf
@@ -42,6 +47,7 @@ el0_context_switch:
   b.ne 1b
   // The common return pops this temporary frame, leaving the trusted
   // EL1 continuation on SP_EL1 until the next yield/exit SVC returns it.
+  msr tpidr_el0, x6
   b exception_frame_return
 .size el0_context_switch, . - el0_context_switch
 .ltorg

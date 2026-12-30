@@ -29,15 +29,16 @@ void exception_sync_entry(exception_frame_t *frame, vaddr_t pc) {
     sync_vector = (kernel_observation_t){pc,frame->sp};
     kernel_observe(&sync_handler); sync_seen = true;
   }
-  exception_dispatch(frame);
+  exception_dispatch(frame, 0);
 }
-void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
+void exception_irq_entry(exception_frame_t *frame, vaddr_t pc,
+    uint64_t user_tp) {
   unsigned int path = frame->vector == 9;
   if (!armed[path]) {
     uint32_t source = irq_dispatch_observed(frame);
     if (source == GIC_IRQ_EXECUTION_TIMER) {
       exception_frame_t expected;
-      if (el0_context_handle_interrupt(frame, &expected) &&
+      if (el0_context_handle_interrupt(frame, &expected, user_tp) &&
           memcmp(frame, &expected, sizeof(*frame)))
         exception_panic(frame->vector, frame->esr, frame->elr,
             frame->far, frame->spsr);
@@ -137,7 +138,8 @@ void exception_irq_entry(exception_frame_t *frame, vaddr_t pc) {
     // Dispatch/EOI above must preserve EVERYTHING, even for the watchdog.
     // Only this separate owned operation may construct a continuation.
     r->redirected = r->source == GIC_IRQ_EXECUTION_TIMER &&
-        el0_context_handle_interrupt(frame, &r->execution.continuation);
+        el0_context_handle_interrupt(frame, &r->execution.continuation,
+            user_tp);
     if (!r->redirected)
       r->execution.continuation = r->frame;
     if (memcmp(frame, &r->execution.continuation, sizeof(*frame)))

@@ -45,7 +45,13 @@ boot_el2:
   mov x0, #3
   msr cnthctl_el2, x0
   msr cntvoff_el2, xzr
-  msr cptr_el2, xzr
+  // Cortex-A72 CPTR_EL2 RES1[13:12,9:0]; EL1 owns FP trapping.
+  mov x0, #0x33ff
+  msr cptr_el2, x0
+  // No EL2 PMU/debug traps or Hyp counters; HPMN must be 1..PMCR.N.
+  mrs x0, pmcr_el0
+  ubfx x0, x0, #11, #5
+  msr mdcr_el2, x0
   // Cortex-A72 SCTLR baseline: required RES1 bits set; MMU (M), data
   // cache (C) and instruction cache (I) still off.
   ldr x0, =0x30d00800
@@ -69,6 +75,31 @@ boot_el1:
   tbnz x0, #0, boot_halt
   tbnz x0, #2, boot_halt
   tbnz x0, #12, boot_halt
+  // Common EL1 policy, before pinning SCTLR/MMU state. RMW preserves
+  // unrelated fields and required reserved bits. EL0 cannot alter DAIF,
+  // use cache maintenance/CTR/DC ZVA, or execute WFI/WFE directly.
+  // E0E/EE=0 select little endian; A/SA0=0 retain the existing normal-memory
+  // unaligned-access policy rather than inheriting a different EL0 contract.
+  ldr x1, =((1 << 26) | (1 << 25) | (1 << 24) | (1 << 18) | (1 << 16) | (1 << 15) | (1 << 14) | (1 << 9) | (1 << 4) | (1 << 1))
+  bic x0, x0, x1
+  msr sctlr_el1, x0
+  // Cortex-A72 CPACR FPEN=00 traps FP/SIMD and FPCR/FPSR at EL0/EL1.
+  // No FP owner exists; -mgeneral-regs-only remains a kernel requirement.
+  msr cpacr_el1, xzr
+  msr cntkctl_el1, xzr // No EL0 counter/timer access or event stream.
+  msr pmuserenr_el0, xzr // No EL0 PMU access, including cycle counter.
+  // Unlock the OS debug lock before setting the monitor policy. Preserve
+  // unknown/reserved debug fields; disable monitor/step and trap EL0 DCC.
+  msr oslar_el1, xzr
+  isb
+  mrs x0, mdscr_el1
+  ldr x1, =((1 << 15) | (1 << 13) | 1)
+  bic x0, x0, x1
+  orr x0, x0, #(1 << 12)
+  msr mdscr_el1, x0
+  msr tpidr_el0, xzr // Defined kernel value; applications own opaque copies.
+  msr tpidrro_el0, xzr // Fixed read-only zero; no TLS ABI.
+  isb
   // Require the original 4 KiB granule encoding and at least 36 PA bits.
   // TGran4 is bits 31:28; PARange is bits 3:0 (0 = 32 bits, >6 reserved).
   mrs x0, id_aa64mmfr0_el1

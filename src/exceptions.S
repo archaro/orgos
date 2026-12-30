@@ -55,6 +55,7 @@ exception_vectors:
 exception_vector_table_end:
 
 exception_entry:
+  msr tpidr_el0, xzr // Fatal lower-origin paths also enter C with kernel TP.
   // C arguments: vector, ESR (cause), ELR (PC), FAR (fault VA), SPSR.
   // A panic is terminal; the WFE loop also guards against a C return.
   mrs x1, esr_el1
@@ -83,6 +84,7 @@ irq_entry:
 .global exception_irq_el1_observed
 exception_irq_el1_observed:
   adr x1, exception_irq_el1_observed
+  mov x2, xzr
   bl exception_irq_entry
   b exception_return
 
@@ -91,15 +93,35 @@ exception_irq_el1_observed:
 // unrecognised faults take the fatal path rather than reaching ERET.
 lower_sync_entry:
   SAVE_FRAME 8, 1
+  // Private aligned sidecar; the shared 304-byte frame stays unchanged.
+  // Capture opaque user state before any C, and establish kernel TP=0.
+  sub sp, sp, #16
+  mrs x1, tpidr_el0
+  str x1, [sp]
+  msr tpidr_el0, xzr
   bl exception_dispatch
-  b exception_return
+  b lower_return
 
 lower_irq_entry:
   SAVE_FRAME 9, 1
 .global exception_irq_el0_observed
 exception_irq_el0_observed:
+  sub sp, sp, #16
+  mrs x2, tpidr_el0
+  str x2, [sp]
+  msr tpidr_el0, xzr
   adr x1, exception_irq_el0_observed
   bl exception_irq_entry
+
+lower_return:
+  // Ordinary IRQ/diagnostic return keeps the interrupted opaque value.
+  // A trusted EL1 continuation receives zero, never the application's TP.
+  ldr x0, [sp, #(16 + EXCEPTION_FRAME_SPSR)]
+  tst x0, #0x1f
+  ldr x1, [sp]
+  csel x1, x1, xzr, eq
+  msr tpidr_el0, x1
+  add sp, sp, #16
 
 // Recoverable paths restore PC/status from their own frame, not relying
 // on system registers surviving the C handler. Do not unmask in handlers.
@@ -111,6 +133,8 @@ exception_irq_el0_observed:
 // EL0 SP comes from frame.sp_el0. ESR/FAR are not restored.
 // ERET uses ELR/SPSR to restore PC, mode, flags and masks atomically;
 // RET would use x30 and would not restore interrupted PSTATE.
+// ERET also clears the local exclusive monitor (Armv8 context-switch
+// support). Reservations never cross this boundary; applications retry.
 .global exception_frame_return
 exception_frame_return:
 exception_return:

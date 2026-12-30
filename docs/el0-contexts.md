@@ -84,3 +84,64 @@ see [instance lifetime](instance-lifetime.md). Consumers must preserve exact
 identity, finalized evidence, claim exclusion and release gates. The current
 implementation is serial and foreground-only; these interfaces supply no
 scheduling policy or reentrancy guarantee.
+
+## Architectural execution contract (Cortex-A72)
+
+Each instance privately owns an opaque 64-bit `TPIDR_EL0`, initialized to
+zero at creation, captured on syscall/yield, exit, fault and watchdog return,
+and restored at entry. Destruction clears it; slot reuse cannot inherit it.
+It grants no authority and defines no TLS ABI. `TPIDRRO_EL0` is fixed zero.
+Kernel C always runs with `TPIDR_EL0=0`; user values are never dereferenced.
+
+Lower-EL vectors save TP in a private aligned 16-byte stack sidecar before
+clearing the register for C. Ordinary IRQs and intermediate serial diagnostic
+traps restore that interrupted value; an owned return to the trusted EL1
+continuation installs zero. Explicit process entry loads its private value
+with exceptions masked, after C and before ERET. The serial development
+launcher starts at zero. The shared exception frame remains 304 bytes;
+retained evidence and public observation formats are unchanged.
+
+Boot establishes the following controls on both EL2 and direct-EL1 paths,
+before the MMU records its pinned SCTLR value:
+
+| Control | Application policy |
+| --- | --- |
+| CPACR_EL1.FPEN=00 | FP/SIMD instructions, register transfers and FPCR/FPSR trap; EL1 also has no FP owner. Compiler flags remain `-mgeneral-regs-only`. |
+| SCTLR_EL1.UMA=0 | EL0 DAIF reads/writes and DAIFSet/DAIFClr trap. |
+| CNTKCTL_EL1=0 | Counters, counter frequency and physical/virtual timer registers trap; counter event stream disabled. EL1 physical watchdog access is retained. |
+| PMUSERENR_EL0=0 | EL0 PMU register/counter access denied. No PMU ownership is exposed. |
+| MDSCR_EL1.TDCC=1, MDE/KDE/SS=0 | EL0 debug communication traps; inherited monitor debugging/stepping disabled after OS-lock unlock. Debug control uses read-modify-write. |
+| SCTLR_EL1.UCI/UCT/DZE=0 | EL0 cache maintenance, CTR reads and DC ZVA denied. DCZID remains a harmless read-only description. |
+| SCTLR_EL1.nTWI/nTWE=0, E0E=0 | Enable traps for waits where architecturally applicable; application data is little-endian. |
+| SCTLR_EL1.A/SA0=0, EE=0 | Retain normal-memory unaligned access and little-endian kernel data across both entry paths; initial SP remains validated/aligned. |
+
+Integer registers, NZCV and ordinary barriers/hints remain available. WFI/WFE
+can complete without trapping architecturally; they supply no kernel wait or
+wakeup service. SEV/SEVL confer no ownership. Privileged system registers,
+debug configuration and device/debug memory remain inaccessible to EL0.
+TPIDR_EL1 and kernel control registers are trusted kernel state, not application
+context. Cortex-A72 has no SVE/SME, pointer authentication or MTE state to save.
+FP/SIMD state stays inaccessible rather than being initialized or switched.
+
+Every transition to another context uses ERET, which clears the local
+exclusive monitor on Armv8. Reservations cannot pass to another process;
+an interrupted exclusive sequence must retry with a fresh load-exclusive.
+The fixed process payload verifies both invalidation and successful retries.
+
+The EL2 path sets HCR.RW with virtualization/routing traps off, permits EL1
+physical timer/counter access, clears the virtual counter offset, initializes
+CPTR_EL2 with the A72 required RES1 bits (`0x33ff`), and leaves PMU/debug
+handling at EL1 using MDCR_EL2.HPMN=PMCR.N with other fields zero.
+Direct EL1 never accesses EL2 registers. Firmware must already permit AArch64
+EL1 system-register, PMU/debug and physical timer access, route interrupts
+and application traps to EL1, and leave stage-2 translation disabled. EL3
+controls and, for direct EL1, EL2 controls are inaccessible assumptions, not
+validated state. External invasive debug authorization remains a platform
+firmware/security responsibility. Existing physical-entry MMU/cache and FDT
+requirements still apply.
+
+References: [Cortex-A72 TRM](https://documentation-service.arm.com/static/60368ce38f952d2e4134dc2e),
+sections 4.3.30/32/34/35, chapters 9/11/12;
+Arm's [system-register definitions](https://developer.arm.com/documentation/ddi0601/latest),
+particularly TPIDR_EL0, TPIDRRO_EL0, CNTKCTL_EL1, PMUSERENR_EL0 and MDSCR_EL1;
+and [Armv8 context-switch support](https://support.arm.com/documentation/ddi0487/mb/-Part-B-The-AArch64-Application-Level-Architecture/-Chapter-B2-The-AArch64-Application-Level-Memory-Model/-B2-12-Synchronization-and-semaphores/-B2-12-4-Context-switch-support).

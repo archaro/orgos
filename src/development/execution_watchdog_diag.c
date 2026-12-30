@@ -14,6 +14,7 @@
 #include "timer.h"
 #include "application_authority.h"
 #include "system_authority.h"
+#include "el0_arch_diag.h"
 
 extern const char execution_watchdog_spin_loop[];
 static unsigned char peer_data[EL0_APP_DATA_BYTES], peer_stack[EL0_STACK_BYTES];
@@ -116,6 +117,14 @@ void development_watchdog(unsigned int id) {
       el0_context_resume(diagnostic_reference(id));
   el0_context_timeout_t timeout;
   pass &= el0_context_get_timeout(diagnostic_reference(id), &timeout);
+  uint64_t captured_tp=0, peer_tp=1;
+  bool tp_pass = el0_arch_kernel_tp_zero() &&
+      el0_context_arch_tp(diagnostic_reference(id),&captured_tp) &&
+      captured_tp == EL0_ARCH_WATCHDOG_TP &&
+      el0_context_arch_tp(diagnostic_reference(peer),&peer_tp) && !peer_tp;
+  pass &= tp_pass;
+  console_printf("Watchdog thread-pointer capture/kernel/peer isolation: %s\n",
+      tp_pass ? "PASS" : "FAIL");
   el0_context_get_info(id, &after);
   el0_context_get_info(peer, &peer_after);
   el0_context_get_frame(peer, &peer_returned);

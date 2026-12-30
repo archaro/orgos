@@ -38,6 +38,7 @@ static bool native_mappings_available = true, native_entry_enabled;
 static bool native_translation_available = true, native_diagnostic_active;
 static uint64_t native_now, native_entries;
 static uint64_t native_syscall_operation = SYSCALL_NOP, native_syscall_argument;
+static uint64_t native_user_tp_seen, native_user_tp_written;
 static kernel_layout_t layout;
 static unsigned char observed[EL0_APP_DATA_BYTES];
 static unsigned char saved[EL0_CONTEXT_COUNT][EL0_APP_DATA_BYTES];
@@ -93,18 +94,21 @@ midi_status_t midi_port_sysex_end(midi_port_sysex_t *s) {
 
 // Only the CPU/assembly boundary is modeled. Real entry publication, timer
 // arming, synchronous capture, root restoration and syscall claims are used.
-extern exception_frame_t *el0_context_enter(exception_frame_t *kernel);
+extern exception_frame_t *el0_context_enter(exception_frame_t *kernel,
+    uint64_t *user_tp);
 uint64_t el0_context_switch(void) {
   assert(native_entry_enabled);
   exception_frame_t kernel = {.spsr=5};
   native_irq_enabled = false;
-  exception_frame_t frame = *el0_context_enter(&kernel);
+  uint64_t user_tp;
+  exception_frame_t frame = *el0_context_enter(&kernel, &user_tp);
+  native_user_tp_seen = user_tp;
   frame.vector = 8;
   frame.esr = (0x15ULL << 26) | (1ULL << 25) | SYSCALL_SVC;
   frame.x[8] = native_syscall_operation;
   frame.x[0] = native_syscall_argument;
   native_entries++;
-  assert(el0_context_handle_exception(&frame));
+  assert(el0_context_handle_exception(&frame, native_user_tp_written));
   native_irq_enabled = true;
   return 0;
 }

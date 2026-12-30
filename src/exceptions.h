@@ -50,7 +50,7 @@ CHECK_FRAME(sp_el0, EXCEPTION_FRAME_SP_EL0);
 _Static_assert(sizeof(exception_frame_t) == EXCEPTION_FRAME_SIZE,
                "exception frame size");
 
-void exception_dispatch(exception_frame_t *frame);
+void exception_dispatch(exception_frame_t *frame, uint64_t user_tp);
 // EL1 diagnostic: mismatch bits 0..30 = GPRs, 31 = SP, 32 = NZCV, 33 = DAIF.
 uint64_t exception_test(void);
 __attribute__((noreturn))

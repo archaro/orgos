@@ -107,7 +107,9 @@ def main():
                 process_flags + ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=1",
                     "-Wl,--defsym,execution_watchdog_spin=0x90000",
                     "-Wl,--defsym,syscall_diag_bad_fault=0x90004",
-                    "-Wl,--defsym,console_completion_fixture=0x90008"])
+                    "-Wl,--defsym,console_completion_fixture=0x90008",
+                    "-Wl,--defsym,el0_arch_thread=0x9000c",
+                    "-Wl,--defsym,el0_arch_faults=0x90010"])
         if "usb" in groups:
             for name, sources in {
                 "xhci-command": ["tests/xhci_command_async_test.c",

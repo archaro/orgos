@@ -26,6 +26,7 @@ el0_test_enter:
   orr x0, x0, x1 // EL1h continuation, original masks and flags.
   str x0, [sp, #EXCEPTION_FRAME_SPSR]
   mov x0, sp
+  msr daifset, #0xf
   bl el0_test_begin
 
   // Protect ELR/SPSR setup: an IRQ here would overwrite the pending
@@ -40,6 +41,7 @@ el0_test_enter:
   ldr x0, [sp, #EXCEPTION_FRAME_SPSR]
   and x0, x0, #0x3c0
   msr spsr_el1, x0 // EL0t, AArch64, initially clear NZCV.
+  msr tpidr_el0, xzr // A fresh serial diagnostic has no inherited TP.
   eret
 
 .size el0_test_enter, . - el0_test_enter

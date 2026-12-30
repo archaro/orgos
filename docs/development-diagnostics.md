@@ -43,6 +43,27 @@ the automatic fault/watchdog/completion probes have no interactive prompt.
 fixtures select diagnostic when present, otherwise console. Architectural
 serial runs use scoped factory spaces; they do not reserve permanent roots.
 
+For architectural context/access changes, two existing procedures suffice:
+
+```sh
+make -j4 DIAG=processes
+# Copy kernel8.img and boot: thread-pointer/interleaving/reuse/exclusive
+# checks and each prohibited-instruction containment line must say PASS,
+# followed by Architectural process state/access policy and Generalized processes PASS.
+make -j4 DIAG=watchdog
+# Copy kernel8.img and boot: EL1 timer delivery, thread-pointer capture/
+# kernel/peer isolation, and involuntary interruption must say PASS.
+```
+
+The process probes use normal staged APPLICATION admission, explicit launch,
+syscalls, fault attribution and trusted continuations. They check FP/SIMD,
+FPCR/FPSR, DAIF, counter/timer, PMU, DCC and read-only TP writes at exact fault
+PCs and exception classes, with an independent yielded peer. The watchdog
+remains fatal; its saved TP check adds no public evidence fields. These are
+physical checks; compilation and host tests do not establish their outcomes.
+Ordinary IRQ return preserves TP in the vector sidecar; no new timer policy
+or synthetic interrupt model is introduced to exercise it.
+
 Optional parameters are checked unsigned decimal values:
 
 - `DIAG_CONTEXT`: watchdog slot, below configured process capacity.

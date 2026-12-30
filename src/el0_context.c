@@ -14,6 +14,7 @@
 #include "kernel_roots.h"
 #include "kernel_map.h"
 #include "foreground_timing.h"
+#include "el0_arch_diag.h"
 
 extern uint64_t el0_context_switch(void);
 
@@ -22,6 +23,7 @@ typedef struct {
   const user_space_t *space;
   user_space_ref_t owner;
   exception_frame_t saved;
+  uint64_t tpidr_el0; // Opaque per-instance value; never a kernel pointer.
   el0_context_info_t info;
   // The termination kind selects the detail. The original trap/IRQ frame
   // remains in saved; it cannot change after termination.
@@ -293,7 +295,8 @@ static process_result_t create(unsigned int id, const application_t *application
       id >= EL0_CONTEXT_COUNT || !el0_context_empty(id) || creation.active ||
       !el0_context_foreground_quiescent() ||
       (!ORGOS_DEVELOPMENT &&
-       (workload != EL0_WORKLOAD_APPLICATION || fixture)) || fixture > 3 ||
+       (workload != EL0_WORKLOAD_APPLICATION || fixture)) ||
+      fixture > 4 + EL0_ARCH_FAULT_COUNT ||
       (workload == EL0_WORKLOAD_DIAGNOSTIC && !initial))
     return PROCESS_REJECTED;
   if (last_instance == UINT64_MAX || !mmu_enabled() ||
@@ -330,8 +333,11 @@ static process_result_t create(unsigned int id, const application_t *application
     if (fixture) {
       extern const char execution_watchdog_spin[], syscall_diag_bad_fault[];
       extern const char console_completion_fixture[];
+      extern const char el0_arch_thread[], el0_arch_faults[];
       prepared.elr = (uintptr_t)(fixture == 1 ? execution_watchdog_spin :
-          fixture == 2 ? syscall_diag_bad_fault : console_completion_fixture);
+          fixture == 2 ? syscall_diag_bad_fault :
+          fixture == 3 ? console_completion_fixture :
+          fixture == 4 ? el0_arch_thread : el0_arch_faults + (fixture-5)*16);
     }
 #endif
     if (!application_image_valid(image) ||
@@ -431,6 +437,17 @@ process_result_t el0_context_launch(process_ref_t reference) {
   return PROCESS_OK;
 }
 #if ORGOS_DEVELOPMENT
+process_result_t el0_context_create_arch_fixture(unsigned int slot,
+    const application_t *application, unsigned int test, process_ref_t *created) {
+  if (test > EL0_ARCH_FAULT_COUNT) return PROCESS_REJECTED;
+  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,4+test,created);
+}
+bool el0_context_arch_tp(process_ref_t process, uint64_t *value) {
+  if (!value || !el0_context_associated(process) ||
+      !el0_context_foreground_quiescent()) return false;
+  *value = contexts[process.slot].tpidr_el0;
+  return true;
+}
 process_result_t el0_context_create_watchdog_fixture(unsigned int slot,
     const application_t *application,
     process_ref_t *created) {
@@ -557,12 +574,14 @@ bool el0_context_get_frame(unsigned int id, exception_frame_t *frame) {
 }
 
 // Internal assembly callback; active was selected by the foreground caller.
-exception_frame_t *el0_context_enter(exception_frame_t *kernel) {
+exception_frame_t *el0_context_enter(exception_frame_t *kernel,
+    uint64_t *user_tp) {
   el0_slot_t *ctx = active;
   if (!ctx || !ownership_valid((unsigned int)(ctx - contexts)) ||
       mmu_current_root() != ctx->space->space->root_physical)
     exception_panic(4, 0, (uintptr_t)el0_context_enter, 0, 5);
   ctx->info.entered_root = mmu_current_root();
+  *user_tp = ctx->tpidr_el0;
   if (ctx->info.state == EL0_CONTEXT_READY) {
     ctx->info.expected_daif = kernel->spsr & 0x3c0U;
     ctx->saved.spsr |= ctx->info.expected_daif;
@@ -593,7 +612,7 @@ bool el0_context_capture_execution(const exception_frame_t *frame,
   return e->captured;
 }
 
-bool el0_context_handle_exception(exception_frame_t *frame) {
+bool el0_context_handle_exception(exception_frame_t *frame, uint64_t user_tp) {
   el0_slot_t *ctx = active;
   if (!ctx || ctx->info.state != EL0_CONTEXT_RUNNING || !kernel_return ||
       frame->vector != 8U || (frame->spsr & 0x1fU) != 0U)
@@ -621,6 +640,7 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
   bool exit = action == EL0_CONTEXT_TRAP_EXIT;
   ctx->info.trapped_root = mmu_current_root();
   ctx->saved = *frame;
+  ctx->tpidr_el0 = user_tp;
   if (syscall) {
     ctx->info.state = EL0_CONTEXT_SYSCALL;
   } else if (yield || exit) {
@@ -661,7 +681,7 @@ bool el0_context_handle_exception(exception_frame_t *frame) {
 }
 
 bool el0_context_handle_interrupt(exception_frame_t *frame,
-    exception_frame_t *expected_continuation) {
+    exception_frame_t *expected_continuation, uint64_t user_tp) {
   execution_watchdog_event_t event;
   if (!execution_watchdog_take(&event))
     return false;
@@ -683,6 +703,7 @@ bool el0_context_handle_interrupt(exception_frame_t *frame,
     exception_panic(frame->vector, frame->esr, frame->elr,
         frame->far, frame->spsr);
   ctx->saved = *frame;
+  ctx->tpidr_el0 = user_tp;
   ctx->detail.timeout.execution = event;
   ctx->info.trapped_root = mmu_current_root();
   ctx->info.state = EL0_CONTEXT_INTERRUPTED;

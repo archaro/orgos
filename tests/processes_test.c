@@ -146,7 +146,9 @@ static void launch_checks(void) {
   assert(el0_context_create_application(1,test_application(),&peer)==PROCESS_OK &&
       el0_context_launch(peer)==PROCESS_OK);
   native_entry_enabled=true;
+  native_user_tp_written=UINT64_C(0xfedcba9876543210);
   assert(el0_context_resume(peer) && el0_context_syscall_begin(1,&call));
+  assert(!native_user_tp_seen);
   assert(el0_context_launch(replacement)==PROCESS_REJECTED);
   orgos_system_process_result_t observed=orgos_system_get_process(0,replacement.instance);
   assert(!observed.call.status && observed.result==IPC_SYSTEM_AVAILABLE &&
@@ -166,7 +168,19 @@ static void launch_checks(void) {
   malformed_entries=false;
   assert(el0_context_syscall_complete(1,SYSCALL_OK,0));
   assert(el0_context_launch(replacement)==PROCESS_OK);
+  native_user_tp_written=UINT64_C(0x89abcdef01234567);
+  assert(el0_context_resume(replacement) && !native_user_tp_seen &&
+      el0_context_syscall_begin(0,&call) && el0_context_syscall_complete(0,0,0));
+  assert(el0_context_resume(peer) &&
+      native_user_tp_seen==UINT64_C(0xfedcba9876543210) &&
+      el0_context_syscall_begin(1,&call) && el0_context_syscall_complete(1,0,0));
   assert(native_retire(replacement) && native_retire(peer));
+  assert(el0_context_create_application(0,test_application(),&replacement)==PROCESS_OK &&
+      el0_context_launch(replacement)==PROCESS_OK && el0_context_resume(replacement) &&
+      !native_user_tp_seen && el0_context_syscall_begin(0,&call) &&
+      el0_context_syscall_complete(0,0,0) && native_retire(replacement));
+  native_user_tp_written=0;
+  puts("Opaque thread pointer capture/interleaving/reuse PASS");
   native_entry_enabled=false;
   // Never-entered termination retains its initial frame, no fabricated evidence.
   assert(el0_context_create_application(0,test_application(),&p)==PROCESS_OK &&
