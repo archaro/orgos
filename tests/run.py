@@ -32,20 +32,12 @@ def main():
     groups = args.groups or ["memory", "processes", "usb", "midi", "console"]
     if set(groups) - {"memory", "processes", "usb", "midi", "console"}:
         parser.error("groups: memory, processes, usb, midi, console")
-    for selection in [
-            ["CATALOG=both", "BOOT=console", "FIRMWARE=production"],
-            ["CATALOG=diagnostic", "BOOT=none", "FIRMWARE=development",
-             "DIAG=contexts"]]:
-        run(["make", "-j4", *selection, "profile"])
-        run(["make", *selection, "userspace-check"])
-    print("Production/development images and catalogue validation PASS", flush=True)
     cc = shlex.split(os.environ.get("HOST_CC", "cc"))
     flags = ["-std=gnu17", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
              "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
              "-fno-pie", "-no-pie", "-Wno-misleading-indentation",
              "-DORGOS_DEVELOPMENT=1", "-Itests", "-idirafter", "src",
-             "-idirafter", "userspace/include", "-idirafter",
-             "obj/production/both-console/applications/console/include"]
+             "-idirafter", "userspace/include"]
     if args.sanitize:
         flags += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
         os.environ.setdefault("ASAN_OPTIONS", "detect_leaks=0:halt_on_error=1")
@@ -160,7 +152,7 @@ def main():
         if "console" in groups:
             native("console", ["tests/console_restart_test.c",
                                "userspace/applications/console/editor.c"])
-    print("Current functionality PASS", flush=True)
+    print("Host tests PASS: " + ", ".join(groups), flush=True)
 
 
 if __name__ == "__main__":

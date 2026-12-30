@@ -9,14 +9,19 @@ per-cable input, queued output, streamed SysEx and console verification.
 
 ```sh
 make -j4
-make userspace-check
-make test
 ```
 
 The default build publishes a production console as `kernel8.img`. Use an
 AArch64 GNU toolchain, default prefix `aarch64-linux-gnu-`. UART is
 115200/8N1 with local echo and flow control disabled. `exit`, Ctrl-D and
 `restart` complete the console and trigger fresh-instance supervision.
+
+Use `make -j4 DIAG=staged` to build and publish one on-device diagnostic;
+its catalogue and boot policy are selected automatically. For a changed
+subsystem, run its focused host checks with `make test TESTS=processes`
+(or memory, usb, midi, console). Host tests do not build firmware. A full
+suite or a sequence of diagnostic boots is not required for every change.
+`make help` lists the build and test commands.
 
 - [Documentation](docs/README.md)
 - [Build and focused tests](docs/testing.md)

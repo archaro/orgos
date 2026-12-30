@@ -527,7 +527,9 @@ When undertaking OrgOS development:
 4. Identify dependencies and possible effects on other horizons.
 5. Update changed interfaces and their consumers as a complete unit.
 6. Preserve existing functionality and ownership contracts.
-7. Validate changes with the target build and relevant on-device diagnostics.
+7. Validate changed behavior and affected dependencies with appropriate builds,
+   focused tests and hardware evidence. Do not require every API, unchanged
+   internal diagnostic, build combination or the full suite for each work unit.
 8. Distinguish build success and synthetic checks from physical validation.
 9. Explain architectural implications and unresolved risks.
 10. Do not continue into adjacent work without approval.

@@ -387,7 +387,7 @@ def invalidate_embedding(output, kernel_output):
 
 
 def embedding(metadata, output, name):
-  # Called only after the same ELF/byte/JSON checks as userspace-check.
+  # Called only after validating ELF, payload, metadata and input receipts.
   sources = embedding_sources(metadata, output, name)
   for name, contents in sources.items():
     destination = output / name

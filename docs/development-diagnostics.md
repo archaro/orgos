@@ -7,16 +7,15 @@ Production excludes their executable fixtures. The ordinary diagnostic C
 image is an independent catalogue member, not a privileged fixture.
 
 ```sh
-make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development \
-  DIAG=contexts profile
-make CATALOG=diagnostic BOOT=none FIRMWARE=development \
-  DIAG=contexts userspace-check
+make -j4 DIAG=contexts
 ```
 
-Boot the selected `obj/development/diagnostic-none/kernel8.img`. The
-`contexts` procedure runs automatically; no console commands apply.
-Non-console procedures generally require BOOT=none and empty process slots,
-idle root and no service claim. Console procedures require BOOT=console.
+This selects development mode, the diagnostic catalogue and no console boot,
+validates the image and publishes `kernel8.img`. Copy that file to the Pi and
+reboot. The `contexts` procedure runs automatically; no console commands apply.
+All non-console selectors default to diagnostic membership and BOOT=none;
+`multiprocess` defaults to both images. Console selectors default to console
+membership and BOOT=console; `console-peers` defaults to both images.
 Use the ordinary commands for `foreground-profile` and `console-peers`;
 the automatic fault/watchdog/completion probes have no interactive prompt.
 
@@ -70,14 +69,13 @@ is [procedures.c](../src/development/procedures.c).
 
 ## Staged admission acceptance
 
-Build and check the fixed procedure sequentially, then boot its selected image:
+When process-admission changes need physical acceptance, build this procedure:
 
 ```sh
-make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=staged profile
-make CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=staged userspace-check
+make -j4 DIAG=staged
 ```
 
-Boot `obj/development/diagnostic-none/kernel8.img` on the Pi 4B with UART
+Copy the published `kernel8.img` and boot the Pi 4B with UART
 115200/8N1. `staged` requires at least two process slots. It checks the
 dedicated DIAGNOSTIC READY contract and rejected application launch, then
 ordinary STAGED admission, rejected entry/root selection/claim, all eight
@@ -97,11 +95,11 @@ between replacements. Check fresh exact identities and initial application
 state, terminal input boundaries and `supervisor previous`. Ordinary commands
 remain observation-only; use the fixed staged procedure for pre-entry states.
 
-Build/check and boot the relevant regression selectors separately:
-`processes`, `user-copy`, `mapping`, `ipc`, `ipc-integration`, `watchdog`,
-`multiprocess` and `console-peers`. The latter two require both catalogue
-images; console-peers requires BOOT=console. Also exercise `console-fault`,
-`console-watchdog` and `console-completion` with console boot and inspect
-their native recovery cutoff/evidence verdicts. Continue ordinary USB/MIDI
-input and externally captured output during console use. A target build or
-host-model PASS does not establish any of these physical outcomes.
+Other selectors are available when a change affects their behavior. For
+example, `make -j4 DIAG=console-peers` supplies both images and console boot;
+exercise two restarts, leaving at least two seconds before each. The
+`console-fault`, `console-watchdog` and `console-completion` selectors run
+automatic recovery/cutoff probes without an interactive prompt. Inspect
+their native verdicts. These are optional diagnostic tools, not a required
+regression sequence for each work package. Test USB/MIDI on hardware when
+its changed path needs physical evidence; use external capture for delivery.

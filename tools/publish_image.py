@@ -32,9 +32,9 @@ def main():
   try:
     changed = publish(args.source, args.destination)
   except OSError as error:
-    parser.exit(1, "Selected firmware publication failed: " + str(error) +
+    parser.exit(1, "Selected image publication failed: " + str(error) +
                 "; no replacement published.\n")
-  print("Selected firmware: " + str(args.source) +
+  print("Selected image: " + str(args.source) +
         (" published to " if changed else " already matches ") +
         str(args.destination))
 

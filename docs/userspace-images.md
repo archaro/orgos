@@ -5,9 +5,9 @@ ELF64 applications. The catalogue holds console and diagnostic images;
 configured process capacity is independent and normally four.
 
 ```sh
-make -j4 CATALOG=console BOOT=console
-make -j4 CATALOG=both BOOT=console profile
-make -j4 CATALOG=diagnostic BOOT=none profile
+make -j4
+make -j4 DIAG=staged
+make -j4 CATALOG=both BOOT=console
 ```
 
 `CATALOG=console|diagnostic|both` selects literal manifests in
@@ -22,12 +22,14 @@ This also applies to the ordinary diagnostic C image and development
 application fixtures; dedicated architectural DIAGNOSTIC workloads have a
 separate trusted READY-on-creation contract.
 
-`FIRMWARE=production|development` independently selects privileged
-fixtures. Development `DIAG` chooses a fixed procedure. Products live under
-`obj/FIRMWARE/CATALOG-BOOT/`; each image has private objects, staged headers,
-commands, receipts, ELF, payload and embedding metadata. `profile` does not
-publish the top-level image. A normal build publishes checked bytes
-atomically. Concurrent builds of the same selection/publisher are unsupported.
+`DIAG=name` selects one privileged development procedure and defaults its
+catalogue/boot choices appropriately. With no diagnostic the build is
+production and excludes privileged fixtures; `FIRMWARE` is no longer a user
+setting. Products live under `obj/production|development/CATALOG-BOOT/`;
+each image has private objects, staged headers, commands, receipts, ELF,
+payload and embedding metadata. `make image` builds/checks without publishing;
+normal `make` validates and atomically publishes `kernel8.img`. Concurrent
+builds of the same selection/publisher are unsupported.
 
 ## Image contract
 
@@ -48,7 +50,8 @@ immutable backing. Every instance has independent writable/table storage.
 Application manifests define permitted sources, headers, entry and options.
 They cannot import another application's private sources or kernel-private
 headers. Generated dependencies and content/command receipts invalidate
-stale products. `userspace-check` validates products without rebuilding them.
+stale products. `make check` revalidates the selected complete image without
+rebuilding it; normal builds already perform that audit before publication.
 The kernel's ELF assertions bound the complete linked physical reservation.
 
 There is no dynamic loader, relocation or runtime catalogue modification.

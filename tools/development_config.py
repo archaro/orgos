@@ -16,6 +16,18 @@ NAMES = ('none page page-run el1-svc el0-serial contexts context-fault '
          'foreground-profile console-peers console-fault console-watchdog console-completion').split()
 PHYSICAL = {'midi-out', 'midi-wrap', 'raw-out', 'raw-in', 'midi-in-stress',
             'exact-dma-in', 'exact-dma-out'}
+CONSOLE = {'foreground-profile', 'console-fault', 'console-watchdog',
+           'console-completion', 'console-peers'}
+MIXED = {'multiprocess', 'console-peers'}
+
+
+def defaults(name):
+  if name not in NAMES:
+    raise ValueError('unknown procedure')
+  if name == 'none':
+    return 'production console console'
+  members = 'both' if name in MIXED else 'console' if name in CONSOLE else 'diagnostic'
+  return 'development ' + members + (' console' if name in CONSOLE else ' none')
 
 def process_capacity():
   match=re.search(r'^#define PROCESS_CAPACITY ([0-9]+)$',
@@ -48,16 +60,12 @@ def configuration(name, catalogue_name, boot, context, port, cable, physical, du
   if duration != 30000 and name not in {'raw-in','raw-out','midi-in-stress',
       'exact-dma-in','exact-dma-out','foreground-profile'}:
     raise ValueError('duration is not configurable for this fixed procedure')
-  console_procedures={'foreground-profile','console-fault','console-watchdog',
-                      'console-completion','console-peers'}
-  if name in console_procedures and (boot!='console' or 'console' not in members):
+  if name in CONSOLE and (boot!='console' or 'console' not in members):
     raise ValueError('selected console procedure requires console boot policy')
-  if name not in console_procedures|{'none'} and boot!='none':
+  if name not in CONSOLE|{'none'} and boot!='none':
     raise ValueError('fixed procedure requires BOOT=none')
-  if name=='console-peers' and set(members)!={'console','diagnostic'}:
-    raise ValueError('console-peers requires both ordinary application images')
-  if name=='multiprocess' and set(members)!={'console','diagnostic'}:
-    raise ValueError('multiprocess requires both ordinary application images')
+  if name in MIXED and set(members)!={'console','diagnostic'}:
+    raise ValueError(name+' requires both ordinary application images')
   return '\n'.join([
       '// Generated fixed trusted development selection.', '#pragma once',
       'typedef enum { ' + ', '.join('DEV_'+n.upper().replace('-','_') for n in NAMES) + ' } development_procedure_t;',
@@ -72,14 +80,23 @@ def configuration(name, catalogue_name, boot, context, port, cable, physical, du
 
 def main():
   p=argparse.ArgumentParser(description=__doc__)
-  p.add_argument('--output', required=True)
+  p.add_argument('--list', action='store_true', help='list available selectors')
+  p.add_argument('--defaults', metavar='PROCEDURE', help='print build-mode/catalogue/boot defaults')
+  p.add_argument('--check', action='store_true', help='check an existing selection without writing')
+  p.add_argument('--output')
   p.add_argument('--procedure', default='none')
-  p.add_argument('--catalogue', required=True)
-  p.add_argument('--boot',required=True)
+  p.add_argument('--catalogue')
+  p.add_argument('--boot')
   for field in ('context','port','cable','pa','duration'):
     p.add_argument('--'+field, default='30000' if field=='duration' else '0')
   a=p.parse_args()
   try:
+    if a.list:
+      print(' '.join(NAMES)); return
+    if a.defaults is not None:
+      print(defaults(a.defaults)); return
+    if not a.output or not a.catalogue or not a.boot:
+      p.error('header generation requires --output, --catalogue and --boot')
     values=[]
     for field in ('context','port','cable','pa','duration'):
       value=getattr(a,field)
@@ -89,6 +106,10 @@ def main():
     data=configuration(a.procedure,a.catalogue,a.boot,*values)
   except ValueError as error: p.error(str(error))
   target=Path(a.output)
+  if a.check:
+    if not target.exists() or target.read_text()!=data:
+      p.exit(1,'Existing diagnostic selection differs; build DIAG='+a.procedure+' first\n')
+    return
   if not target.exists() or target.read_text()!=data:
     target.parent.mkdir(parents=True,exist_ok=True)
     target.write_text(data)
