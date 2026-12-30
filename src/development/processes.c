@@ -67,6 +67,9 @@ void development_processes(void) {
       pass &= el0_context_create_application(slot,development_application(),diagnostic_created(slot))==PROCESS_OK;
     create_us+=timer_now_us()-began;
     if (!pass) break;
+    for (unsigned int slot=0;slot<2;slot++)
+      pass &= el0_context_launch(diagnostic_reference(slot))==PROCESS_OK;
+    if (!pass) break;
     const user_space_t *a=el0_context_space(diagnostic_reference(0));
     const user_space_t *b=el0_context_space(diagnostic_reference(1));
     pass &= a && b && a->image==b->image && a->space!=b->space &&
@@ -92,6 +95,7 @@ void development_processes(void) {
     stale=diagnostic_reference(0);
     began=timer_now_us();pass &= retire(0);destroy_us+=timer_now_us()-began;
     pass &= el0_context_create_console_fault_fixture(0,development_application(),diagnostic_created(0))==PROCESS_OK;
+    pass &= el0_context_launch(diagnostic_reference(0))==PROCESS_OK;
     if (!pass) break;
     // Owned fault in A must preserve the terminated independent B and return
     // through the same trusted continuation used by ordinary application exit.

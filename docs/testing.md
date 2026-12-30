@@ -43,7 +43,7 @@ python3 tests/run.py midi console
 | Group | Current functionality |
 | --- | --- |
 | memory | FDT relocation/parsing, MMU boot and publication guards |
-| processes | Private mappings, copies, capacity, exact reuse, accounting |
+| processes | Private mappings/copies, staged launch, grants/handover, supervisor, exact reuse and accounting |
 | usb | Commands, EP0, transfers, lifecycle, reset and owned requests |
 | midi | Resource authority, event/SysEx I/O, verifier and generator |
 | console | Actual console input, editor and completion behaviour |

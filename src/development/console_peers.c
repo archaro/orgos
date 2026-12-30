@@ -22,6 +22,7 @@ void development_console_peers_prepare(void) {
   for (unsigned int n=0;n<2 && valid;n++) {
     unsigned int slot=n ? PROCESS_CAPACITY-1 : 0;
     valid=el0_context_create_application(slot,application,&peers[n])==PROCESS_OK;
+    if (valid) valid=el0_context_launch(peers[n])==PROCESS_OK;
   }
   console_printf("Console peers: %s; peer slots 0/%u; console selects an empty slot.\n",
       valid ? "admitted" : "REFUSED",PROCESS_CAPACITY-1);

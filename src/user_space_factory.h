@@ -31,6 +31,8 @@ user_space_result_t user_space_create(const application_t *application,
 // reuse AND repeated borrows of one generation. No stale pointer authority.
 bool user_space_borrow(user_space_ref_t owner, user_space_borrow_t *borrow);
 bool user_space_return(user_space_borrow_t borrow);
+// Observational exclusion for trusted launch, including idle scoped borrows.
+bool user_space_borrows_active(void);
 // Rejects active/borrowed/attached/claimed spaces before any mutation.
 // CORRUPT means invariant failure: no unsafe pages are released; the record
 // is never silently recycled. Attached process release is private to the

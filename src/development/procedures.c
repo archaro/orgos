@@ -380,6 +380,10 @@ void development_step(void) {
   if (DEVELOPMENT_PROCEDURE == DEV_NONE || phase == FINISHED || !prepared)
     return;
   if (DEVELOPMENT_PROCEDURE == DEV_FOREGROUND_PROFILE) { profile(); return; }
+  if (DEVELOPMENT_PROCEDURE == DEV_STAGED) {
+    if (development_staged_step()) finish("FINISHED; inspect staged admission result");
+    return;
+  }
   if (DEVELOPMENT_PROCEDURE==DEV_CONSOLE_PEERS) {
     peer_entry=development_console_peers_step();return;
   }

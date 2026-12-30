@@ -27,6 +27,7 @@ void development_midiout(uint32_t generation, unsigned int cable);
 void development_midiwrap(uint32_t generation, unsigned int cable);
 
 void development_processes(void);
+bool development_staged_step(void);
 
 bool development_multiprocess_step(void);
 

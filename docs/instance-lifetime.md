@@ -5,6 +5,11 @@ or trusted termination. Termination records the reason and immediately
 revokes matching administrative grants, resource use and terminal authority.
 It does not itself free the address space or establish hardware quiescence.
 
+Trusted termination also accepts a never-entered STAGED application. Its
+initial frame is retained, matching grants are revoked immediately and a
+pending terminal receive epoch still blocks destruction. No trap, completion,
+fault or timeout evidence is fabricated for a process that never ran.
+
 `instance_resources` explicitly coordinates domain owners. Revocation is
 idempotent for the exact `{slot, instance}`. Bounded foreground steps then
 advance native cleanup. Status is COMPLETE, PENDING or BLOCKED. Pending

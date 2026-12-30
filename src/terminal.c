@@ -17,16 +17,13 @@ static bool application_info(unsigned int id, el0_context_info_t *info) {
 }
 
 static bool grant_eligible(unsigned int id, el0_context_info_t *info) {
-  return el0_context_foreground_quiescent() && application_info(id, info) &&
-      (info->state == EL0_CONTEXT_READY ||
-       info->state == EL0_CONTEXT_YIELDED) &&
-      el0_context_user_memory_ready(id);
+  return application_info(id, info) &&
+      el0_context_preparation_ready((process_ref_t){id,info->instance});
 }
 
 static bool association_live(void) {
   process_ref_t association = {owner.context_id, owner.instance};
-  return instance_authority_live(&association, owner.context_id) &&
-      el0_context_user_memory_ready(owner.context_id);
+  return instance_authority_held(&association,association);
 }
 
 bool terminal_request_grant(process_ref_t reference) {

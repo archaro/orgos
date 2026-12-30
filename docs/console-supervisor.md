@@ -6,11 +6,15 @@ are ineligible. The supervisor uses ordinary process creation, exact
 references, grants, termination/reclamation and destruction. It does not
 supply another process owner or a privileged recovery interpreter.
 
-Each fresh instance requires the eight independent grants in
+Each fresh instance is initially STAGED and requires the eight independent grants in
 `src/console_boot_policy.h`: USB policy, memory/hardware observation, IRQ
 control, audit control, MIDI policy, MSI control, USB hardware requests and
 MIDI provisioning. Required/assigned masks are normally 255/255. Grants and
-terminal handover occur before first entry; a required failure terminates
+terminal handover occur while STAGED. After completed handover the supervisor
+rechecks exact terminal ownership and all eight actual grant owners before
+explicit launch and ordinary resume. The assigned mask is historical evidence,
+never authority. Launch does not count as execution: running time is published
+only after an actual entry. A required failure or failed launch terminates
 only the exact candidate and stops automatic recovery.
 
 Phases are START, GRANT, EXECUTE, RECLAIM, PACE and DEGRADED, with IDLE when

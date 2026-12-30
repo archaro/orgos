@@ -425,7 +425,7 @@ orgos_system_process_result_t orgos_system_get_process(uint32_t id, uint64_t ins
        (r.info.application_selector || !zero(r.info.image,32))))
     return (orgos_system_process_result_t){.call=bad()};
   if (r.info.id > UINT32_MAX ||
-      r.info.state > 8U ||
+      r.info.state > IPC_SYSTEM_PROCESS_STAGED ||
       r.info.workload > 2U ||
       r.info.lifetime > 2U ||
       r.info.reclamation > 3U ||
@@ -439,6 +439,11 @@ orgos_system_process_result_t orgos_system_get_process(uint32_t id, uint64_t ins
   if (r.info.state == IPC_SYSTEM_PROCESS_EMPTY || !r.info.workload || !r.info.lifetime ||
       (r.info.state != IPC_SYSTEM_PROCESS_EMPTY && !r.info.instance) ||
       (r.info.completion != IPC_SYSTEM_COMPLETION_APPLICATION_EXIT && r.info.exit_status))
+    return (orgos_system_process_result_t){.call = bad()};
+  if (r.info.state == IPC_SYSTEM_PROCESS_STAGED &&
+      (r.info.workload != IPC_SYSTEM_WORKLOAD_APPLICATION ||
+       r.info.lifetime != IPC_SYSTEM_LIFETIME_LIVE || r.info.termination ||
+       r.info.completion || r.info.resumptions || r.info.yields))
     return (orgos_system_process_result_t){.call = bad()};
   return r;
 }
@@ -1469,7 +1474,7 @@ orgos_system_supervisor_result_t orgos_system_get_supervisor(void) {
       get64(reply+120)>9 ||
       get64(reply+128)>1 ||
       !signed32(get64(reply+136)) ||
-      get64(reply+144)>11 ||
+      get64(reply+144)>14 ||
       get64(reply+192)>3 ||
       get64(reply+200)>3)
     return (orgos_system_supervisor_result_t){.call=bad()};
@@ -1523,12 +1528,12 @@ orgos_system_supervisor_previous_result_t orgos_system_get_supervisor_previous(u
       !signed32(get64(reply+56)) ||
       get64(reply+88)>3 ||
       get64(reply+96)>3 ||
-      get64(reply+104)>11 ||
+      get64(reply+104)>14 ||
       get64(reply+112)>255 ||
       get64(reply+120)>255 ||
       get64(reply+128)>1 ||
       get64(reply+136)>1 ||
-      get64(reply+144)>7 ||
+      get64(reply+144)>9 ||
       get64(reply+16)!=instance)
     return (orgos_system_supervisor_previous_result_t){.call=bad()};
   r.info.context=get64(reply+8);
@@ -1700,7 +1705,8 @@ orgos_system_process_slot_result_t orgos_system_get_process_slot(uint32_t slot) 
     return (orgos_system_process_slot_result_t){.call=bad()};
   if (r.result) return r;
   r.state=get64(reply+24); r.space_allocated=get64(reply+32); r.space_corrupt=get64(reply+40);
-  if (get64(reply+8)!=slot || r.state==IPC_SYSTEM_PROCESS_EMPTY || r.state>8 ||
+  if (get64(reply+8)!=slot || r.state==IPC_SYSTEM_PROCESS_EMPTY ||
+      r.state>IPC_SYSTEM_PROCESS_STAGED ||
       r.space_allocated>1 || r.space_corrupt>1 ||
       (!get64(reply+16) && (r.state!=IPC_SYSTEM_PROCESS_QUARANTINED ||
        !r.space_allocated || !r.space_corrupt)))

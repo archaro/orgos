@@ -270,6 +270,11 @@ bool user_space_return(user_space_borrow_t b) {
   if (r->space.state != MMU_SPACE_SEALED) return false;
   r->borrow = 0; return true;
 }
+bool user_space_borrows_active(void) {
+  for (unsigned int n=0;n<USER_SPACE_FACTORY_CAPACITY;n++)
+    if (records[n].borrow) return true;
+  return false;
+}
 static user_space_result_t destroy(user_space_ref_t owner,
     process_ref_t process) {
   if (owner.slot < USER_SPACE_FACTORY_CAPACITY && owner.generation &&

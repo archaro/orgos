@@ -205,7 +205,11 @@ static bool step(void) {
   }
   if (phase==GRANT) {
     if (terminal_get_info().state==TERMINAL_KERNEL && !terminal_request_grant(processes[CONSOLE_SLOT])) cancel();
-    else if (terminal_get_info().state==TERMINAL_APPLICATION) {phase=RUN_ORDINARY;cursor=0;}
+    else if (terminal_get_info().state==TERMINAL_APPLICATION) {
+      for (unsigned int n=0;n<PROCESS_CAPACITY;n++)
+        if (el0_context_launch(processes[n])!=PROCESS_OK) {cancel();return false;}
+      phase=RUN_ORDINARY;cursor=0;
+    }
     return false;
   }
   if (phase==RUN_ORDINARY) {
@@ -225,7 +229,8 @@ static bool step(void) {
   }
   if (phase==CREATE_FAULT || phase==CREATE_WATCHDOG || phase==CREATE_REPLACEMENT) {
     unsigned int fixture=phase==CREATE_FAULT ? 1 : phase==CREATE_WATCHDOG ? 2 : 0;
-    if (!create(HIGH_SLOT,fixture) || !replacement_valid()) cancel();
+    if (!create(HIGH_SLOT,fixture) || !replacement_valid() ||
+        el0_context_launch(processes[HIGH_SLOT])!=PROCESS_OK) cancel();
     else phase=fixture==1 ? RUN_FAULT : fixture==2 ? RUN_WATCHDOG : RUN_REPLACEMENT;
     return false;
   }

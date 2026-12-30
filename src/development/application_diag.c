@@ -167,7 +167,8 @@ void application_mapping_test(void) {
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
     unsigned int before = failures;
     const user_space_t *space = el0_context_slot_space(id);
-    bool selected = mmu_activate_process_space(diagnostic_reference(id));
+    bool selected = el0_context_launch(diagnostic_reference(id)) == PROCESS_OK &&
+        mmu_activate_process_space(diagnostic_reference(id));
     check(selected, id, "select sealed user root");
     if (selected) {
       mapped(id, a->text.start, a->text.mapping_end, text, false, true);

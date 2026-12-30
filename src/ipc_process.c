@@ -27,6 +27,7 @@ static uint64_t state(el0_context_state_t n) {
     case EL0_CONTEXT_SYSCALL: return 6;
     case EL0_CONTEXT_INTERRUPTED: return 7;
     case EL0_CONTEXT_QUARANTINED: return 8;
+    case EL0_CONTEXT_STAGED: return IPC_SYSTEM_PROCESS_STAGED;
   }
   return UINT64_MAX;
 }

@@ -49,6 +49,27 @@ static bool owner(terminal_info_t terminal) {
       terminal.instance == session.process.instance &&
       session.process.instance;
 }
+static bool required_grants_held(void) {
+  process_ref_t p = session.process;
+  // assigned is historical evidence only. Query each independent owner now.
+  console_grants_t held = 0;
+#define HELD(bit, query) do { if (query) held |= (bit); } while (0)
+  HELD(CONSOLE_GRANT_USB_POLICY,
+      application_authority_held(APPLICATION_GRANT_USB_POLICY,p));
+  HELD(CONSOLE_GRANT_OBSERVATION,
+      application_authority_held(APPLICATION_GRANT_OBSERVATION,p));
+  HELD(CONSOLE_GRANT_IRQ_CONTROL,system_irq_authority_held(p));
+  HELD(CONSOLE_GRANT_AUDIT_CONTROL,system_audit_authority_held(p));
+  HELD(CONSOLE_GRANT_MIDI_POLICY,
+      application_authority_held(APPLICATION_GRANT_MIDI_POLICY,p));
+  HELD(CONSOLE_GRANT_MSI_CONTROL,system_msi_authority_held(p));
+  HELD(CONSOLE_GRANT_USB_HARDWARE,
+      usb_hardware_authority_live(p.slot,p.instance));
+  HELD(CONSOLE_GRANT_MIDI_PROVISION,
+      application_authority_held(APPLICATION_GRANT_MIDI_PROVISION,p));
+#undef HELD
+  return (held & session.required) == session.required;
+}
 static unsigned int window(uint64_t now) {
   unsigned int n = 0;
   for (unsigned int i = 0; i < session.failure_count; i++)
@@ -347,6 +368,19 @@ void console_session_step(void) {
     execution_failed(CONSOLE_OUTCOME_EXECUTION,
         CONSOLE_DEGRADED_EXECUTION); return;
   }
+  if (session.phase == CONSOLE_PHASE_GRANT) {
+    uint64_t now;
+    if (!clock_read(&now)) return;
+    if (session.automatic && expired(now)) {
+      cancel_owned();
+      remember_bootstrap(now, context(&info) ? &info : NULL);
+      degrade(CONSOLE_DEGRADED_HANDOVER_TIMEOUT); return;
+    }
+    if (info.state != EL0_CONTEXT_STAGED || !required_grants_held()) {
+      execution_failed(CONSOLE_OUTCOME_BOOTSTRAP,
+          CONSOLE_DEGRADED_REQUIRED_GRANT); return;
+    }
+  }
   if (terminal.state == TERMINAL_GRANT_PENDING) {
     uint64_t now;
     if (!clock_read(&now)) return;
@@ -357,6 +391,18 @@ void console_session_step(void) {
     }
     return;
   }
+  if (terminal.state == TERMINAL_APPLICATION &&
+      session.phase == CONSOLE_PHASE_GRANT) {
+    if (el0_context_launch(session.process) != PROCESS_OK) {
+      session.launch = CONSOLE_SESSION_LAUNCH_FAILED;
+      execution_failed(CONSOLE_OUTCOME_BOOTSTRAP,
+          CONSOLE_DEGRADED_EXECUTION); return;
+    }
+    if (!context(&info)) {
+      execution_failed(CONSOLE_OUTCOME_IDENTITY,
+          CONSOLE_DEGRADED_IDENTITY); return;
+    }
+  }
   if (terminal.state != TERMINAL_APPLICATION ||
       (info.state != EL0_CONTEXT_READY && info.state != EL0_CONTEXT_YIELDED) ||
       !el0_context_foreground_quiescent() ||
@@ -364,16 +410,21 @@ void console_session_step(void) {
     execution_failed(CONSOLE_OUTCOME_EXECUTION,
         CONSOLE_DEGRADED_EXECUTION); return;
   }
-  if (!session.started) {
-    if (!clock_read(&session.running)) return;
+  uint64_t entry_at = 0;
+  if (!session.started && !clock_read(&entry_at)) return;
+  session.phase = CONSOLE_PHASE_EXECUTE;
+  bool resumed = syscall_resume(session.process);
+  bool observed = context(&info);
+  // Launch is not execution, and a rejected resume must not invent a run.
+  if (!session.started && observed && info.resumptions) {
+    session.running = entry_at;
     session.started = true;
   }
-  session.phase = CONSOLE_PHASE_EXECUTE;
-  if (!syscall_resume(session.process)) {
+  if (!resumed) {
     execution_failed(CONSOLE_OUTCOME_EXECUTION,
         CONSOLE_DEGRADED_EXECUTION); return;
   }
-  if (context(&info)) completed(&info);
+  if (observed) completed(&info);
   else execution_failed(CONSOLE_OUTCOME_IDENTITY,
       CONSOLE_DEGRADED_IDENTITY);
   el0_context_reclaim_step(); // Normal owner progress after the released claim.

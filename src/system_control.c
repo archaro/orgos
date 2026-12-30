@@ -38,8 +38,7 @@ void system_control_step(void) {
   // No execution after revocation/replacement, even if the slot number matches.
   if (!el0_context_live(request.process) ||
       !system_irq_authority_live(request.process.slot,
-          request.process.instance) ||
-      !el0_context_user_memory_ready(request.process.slot)) {
+          request.process.instance)) {
     request.result.outcome = SYSTEM_IRQ_CANCELED;
     request.result.reason = SYSTEM_IRQ_AUTHORITY;
     return;

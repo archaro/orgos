@@ -40,7 +40,8 @@ typedef enum {
   EL0_CONTEXT_FAULTED,
   EL0_CONTEXT_SYSCALL, // Quiescent, outstanding request; cannot resume.
   EL0_CONTEXT_QUARANTINED, // Uncertain resources; never reusable.
-  EL0_CONTEXT_INTERRUPTED // Saved IRQ state; policy runs after trusted return.
+  EL0_CONTEXT_INTERRUPTED, // Saved IRQ state; policy runs after trusted return.
+  EL0_CONTEXT_STAGED // Live APPLICATION owner, not yet permitted to execute.
 } el0_context_state_t;
 
 typedef enum {
@@ -122,13 +123,18 @@ typedef enum {
 // Trusted transactional creation targets EMPTY only. Factory initializes
 // private data/stack once. No process, PID or output is published on failure.
 // Diagnostic creation preserves its distinct zero-data/frame contract and
-// is absent from production. APPLICATION uses its selected canonical catalogue image.
+// is absent from production and publishes READY under its trusted contract.
+// APPLICATION (including development fixtures) publishes STAGED.
 process_result_t el0_context_create_diagnostic(unsigned int slot,
     const application_t *application,
     const exception_frame_t *initial, process_ref_t *created);
 process_result_t el0_context_create_application(unsigned int slot,
     const application_t *application,
     process_ref_t *created);
+// Exact STAGED APPLICATION -> READY, without entry, allocation, grants,
+// memory initialization or frame replacement. Requires idle validated mappings,
+// no transition/claim/borrow, and the ordinary execution prerequisites.
+process_result_t el0_context_launch(process_ref_t reference);
 bool el0_context_resume(process_ref_t reference);
 // Exact terminated/reclaimed owner only, idle and outside every transition
 // and claim. Attachment and evidence remain until factory destruction succeeds.
@@ -138,10 +144,16 @@ process_result_t el0_context_destroy(process_ref_t reference);
 // Empty slots return NULL; observations never authorize root selection.
 const user_space_t *el0_context_space(process_ref_t reference);
 const user_space_t *el0_context_slot_space(unsigned int slot);
-// Private root-selection boundary, requiring a live exact process owner.
+// Healthy live ownership, independent of copy/execution eligibility. Checks
+// the exact factory association and owned mapping topology; no root selection.
+bool el0_context_owned_live(process_ref_t reference);
+// Trusted administrative preparation: idle/quiescent, valid owned APPLICATION
+// in STAGED/READY/YIELDED. Does not authorize user-memory copies or execution.
+bool el0_context_preparation_ready(process_ref_t reference);
+// Private root-selection boundary: exact READY/YIELDED owner only, never STAGED.
 const user_space_t *el0_context_execution_space(process_ref_t reference,
     user_space_ref_t *owner);
-// Exact current instance, live execution and no kernel execution failures.
+// Exact current instance, live lifetime (including STAGED), no ownership failures.
 // This is liveness, not a domain grant or a service-claim check.
 bool el0_context_instance_live(unsigned int id, uint64_t instance);
 // Trusted process termination after restoring idle execution, with no
@@ -160,7 +172,7 @@ bool el0_context_get_frame(unsigned int id, exception_frame_t *frame);
 // Returns false (and clears the output) unless a fault record is retained.
 bool el0_context_get_fault(process_ref_t reference,
     el0_context_fault_t *fault);
-// Foreground admission: quiescent READY/YIELDED/SYSCALL, idle TTBR0,
+// Foreground copy admission: READY/YIELDED/SYSCALL only, never STAGED; idle TTBR0,
 // and the slot's original immutable address space and private backing.
 bool el0_context_user_memory_ready(unsigned int id);
 // Same admission boundary; borrowed authoritative description for a bounded

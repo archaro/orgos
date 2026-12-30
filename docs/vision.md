@@ -261,6 +261,8 @@ The current implementation provides:
   backing.
 - Exact process references and transactional creation, with termination,
   foreground resource reclamation and destruction as distinct operations.
+  Ordinary applications are admitted STAGED and require exact trusted launch
+  before explicit dispatch; architectural diagnostic workloads remain distinct.
   Safe root/backing reuse preserves the attribution of captured evidence.
 - Controlled user-memory copies, a syscall ABI, ordinary C startup and
   freestanding runtime clients, including signed normal completion via EXIT.
@@ -340,12 +342,15 @@ execution-model milestones are:
 | Milestone | Objective |
 | --- | --- |
 | H2.12 | Scheduling and execution management |
-| H2.13 | Independently executing protected services |
+| H2.13 | Resumable runtime USB operations and responsiveness |
+| H2.14 | Independently executing protected services |
 
-Detailed scope and dependencies remain planning decisions. In particular,
-the USB caller refactor is deferred work whose placement relative to these
-milestones is not fixed here. No scheduler or protected driver service is
-implied by the existing explicitly dispatched process pool.
+H2.12 has separated staged admission from explicit launch. Automatic scheduling,
+blocking and resumable timer quanta remain outstanding. H2.13 addresses the
+remaining synchronous runtime USB callers: until then, EL1 waits limit
+foreground responsiveness even with future application scheduling. H2.14 builds
+on execution management for independently executing services. No scheduler or
+protected driver service is implied by the existing explicitly dispatched pool.
 
 The three horizons remain independent. Horizon I graphics, touch input and
 configuration work need not wait for the whole Horizon II sequence.

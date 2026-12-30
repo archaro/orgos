@@ -63,6 +63,7 @@ static inline uint64_t ipc_supervisor_launch_code(console_session_launch_result_
     case CONSOLE_SESSION_MSI_GRANT_FAILED: return 11;
     case CONSOLE_SESSION_SPACE_UNAVAILABLE: return 12;
     case CONSOLE_SESSION_SPACE_CORRUPT: return 13;
+    case CONSOLE_SESSION_LAUNCH_FAILED: return 14;
   }
   return UINT64_MAX;
 }
@@ -95,6 +96,7 @@ static inline uint64_t ipc_supervisor_context_code(el0_context_state_t value) {
     case EL0_CONTEXT_SYSCALL: return 6;
     case EL0_CONTEXT_QUARANTINED: return 7;
     case EL0_CONTEXT_INTERRUPTED: return 8;
+    case EL0_CONTEXT_STAGED: return 9;
   }
   return UINT64_MAX;
 }

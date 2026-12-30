@@ -112,7 +112,8 @@ void development_watchdog(unsigned int id) {
   }
   // The accepted grant retains a real outstanding epoch association. Do not
   // reconcile until after the production reset/replacement gates are tested.
-  bool pass = el0_context_resume(diagnostic_reference(id));
+  bool pass = el0_context_launch(diagnostic_reference(id)) == PROCESS_OK &&
+      el0_context_resume(diagnostic_reference(id));
   el0_context_timeout_t timeout;
   pass &= el0_context_get_timeout(diagnostic_reference(id), &timeout);
   el0_context_get_info(id, &after);
@@ -149,7 +150,8 @@ void development_watchdog(unsigned int id) {
       !application_authority_grant(APPLICATION_GRANT_OBSERVATION,diagnostic_reference(id)) &&
       !system_irq_authority_grant(diagnostic_reference(id)) &&
           !system_audit_authority_grant(diagnostic_reference(id)) &&
-      !el0_context_resume(diagnostic_reference(id)) && !diagnostic_retire(id) &&
+      !el0_context_resume(diagnostic_reference(id)) &&
+      el0_context_destroy(diagnostic_reference(id)) == PROCESS_REJECTED &&
       !(el0_context_create_application(id,development_application(),
           diagnostic_created(id)) == PROCESS_OK) && (el0_context_slot_space(id) != NULL) &&
       terminal_get_info().state == TERMINAL_RECLAIM_PENDING &&

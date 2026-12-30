@@ -28,8 +28,8 @@ static display_t unavailable(console_command_output_t output,
 }
 static const char *execution_state(uint64_t n) {
   static const char *const names[] = {"EMPTY", "READY", "RUNNING", "YIELDED",
-    "EXITED", "FAULTED", "SYSCALL", "INTERRUPTED", "QUARANTINED"};
-  return n < 9 ? names[n] : "invalid";
+    "EXITED", "FAULTED", "SYSCALL", "INTERRUPTED", "QUARANTINED", "STAGED"};
+  return n < sizeof(names)/sizeof(names[0]) ? names[n] : "invalid";
 }
 static const char *reclamation(uint64_t n) {
   static const char *const names[] = {"not requested", "PENDING", "BLOCKED", "COMPLETE"};

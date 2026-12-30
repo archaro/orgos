@@ -16,6 +16,12 @@ console admission. Console boot requires console membership. Linking an
 image does not execute it or grant authority. A diagnostic-only production
 boot initializes hardware without starting an application or interpreter.
 
+Ordinary application creation admits a live STAGED process. Trusted policy
+prepares grants/resources and explicitly launches it to READY before dispatch.
+This also applies to the ordinary diagnostic C image and development
+application fixtures; dedicated architectural DIAGNOSTIC workloads have a
+separate trusted READY-on-creation contract.
+
 `FIRMWARE=production|development` independently selects privileged
 fixtures. Development `DIAG` chooses a fixed procedure. Products live under
 `obj/FIRMWARE/CATALOG-BOOT/`; each image has private objects, staged headers,

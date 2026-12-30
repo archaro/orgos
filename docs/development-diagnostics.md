@@ -28,7 +28,7 @@ the automatic fault/watchdog/completion probes have no interactive prompt.
 | Architecture | el1-svc, el0-serial, contexts, mapping |
 | Isolation | context-fault, context-cross, context-alias, user-copy |
 | Calls | syscall, ipc, ipc-integration |
-| Process ownership | space-factory, processes, multiprocess, watchdog |
+| Process ownership | space-factory, processes, staged, multiprocess, watchdog |
 | Console | foreground-profile, console-peers |
 | Recovery | console-fault, console-watchdog, console-completion |
 | PCIe/MSI | pcie-dma, msi-software, msi-physical, noops |
@@ -39,7 +39,7 @@ the automatic fault/watchdog/completion probes have no interactive prompt.
 | MIDI queues | midi-backpressure |
 | Exact DMA | exact-dma-in, exact-dma-out |
 
-`DIAG=none` runs no procedure. `processes` requires diagnostic membership;
+`DIAG=none` runs no procedure. `processes` and `staged` require diagnostic membership;
 `multiprocess` and `console-peers` require both images. Non-supervisor
 fixtures select diagnostic when present, otherwise console. Architectural
 serial runs use scoped factory spaces; they do not reserve permanent roots.
@@ -67,3 +67,41 @@ capture. Do not bypass release gates to obtain a passing result.
 The authoritative selector/parameter validation is
 [development_config.py](../tools/development_config.py); procedure dispatch
 is [procedures.c](../src/development/procedures.c).
+
+## Staged admission acceptance
+
+Build and check the fixed procedure sequentially, then boot its selected image:
+
+```sh
+make -j4 CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=staged profile
+make CATALOG=diagnostic BOOT=none FIRMWARE=development DIAG=staged userspace-check
+```
+
+Boot `obj/development/diagnostic-none/kernel8.img` on the Pi 4B with UART
+115200/8N1. `staged` requires at least two process slots. It checks the
+dedicated DIAGNOSTIC READY contract and rejected application launch, then
+ordinary STAGED admission, rejected entry/root selection/claim, all eight
+grants, termination with a pending terminal epoch, reclamation, exact slot
+reuse, fresh grant preparation and completed handover. Explicit launch must
+preserve frame/data/stack and zero entries. A genuine first application
+syscall claim must prevent peer launch. The finite diagnostic C application
+then completes through ordinary EXIT, and factory pages must return to zero.
+Expect `Staged admission/launch: PASS`; FINISHED alone is insufficient.
+Blocked cleanup retains ownership and reports failure rather than forcing reuse.
+
+For ordinary startup/recovery, boot the default production console. Inspect
+`process list`, `process status SLOT` and `supervisor status`; the running
+console is normally observed in SYSCALL, with nonzero resumptions. Use
+`restart`, `exit` and Ctrl-D in separate runs, leaving at least two seconds
+between replacements. Check fresh exact identities and initial application
+state, terminal input boundaries and `supervisor previous`. Ordinary commands
+remain observation-only; use the fixed staged procedure for pre-entry states.
+
+Build/check and boot the relevant regression selectors separately:
+`processes`, `user-copy`, `mapping`, `ipc`, `ipc-integration`, `watchdog`,
+`multiprocess` and `console-peers`. The latter two require both catalogue
+images; console-peers requires BOOT=console. Also exercise `console-fault`,
+`console-watchdog` and `console-completion` with console boot and inspect
+their native recovery cutoff/evidence verdicts. Continue ordinary USB/MIDI
+input and externally captured output during console use. A target build or
+host-model PASS does not establish any of these physical outcomes.

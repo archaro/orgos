@@ -94,7 +94,8 @@ bool el0_context_instance_live(unsigned int id, uint64_t instance) {
   const el0_context_info_t *info = &contexts[id].info;
   return info->instance == instance && info->lifetime == EL0_INSTANCE_LIVE &&
       !info->kernel_failures && !info->space_corrupt &&
-      (info->state == EL0_CONTEXT_READY || info->state == EL0_CONTEXT_RUNNING ||
+      (info->state == EL0_CONTEXT_STAGED ||
+       info->state == EL0_CONTEXT_READY || info->state == EL0_CONTEXT_RUNNING ||
        info->state == EL0_CONTEXT_YIELDED || info->state == EL0_CONTEXT_SYSCALL);
 }
 
@@ -156,11 +157,33 @@ const user_space_t *el0_context_slot_space(unsigned int slot) {
   return el0_context_reference(slot,&reference) ?
       el0_context_space(reference) : NULL;
 }
+
+bool el0_context_owned_live(process_ref_t reference) {
+  const user_space_t *space = el0_context_space(reference);
+  return el0_context_live(reference) && space && kernel_user_valid(space);
+}
+
+bool el0_context_preparation_ready(process_ref_t reference) {
+  if (!el0_context_associated(reference) || creation.active ||
+      !el0_context_foreground_quiescent() || !mmu_enabled()) return false;
+  const el0_slot_t *ctx = &contexts[reference.slot];
+  const mmu_address_space_t *idle = mmu_kernel_address_space();
+  return ctx->info.workload == EL0_WORKLOAD_APPLICATION &&
+      (ctx->info.state == EL0_CONTEXT_STAGED ||
+       ctx->info.state == EL0_CONTEXT_READY ||
+       ctx->info.state == EL0_CONTEXT_YIELDED) &&
+      el0_context_owned_live(reference) &&
+      ctx->space->space->state == MMU_SPACE_SEALED && idle &&
+      mmu_current_root() == idle->root_physical && mmu_user_mappings_ready();
+}
+
 const user_space_t *el0_context_execution_space(process_ref_t reference,
     user_space_ref_t *owner) {
   const user_space_t *space = el0_context_space(reference);
   if (!owner || !space || !el0_context_live(reference) || creation.active ||
-      !el0_context_foreground_quiescent()) return NULL;
+      !el0_context_foreground_quiescent() ||
+      (contexts[reference.slot].info.state != EL0_CONTEXT_READY &&
+       contexts[reference.slot].info.state != EL0_CONTEXT_YIELDED)) return NULL;
   *owner = contexts[reference.slot].owner;
   return space;
 }
@@ -332,7 +355,8 @@ static process_result_t create(unsigned int id, const application_t *application
   // observe a partially copied process record or consume a provisional PID.
   uint64_t flags = kernel_root_lock();
   contexts[id] = (el0_slot_t){.owner=creation.owner,.space=description,
-      .saved=prepared,.info={.state=EL0_CONTEXT_READY,.workload=workload,
+      .saved=prepared,.info={.state=workload == EL0_WORKLOAD_APPLICATION ?
+          EL0_CONTEXT_STAGED : EL0_CONTEXT_READY,.workload=workload,
         .instance=creation.process.instance,.lifetime=EL0_INSTANCE_LIVE,
         .reclamation=INSTANCE_RECLAIM_NONE,.virtual_stack=image->stack.start,
         .physical_stack=description->stack.physical.start,
@@ -373,6 +397,38 @@ process_result_t el0_context_create_application(unsigned int slot,
   process_result_t result = create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,0,created);
   foreground_timing_end(FOREGROUND_CREATE,timing);
   return result;
+}
+
+process_result_t el0_context_launch(process_ref_t reference) {
+  if (!el0_context_associated(reference) || creation.active ||
+      !el0_context_foreground_quiescent() || user_space_borrows_active())
+    return PROCESS_REJECTED;
+  el0_slot_t *ctx = &contexts[reference.slot];
+  if (ctx->info.workload != EL0_WORKLOAD_APPLICATION ||
+      ctx->info.lifetime != EL0_INSTANCE_LIVE ||
+      ctx->info.state != EL0_CONTEXT_STAGED || ctx->info.kernel_failures)
+    return PROCESS_REJECTED;
+  const mmu_address_space_t *idle = mmu_kernel_address_space();
+  if (!idle || mmu_current_root() != idle->root_physical)
+    return PROCESS_REJECTED;
+  if (!mmu_enabled() || !execution_watchdog_ready() ||
+      !execution_timer_irqs_enabled()) return PROCESS_UNAVAILABLE;
+  if (!ownership_valid(reference.slot) || !mmu_user_mappings_ready() ||
+      !kernel_user_valid(ctx->space) ||
+      ctx->space->space->state != MMU_SPACE_SEALED)
+    return PROCESS_CORRUPT;
+  const exception_frame_t *frame = &ctx->saved;
+  paddr_t checked;
+  if (ctx->info.resumptions || frame->spsr || (frame->elr & 3U) ||
+      frame->sp != ctx->space->image->stack.end ||
+      frame->sp_el0 != frame->sp || (frame->sp & 15U) ||
+      !kernel_user_instruction_valid(ctx->space,frame->elr,&checked))
+    return PROCESS_REJECTED;
+  // All fallible checks precede the sole publication. No user state changes.
+  uint64_t flags = kernel_root_lock();
+  ctx->info.state = EL0_CONTEXT_READY;
+  kernel_root_unlock(flags);
+  return PROCESS_OK;
 }
 #if ORGOS_DEVELOPMENT
 process_result_t el0_context_create_watchdog_fixture(unsigned int slot,

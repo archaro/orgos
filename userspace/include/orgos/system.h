@@ -190,7 +190,7 @@ orgos_system_irq_request_status_result_t orgos_system_get_irq_request_status(voi
 typedef struct {
   uint64_t id;
   uint64_t instance;
-  uint64_t state;
+  uint64_t state; // IPC_SYSTEM_PROCESS_*; STAGED is live, never entered.
   uint64_t workload;
   uint64_t lifetime;
   uint64_t reclamation;

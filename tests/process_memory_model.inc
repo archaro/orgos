@@ -18,6 +18,7 @@
 #include "../src/midi_output.h"
 #include "../src/page.h"
 #include "../src/kernel_roots.h"
+#include "../src/syscall_abi.h"
 
 // Two borrowed spaces are a bounded mapping-test policy, not process slots.
 #define MAPPING_WITNESSES 2U
@@ -32,6 +33,11 @@ static const user_space_t *mapping_space(unsigned int n) {
 }
 static mmu_address_space_t idle = {.root_physical = 0x210000};
 static paddr_t current_root = 0x210000;
+static bool native_irq_enabled = true, native_rx_empty = true;
+static bool native_mappings_available = true, native_entry_enabled;
+static bool native_translation_available = true, native_diagnostic_active;
+static uint64_t native_now, native_entries;
+static uint64_t native_syscall_operation = SYSCALL_NOP, native_syscall_argument;
 static kernel_layout_t layout;
 static unsigned char observed[EL0_APP_DATA_BYTES];
 static unsigned char saved[EL0_CONTEXT_COUNT][EL0_APP_DATA_BYTES];
@@ -55,14 +61,14 @@ bool kernel_pointer_physical(const void *p, size_t n, paddr_t *result) {
 }
 
 bool mmu_enabled(void) { return true; }
-bool el0_test_active(void) { return false; }
+bool el0_test_active(void) { return native_diagnostic_active; }
 paddr_t mmu_current_root(void) { return current_root; }
 bool mmu_kernel_valid(void) {
   extern bool native_registry_valid(void);
   return native_registry_valid();
 }
-bool uart_rx_discard_pending(void) { return true; }
-uint64_t timer_now_us(void) { return 0; }
+bool uart_rx_discard_pending(void) { return native_rx_empty; }
+uint64_t timer_now_us(void) { return native_now; }
 bool midi_port_definition_release(unsigned int id,uint32_t serial) {
   (void)id;(void)serial;assert(!"unexpected definition retention");return false;
 }
@@ -85,25 +91,44 @@ midi_status_t midi_port_sysex_end(midi_port_sysex_t *s) {
 }
 
 
-// These tests reject entry before any architecture transition.
-uint64_t el0_context_switch(void) { abort(); }
+// Only the CPU/assembly boundary is modeled. Real entry publication, timer
+// arming, synchronous capture, root restoration and syscall claims are used.
+extern exception_frame_t *el0_context_enter(exception_frame_t *kernel);
+uint64_t el0_context_switch(void) {
+  assert(native_entry_enabled);
+  exception_frame_t kernel = {.spsr=5};
+  native_irq_enabled = false;
+  exception_frame_t frame = *el0_context_enter(&kernel);
+  frame.vector = 8;
+  frame.esr = (0x15ULL << 26) | (1ULL << 25) | SYSCALL_SVC;
+  frame.x[8] = native_syscall_operation;
+  frame.x[0] = native_syscall_argument;
+  native_entries++;
+  assert(el0_context_handle_exception(&frame));
+  native_irq_enabled = true;
+  return 0;
+}
 void exception_panic(uint64_t vector, uint64_t esr, uint64_t pc,
     uint64_t far, uint64_t spsr) {
   (void)vector; (void)esr; (void)pc; (void)far; (void)spsr; abort();
 }
 // Capacity-only checks never enter EL0, but admission shares start code.
-bool execution_timer_irqs_enabled(void) { return true; }
+bool execution_timer_irqs_enabled(void) { return native_irq_enabled; }
 bool execution_timer_init(void) { return true; }
 uint64_t execution_timer_frequency(void) { return 1000000; }
 uint64_t execution_timer_now(void) { return 0; }
 uint64_t execution_timer_control(void) { return 0; }
 void execution_timer_stop(void) {}
 void execution_timer_start(uint64_t deadline) { (void)deadline; }
-uint64_t kernel_irq_lock(void) { return 0; }
-void kernel_irq_unlock(uint64_t flags) { (void)flags; }
+uint64_t kernel_irq_lock(void) {
+  uint64_t flags = native_irq_enabled ? 0 : 0x80;
+  native_irq_enabled = false;
+  return flags;
+}
+void kernel_irq_unlock(uint64_t flags) { native_irq_enabled = !(flags & 0x80); }
 const mmu_address_space_t *mmu_kernel_address_space(void) { return &idle; }
 bool mmu_user_mappings_ready(void) {
-  return mmu_kernel_valid();
+  return native_mappings_available && mmu_kernel_valid();
 }
 bool mmu_user_mappings_live(void) { return mmu_user_mappings_ready(); }
 bool mmu_inspect(uint64_t va, mmu_descriptor_info_t *result) {
@@ -115,6 +140,7 @@ void mmu_get_info(mmu_info_t *info) {
       .mair=MMU_MAIR_DEVICE_NC_WB,.sctlr=0x81005,.ttbr1=0x220000};
 }
 bool mmu_translate_user(uint64_t va, bool write, mmu_translation_t *result) {
+  if (!native_translation_available) return false;
   mmu_descriptor_info_t info;
   if (va >= KERNEL_BASE) {
     *result=(mmu_translation_t){.virtual_address=va,.fault=true,
@@ -270,6 +296,8 @@ static void admission_and_copies(void) {
   const application_image_t *a=&test_application()->image;
   for (unsigned int id=0;id<2;id++)
     assert(el0_context_create_application(id,test_application(),NULL)==PROCESS_OK);
+  for (unsigned int id=0;id<2;id++)
+    assert(el0_context_launch(test_reference(id))==PROCESS_OK);
   for (unsigned int id=0;id<2;id++) {
     const user_space_t *space=el0_context_slot_space(id);
     const user_space_t *peer=el0_context_slot_space(1U-id);

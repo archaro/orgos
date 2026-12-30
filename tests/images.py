@@ -38,6 +38,7 @@ def prepare(work):
             embedding_sources(metadata, folder, name)["application.image.inc"])
     (work / "application.build.h").write_text(
         "#pragma once\n#define APPLICATION_BOOT_CONSOLE 1\n"
+        "#define DEVELOPMENT_TEST_SELECTOR APPLICATION_DIAGNOSTIC\n"
         "#define APPLICATION_BUILD_COUNT 2U\n#define APPLICATION_BUILD_MASK 6U\n")
     entries, storage = [], []
     for name in ("diagnostic", "console"):

@@ -37,7 +37,16 @@ bool system_audit_authority_authorized(unsigned int id) {
   return instance_authority_authorized(&audit_owner, id);
 }
 bool system_irq_authority_live(unsigned int id, uint64_t instance) {
-  return irq_owner.instance == instance && instance_authority_live(&irq_owner, id);
+  return system_irq_authority_held((process_ref_t){id,instance});
+}
+bool system_irq_authority_held(process_ref_t reference) {
+  return instance_authority_held(&irq_owner,reference);
+}
+bool system_audit_authority_held(process_ref_t reference) {
+  return instance_authority_held(&audit_owner,reference);
+}
+bool system_msi_authority_held(process_ref_t reference) {
+  return instance_authority_held(&msi_owner,reference);
 }
 void system_authority_revoke(unsigned int id, uint64_t instance) {
   instance_authority_revoke(&irq_owner, id, instance);

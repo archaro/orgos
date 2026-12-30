@@ -35,6 +35,5 @@ bool usb_hardware_authority_authorized(unsigned int id) {
 }
 
 bool usb_hardware_authority_live(unsigned int id, uint64_t instance) {
-  return owner.instance == instance && instance_authority_live(&owner, id) &&
-      el0_context_user_memory_ready(id);
+  return instance_authority_held(&owner,(process_ref_t){id,instance});
 }

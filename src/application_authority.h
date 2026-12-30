@@ -14,5 +14,7 @@ void application_authority_revoke(application_grant_t grant,
     unsigned int slot, uint64_t instance);
 // Read-only exact APPLICATION claim check; denial has no cleanup effects.
 bool application_authority_authorized(application_grant_t grant,unsigned int slot);
+// Trusted ownership observation without an APPLICATION syscall claim.
+bool application_authority_held(application_grant_t grant,process_ref_t process);
 // Quiescent foreground reconciliation; no subsystem work or policy mutation.
 void application_authority_step(void);

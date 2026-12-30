@@ -19,7 +19,7 @@ bool instance_authority_bind(process_ref_t *association,
 bool instance_authority_grant(process_ref_t *association,
     process_ref_t reference);
 // Foreground-only stale association detection; never changes the record.
-// Includes mapping readiness as well as exact instance liveness.
+// Includes owned topology integrity, independently of copy/entry readiness.
 bool instance_authority_stale(const process_ref_t *association);
 // Clear a stale association only at a quiescent foreground boundary.
 void instance_authority_reconcile(process_ref_t *association);
@@ -27,6 +27,9 @@ void instance_authority_reconcile(process_ref_t *association);
 // operation) are additional requirements. No reconciliation side effects.
 bool instance_authority_live(const process_ref_t *association,
     unsigned int id);
+// Trusted exact ownership query, including STAGED. No claim or mutation.
+bool instance_authority_held(const process_ref_t *association,
+    process_ref_t reference);
 void instance_authority_revoke(process_ref_t *association,
     unsigned int id, uint64_t instance);
 

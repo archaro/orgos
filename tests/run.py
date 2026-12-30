@@ -18,6 +18,7 @@ from fdt import check as check_fdt
 def run(command):
     result = subprocess.run(command, text=True, capture_output=True)
     if result.returncode:
+        sys.stderr.write("Failed: " + shlex.join(command) + "\n")
         sys.stderr.write(result.stdout + result.stderr)
         raise SystemExit(result.returncode)
     return result
@@ -79,8 +80,7 @@ def main():
                 run([str(executable), *case])
             print("MMU initialization and publication guards PASS", flush=True)
         if "processes" in groups:
-            native("processes", ["tests/processes_test.c",
-                "src/application_image.c", "src/kernel_map.c",
+            process_sources = ["src/application_image.c", "src/kernel_map.c",
                 "src/user_space_factory.c", "src/page.c", "src/el0_stack.c",
                 "src/mmu_tables.c", "src/kernel_user_code.c", "src/el0_context.c",
                 "src/user_memory.c", "src/execution_watchdog.c",
@@ -88,9 +88,34 @@ def main():
                 "src/instance_authority.c", "src/application_authority.c",
                 "src/terminal.c", "src/usb_hardware_authority.c",
                 "src/usb_requests.c", "src/system_authority.c",
-                "src/kernel_roots.c", "src/user_space_probe.c", image],
-                ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=0",
-                 "-I" + str(work), "-Wl,--defsym,__image_phys_end=0x2fc000"])
+                "src/kernel_roots.c", "src/user_space_probe.c", image]
+            process_flags = ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=0", "-mcmodel=large",
+                "-I" + str(work), "-Wl,--defsym,__image_phys_end=0x2fc000",
+                "-Wl,--defsym,__text_start=0xffffff8000081000",
+                "-Wl,--defsym,__text_end=0xffffff8000090000",
+                "-Wl,--defsym,__stack_bottom=0xffffff80002f8000",
+                "-Wl,--defsym,__stack_top=0xffffff80002fc000"]
+            native("processes", ["tests/processes_test.c", *process_sources,
+                "src/ipc_process.c", "userspace/runtime/system.c",
+                "userspace/runtime/observation.c",
+                "userspace/applications/console/system_commands.c",
+                "common/format.c"], process_flags +
+                ["-Wl,--wrap=user_space_attach", "-Wl,--wrap=page_free_run"])
+            supervisor = compile_test("console-admission",
+                ["tests/console_admission_test.c", *process_sources,
+                 "src/console_session.c", "src/syscall.c", "common/format.c"], process_flags)
+            for case in ["success", "handover", "late-handover", "launch-failure", "resume-failure",
+                         "short-loop", "unexpected-loop", "cleanup-timeout",
+                         *("occupied-" + str(n) for n in range(8)),
+                         *("revoked-" + str(n) for n in range(6))]:
+                run([str(supervisor), case])
+            print("Console staged admission and actual grant-owner validation PASS", flush=True)
+            native("launch-workloads", ["tests/launch_workloads_test.c", *process_sources,
+                "src/development/foreground_timing.c"],
+                process_flags + ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=1",
+                    "-Wl,--defsym,execution_watchdog_spin=0x90000",
+                    "-Wl,--defsym,syscall_diag_bad_fault=0x90004",
+                    "-Wl,--defsym,console_completion_fixture=0x90008"])
         if "usb" in groups:
             for name, sources in {
                 "xhci-command": ["tests/xhci_command_async_test.c",

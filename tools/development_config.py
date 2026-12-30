@@ -9,7 +9,7 @@ from application_manifest import catalogue
 
 NAMES = ('none page page-run el1-svc el0-serial contexts context-fault '
          'context-cross context-alias mapping user-copy syscall ipc ipc-integration '
-         'space-factory processes multiprocess watchdog pcie-dma msi-software msi-physical dma-owner dma-cache dma-edge '
+         'space-factory processes staged multiprocess watchdog pcie-dma msi-software msi-physical dma-owner dma-cache dma-edge '
          'dma-completion ep0-match ep0-late ep0-recovery out-stop cancellation '
          'route-fault disable-fault noops midi-out midi-wrap raw-out raw-in '
          'midi-in-stress midi-backpressure exact-dma-in exact-dma-out '
@@ -32,7 +32,7 @@ def configuration(name, catalogue_name, boot, context, port, cable, physical, du
   capacity=process_capacity()
   if not 0<=context<capacity or (context and name != 'watchdog'):
     raise ValueError('context applies only to watchdog and must be within capacity')
-  if name == 'processes' and 'diagnostic' not in members:
+  if name in {'processes','staged'} and 'diagnostic' not in members:
     raise ValueError('process procedure requires the finite diagnostic application')
   if name in PHYSICAL:
     if not 1 <= port <= 4: raise ValueError('physical procedure requires port 1..4')

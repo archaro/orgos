@@ -15,6 +15,9 @@ void application_authority_revoke(application_grant_t grant,
 bool application_authority_authorized(application_grant_t grant,unsigned int slot) {
   return valid(grant) && instance_authority_authorized(&owners[grant],slot);
 }
+bool application_authority_held(application_grant_t grant,process_ref_t process) {
+  return valid(grant) && instance_authority_held(&owners[grant],process);
+}
 void application_authority_step(void) {
   for (unsigned int n=0;n<APPLICATION_GRANT_COUNT;n++)
     instance_authority_reconcile(&owners[n]);

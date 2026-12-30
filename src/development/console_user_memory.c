@@ -291,6 +291,7 @@ static bool prepare_application(void) {
     check(ok, "admit test-owned application", id);
     if (!ok)
       return false;
+    ok = el0_context_launch(diagnostic_reference(id)) == PROCESS_OK;
     el0_context_info_t info;
     ok &= el0_context_get_info(id, &info) && info.state == EL0_CONTEXT_READY &&
         info.workload == EL0_WORKLOAD_APPLICATION;
@@ -483,6 +484,8 @@ static void application_tests(void) {
         (el0_context_create_application(id,development_application(),
         diagnostic_created(id)) == PROCESS_OK),
         "application reuse restores copy authority", id);
+    check(el0_context_launch(diagnostic_reference(id)) == PROCESS_OK,
+        "explicit launch restores copy eligibility", id);
     el0_context_get_info(id, &saved_info[id]);
     el0_context_get_frame(id, &saved_frame[id]);
     memset(expected[id], 0, PAGE_BYTES);

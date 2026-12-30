@@ -4,17 +4,11 @@
 bool instance_authority_bind(process_ref_t *association,
     process_ref_t reference) {
   unsigned int id = reference.slot;
-  el0_context_info_t info;
   if (!el0_context_associated(reference) || !association ||
       association->instance ||
-      !el0_context_foreground_quiescent() ||
-      !el0_context_get_info(id, &info) ||
-      !el0_context_live(reference) ||
-      info.workload != EL0_WORKLOAD_APPLICATION ||
-      (info.state != EL0_CONTEXT_READY && info.state != EL0_CONTEXT_YIELDED) ||
-      !el0_context_user_memory_ready(id))
+      !el0_context_preparation_ready(reference))
     return false;
-  *association = (process_ref_t){id, info.instance};
+  *association = (process_ref_t){id, reference.instance};
   return true;
 }
 
@@ -32,7 +26,16 @@ bool instance_authority_stale(const process_ref_t *association) {
   return association && association->instance &&
       el0_context_foreground_quiescent() &&
       (!instance_authority_live(association, association->slot) ||
-       !el0_context_user_memory_ready(association->slot));
+       !el0_context_owned_live(*association));
+}
+
+bool instance_authority_held(const process_ref_t *association,
+    process_ref_t reference) {
+  return association && reference.instance &&
+      association->slot == reference.slot &&
+      association->instance == reference.instance &&
+      instance_authority_live(association,reference.slot) &&
+      el0_context_owned_live(reference);
 }
 
 void instance_authority_reconcile(process_ref_t *association) {
