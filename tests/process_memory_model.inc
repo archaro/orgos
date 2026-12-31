@@ -202,8 +202,7 @@ static void mapping_release(void) {
     mapping_owners[n]=(user_space_ref_t){0};
   }
 }
-static void mappings(void) {
-  const application_image_t *a = &test_application()->image;
+static void native_process_setup(void) {
   layout = (kernel_layout_t){
     .kernel = {0x80000, 0x2fc000},
     .text = {0x81000, 0x90000}, .el0_text = {0x90000, 0x91000},
@@ -221,6 +220,10 @@ static void mappings(void) {
   assert(kernel_roots_current()->count==1);
   page_stats_t empty;assert(page_get_stats(&empty) && !empty.allocated_pages);
   assert(execution_watchdog_init());
+}
+static void mappings(void) {
+  native_process_setup();
+  const application_image_t *a = &test_application()->image;
   mapping_acquire();
   native_accounting_expect(0,0,0,20);
   for (unsigned int id = 0; id < MAPPING_WITNESSES; id++) {

@@ -1191,6 +1191,10 @@ static bool usb_service_housekeeping(void) {
   return true;
 }
 
+bool usb_service_work_pending(void) {
+  return usb_initialised && !usb_service_failed &&
+      (msi_dispatch_catchup || irq_pcie_msi_hardware_count() != msi_dispatch_sequence);
+}
 void usb_service(void) {
   usb_requests_maintenance(usb_service_available());
   // A hub fault denies normal work but retains the existing controller

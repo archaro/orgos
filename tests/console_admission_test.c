@@ -67,6 +67,14 @@ static void degraded(console_degraded_t reason) {
   console_session_step(); // Late cleanup never restarts admission.
   assert(status().phase==CONSOLE_PHASE_DEGRADED && status().attempts==1);
 }
+static scheduler_result_t dispatch(void) {
+  uint64_t before=native_entries;
+  scheduler_result_t r=scheduler_step();
+  assert(native_entries-before<=1 && r.state!=SCHEDULER_KERNEL_FAILED);
+  console_session_dispatched(&r);
+  return r;
+}
+static void turn(void) { console_session_step(); dispatch(); }
 int main(int argc,char **argv) {
   assert(argc==2 && process_mapping_checks()==0);
   native_now=1000000; native_entry_enabled=true;
@@ -108,18 +116,27 @@ int main(int argc,char **argv) {
     assert(status().last_launch==CONSOLE_SESSION_LAUNCH_FAILED);
   } else if (!strcmp(argv[1],"resume-failure")) {
     terminal_step(); native_translation_available=false;
-    console_session_step(); degraded(CONSOLE_DEGRADED_EXECUTION);
+    console_session_step();
+    scheduler_result_t refused=dispatch();
+    assert(refused.state==SCHEDULER_PROCESS_FAILED && !refused.entry &&
+        !refused.started_at && !refused.ended_at);
+    degraded(CONSOLE_DEGRADED_EXECUTION);
+    native_translation_available=true;
+    process_ref_t peer;
+    assert(el0_context_create_application(1,test_application(),&peer)==PROCESS_OK &&
+        el0_context_launch(peer)==PROCESS_OK && dispatch().process.instance==peer.instance);
+    assert(status().phase==CONSOLE_PHASE_DEGRADED && native_entries==1);
   } else if (!strcmp(argv[1],"short-loop") || !strcmp(argv[1],"unexpected-loop")) {
     bool unexpected=!strcmp(argv[1],"unexpected-loop");
     for (unsigned int round=0;round<3;round++) {
       terminal_step();
       native_syscall_operation=unexpected ? SYSCALL_NOP : SYSCALL_EXIT;
       native_syscall_argument=0;
-      console_session_step();
+      turn();
       if (unexpected) {
         native_now+=2000000;
         native_syscall_operation=SYSCALL_EXIT;native_syscall_argument=1;
-        console_session_step();
+        turn();
       }
       if (round==2) break;
       assert(status().phase==CONSOLE_PHASE_RECLAIM);
@@ -134,9 +151,9 @@ int main(int argc,char **argv) {
         status().degraded==(unexpected ? CONSOLE_DEGRADED_UNEXPECTED_LIMIT :
             CONSOLE_DEGRADED_SHORT_LOOP));
   } else if (!strcmp(argv[1],"cleanup-timeout")) {
-    terminal_step();console_session_step();native_now+=2000000;
+    terminal_step();turn();native_now+=2000000;
     native_syscall_operation=SYSCALL_EXIT;native_rx_empty=false;
-    console_session_step();assert(status().phase==CONSOLE_PHASE_RECLAIM);
+    turn();assert(status().phase==CONSOLE_PHASE_RECLAIM);
     native_now+=CONSOLE_RECOVERY_TIMEOUT_US;console_session_step();
     assert(status().phase==CONSOLE_PHASE_DEGRADED &&
         status().degraded==CONSOLE_DEGRADED_CLEANUP_TIMEOUT &&
@@ -147,17 +164,29 @@ int main(int argc,char **argv) {
   } else if (!strcmp(argv[1],"success")) {
     terminal_step(); staged();
     console_session_step();
+    // Launch completes once, independently of first execution. Delayed READY
+    // and then YIELDED observations never repeat launch or fail supervision.
+    assert(!native_entries && !status().running_at &&
+        info().state==EL0_CONTEXT_READY && status().phase==CONSOLE_PHASE_EXECUTE);
+    native_now+=CONSOLE_RECOVERY_TIMEOUT_US+1;
+    for (unsigned int n=0;n<3;n++) console_session_step();
+    assert(!native_entries && !status().running_at && info().state==EL0_CONTEXT_READY);
+    uint64_t entered_at=native_now;
+    dispatch();
     assert(native_entries==1 && info().resumptions==1 &&
-        status().running_at==1000000 && status().phase==CONSOLE_PHASE_EXECUTE);
+        status().running_at==entered_at && status().phase==CONSOLE_PHASE_EXECUTE);
+    for (unsigned int n=0;n<3;n++) console_session_step();
+    assert(native_entries==1 && info().state==EL0_CONTEXT_YIELDED);
     process_ref_t first=process();
     native_now+=2000000;
     native_syscall_operation=SYSCALL_EXIT;
     native_syscall_argument=64;
-    console_session_step();
+    turn();
     assert(status().phase==CONSOLE_PHASE_RECLAIM);
     console_supervisor_previous_t previous;
     assert(console_session_previous(&previous) && previous.outcome==CONSOLE_OUTCOME_RESTART &&
-        previous.exit_status==64 && previous.running_at==1000000);
+        previous.exit_status==64 && previous.running_at==entered_at &&
+        previous.ended_at==native_now);
     el0_context_reclaim_step(); console_session_step();
     assert(status().phase==CONSOLE_PHASE_PACE);
     native_now+=CONSOLE_RESTART_DELAY_US-1; console_session_step();

@@ -21,9 +21,11 @@ relocation. Ordinary applications are linked separately at fixed low VAs.
 ## Foreground execution
 
 Normal work is serialized in `src/main.c`. Each iteration services USB/MIDI,
-instance reclamation, control requests and the selected development or
-console execution policy. A console step performs at most one application
-entry plus its applicable syscall dispatch. Application presentation and
+instance reclamation, control requests and console supervision, followed by
+one round-robin scheduling opportunity and immediate console outcome observation.
+The scheduler enters at most one launched ordinary application and completes
+its applicable synchronous syscall. Fixed non-console development procedures
+retain exclusive trusted entry instead. Application presentation and
 input checkpoints allow foreground work between bounded application steps.
 
 IRQs record/acknowledge their architectural source. They do not run the
@@ -32,7 +34,7 @@ applications. The event ring has one foreground consumer. An EL0 watchdog
 expiry returns through a trusted high continuation; policy then terminates
 the interrupted instance.
 
-There is no scheduler, resumable preemption, multicore service execution or
+There is no resumable preemption, multicore service execution or
 general EL0-to-EL0 IPC. Foreground code and ownership tables are not
 reentrant. USB command/control adapters can still wait synchronously in
 EL1; the application watchdog does not bound those calls.

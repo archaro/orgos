@@ -326,6 +326,13 @@ const user_space_t *user_space_process_space(user_space_ref_t owner,
       r->process.instance == process.instance && user_space_owned(&r->description)
       ? &r->description : NULL;
 }
+bool user_space_process_associated(user_space_ref_t owner,
+    process_ref_t process, const user_space_t *space) {
+  factory_record_t *r = resolve(owner);
+  return r && process.instance && !r->borrow &&
+      r->process.slot == process.slot && r->process.instance == process.instance &&
+      space == &r->description && r->space.state == MMU_SPACE_SEALED;
+}
 bool user_space_process_retiring(const user_space_t *space, uint64_t gen) {
   for (unsigned int n=0;n<USER_SPACE_FACTORY_CAPACITY;n++) {
     factory_record_t *r=&records[n];

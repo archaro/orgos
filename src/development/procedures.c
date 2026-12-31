@@ -27,7 +27,10 @@ static enum { INITIAL, DISCOVERY, EXECUTING, RETIRING, FINISHED } phase;
 static usb_device_t target;
 static uint64_t began, retirement_began;
 static unsigned int noops;
-static bool prepared, peer_entry;
+static bool prepared;
+bool development_scheduler_enabled(void) {
+  return DEVELOPMENT_PROCEDURE == DEV_NONE || APPLICATION_BOOT_CONSOLE;
+}
 
 static void finish(const char *result) {
   console_printf("Development %s: %s\n", DEVELOPMENT_NAME, result);
@@ -359,7 +362,7 @@ static void profile(void) {
   // Do not interleave trusted diagnostic output with application UART output.
   if (terminal_get_info().state != TERMINAL_KERNEL) return;
   static const char *const names[] = {"USB/MIDI","reclamation","control",
-    "console session","idle delay","resume/trap","IPC dispatch",
+    "console supervision","application scheduling","idle delay","resume/trap","syscall dispatch",
     "full MMU audit","process creation","process destruction",
     "process root selection","stack/peer probes","service claim admission"};
   _Static_assert(sizeof(names)/sizeof(names[0])==FOREGROUND_TIMING_COUNT,
@@ -376,7 +379,6 @@ static void profile(void) {
   finish("FINISHED (timing observation)");
 }
 void development_step(void) {
-  peer_entry=false;
   if (DEVELOPMENT_PROCEDURE == DEV_NONE || phase == FINISHED || !prepared)
     return;
   if (DEVELOPMENT_PROCEDURE == DEV_FOREGROUND_PROFILE) { profile(); return; }
@@ -385,7 +387,7 @@ void development_step(void) {
     return;
   }
   if (DEVELOPMENT_PROCEDURE==DEV_CONSOLE_PEERS) {
-    peer_entry=development_console_peers_step();return;
+    development_console_peers_step();return;
   }
   if (supervisor_probe()) return;
   if (DEVELOPMENT_PROCEDURE == DEV_MULTIPROCESS) {
@@ -541,8 +543,4 @@ void development_step(void) {
   }
   // FINISHED is execution completion, never an aggregate PASS verdict.
   finish("FINISHED; inspect procedure-specific outcomes above");
-}
-
-void development_console_step(void) {
-  if (!peer_entry) console_session_step();
 }

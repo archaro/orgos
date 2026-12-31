@@ -137,6 +137,16 @@ process_result_t el0_context_create_application(unsigned int slot,
 // no transition/claim/borrow, and the ordinary execution prerequisites.
 process_result_t el0_context_launch(process_ref_t reference);
 bool el0_context_resume(process_ref_t reference);
+typedef enum {
+  EL0_DISPATCH_SKIP, EL0_DISPATCH_READY, EL0_DISPATCH_INVALID
+} el0_dispatch_candidate_t;
+// Read-only foreground selection, no topology audit. READY/INVALID supply an
+// exact live launched APPLICATION reference; INVALID must be retired safely.
+el0_dispatch_candidate_t el0_context_dispatch_candidate(unsigned int slot,
+    process_ref_t *process);
+// Adds unpublished creation and scoped-borrow exclusions to the ordinary
+// foreground transition/claim exclusion, without auditing mappings.
+bool el0_context_dispatch_quiescent(void);
 // Exact terminated/reclaimed owner only, idle and outside every transition
 // and claim. Attachment and evidence remain until factory destruction succeeds.
 // CORRUPT quarantines the retained record; there is no live reset interface.

@@ -17,6 +17,8 @@ int main(void) {
   assert(el0_context_create_diagnostic(0,test_application(),&frame,&diagnostic)==PROCESS_OK);
   el0_context_info_t before,after;
   assert(el0_context_get_info(0,&before) && before.state==EL0_CONTEXT_READY);
+  process_ref_t candidate;
+  assert(el0_context_dispatch_candidate(0,&candidate)==EL0_DISPATCH_SKIP);
   assert(el0_context_launch(diagnostic)==PROCESS_REJECTED &&
       !el0_context_preparation_ready(diagnostic));
   assert(el0_context_get_info(0,&after) && !memcmp(&before,&after,sizeof(after)));
@@ -29,11 +31,14 @@ int main(void) {
     assert(result==PROCESS_OK && el0_context_get_info(0,&before) &&
         before.state==EL0_CONTEXT_STAGED && !before.resumptions &&
         !el0_context_resume(p) && !mmu_activate_process_space(p));
+    assert(el0_context_dispatch_candidate(0,&candidate)==EL0_DISPATCH_SKIP);
     native_diagnostic_active=true;
     assert(el0_context_launch(p)==PROCESS_REJECTED);
     native_diagnostic_active=false;
     assert(el0_context_launch(p)==PROCESS_OK && el0_context_get_info(0,&after) &&
         after.state==EL0_CONTEXT_READY && !after.resumptions);
+    assert(el0_context_dispatch_candidate(0,&candidate)==EL0_DISPATCH_READY &&
+        candidate.slot==p.slot && candidate.instance==p.instance);
     assert(native_retire(p));
   }
   native_accounting_expect(0,0,0,0);

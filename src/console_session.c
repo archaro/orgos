@@ -1,6 +1,5 @@
 #include "console_session.h"
 #include "terminal.h"
-#include "syscall.h"
 #include "application_authority.h"
 #include "usb_hardware_authority.h"
 #include "system_authority.h"
@@ -121,14 +120,17 @@ static void degrade(console_degraded_t reason) {
       (int)session.previous.exit_status);
 }
 static void cancel_owned(void);
-static bool clock_read(uint64_t *now) {
-  *now = timer_now_us();
-  if (*now < session.last_clock) {
+static bool clock_observe(uint64_t now) {
+  if (now < session.last_clock) {
     cancel_owned();
     degrade(CONSOLE_DEGRADED_CLOCK); return false;
   }
-  session.last_clock = *now;
+  session.last_clock = now;
   return true;
+}
+static bool clock_read(uint64_t *now) {
+  *now = timer_now_us();
+  return clock_observe(*now);
 }
 static bool expired(uint64_t now) {
   return now - session.stage_since >= CONSOLE_RECOVERY_TIMEOUT_US;
@@ -185,7 +187,7 @@ static void unexpected(uint64_t now) {
   session.failure_count = n;
   count(&session.unexpected_total);
 }
-static void completed(const el0_context_info_t *info) {
+static void completed(const el0_context_info_t *info, uint64_t now) {
   console_outcome_t outcome = CONSOLE_OUTCOME_NONE;
   if (info->termination == EL0_TERMINATION_EXECUTION_TIMEOUT)
     outcome = CONSOLE_OUTCOME_WATCHDOG;
@@ -199,8 +201,7 @@ static void completed(const el0_context_info_t *info) {
   else if (info->lifetime == EL0_INSTANCE_TERMINATED)
     outcome = CONSOLE_OUTCOME_TRUSTED;
   if (!outcome) return;
-  uint64_t now;
-  if (!clock_read(&now)) return;
+  if (!clock_observe(now)) return;
   if (!session.started && session.automatic) {
     cancel_owned();
     remember_bootstrap(now, info);
@@ -361,7 +362,7 @@ void console_session_step(void) {
         CONSOLE_DEGRADED_IDENTITY); return;
   }
   if (info.lifetime == EL0_INSTANCE_TERMINATED || info.state == EL0_CONTEXT_FAULTED) {
-    completed(&info); return;
+    completed(&info,timer_now_us()); return;
   }
   terminal_info_t terminal = terminal_get_info();
   if (!owner(terminal)) {
@@ -402,32 +403,48 @@ void console_session_step(void) {
       execution_failed(CONSOLE_OUTCOME_IDENTITY,
           CONSOLE_DEGRADED_IDENTITY); return;
     }
+    // Launch is a one-time transition. READY may wait for selection for any
+    // number of foreground passes without repeating grants or launch.
+    session.phase = CONSOLE_PHASE_EXECUTE;
   }
   if (terminal.state != TERMINAL_APPLICATION ||
-      (info.state != EL0_CONTEXT_READY && info.state != EL0_CONTEXT_YIELDED) ||
-      !el0_context_foreground_quiescent() ||
-      !el0_context_user_memory_ready(session.process.slot)) {
+      (info.state != EL0_CONTEXT_READY && info.state != EL0_CONTEXT_YIELDED)) {
     execution_failed(CONSOLE_OUTCOME_EXECUTION,
         CONSOLE_DEGRADED_EXECUTION); return;
   }
-  uint64_t entry_at = 0;
-  if (!session.started && !clock_read(&entry_at)) return;
-  session.phase = CONSOLE_PHASE_EXECUTE;
-  bool resumed = syscall_resume(session.process);
-  bool observed = context(&info);
-  // Launch is not execution, and a rejected resume must not invent a run.
-  if (!session.started && observed && info.resumptions) {
-    session.running = entry_at;
-    session.started = true;
+}
+void console_session_dispatched(const scheduler_result_t *r) {
+  if (!r || session.phase != CONSOLE_PHASE_EXECUTE ||
+      r->process.slot != session.process.slot ||
+      r->process.instance != session.process.instance) return;
+  el0_context_info_t info;
+  if (!context(&info)) {
+    execution_failed(CONSOLE_OUTCOME_IDENTITY,CONSOLE_DEGRADED_IDENTITY); return;
   }
-  if (!resumed) {
+  if (r->entry && !session.started) {
+    if (r->entry != 1 || !clock_observe(r->started_at)) {
+      execution_failed(CONSOLE_OUTCOME_EXECUTION,CONSOLE_DEGRADED_EXECUTION); return;
+    }
+    session.running=r->started_at; session.started=true;
+  }
+  if (r->state == SCHEDULER_PROCESS_FAILED) {
     execution_failed(CONSOLE_OUTCOME_EXECUTION,
         CONSOLE_DEGRADED_EXECUTION); return;
   }
-  if (observed) completed(&info);
-  else execution_failed(CONSOLE_OUTCOME_IDENTITY,
-      CONSOLE_DEGRADED_IDENTITY);
-  el0_context_reclaim_step(); // Normal owner progress after the released claim.
+  if (r->state == SCHEDULER_DISPATCHED) completed(&info,r->ended_at);
+}
+bool console_session_work_pending(void) {
+  if (session.notice_sent < session.notice_size || session.cancel_pending) return true;
+  if (session.phase == CONSOLE_PHASE_START) return true;
+  if (session.phase == CONSOLE_PHASE_PACE) return timer_now_us() >= session.next_start;
+  if (session.phase == CONSOLE_PHASE_GRANT)
+    return terminal_get_info().state == TERMINAL_APPLICATION;
+  if (session.phase == CONSOLE_PHASE_RECLAIM) {
+    el0_context_info_t info;
+    return context(&info) && info.reclamation == INSTANCE_RECLAIM_COMPLETE &&
+        terminal_get_info().state == TERMINAL_KERNEL;
+  }
+  return false;
 }
 void console_session_status(console_supervisor_status_t *s) {
   if (!s) return;

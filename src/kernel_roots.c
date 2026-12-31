@@ -126,7 +126,7 @@ bool kernel_roots_remove(kernel_roots_t *roots, const user_space_t *d,
   }
   // Withdraw eligibility before the mandatory invalidation, even though
   // idle is already active. No physical release has occurred yet.
-  for (unsigned int i = n + 1; i < roots->count; i++) {
+  for (unsigned int i = n + 1; i < KERNEL_ROOT_CAPACITY && i < roots->count; i++) {
     roots->spaces[i-1] = roots->spaces[i];
     roots->owners[i-1] = roots->owners[i];
     roots->generations[i-1] = roots->generations[i];

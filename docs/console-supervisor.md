@@ -12,14 +12,20 @@ control, audit control, MIDI policy, MSI control, USB hardware requests and
 MIDI provisioning. Required/assigned masks are normally 255/255. Grants and
 terminal handover occur while STAGED. After completed handover the supervisor
 rechecks exact terminal ownership and all eight actual grant owners before
-explicit launch and ordinary resume. The assigned mask is historical evidence,
+explicit launch and ordinary scheduling. The assigned mask is historical evidence,
 never authority. Launch does not count as execution: running time is published
 only after an actual entry. A required failure or failed launch terminates
 only the exact candidate and stops automatic recovery.
 
 Phases are START, GRANT, EXECUTE, RECLAIM, PACE and DEGRADED, with IDLE when
-automatic startup is disabled. Each foreground pass performs at most one
-resume plus its syscall work. Reclamation must complete before destruction;
+automatic startup is disabled. Successful launch changes GRANT to EXECUTE once;
+READY/YIELDED consoles may await the ordinary round-robin scheduler without
+priority or a reserved slot. Supervision never enters EL0. The generic dispatch
+result records first actual entry and permits immediate outcome observation,
+before unrelated foreground work. Refused entry records no running interval;
+failure/degradation terminates the exact owned instance so it cannot keep running.
+Other eligible applications progress through console absence and recovery.
+Reclamation must complete before destruction;
 replacement waits at least 250 ms after safe destruction. No instance-owned
 MIDI opens, sessions, verifier or generator state is inherited. Global
 USB/MIDI policy and logical definitions may persist.

@@ -95,13 +95,19 @@ def main():
                 ["-Wl,--wrap=user_space_attach", "-Wl,--wrap=page_free_run"])
             supervisor = compile_test("console-admission",
                 ["tests/console_admission_test.c", *process_sources,
-                 "src/console_session.c", "src/syscall.c", "common/format.c"], process_flags)
+                 "src/console_session.c", "src/scheduler.c", "src/syscall.c",
+                 "common/format.c"], process_flags)
             for case in ["success", "handover", "late-handover", "launch-failure", "resume-failure",
                          "short-loop", "unexpected-loop", "cleanup-timeout",
                          *("occupied-" + str(n) for n in range(8)),
                          *("revoked-" + str(n) for n in range(6))]:
                 run([str(supervisor), case])
             print("Console staged admission and actual grant-owner validation PASS", flush=True)
+            for capacity in (4, 1):
+                native("scheduler-capacity-" + str(capacity),
+                    ["tests/scheduler_test.c", *process_sources,
+                     "src/scheduler.c", "src/syscall.c"],
+                    process_flags + ["-DPROCESS_CAPACITY=" + str(capacity)])
             native("launch-workloads", ["tests/launch_workloads_test.c", *process_sources,
                 "src/development/foreground_timing.c"],
                 process_flags + ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=1",

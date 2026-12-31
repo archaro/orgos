@@ -32,6 +32,9 @@ system_irq_outcome_t system_irq_request_status(unsigned int id) {
     return (system_irq_outcome_t){0};
   return request.result;
 }
+bool system_control_work_pending(void) {
+  return request.result.outcome == SYSTEM_IRQ_PENDING;
+}
 void system_control_step(void) {
   if (request.result.outcome != SYSTEM_IRQ_PENDING ||
       !el0_context_foreground_quiescent()) return;

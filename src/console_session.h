@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include "el0_context.h"
 #include "terminal.h"
+#include "scheduler.h"
 
 typedef enum {
   CONSOLE_SESSION_STARTED, CONSOLE_SESSION_UNAVAILABLE,
@@ -102,7 +103,10 @@ typedef struct {
 // Once after trusted boot initialization, before any application entry.
 // Disabled selections preserve fixed diagnostic execution preconditions.
 void console_session_boot(bool automatic);
-void console_session_step(void); // At most one resume plus applicable syscall.
+void console_session_step(void); // Supervision only; never enters EL0.
+// Call immediately after normal dispatch, before unrelated foreground work.
+void console_session_dispatched(const scheduler_result_t *result);
+bool console_session_work_pending(void); // Immediate supervision/notice work.
 
 // Copied observations only. No control, cleanup, reset or admission effects.
 void console_session_status(console_supervisor_status_t *status);

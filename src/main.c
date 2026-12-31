@@ -30,6 +30,7 @@
 #include "kernel_map.h"
 #include "kernel_roots.h"
 #include "foreground_timing.h"
+#include "scheduler.h"
 #include "terminal.h"
 #include "development.h"
 
@@ -545,12 +546,22 @@ void main(void) {
     development_step();
     foreground_timing_end(FOREGROUND_CONTROL, sample);
     sample = foreground_timing_begin();
-    development_console_step();
+    console_session_step();
     foreground_timing_end(FOREGROUND_SESSION, sample);
-    // A console application still has bounded foreground work to perform
-    // after its trap. Keep USB/MIDI progress between every resume, without
-    // imposing an idle polling delay on each application IPC.
-    if (terminal_get_info().state != TERMINAL_APPLICATION) {
+    scheduler_result_t dispatch = {.state=SCHEDULER_IDLE};
+    if (development_scheduler_enabled()) {
+      sample = foreground_timing_begin();
+      dispatch = scheduler_step();
+      if (dispatch.state == SCHEDULER_KERNEL_FAILED)
+        exception_panic(4,0,(uintptr_t)scheduler_step,0,5);
+      console_session_dispatched(&dispatch);
+      foreground_timing_end(FOREGROUND_SCHEDULE, sample);
+    }
+    // Runnable applications get another opportunity after ordinary servicing.
+    // Pace an idle/deferred population only when no immediate work is known.
+    if ((dispatch.state == SCHEDULER_IDLE || dispatch.state == SCHEDULER_DEFERRED) &&
+        !usb_service_work_pending() && !system_control_work_pending() &&
+        !console_session_work_pending()) {
       sample = foreground_timing_begin();
       timer_delay_ms(1U);
       foreground_timing_end(FOREGROUND_DELAY, sample);

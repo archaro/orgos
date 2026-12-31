@@ -25,7 +25,7 @@ unused writable storage and stack cleared. The factory's acquisition ledger
 is the authority for physical ownership. Public descriptions and retained
 observations are not allocation capabilities.
 
-## Explicit execution
+## Launch and foreground scheduling
 
 `el0_context_launch(process)` changes an exact live ordinary APPLICATION from
 STAGED to READY. It validates factory ownership, private mappings, initial
@@ -82,8 +82,42 @@ mutable frames or application authority.
 Termination, resource reconciliation and destruction are separate operations;
 see [instance lifetime](instance-lifetime.md). Consumers must preserve exact
 identity, finalized evidence, claim exclusion and release gates. The current
-implementation is serial and foreground-only; these interfaces supply no
-scheduling policy or reentrancy guarantee.
+implementation is serial and foreground-only; these interfaces are not reentrant.
+
+## Selection and turns
+
+The normal foreground coordinator calls `scheduler_step()` once after USB/MIDI,
+reclamation, deferred control and console supervision. A circular scan of
+`PROCESS_CAPACITY` selects one ordinary launched APPLICATION in READY/YIELDED,
+captures its exact reference, advances the cursor and calls `syscall_resume()`
+once. Every syscall ends the turn, including completed synchronous copied IPC.
+Subsystem servicing occurs before the next selection. Stable continuously
+runnable populations receive one opportunity per rotation, without priorities
+or equal-time guarantees. The fatal watchdog remains an execution bound, not
+a resumable scheduling quantum.
+
+The scheduler stores only its cursor. Process/factory metadata supplies a
+lightweight eligibility/association check; the existing entry boundary retains
+the full ownership, mapping and stack audits. STAGED, terminated, quarantined,
+pending-syscall and architectural DIAGNOSTIC contexts are skipped. Global
+claims, scoped borrows or unavailable IRQ/watchdog prerequisites defer selection.
+No entry occurs from IRQs or recursive foreground servicing.
+
+Results distinguish idle, deferred, dispatched, process failure and kernel
+invariant failure. An invalid/refused candidate consumes its opportunity and
+is terminated by exact reference, retaining its record/resources for normal
+reclamation. A leaked claim, wrong idle root or changed identity is a kernel
+failure and halts normal dispatch. Results identify actual entries and their
+start/end times; refusal supplies no execution interval. The console supervisor
+observes its exact result immediately after dispatch, without owning selection.
+
+Normal dispatch is disabled for fixed non-console development procedures,
+including after they finish: their deliberately retained intermediate states
+remain under exclusive trusted control. Console procedures use normal scheduling.
+Idle pacing depends on dispatch results and known immediate foreground work,
+rather than terminal ownership. No delay is imposed after an execution or
+failed selection; an idle/deferred population retains the one-millisecond poll
+when USB notification/catch-up, deferred control and supervision have no work.
 
 ## Architectural execution contract (Cortex-A72)
 

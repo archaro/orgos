@@ -725,6 +725,27 @@ bool el0_context_handle_interrupt(exception_frame_t *frame,
   return true;
 }
 
+bool el0_context_dispatch_quiescent(void) {
+  return !creation.active && el0_context_foreground_quiescent() &&
+      !user_space_borrows_active();
+}
+el0_dispatch_candidate_t el0_context_dispatch_candidate(unsigned int slot,
+    process_ref_t *process) {
+  if (!process) return EL0_DISPATCH_SKIP;
+  *process = (process_ref_t){0};
+  if (slot >= PROCESS_CAPACITY) return EL0_DISPATCH_SKIP;
+  const el0_slot_t *ctx = &contexts[slot];
+  process_ref_t p = {slot,ctx->info.instance};
+  if (ctx->info.workload != EL0_WORKLOAD_APPLICATION || !el0_context_live(p) ||
+      (ctx->info.state != EL0_CONTEXT_READY && ctx->info.state != EL0_CONTEXT_YIELDED))
+    return EL0_DISPATCH_SKIP;
+  *process = p;
+  return !(ctx->saved.spsr & 0x80U) &&
+      ctx->info.resumptions != UINT64_MAX &&
+      user_space_process_associated(ctx->owner,p,ctx->space) ?
+      EL0_DISPATCH_READY : EL0_DISPATCH_INVALID;
+}
+
 bool el0_context_resume(process_ref_t reference) {
   unsigned int id = reference.slot;
   if (!el0_context_associated(reference))
@@ -746,7 +767,8 @@ bool el0_context_resume(process_ref_t reference) {
   // actual process peers only; unadmitted diagnostic borrows are separate.
   foreground_timing_token_t timing=foreground_timing_begin();
   bool valid=el0_stack_probe(ctx->space,&ctx->info.stack_mapping);
-  for (unsigned int peer=0; valid && peer<EL0_CONTEXT_COUNT; peer++) {
+  for (unsigned int peer=0; peer<EL0_CONTEXT_COUNT; peer++) {
+    if (!valid) break;
     if (peer == id || !contexts[peer].owner.generation) continue;
     valid=ownership_valid(peer) &&
         el0_stack_peer_probe(ctx->space,contexts[peer].space);

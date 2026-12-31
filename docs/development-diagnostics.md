@@ -42,6 +42,9 @@ the automatic fault/watchdog/completion probes have no interactive prompt.
 `multiprocess` and `console-peers` require both images. Non-supervisor
 fixtures select diagnostic when present, otherwise console. Architectural
 serial runs use scoped factory spaces; they do not reserve permanent roots.
+Fixed non-console procedures retain exclusive trusted dispatch, even after
+FINISHED. They cannot run alongside the normal scheduler. Console procedures
+use normal scheduling; `console-peers` observes it without dispatching privately.
 
 For architectural context/access changes, two existing procedures suffice:
 
@@ -116,9 +119,28 @@ between replacements. Check fresh exact identities and initial application
 state, terminal input boundaries and `supervisor previous`. Ordinary commands
 remain observation-only; use the fixed staged procedure for pre-entry states.
 
-Other selectors are available when a change affects their behavior. For
-example, `make -j4 DIAG=console-peers` supplies both images and console boot;
-exercise two restarts, leaving at least two seconds before each. The
+For physical scheduler acceptance, use these three images separately:
+
+```sh
+make -j4
+make -j4 DIAG=console-peers
+make -j4 DIAG=console-watchdog
+```
+
+Copy `kernel8.img` and reboot after each build. In production, exercise normal
+commands, MIDI operation and console restart. `console-peers` supplies both
+images: two ordinary diagnostic peers in sparse slots run automatically
+alongside the console. Use `process list`/`process status SLOT` to inspect their
+independent identities and entries. Run `restart` twice, leaving at least two
+seconds before each. Expect `Console/peer automatic interleaving: PASS` and
+`Console peer recovery/isolation: PASS`; the retained peer frames, records,
+data and stacks must survive both console recoveries. The diagnostic image
+remains short-lived; its existing syscall boundaries supply interleaving.
+`console-watchdog` must retain fatal timeouts and report
+`Console recovery cutoff/evidence: PASS` after the third unexpected termination.
+Compilation/host checks do not establish any of these physical outcomes.
+
+Other selectors are available when a change affects their behavior. The
 `console-fault`, `console-watchdog` and `console-completion` selectors run
 automatic recovery/cutoff probes without an interactive prompt. Inspect
 their native verdicts. These are optional diagnostic tools, not a required

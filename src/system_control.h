@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include <stdbool.h>
 
 typedef enum {
   SYSTEM_IRQ_ACTION_NONE, SYSTEM_IRQ_ARM, SYSTEM_IRQ_CLEAR
@@ -26,3 +27,4 @@ system_irq_outcome_t system_irq_request(unsigned int id, system_irq_action_t act
 system_irq_outcome_t system_irq_request_status(unsigned int id);
 // Foreground only, after claim release. One IRQ-specific pending request.
 void system_control_step(void);
+bool system_control_work_pending(void);

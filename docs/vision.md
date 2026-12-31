@@ -262,7 +262,7 @@ The current implementation provides:
 - Exact process references and transactional creation, with termination,
   foreground resource reclamation and destruction as distinct operations.
   Ordinary applications are admitted STAGED and require exact trusted launch
-  before explicit dispatch; architectural diagnostic workloads remain distinct.
+  before ordinary round-robin dispatch; architectural diagnostic workloads remain distinct.
   Safe root/backing reuse preserves the attribution of captured evidence.
 - Controlled user-memory copies, a syscall ABI, ordinary C startup and
   freestanding runtime clients, including signed normal completion via EXIT.
@@ -289,15 +289,16 @@ These are working foundations to preserve. The
 
 ### Outstanding architectural work
 
-Normal execution is still a serial foreground loop with explicit trusted
-process dispatch. Drivers and service endpoints execute at EL1. The current
-IPC transports application requests to those handlers; it does not yet
+Normal execution is a serial foreground loop with automatic round-robin
+selection of explicitly admitted and launched applications. Drivers and service
+endpoints execute at EL1. The current IPC transports application requests to
+those handlers; it does not yet
 communicate between independently executing protected services.
 
 Remaining work includes:
 
-- Scheduling and execution management for admitted processes, with a defined
-  policy for runnable work and any resumable interruption mechanism.
+- Further execution management, including resumable interruption and blocking
+  beyond the current foreground round-robin opportunities and fatal watchdog.
 - Protected service-to-service IPC, discovery and service bootstrap.
 - Controlled device-memory access, interrupt delivery and resource-authority
   delegation across protection boundaries.
@@ -345,12 +346,13 @@ execution-model milestones are:
 | H2.13 | Resumable runtime USB operations and responsiveness |
 | H2.14 | Independently executing protected services |
 
-H2.12 has separated staged admission from explicit launch. Automatic scheduling,
-blocking and resumable timer quanta remain outstanding. H2.13 addresses the
+H2.12 has separated staged admission from explicit launch and introduced
+foreground round-robin scheduling with independent console supervision.
+Blocking and resumable timer quanta remain outstanding. H2.13 addresses the
 remaining synchronous runtime USB callers: until then, EL1 waits limit
 foreground responsiveness even with future application scheduling. H2.14 builds
-on execution management for independently executing services. No scheduler or
-protected driver service is implied by the existing explicitly dispatched pool.
+on execution management for independently executing services. The scheduled
+application pool does not yet provide protected driver services.
 
 The three horizons remain independent. Horizon I graphics, touch input and
 configuration work need not wait for the whole Horizon II sequence.

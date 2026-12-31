@@ -32,4 +32,4 @@ bool development_staged_step(void);
 bool development_multiprocess_step(void);
 
 void development_console_peers_prepare(void);
-bool development_console_peers_step(void);
+void development_console_peers_step(void);
