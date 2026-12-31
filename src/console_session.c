@@ -252,6 +252,8 @@ static console_session_launch_result_t admit(console_grants_t required,
         CONSOLE_SESSION_ADMISSION_FAILED;
   if (!el0_context_associated(*process))
     return CONSOLE_SESSION_ADMISSION_FAILED;
+  if (!el0_context_set_execution_policy(*process,EXECUTION_SUPERVISED))
+    return CONSOLE_SESSION_ADMISSION_FAILED;
 #define GRANT(bit, call, failure) \
   do { if (required & (bit)) { \
     if (!(call)) { return (failure); } \

@@ -15,7 +15,7 @@ validates the image and publishes `kernel8.img`. Copy that file to the Pi and
 reboot. The `contexts` procedure runs automatically; no console commands apply.
 All non-console selectors default to diagnostic membership and BOOT=none;
 `multiprocess` defaults to both images. Console selectors default to console
-membership and BOOT=console; `console-peers` defaults to both images.
+membership and BOOT=console; `console-peers` and `preemption` default to both images.
 Use the ordinary commands for `foreground-profile` and `console-peers`;
 the automatic fault/watchdog/completion probes have no interactive prompt.
 
@@ -29,6 +29,7 @@ the automatic fault/watchdog/completion probes have no interactive prompt.
 | Calls | syscall, ipc, ipc-integration |
 | Process ownership | space-factory, processes, staged, multiprocess, watchdog |
 | Console | foreground-profile, console-peers |
+| Resumable compute | preemption |
 | Recovery | console-fault, console-watchdog, console-completion |
 | PCIe/MSI | pcie-dma, msi-software, msi-physical, noops |
 | DMA | dma-owner, dma-cache, dma-edge, dma-completion |
@@ -39,7 +40,7 @@ the automatic fault/watchdog/completion probes have no interactive prompt.
 | Exact DMA | exact-dma-in, exact-dma-out |
 
 `DIAG=none` runs no procedure. `processes` and `staged` require diagnostic membership;
-`multiprocess` and `console-peers` require both images. Non-supervisor
+`multiprocess`, `console-peers` and `preemption` require both images. Non-supervisor
 fixtures select diagnostic when present, otherwise console. Architectural
 serial runs use scoped factory spaces; they do not reserve permanent roots.
 Fixed non-console procedures retain exclusive trusted dispatch, even after
@@ -146,3 +147,49 @@ automatic recovery/cutoff probes without an interactive prompt. Inspect
 their native verdicts. These are optional diagnostic tools, not a required
 regression sequence for each work package. Test USB/MIDI on hardware when
 its changed path needs physical evidence; use external capture for delivery.
+
+## Resumable preemption acceptance
+
+Build, copy `kernel8.img` and reboot each selection separately:
+
+```sh
+make -j4 DIAG=preemption
+make -j4 DIAG=console-watchdog
+make -j4 DIAG=watchdog
+```
+
+`preemption` defaults to both catalogue images and console boot, with at least
+three process slots. Expect an interactive prompt while two ORDINARY compute
+instances run in slots 0 and `PROCESS_CAPACITY-1`. They issue no voluntary
+syscalls during computation. Inspect `process list`, `process status SLOT`,
+`irq` and `supervisor status`; exercise normal console and USB/MIDI operations.
+Both compute instances must stay live with increasing preemptions and execution
+ticks beyond the old 10 ms budget, zero fatal timeouts and independent identities.
+The console is SUPERVISED. Note responsiveness under load, including stalls
+from existing synchronous EL1 operations; there is no end-to-end latency bound.
+
+The fixed compute payload checks a persistent start cookie, per-instance opaque
+thread pointer, register patterns, NZCV, stack canaries and redundant sequence/
+accumulator/memory invariants. These detect restart, skipped/repeated computation,
+state corruption and peer leakage. The coordinator samples forward progress,
+raw IRQ frames and exact ownership without dispatching privately. Use `restart`
+twice, waiting at least two seconds before each. Expect
+`Resumable compute/context/recovery: PASS` with both peer counts/ticks increasing
+and their identities surviving console replacement. Output is deferred until
+terminal ownership returns to the kernel; the peers continue after the verdict.
+
+The report prints existing scheduling/MMU/root/probe timing rows and maximum
+preemption stop-sample-to-continuation ticks. Scheduling duration includes the
+application quantum and applicable syscall work; it is not pure switch overhead
+or the execution-accounting source. Compare the probe/audit rows and partial
+preemption-return measurement when assessing overhead. Report unexpectedly
+large costs rather than adjusting scheduling policy from build-only evidence.
+
+`console-watchdog` has no interactive prompt. Its nontrapping SUPERVISED fixture
+must undergo multiple resumable entries before cumulative fatal exhaustion.
+Expect the existing `Console recovery cutoff/evidence: PASS` after three fatal
+instances, followed by degraded recovery status. The check verifies the retained
+last exact instance/entry and fatal deadline across replacement. `watchdog`
+retains the separate single-entry FATAL DIAGNOSTIC procedure and its complete
+architectural/IRQ/ownership checks. Ordinary preemptions must not increase fatal
+timeout counters. These physical results cannot be inferred from host checks.

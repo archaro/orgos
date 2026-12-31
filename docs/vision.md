@@ -297,8 +297,8 @@ communicate between independently executing protected services.
 
 Remaining work includes:
 
-- Further execution management, including resumable interruption and blocking
-  beyond the current foreground round-robin opportunities and fatal watchdog.
+- Further execution management, including blocking beyond the current
+  round-robin selection and resumable EL0 quanta with explicit fatal policies.
 - Protected service-to-service IPC, discovery and service bootstrap.
 - Controlled device-memory access, interrupt delivery and resource-authority
   delegation across protection boundaries.
@@ -347,8 +347,9 @@ execution-model milestones are:
 | H2.14 | Independently executing protected services |
 
 H2.12 has separated staged admission from explicit launch and introduced
-foreground round-robin scheduling with independent console supervision.
-Blocking and resumable timer quanta remain outstanding. H2.13 addresses the
+foreground round-robin scheduling, resumable timer quanta and independent
+console supervision with a cumulative fatal execution policy.
+Blocking remains outstanding. H2.13 addresses the
 remaining synchronous runtime USB callers: until then, EL1 waits limit
 foreground responsiveness even with future application scheduling. H2.14 builds
 on execution management for independently executing services. The scheduled

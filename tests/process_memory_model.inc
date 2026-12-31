@@ -39,6 +39,10 @@ static bool native_translation_available = true, native_diagnostic_active;
 static uint64_t native_now, native_entries;
 static uint64_t native_syscall_operation = SYSCALL_NOP, native_syscall_argument;
 static uint64_t native_user_tp_seen, native_user_tp_written;
+static uint64_t native_counter, native_deadline, native_control=2;
+static uint64_t native_frequency=1000000, native_entry_ticks;
+static bool native_preempt_entry;
+static exception_frame_t native_trap_frame;
 static kernel_layout_t layout;
 static unsigned char observed[EL0_APP_DATA_BYTES];
 static unsigned char saved[EL0_CONTEXT_COUNT][EL0_APP_DATA_BYTES];
@@ -98,17 +102,30 @@ extern exception_frame_t *el0_context_enter(exception_frame_t *kernel,
     uint64_t *user_tp);
 uint64_t el0_context_switch(void) {
   assert(native_entry_enabled);
-  exception_frame_t kernel = {.spsr=5};
+  extern char __text_start[], __stack_top[];
+  exception_frame_t kernel = {.spsr=5,.elr=(uintptr_t)__text_start,
+      .sp=(uintptr_t)__stack_top};
   native_irq_enabled = false;
   uint64_t user_tp;
   exception_frame_t frame = *el0_context_enter(&kernel, &user_tp);
   native_user_tp_seen = user_tp;
-  frame.vector = 8;
-  frame.esr = (0x15ULL << 26) | (1ULL << 25) | SYSCALL_SVC;
-  frame.x[8] = native_syscall_operation;
-  frame.x[0] = native_syscall_argument;
+  native_counter+=native_entry_ticks;
   native_entries++;
-  assert(el0_context_handle_exception(&frame, native_user_tp_written));
+  if (native_preempt_entry) {
+    frame.vector=9; frame.esr=0;
+    frame.spsr=(frame.spsr&~UINT64_C(0xf0000000))|UINT64_C(0xa0000000);
+    frame.x[19]=UINT64_C(0xdeadbeef12345678); frame.x[30]=~frame.x[19];
+    native_trap_frame=frame;
+    execution_watchdog_irq(&frame);
+    exception_frame_t expected;
+    assert(el0_context_handle_interrupt(&frame,&expected,native_user_tp_written));
+    assert(!memcmp(&frame,&expected,sizeof(frame)));
+  } else {
+    frame.vector=8; frame.esr=(0x15ULL<<26)|(1ULL<<25)|SYSCALL_SVC;
+    frame.x[8]=native_syscall_operation; frame.x[0]=native_syscall_argument;
+    native_trap_frame=frame;
+    assert(el0_context_handle_exception(&frame,native_user_tp_written));
+  }
   native_irq_enabled = true;
   return 0;
 }
@@ -119,11 +136,13 @@ void exception_panic(uint64_t vector, uint64_t esr, uint64_t pc,
 // Capacity-only checks never enter EL0, but admission shares start code.
 bool execution_timer_irqs_enabled(void) { return native_irq_enabled; }
 bool execution_timer_init(void) { return true; }
-uint64_t execution_timer_frequency(void) { return 1000000; }
-uint64_t execution_timer_now(void) { return 0; }
-uint64_t execution_timer_control(void) { return 0; }
-void execution_timer_stop(void) {}
-void execution_timer_start(uint64_t deadline) { (void)deadline; }
+uint64_t execution_timer_frequency(void) { return native_frequency; }
+uint64_t execution_timer_now(void) { return native_counter; }
+uint64_t execution_timer_control(void) {
+  return native_control | ((native_control&1) && native_counter>=native_deadline ? 4 : 0);
+}
+void execution_timer_stop(void) { native_control=2; }
+void execution_timer_start(uint64_t deadline) { native_deadline=deadline; native_control=1; }
 uint64_t kernel_irq_lock(void) {
   uint64_t flags = native_irq_enabled ? 0 : 0x80;
   native_irq_enabled = false;

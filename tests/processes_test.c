@@ -141,6 +141,7 @@ static void launch_checks(void) {
   process_ref_t replacement,peer;
   assert(el0_context_create_application(0,test_application(),&replacement)==PROCESS_OK &&
       replacement.instance!=p.instance);
+  assert(el0_context_set_execution_policy(replacement,EXECUTION_SUPERVISED));
   assert(el0_context_launch(p)==PROCESS_REJECTED && !el0_context_terminate(p));
   assert(!application_authority_held(APPLICATION_GRANT_OBSERVATION,replacement));
   assert(el0_context_create_application(1,test_application(),&peer)==PROCESS_OK &&
@@ -152,6 +153,8 @@ static void launch_checks(void) {
   assert(el0_context_launch(replacement)==PROCESS_REJECTED);
   orgos_system_process_result_t observed=orgos_system_get_process(0,replacement.instance);
   assert(!observed.call.status && observed.result==IPC_SYSTEM_AVAILABLE &&
+      observed.info.policy==IPC_SYSTEM_POLICY_SUPERVISED && observed.info.remaining_ticks==10000 &&
+      !observed.info.execution_ticks && !observed.info.preemptions && !observed.info.timeouts &&
       observed.info.state==IPC_SYSTEM_PROCESS_STAGED && observed.info.live_application &&
       !observed.info.resumptions && observed.info.association_available);
   orgos_system_process_slot_result_t slot=orgos_system_get_process_slot(0);

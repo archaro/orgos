@@ -17,6 +17,13 @@ never authority. Launch does not count as execution: running time is published
 only after an actual entry. A required failure or failed launch terminates
 only the exact candidate and stops automatic recovery.
 
+Trusted preparation selects SUPERVISED execution: normal quantum preemption is
+healthy and preserves terminal/grant ownership. The cumulative fatal budget
+survives preemption and resets only on a timely qualifying syscall trap. A
+nontrapping console fixture therefore reaches normal watchdog recovery after
+multiple quanta. First-entry time remains tied to the first actual entry, not
+each later resumption. Ordinary CPU peers remain independently eligible.
+
 Phases are START, GRANT, EXECUTE, RECLAIM, PACE and DEGRADED, with IDLE when
 automatic startup is disabled. Successful launch changes GRANT to EXECUTE once;
 READY/YIELDED consoles may await the ordinary round-robin scheduler without

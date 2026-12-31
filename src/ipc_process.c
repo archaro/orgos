@@ -150,6 +150,14 @@ static uint32_t observe(uint64_t operation,uint32_t index,
       v[14]=el0_context_info_allocated(i); v[15]=i->space_corrupt;
       v[16]=el0_context_info_switch_valid(i); v[17]=i->kernel_failures; v[18]=i->result;
       if (a) for (unsigned int n=0;n<4;n++) v[19+n]=obs_get64(a->image.identity.bytes+8*n);
+      switch (i->execution.policy) {
+        case EXECUTION_ORDINARY: v[23]=IPC_SYSTEM_POLICY_ORDINARY; break;
+        case EXECUTION_SUPERVISED: v[23]=IPC_SYSTEM_POLICY_SUPERVISED; break;
+        case EXECUTION_FATAL_DIAGNOSTIC: v[23]=IPC_SYSTEM_POLICY_FATAL_DIAGNOSTIC; break;
+        default: return IPC_SYSTEM_UNAVAILABLE;
+      }
+      v[24]=i->execution.preemptions; v[25]=i->execution.ticks;
+      v[26]=i->execution.remaining; v[27]=i->execution.timeouts;
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_PROCESS_MAPPING: {
@@ -209,9 +217,10 @@ static uint32_t observe(uint64_t operation,uint32_t index,
       v[4] = t.interrupted.spsr; // pstate
       v[5] = t.execution.entry; // entry
       v[6] = t.execution.started; // started
-      v[7] = t.execution.deadline; // deadline
+      v[7] = t.execution.fatal_deadline; // Fatal budget deadline, not quantum comparator.
       v[8] = t.execution.irq_at; // irq_at
       v[9] = t.continued_at; // continued_at
+      v[10]=t.execution.ended_at; v[11]=t.interrupted.vector;
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_PROCESS_DIAGNOSTIC: {

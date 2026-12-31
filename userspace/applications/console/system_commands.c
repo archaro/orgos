@@ -221,6 +221,10 @@ static display_t show_irq(console_command_output_t output) {
           (unsigned long long)r.info.max_arm_ticks)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"max disarm ticks",
           (unsigned long long)r.info.max_disarm_ticks)) return DISPLAY_OUTPUT_ERROR;
+  if (!formatted(output,"  Quantum/fatal ticks %llu/%llu; preemptions %llu; max return %llu ticks\r\n",
+      (unsigned long long)r.info.quantum_ticks,(unsigned long long)r.info.fatal_diagnostic_ticks,
+      (unsigned long long)r.info.preemptions,
+      (unsigned long long)r.info.max_preemption_return_ticks)) return DISPLAY_OUTPUT_ERROR;
   if (!r.info.watchdog_ready && !text(output, "  Watchdog configuration: unavailable.\r\n"))
     return DISPLAY_OUTPUT_ERROR;
   return DISPLAY_OK;
@@ -395,6 +399,11 @@ static display_t show_context(console_command_output_t output,
           (unsigned long long)r.info.resumptions)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"yields",
           (unsigned long long)r.info.yields)) return DISPLAY_OUTPUT_ERROR;
+  static const char *const policies[]={"ORDINARY","SUPERVISED","FATAL DIAGNOSTIC"};
+  if (!formatted(output,"  Policy %s; preemptions %llu; ticks/remaining %llu/%llu; timeouts %llu\r\n",policies[r.info.policy],
+      (unsigned long long)r.info.preemptions,(unsigned long long)r.info.execution_ticks,
+      (unsigned long long)r.info.remaining_ticks,(unsigned long long)r.info.timeouts))
+    return DISPLAY_OUTPUT_ERROR;
   if (!formatted(output,"  execution result: 0x%016llx\r\n  kernel failures: 0x%016llx\r\n",
       (unsigned long long)r.info.result,(unsigned long long)r.info.kernel_failures))
     return DISPLAY_OUTPUT_ERROR;
@@ -504,6 +513,8 @@ static display_t show_context_timeout(console_command_output_t output, uint32_t 
           (unsigned long long)r.info.deadline)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"irq at",
           (unsigned long long)r.info.irq_at)) return DISPLAY_OUTPUT_ERROR;
+  if (!formatted(output,"  stop/vector: %llu/%llu\r\n",
+      (unsigned long long)r.info.ended_at,(unsigned long long)r.info.vector)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"continued at",
           (unsigned long long)r.info.continued_at)) return DISPLAY_OUTPUT_ERROR;
   return show_execution_evidence(output,IPC_EVIDENCE_TIMEOUT,id,instance,
@@ -1485,11 +1496,11 @@ static console_command_result_t supervisor_previous(console_command_output_t out
     orgos_system_supervisor_timeout_result_t t=orgos_system_get_supervisor_timeout(instance);
     if (t.call.status || t.call.bad_reply || t.result != IPC_SYSTEM_AVAILABLE)
       return message(out,"Retained watchdog detail unavailable or restricted.\r\n");
-    if (!formatted(out,"  Watchdog PC 0x%llx SP 0x%llx PSTATE 0x%llx; entry %llu ticks start/deadline/IRQ/return %llu/%llu/%llu/%llu\r\n",
+    if (!formatted(out,"  Watchdog PC 0x%llx SP 0x%llx PSTATE 0x%llx; entry %llu vector %llu ticks start/deadline/stop/IRQ/return %llu/%llu/%llu/%llu/%llu\r\n",
         (unsigned long long)t.info.pc,(unsigned long long)t.info.sp,
-        (unsigned long long)t.info.spsr,(unsigned long long)t.info.entry,
+        (unsigned long long)t.info.spsr,(unsigned long long)t.info.entry,(unsigned long long)t.info.vector,
         (unsigned long long)t.info.started,(unsigned long long)t.info.deadline,
-        (unsigned long long)t.info.irq_at,(unsigned long long)t.info.continued_at))
+        (unsigned long long)t.info.ended_at,(unsigned long long)t.info.irq_at,(unsigned long long)t.info.continued_at))
       return COMMAND_OUTPUT_ERROR;
   }
   return COMMAND_CONTINUE;

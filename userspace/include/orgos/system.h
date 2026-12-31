@@ -118,6 +118,7 @@ typedef struct {
   uint64_t max_return_ticks;
   uint64_t max_arm_ticks;
   uint64_t max_disarm_ticks;
+  uint64_t quantum_ticks, preemptions, max_preemption_return_ticks, fatal_diagnostic_ticks;
 } orgos_system_irq_t;
 typedef struct {
   orgos_system_call_t call;
@@ -203,6 +204,7 @@ typedef struct {
   uint64_t application_selector, association_available;
   uint64_t space_allocated, space_corrupt, space_ok, kernel_failures, result;
   unsigned char image[32];
+  uint64_t policy, preemptions, execution_ticks, remaining_ticks, timeouts;
 } orgos_system_process_t;
 typedef struct {
   orgos_system_call_t call;
@@ -266,9 +268,10 @@ typedef struct {
   uint64_t pstate;
   uint64_t entry;
   uint64_t started;
-  uint64_t deadline;
+  uint64_t deadline; // Fatal deadline; can differ from the quantum comparator.
   uint64_t irq_at;
   uint64_t continued_at;
+  uint64_t ended_at, vector;
 } orgos_system_process_timeout_t;
 typedef struct {
   orgos_system_call_t call;
@@ -809,6 +812,7 @@ typedef struct {
   uint64_t deadline;
   uint64_t irq_at;
   uint64_t continued_at;
+  uint64_t ended_at;
 } orgos_system_supervisor_timeout_t;
 typedef struct {
   orgos_system_call_t call;

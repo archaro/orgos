@@ -21,6 +21,7 @@
 #include "foreground_timing.h"
 #include "console_session.h"
 #include "execution_watchdog_diag.h"
+#include "execution_preemption_diag.h"
 
 // One selected fixed procedure, one boot, no dynamic dispatch or arguments.
 static enum { INITIAL, DISCOVERY, EXECUTING, RETIRING, FINISHED } phase;
@@ -98,7 +99,7 @@ static bool supervisor_probe(void) {
       console_printf("Retained watchdog PC %016llx entry %llu deadline/IRQ %llu/%llu\n",
           (unsigned long long)t.interrupted.elr,
           (unsigned long long)t.execution.entry,
-          (unsigned long long)t.execution.deadline,
+          (unsigned long long)t.execution.fatal_deadline,
           (unsigned long long)t.execution.irq_at);
       console_printf("Captured timeout owner/instance/entry/final: %u/%llu/%llu/%u\n",
           t.evidence.owner,(unsigned long long)t.evidence.process.instance,
@@ -126,6 +127,9 @@ static bool supervisor_probe(void) {
         if (watchdog)
           passed &= t.execution.instance == previous.instance &&
               t.execution.entry == e->entry &&
+              t.execution.entry>2 && t.execution.policy==EXECUTION_SUPERVISED &&
+              t.execution.reason==EXECUTION_FATAL &&
+              t.execution.fatal_deadline<=t.execution.ended_at &&
               t.execution.deadline <= t.execution.irq_at &&
               t.execution.irq_at <= t.continued_at;
       }
@@ -144,6 +148,7 @@ void development_prepare(void) {
   }
   prepared = true;
   if (DEVELOPMENT_PROCEDURE==DEV_CONSOLE_PEERS) development_console_peers_prepare();
+  if (DEVELOPMENT_PROCEDURE==DEV_PREEMPTION) development_preemption_prepare();
   began = timer_now_us();
   // Reserve physical test endpoints from their first enumeration. This is
   // explicit trusted boot policy, never a forced takeover of existing I/O.
@@ -389,6 +394,7 @@ void development_step(void) {
   if (DEVELOPMENT_PROCEDURE==DEV_CONSOLE_PEERS) {
     development_console_peers_step();return;
   }
+  if (DEVELOPMENT_PROCEDURE==DEV_PREEMPTION) { development_preemption_step(); return; }
   if (supervisor_probe()) return;
   if (DEVELOPMENT_PROCEDURE == DEV_MULTIPROCESS) {
     if (development_multiprocess_step()) finish("FINISHED (mixed-image procedure)");

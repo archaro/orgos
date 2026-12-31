@@ -108,6 +108,8 @@ def main():
                     ["tests/scheduler_test.c", *process_sources,
                      "src/scheduler.c", "src/syscall.c"],
                     process_flags + ["-DPROCESS_CAPACITY=" + str(capacity)])
+            native("execution-policy", ["tests/execution_policy_test.c", *process_sources,
+                "src/scheduler.c", "src/syscall.c"], process_flags)
             native("launch-workloads", ["tests/launch_workloads_test.c", *process_sources,
                 "src/development/foreground_timing.c"],
                 process_flags + ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=1",
@@ -115,7 +117,8 @@ def main():
                     "-Wl,--defsym,syscall_diag_bad_fault=0x90004",
                     "-Wl,--defsym,console_completion_fixture=0x90008",
                     "-Wl,--defsym,el0_arch_thread=0x9000c",
-                    "-Wl,--defsym,el0_arch_faults=0x90010"])
+                    "-Wl,--defsym,el0_arch_faults=0x90010",
+                    "-Wl,--defsym,execution_preemption_compute=0x90014"])
         if "usb" in groups:
             for name, sources in {
                 "xhci-command": ["tests/xhci_command_async_test.c",

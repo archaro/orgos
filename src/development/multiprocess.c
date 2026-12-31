@@ -53,7 +53,7 @@ static bool create(unsigned int slot,unsigned int fixture) {
   process_result_t result=fixture==1 ? el0_context_create_console_fault_fixture(
       slot,application,&processes[slot]) : fixture==2 ?
       el0_context_create_watchdog_fixture(slot,application,&processes[slot]) :
-      el0_context_create_application(slot,application,&processes[slot]);
+      el0_context_create_fatal_application(slot,application,&processes[slot]);
   const user_space_t *space=el0_context_space(processes[slot]);
   if (result==PROCESS_OK) context_calls[slot]=echo_calls[slot]=0;
   return result==PROCESS_OK && space && initialized(space);
@@ -94,8 +94,8 @@ static bool full_valid(void) {
   process_ref_t untouched={PROCESS_CAPACITY,99};
   user_space_ref_t owner={PROCESS_CAPACITY,99};
   if (!page_get_stats(&before) ||
-      el0_context_create_application(0,development_application(),&untouched)!=PROCESS_REJECTED ||
-      el0_context_create_application(PROCESS_CAPACITY,development_application(),&untouched)!=PROCESS_REJECTED ||
+      el0_context_create_fatal_application(0,development_application(),&untouched)!=PROCESS_REJECTED ||
+      el0_context_create_fatal_application(PROCESS_CAPACITY,development_application(),&untouched)!=PROCESS_REJECTED ||
       untouched.slot!=PROCESS_CAPACITY || untouched.instance!=99 ||
       user_space_create(development_application(),USER_SPACE_APPLICATION,&owner)!=USER_SPACE_UNAVAILABLE ||
       owner.slot!=PROCESS_CAPACITY || owner.generation!=99 || !page_get_stats(&after))

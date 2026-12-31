@@ -67,6 +67,7 @@ typedef struct {
   el0_termination_t termination;
   uint64_t resumptions;
   uint64_t yields;
+  execution_account_t execution; // Exact-instance policy and counter ticks.
   uint64_t result;
   uint64_t kernel_failures;
   uint64_t expected_daif;
@@ -99,7 +100,7 @@ typedef struct {
 } el0_context_fault_t;
 
 typedef struct {
-  exception_frame_t interrupted; // IRQ ESR/FAR are NOT fault syndromes.
+  exception_frame_t interrupted; // Original IRQ or late synchronous trap.
   execution_watchdog_event_t execution;
   execution_evidence_t evidence;
   uint64_t continued_at; // Counter read after the assembly continuation.
@@ -136,6 +137,8 @@ process_result_t el0_context_create_application(unsigned int slot,
 // memory initialization or frame replacement. Requires idle validated mappings,
 // no transition/claim/borrow, and the ordinary execution prerequisites.
 process_result_t el0_context_launch(process_ref_t reference);
+// Trusted preparation only: live STAGED APPLICATION, no entry/claim/borrow.
+bool el0_context_set_execution_policy(process_ref_t reference, execution_policy_t policy);
 bool el0_context_resume(process_ref_t reference);
 typedef enum {
   EL0_DISPATCH_SKIP, EL0_DISPATCH_READY, EL0_DISPATCH_INVALID

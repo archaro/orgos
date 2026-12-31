@@ -93,14 +93,16 @@ captures its exact reference, advances the cursor and calls `syscall_resume()`
 once. Every syscall ends the turn, including completed synchronous copied IPC.
 Subsystem servicing occurs before the next selection. Stable continuously
 runnable populations receive one opportunity per rotation, without priorities
-or equal-time guarantees. The fatal watchdog remains an execution bound, not
-a resumable scheduling quantum.
+or equal-time guarantees. Ordinary timer quanta return the exact saved frame
+to YIELDED, without fabricated syscall completion or resource revocation.
+[Execution policy](execution-watchdog.md) distinguishes ordinary computation,
+cumulatively supervised execution and single-entry fatal diagnostics.
 
 The scheduler stores only its cursor. Process/factory metadata supplies a
 lightweight eligibility/association check; the existing entry boundary retains
 the full ownership, mapping and stack audits. STAGED, terminated, quarantined,
 pending-syscall and architectural DIAGNOSTIC contexts are skipped. Global
-claims, scoped borrows or unavailable IRQ/watchdog prerequisites defer selection.
+claims, scoped borrows or unavailable IRQ/execution-timer prerequisites defer selection.
 No entry occurs from IRQs or recursive foreground servicing.
 
 Results distinguish idle, deferred, dispatched, process failure and kernel

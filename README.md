@@ -5,6 +5,8 @@ linked protected UART console, allocator-backed process spaces and the
 supported internal-hub USB-MIDI path. Native drivers and copied IPC handlers
 run at EL1 in one serial foreground loop. The process pool normally holds
 four instances, selected automatically in round-robin order after explicit launch.
+Ordinary EL0 computation resumes across timer quanta; the supervised console
+also has a cumulative fatal budget between qualifying syscall traps.
 MIDI provides logical ports, exact-instance resources,
 per-cable input, queued output, streamed SysEx and console verification.
 
@@ -30,8 +32,8 @@ suite or a sequence of diagnostic boots is not required for every change.
 - [Long-term goals and roadmap](docs/vision.md)
 
 This is an unreleased development repository. Tests cover current contracts;
-documentation describes the current implementation. There is no resumable
-timer preemption, runtime executable loader, protected driver service,
+documentation describes the current implementation. There is no EL1 preemption,
+runtime executable loader, protected driver service,
 touchscreen application or configuration-file workflow in the current code.
 
 OrgOS is developed with the assistance of Codex. Bundled Pi firmware and

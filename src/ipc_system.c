@@ -269,6 +269,8 @@ static uint32_t observe(unsigned int sender, uint64_t operation,
       v[10] = w.max_return_ticks; // max_return_ticks
       v[11] = w.max_arm_ticks; // max_arm_ticks
       v[12] = w.max_disarm_ticks; // max_disarm_ticks
+      v[13]=w.quantum_ticks; v[14]=w.preemptions;
+      v[15]=w.max_preemption_return_ticks; v[16]=w.fatal_diagnostic_ticks;
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_IRQ_RECORD: {

@@ -1,3 +1,4 @@
+#include "execution_watchdog_diag.h"
 #include "development.h"
 #include "el0_diag_owner.h"
 #include "process_limits.h"
@@ -286,7 +287,7 @@ static bool prepare_application(void) {
   if (!reset_all())
     return false;
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    bool ok = (el0_context_create_application(id,development_application(),
+    bool ok = (el0_context_create_fatal_application(id,development_application(),
         diagnostic_created(id)) == PROCESS_OK);
     check(ok, "admit test-owned application", id);
     if (!ok)
@@ -453,7 +454,7 @@ static void application_tests(void) {
   }
   snapshot();
   for (unsigned int id = 0; id < EL0_CONTEXT_COUNT; id++) {
-    check(!(el0_context_create_application(id,development_application(),
+    check(!(el0_context_create_fatal_application(id,development_application(),
         diagnostic_created(id)) == PROCESS_OK),
         "occupied application admission rejected transactionally", id);
     unchanged();
@@ -481,7 +482,7 @@ static void application_tests(void) {
     reject(id, a->writable.start, 1, "diagnostic loses data authority");
     memset(el0_context_slot_space(id)->writable.alias, 0x93, DATA_BYTES);
     check(diagnostic_retire(id) &&
-        (el0_context_create_application(id,development_application(),
+        (el0_context_create_fatal_application(id,development_application(),
         diagnostic_created(id)) == PROCESS_OK),
         "application reuse restores copy authority", id);
     check(el0_context_launch(diagnostic_reference(id)) == PROCESS_OK,

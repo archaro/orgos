@@ -31,10 +31,12 @@ input checkpoints allow foreground work between bounded application steps.
 IRQs record/acknowledge their architectural source. They do not run the
 whole USB service loop, execute application IPC handlers or select arbitrary
 applications. The event ring has one foreground consumer. An EL0 watchdog
-expiry returns through a trusted high continuation; policy then terminates
-the interrupted instance.
+expiry returns through a trusted high continuation; policy then yields or
+terminates the exact instance. Routine quantum expiry preserves the raw PC,
+full frame and thread pointer without forensic capture; fatal exhaustion and
+independently armed IRQ observations retain their existing evidence paths.
 
-There is no resumable preemption, multicore service execution or
+There is no EL1 preemption, multicore service execution or
 general EL0-to-EL0 IPC. Foreground code and ownership tables are not
 reentrant. USB command/control adapters can still wait synchronously in
 EL1; the application watchdog does not bound those calls.

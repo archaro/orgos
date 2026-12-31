@@ -15,6 +15,7 @@
 #include "kernel_map.h"
 #include "foreground_timing.h"
 #include "el0_arch_diag.h"
+#include "execution_preemption_diag.h"
 
 extern uint64_t el0_context_switch(void);
 
@@ -290,13 +291,13 @@ static bool initial_state_valid(const user_space_t *space,
 
 static process_result_t create(unsigned int id, const application_t *application,
     const exception_frame_t *initial, el0_workload_t workload,
-    unsigned int fixture, process_ref_t *created) {
+    unsigned int fixture, execution_policy_t policy, process_ref_t *created) {
   if (!application_catalogue_contains(application) ||
       id >= EL0_CONTEXT_COUNT || !el0_context_empty(id) || creation.active ||
       !el0_context_foreground_quiescent() ||
       (!ORGOS_DEVELOPMENT &&
        (workload != EL0_WORKLOAD_APPLICATION || fixture)) ||
-      fixture > 4 + EL0_ARCH_FAULT_COUNT ||
+      fixture > 5 + EL0_ARCH_FAULT_COUNT ||
       (workload == EL0_WORKLOAD_DIAGNOSTIC && !initial))
     return PROCESS_REJECTED;
   if (last_instance == UINT64_MAX || !mmu_enabled() ||
@@ -334,10 +335,13 @@ static process_result_t create(unsigned int id, const application_t *application
       extern const char execution_watchdog_spin[], syscall_diag_bad_fault[];
       extern const char console_completion_fixture[];
       extern const char el0_arch_thread[], el0_arch_faults[];
+      extern const char execution_preemption_compute[];
       prepared.elr = (uintptr_t)(fixture == 1 ? execution_watchdog_spin :
           fixture == 2 ? syscall_diag_bad_fault :
           fixture == 3 ? console_completion_fixture :
-          fixture == 4 ? el0_arch_thread : el0_arch_faults + (fixture-5)*16);
+          fixture == 4 ? el0_arch_thread :
+          fixture == 5+EL0_ARCH_FAULT_COUNT ? execution_preemption_compute :
+          el0_arch_faults + (fixture-5)*16);
     }
 #endif
     if (!application_image_valid(image) ||
@@ -368,6 +372,7 @@ static process_result_t create(unsigned int id, const application_t *application
         .physical_stack=description->stack.physical.start,
         .physical_data=description->writable.physical.start,
         .address_space_root=description->space->root_physical}};
+  execution_account_init(&contexts[id].info.execution,policy);
   last_instance = creation.process.instance;
   if (created) *created = creation.process;
   kernel_root_unlock(flags);
@@ -393,18 +398,30 @@ done:
 process_result_t el0_context_create_diagnostic(unsigned int slot,
     const application_t *application,
     const exception_frame_t *initial, process_ref_t *created) {
-  return create(slot,application,initial,EL0_WORKLOAD_DIAGNOSTIC,0,created);
+  return create(slot,application,initial,EL0_WORKLOAD_DIAGNOSTIC,0,EXECUTION_FATAL_DIAGNOSTIC,created);
 }
 #endif
 process_result_t el0_context_create_application(unsigned int slot,
     const application_t *application,
     process_ref_t *created) {
   foreground_timing_token_t timing = foreground_timing_begin();
-  process_result_t result = create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,0,created);
+  process_result_t result = create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,0,EXECUTION_ORDINARY,created);
   foreground_timing_end(FOREGROUND_CREATE,timing);
   return result;
 }
 
+bool el0_context_set_execution_policy(process_ref_t reference, execution_policy_t policy) {
+  if (policy>EXECUTION_FATAL_DIAGNOSTIC || !el0_context_associated(reference) ||
+      !el0_context_dispatch_quiescent()) return false;
+  el0_slot_t *ctx=&contexts[reference.slot];
+  const mmu_address_space_t *idle=mmu_kernel_address_space();
+  if (ctx->info.workload!=EL0_WORKLOAD_APPLICATION ||
+      ctx->info.state!=EL0_CONTEXT_STAGED || !el0_context_live(reference) ||
+      !idle || mmu_current_root()!=idle->root_physical ||
+      !user_space_process_associated(ctx->owner,reference,ctx->space)) return false;
+  execution_account_init(&ctx->info.execution,policy);
+  return true;
+}
 process_result_t el0_context_launch(process_ref_t reference) {
   if (!el0_context_associated(reference) || creation.active ||
       !el0_context_foreground_quiescent() || user_space_borrows_active())
@@ -437,10 +454,19 @@ process_result_t el0_context_launch(process_ref_t reference) {
   return PROCESS_OK;
 }
 #if ORGOS_DEVELOPMENT
+process_result_t el0_context_create_fatal_application(unsigned int slot,
+    const application_t *application, process_ref_t *created) {
+  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,0,EXECUTION_FATAL_DIAGNOSTIC,created);
+}
+process_result_t el0_context_create_preemption_fixture(unsigned int slot,
+    const application_t *application, process_ref_t *created) {
+  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,5+EL0_ARCH_FAULT_COUNT,
+      EXECUTION_ORDINARY,created);
+}
 process_result_t el0_context_create_arch_fixture(unsigned int slot,
     const application_t *application, unsigned int test, process_ref_t *created) {
   if (test > EL0_ARCH_FAULT_COUNT) return PROCESS_REJECTED;
-  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,4+test,created);
+  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,4+test,EXECUTION_FATAL_DIAGNOSTIC,created);
 }
 bool el0_context_arch_tp(process_ref_t process, uint64_t *value) {
   if (!value || !el0_context_associated(process) ||
@@ -451,17 +477,17 @@ bool el0_context_arch_tp(process_ref_t process, uint64_t *value) {
 process_result_t el0_context_create_watchdog_fixture(unsigned int slot,
     const application_t *application,
     process_ref_t *created) {
-  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,1,created);
+  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,1,EXECUTION_FATAL_DIAGNOSTIC,created);
 }
 process_result_t el0_context_create_console_fault_fixture(unsigned int slot,
     const application_t *application,
     process_ref_t *created) {
-  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,2,created);
+  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,2,EXECUTION_FATAL_DIAGNOSTIC,created);
 }
 process_result_t el0_context_create_console_completion_fixture(unsigned int slot,
     const application_t *application,
     process_ref_t *created) {
-  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,3,created);
+  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,3,EXECUTION_FATAL_DIAGNOSTIC,created);
 }
 #endif
 
@@ -591,7 +617,7 @@ exception_frame_t *el0_context_enter(exception_frame_t *kernel,
   ctx->info.resumptions++;
   if (ctx->info.workload == EL0_WORKLOAD_APPLICATION &&
       !execution_watchdog_arm((unsigned int)(ctx - contexts),
-          ctx->info.instance, ctx->info.resumptions))
+          ctx->info.instance, ctx->info.resumptions,&ctx->info.execution))
     exception_panic(4, 0, (uintptr_t)el0_context_enter, 0, 5);
   return &ctx->saved;
 }
@@ -624,14 +650,17 @@ bool el0_context_handle_exception(exception_frame_t *frame, uint64_t user_tp) {
   // SError is a system failure even with an inconsistent sync vector.
   if (((frame->esr >> 26) & 0x3fU) == 0x2fU)
     return false;
-  if (ctx->info.workload == EL0_WORKLOAD_APPLICATION)
-    execution_watchdog_leave((unsigned int)(ctx - contexts),
-        ctx->info.instance, ctx->info.resumptions);
+  execution_watchdog_event_t stopped={0};
+  if (ctx->info.workload == EL0_WORKLOAD_APPLICATION &&
+      !execution_watchdog_finish((unsigned int)(ctx-contexts),
+          ctx->info.instance,ctx->info.resumptions,&stopped)) return false;
 
   // General ABI admission has no diagnostic PC/site policy. All ownership
   // checks precede it. Exact EC + IL + immediate; no operation runs here.
   bool syscall = frame->esr == ((0x15ULL << 26) | (1ULL << 25) |
       SYSCALL_SVC);
+  if (ctx->info.workload==EL0_WORKLOAD_APPLICATION &&
+      !execution_account_charge(&ctx->info.execution,&stopped,syscall)) return false;
   el0_context_trap_t action = EL0_CONTEXT_TRAP_FAULT;
 #if ORGOS_DEVELOPMENT
   if (!syscall) action = el0_context_classify_svc(ctx->info.workload, frame);
@@ -641,7 +670,11 @@ bool el0_context_handle_exception(exception_frame_t *frame, uint64_t user_tp) {
   ctx->info.trapped_root = mmu_current_root();
   ctx->saved = *frame;
   ctx->tpidr_el0 = user_tp;
-  if (syscall) {
+  if (stopped.reason==EXECUTION_FATAL) {
+    if (!el0_context_capture_execution(frame,&ctx->evidence)) return false;
+    ctx->detail.timeout.execution=stopped;
+    ctx->info.state=EL0_CONTEXT_INTERRUPTED;
+  } else if (syscall) {
     ctx->info.state = EL0_CONTEXT_SYSCALL;
   } else if (yield || exit) {
     ctx->info.state = yield ? EL0_CONTEXT_YIELDED : EL0_CONTEXT_EXITED;
@@ -672,7 +705,7 @@ bool el0_context_handle_exception(exception_frame_t *frame, uint64_t user_tp) {
     return false;
   // The EL1 PC, mode, GPRs and original SP_EL0 come only from trusted
   // storage for this switch. Never retain that stack pointer after return.
-  if (ctx->info.state == EL0_CONTEXT_FAULTED)
+  if (ctx->info.state == EL0_CONTEXT_FAULTED || ctx->info.state==EL0_CONTEXT_INTERRUPTED)
     execution_evidence_finalize(&ctx->evidence, kernel_return);
   *frame = *kernel_return;
   kernel_return = NULL;
@@ -699,9 +732,13 @@ bool el0_context_handle_interrupt(exception_frame_t *frame,
       (kernel_return->spsr & 0x1fU) != 5U)
     exception_panic(frame->vector, frame->esr, frame->elr,
         frame->far, frame->spsr);
-  if (!el0_context_capture_execution(frame, &ctx->evidence))
+  if ((event.reason!=EXECUTION_QUANTUM && event.reason!=EXECUTION_FATAL) ||
+      !execution_account_charge(&ctx->info.execution,&event,false))
     exception_panic(frame->vector, frame->esr, frame->elr,
         frame->far, frame->spsr);
+  if (event.reason==EXECUTION_FATAL &&
+      !el0_context_capture_execution(frame,&ctx->evidence))
+    exception_panic(frame->vector,frame->esr,frame->elr,frame->far,frame->spsr);
   ctx->saved = *frame;
   ctx->tpidr_el0 = user_tp;
   ctx->detail.timeout.execution = event;
@@ -717,7 +754,8 @@ bool el0_context_handle_interrupt(exception_frame_t *frame,
         frame->far, frame->spsr);
   // Same full trusted continuation as synchronous return. Original IRQ
   // state is retained separately; no synchronous syndrome is fabricated.
-  execution_evidence_finalize(&ctx->evidence, kernel_return);
+  if (event.reason==EXECUTION_FATAL)
+    execution_evidence_finalize(&ctx->evidence, kernel_return);
   *expected_continuation = *kernel_return;
   *frame = *kernel_return;
   kernel_return = NULL;
@@ -782,8 +820,10 @@ bool el0_context_resume(process_ref_t reference) {
   }
   active = ctx;
   ctx->info.kernel_failures |= el0_context_switch();
-  if (ctx->info.state == EL0_CONTEXT_INTERRUPTED)
+  if (ctx->info.state == EL0_CONTEXT_INTERRUPTED) {
     ctx->detail.timeout.continued_at = execution_timer_now();
+    execution_watchdog_continued(&ctx->detail.timeout.execution,ctx->detail.timeout.continued_at);
+  }
   if (ctx->info.workload == EL0_WORKLOAD_APPLICATION)
     execution_watchdog_leave(id, ctx->info.instance, ctx->info.resumptions);
   // Defensive restoration also covers an assembly return probe failure.
@@ -792,10 +832,10 @@ bool el0_context_resume(process_ref_t reference) {
   kernel_return = NULL;
   active = NULL;
   if (ctx->info.state == EL0_CONTEXT_INTERRUPTED) {
-    // Current policy terminates. Interruption above only saved state and
-    // restored the continuation; it does not require a fatal application.
-    ctx->info.state = EL0_CONTEXT_EXITED;
-    terminate(ctx, EL0_TERMINATION_EXECUTION_TIMEOUT);
+    if (ctx->detail.timeout.execution.reason==EXECUTION_FATAL) {
+      ctx->info.state = EL0_CONTEXT_EXITED;
+      terminate(ctx, EL0_TERMINATION_EXECUTION_TIMEOUT);
+    } else ctx->info.state=EL0_CONTEXT_YIELDED;
   }
   if (ctx->info.kernel_failures && ctx->info.lifetime == EL0_INSTANCE_LIVE) {
     ctx->info.state = EL0_CONTEXT_EXITED;

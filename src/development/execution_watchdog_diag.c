@@ -25,10 +25,10 @@ static void report(void) {
   execution_watchdog_read(&info);
   console_printf("Application watchdog: %s, PPI 30, budget %u us\n",
       info.ready ? "configured (delivery requires target test)" : "UNAVAILABLE",
-      APPLICATION_EXECUTION_BUDGET_US);
+      APPLICATION_FATAL_DIAGNOSTIC_US);
   console_printf("Counter Hz/budget ticks: %llu/%llu\n",
       (unsigned long long)info.frequency,
-      (unsigned long long)info.budget_ticks);
+      (unsigned long long)info.fatal_diagnostic_ticks);
   console_printf("Arms/normal returns/expiry IRQs/stale IRQs: %llu/%llu/%llu/%llu\n",
       (unsigned long long)info.arms, (unsigned long long)info.returns,
       (unsigned long long)info.timeouts, (unsigned long long)info.stale_irqs);
@@ -81,7 +81,7 @@ void development_watchdog(unsigned int id) {
   if (!delivery_probe())
     return;
   unsigned int peer = id ? 0U : 1U;
-  bool peer_owned = (el0_context_create_application(peer,development_application(),
+  bool peer_owned = (el0_context_create_fatal_application(peer,development_application(),
       diagnostic_created(peer)) == PROCESS_OK);
   bool owned = peer_owned &&
       (el0_context_create_watchdog_fixture(id,development_application(),
@@ -129,6 +129,9 @@ void development_watchdog(unsigned int id) {
   el0_context_get_info(peer, &peer_after);
   el0_context_get_frame(peer, &peer_returned);
   pass &= after.state == EL0_CONTEXT_EXITED &&
+      after.execution.policy==EXECUTION_FATAL_DIAGNOSTIC &&
+      after.execution.preemptions==0 && after.execution.timeouts==1 &&
+      after.resumptions==1 && timeout.execution.reason==EXECUTION_FATAL &&
       after.termination == EL0_TERMINATION_EXECUTION_TIMEOUT &&
       after.lifetime == EL0_INSTANCE_TERMINATED &&
       after.reclamation == INSTANCE_RECLAIM_PENDING &&
@@ -161,7 +164,7 @@ void development_watchdog(unsigned int id) {
           !system_audit_authority_grant(diagnostic_reference(id)) &&
       !el0_context_resume(diagnostic_reference(id)) &&
       el0_context_destroy(diagnostic_reference(id)) == PROCESS_REJECTED &&
-      !(el0_context_create_application(id,development_application(),
+      !(el0_context_create_fatal_application(id,development_application(),
           diagnostic_created(id)) == PROCESS_OK) && (el0_context_slot_space(id) != NULL) &&
       terminal_get_info().state == TERMINAL_RECLAIM_PENDING &&
       el0_diag_same_context(&peer_before, &peer_after) &&

@@ -65,7 +65,7 @@ void development_processes(void) {
     audit_us[0]+=timer_now_us()-began;
     began=timer_now_us();
     for (unsigned int slot=0;slot<2;slot++)
-      pass &= el0_context_create_application(slot,development_application(),diagnostic_created(slot))==PROCESS_OK;
+      pass &= el0_context_create_fatal_application(slot,development_application(),diagnostic_created(slot))==PROCESS_OK;
     create_us+=timer_now_us()-began;
     if (!pass) break;
     for (unsigned int slot=0;slot<2;slot++)

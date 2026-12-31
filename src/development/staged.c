@@ -1,3 +1,4 @@
+#include "execution_watchdog_diag.h"
 #include "development.h"
 #include "development_procedures.h"
 #include "application_authority.h"
@@ -81,7 +82,7 @@ bool development_staged_step(void) {
         application_authority_grant(APPLICATION_GRANT_OBSERVATION,peer) ||
         !el0_context_terminate(peer) || !destroy(peer)) {cancel();return false;}
     peer=(process_ref_t){0};
-    if (el0_context_create_application(0,
+    if (el0_context_create_fatal_application(0,
         application_catalogue_lookup(APPLICATION_DIAGNOSTIC),&process)!=PROCESS_OK) {
       cancel();return false;
     }
@@ -103,11 +104,11 @@ bool development_staged_step(void) {
   }
   if (phase==RECLAIM_FIRST) {
     if (!destroy(process)) return false;
-    if (el0_context_create_application(0,application_catalogue_lookup(APPLICATION_DIAGNOSTIC),
+    if (el0_context_create_fatal_application(0,application_catalogue_lookup(APPLICATION_DIAGNOSTIC),
         &process)!=PROCESS_OK || process.instance==old.instance || !staged(process) ||
         held(process) || el0_context_launch(old)!=PROCESS_REJECTED ||
         el0_context_terminate(old) || !grants(process) || !terminal_request_grant(process) ||
-        el0_context_create_application(1,application_catalogue_lookup(APPLICATION_DIAGNOSTIC),
+        el0_context_create_fatal_application(1,application_catalogue_lookup(APPLICATION_DIAGNOSTIC),
             &peer)!=PROCESS_OK || !staged(peer)) {cancel();return false;}
     phase=HANDOVER;since=timer_now_us();return false;
   }

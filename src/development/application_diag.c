@@ -1,3 +1,4 @@
+#include "execution_watchdog_diag.h"
 #include "development.h"
 #include "el0_diag_owner.h"
 #include "process_limits.h"
@@ -158,7 +159,7 @@ void application_mapping_test(void) {
   }
   descriptor_test();
   for (unsigned int id=0;id<PROCESS_CAPACITY;id++) {
-    if (el0_context_create_application(id,development_application(),diagnostic_created(id)) != PROCESS_OK) {
+    if (el0_context_create_fatal_application(id,development_application(),diagnostic_created(id)) != PROCESS_OK) {
       check(false,id,"create mapping-test process");
       for (unsigned int n=0;n<PROCESS_CAPACITY;n++) diagnostic_retire(n);
       return;

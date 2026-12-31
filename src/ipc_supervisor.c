@@ -105,8 +105,9 @@ ipc_result_t ipc_console_supervisor(unsigned int sender, uint64_t op,
         v[2]=t.interrupted.vector;
         v[3]=t.interrupted.elr;v[4]=t.interrupted.sp_el0;
         v[5]=t.interrupted.spsr;v[6]=t.execution.entry;
-        v[7]=t.execution.started;v[8]=t.execution.deadline;
+        v[7]=t.execution.started;v[8]=t.execution.fatal_deadline;
         v[9]=t.execution.irq_at;v[10]=t.continued_at;
+        v[11]=t.execution.ended_at;
       }
     }
   }

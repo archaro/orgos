@@ -253,6 +253,9 @@ orgos_system_irq_result_t orgos_system_get_irq(void) {
   r.info.max_return_ticks = get64(reply + 88);
   r.info.max_arm_ticks = get64(reply + 96);
   r.info.max_disarm_ticks = get64(reply + 104);
+  r.info.quantum_ticks=get64(reply+112); r.info.preemptions=get64(reply+120);
+  r.info.max_preemption_return_ticks=get64(reply+128);
+  r.info.fatal_diagnostic_ticks=get64(reply+136);
   if (r.info.uart_overruns > UINT32_MAX ||
       r.info.uart_discards > UINT32_MAX ||
       r.info.watchdog_ready > 1U)
@@ -417,6 +420,13 @@ orgos_system_process_result_t orgos_system_get_process(uint32_t id, uint64_t ins
   r.info.kernel_failures=get64(reply+144);
   r.info.result=get64(reply+152);
   memcpy(r.info.image,reply+160,32);
+  r.info.policy=get64(reply+192); r.info.preemptions=get64(reply+200);
+  r.info.execution_ticks=get64(reply+208); r.info.remaining_ticks=get64(reply+216);
+  r.info.timeouts=get64(reply+224);
+  if (r.info.policy>IPC_SYSTEM_POLICY_FATAL_DIAGNOSTIC ||
+      r.info.preemptions>r.info.resumptions || r.info.timeouts>1 ||
+      (r.info.policy==IPC_SYSTEM_POLICY_ORDINARY && r.info.remaining_ticks))
+    return (orgos_system_process_result_t){.call=bad()};
   if (r.info.association_available>1 || r.info.space_allocated>1 ||
       r.info.space_corrupt>1 || r.info.space_ok>1 ||
       (r.info.association_available ?
@@ -565,6 +575,10 @@ orgos_system_process_timeout_result_t orgos_system_get_process_timeout(uint32_t 
   r.info.deadline = get64(reply + 64);
   r.info.irq_at = get64(reply + 72);
   r.info.continued_at = get64(reply + 80);
+  r.info.ended_at=get64(reply+88); r.info.vector=get64(reply+96);
+  if ((r.info.vector!=8 && r.info.vector!=9) || r.info.ended_at<r.info.deadline ||
+      r.info.continued_at<r.info.ended_at || (r.info.vector==8 && r.info.irq_at))
+    return (orgos_system_process_timeout_result_t){.call=bad()};
   if (r.info.id > UINT32_MAX ||
       r.info.id != id ||
       (!instance || r.info.instance != instance))
@@ -1622,6 +1636,10 @@ orgos_system_supervisor_timeout_result_t orgos_system_get_supervisor_timeout(uin
   r.info.deadline=get64(reply+72);
   r.info.irq_at=get64(reply+80);
   r.info.continued_at=get64(reply+88);
+  r.info.ended_at=get64(reply+96);
+  if ((r.info.vector!=8 && r.info.vector!=9) || r.info.ended_at<r.info.deadline ||
+      r.info.continued_at<r.info.ended_at || (r.info.vector==8 && r.info.irq_at))
+    return (orgos_system_supervisor_timeout_result_t){.call=bad()};
   return r;
 }
 
