@@ -544,6 +544,8 @@ void main(void) {
     sample = foreground_timing_begin();
     system_control_step();
     development_step();
+    if (!el0_context_deadlines_step())
+      exception_panic(4,0,(uintptr_t)el0_context_deadlines_step,0,5);
     foreground_timing_end(FOREGROUND_CONTROL, sample);
     sample = foreground_timing_begin();
     console_session_step();
@@ -563,7 +565,8 @@ void main(void) {
         !usb_service_work_pending() && !system_control_work_pending() &&
         !console_session_work_pending()) {
       sample = foreground_timing_begin();
-      timer_delay_ms(1U);
+      uint64_t delay_us=el0_context_idle_delay_us(1000U);
+      if (delay_us) timer_delay_us(delay_us);
       foreground_timing_end(FOREGROUND_DELAY, sample);
     }
   }

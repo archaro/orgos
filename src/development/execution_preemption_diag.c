@@ -6,33 +6,64 @@
 #include "foreground_timing.h"
 #include "timer.h"
 #include "string.h"
+#include "sleep_deadline.h"
 
 static process_ref_t peers[2];
 static uint64_t seeds[2], progress[2], entries[2], ticks[2], previous, last_check;
 static bool valid=true, finished, console_ran;
 static unsigned int recoveries;
+static bool sleeping_demo, saw_blocked;
 extern const char execution_preemption_compute[], execution_preemption_compute_end[];
+extern const char execution_sleep_program[], execution_sleep_program_end[];
 
-void development_preemption_prepare(void) {
+static void prepare(bool with_sleep) {
+  sleeping_demo=with_sleep;
   const application_t *app=application_catalogue_lookup(APPLICATION_DIAGNOSTIC);
   valid=PROCESS_CAPACITY>=3 && app;
   for (unsigned int n=0;n<2 && valid;n++) {
     unsigned int slot=n ? PROCESS_CAPACITY-1 : 0;
-    valid=el0_context_create_preemption_fixture(slot,app,&peers[n])==PROCESS_OK;
+    valid=(with_sleep && !n ? el0_context_create_sleep_fixture(slot,app,&peers[n]) :
+        el0_context_create_preemption_fixture(slot,app,&peers[n]))==PROCESS_OK;
     if (!valid) break;
     seeds[n]=UINT64_C(0xbeef000000000000) ^ (peers[n].instance<<16) ^ slot;
     const user_space_t *space=el0_context_space(peers[n]);
     valid=space!=NULL;
     if (valid) {
-      memset(space->writable.alias,0,PREEMPT_CONTROL_BYTES);
+      memset(space->writable.alias,0,with_sleep && !n ? SLEEP_CONTROL_BYTES : PREEMPT_CONTROL_BYTES);
       memcpy(space->writable.alias+PREEMPT_SEED,&seeds[n],sizeof(seeds[n]));
       valid=el0_context_launch(peers[n])==PROCESS_OK;
     }
   }
   foreground_timing_start();
-  console_printf("Preemption peers: %s; slots 0/%u; no computation syscalls.\n",
+  console_printf("%s peers: %s; slots 0/%u.\n",with_sleep ? "Timed sleep/compute" : "Preemption",
       valid ? "launched" : "REFUSED",PROCESS_CAPACITY-1);
   console_puts("Use process status, irq and normal console/MIDI commands; restart twice after at least two seconds each.\n");
+}
+void development_preemption_prepare(void) { prepare(false); }
+void development_sleep_prepare(void) { prepare(true); }
+static bool inspect_sleep(const user_space_t *space, const el0_context_info_t *i) {
+  uint64_t started=0, pair[2]={0}, times[2]={0}, tp=0;
+  if (i->instance!=peers[0].instance || i->lifetime!=EL0_INSTANCE_LIVE ||
+      i->kernel_failures || i->execution.timeouts || i->execution.policy!=EXECUTION_SUPERVISED ||
+      (i->state!=EL0_CONTEXT_READY && i->state!=EL0_CONTEXT_YIELDED && i->state!=EL0_CONTEXT_BLOCKED))
+    return false;
+  if (i->state==EL0_CONTEXT_BLOCKED) {
+    if (i->wait_kind!=EL0_WAIT_DEADLINE) return false;
+    saw_blocked=true;
+  }
+  memcpy(&started,space->writable.alias+PREEMPT_STARTED,sizeof(started));
+  if (!started) return true;
+  memcpy(pair,space->writable.alias+PREEMPT_PROGRESS,sizeof(pair));
+  memcpy(times,space->writable.alias+SLEEP_LAST_DEADLINE,sizeof(times));
+  exception_frame_t frame;
+  bool good=started==1 && pair[0]>=progress[0] && pair[1]==seeds[0]+pair[0] &&
+      (!pair[0] || sleep_deadline(times[1],times[0])==SLEEP_REACHED) &&
+      el0_context_get_frame(peers[0].slot,&frame) &&
+      frame.elr>=(uintptr_t)execution_sleep_program && frame.elr<(uintptr_t)execution_sleep_program_end &&
+      frame.sp_el0==EL0_STACK_TOP-64 && el0_context_arch_tp(peers[0],&tp) && tp==seeds[0] &&
+      el0_arch_kernel_tp_zero();
+  progress[0]=pair[0]; entries[0]=i->execution.preemptions; ticks[0]=i->execution.ticks;
+  return good;
 }
 void development_preemption_step(void) {
   if (finished) return;
@@ -43,6 +74,10 @@ void development_preemption_step(void) {
       el0_context_info_t i; exception_frame_t frame;
       const user_space_t *space=el0_context_space(peers[n]);
       uint64_t started=0, pair[2]={0}, tp=0;
+      if (sleeping_demo && !n) {
+        valid=space && el0_context_get_info(peers[n].slot,&i) && inspect_sleep(space,&i);
+        continue;
+      }
       valid=space && el0_context_get_info(peers[n].slot,&i) &&
           i.instance==peers[n].instance && i.lifetime==EL0_INSTANCE_LIVE &&
           (i.state==EL0_CONTEXT_READY || i.state==EL0_CONTEXT_YIELDED) &&
@@ -78,11 +113,15 @@ void development_preemption_step(void) {
   }
   if (valid && recoveries<2) return;
   execution_watchdog_info_t w; execution_watchdog_read(&w);
-  valid=valid && console_ran && entries[0]>10 && entries[1]>10 &&
-      ticks[0]>w.budget_ticks && ticks[1]>w.budget_ticks;
+  // No maximum wake-latency assertion: wait for enough observations rather
+  // than failing a correct late wake caused by existing synchronous EL1 work.
+  if (sleeping_demo && valid && (!saw_blocked || progress[0]<3 || entries[1]<=10)) return;
+  valid=valid && console_ran && entries[1]>10 && ticks[1]>w.budget_ticks &&
+      (sleeping_demo ? saw_blocked && progress[0]>=3 : entries[0]>10 && ticks[0]>w.budget_ticks);
   foreground_timing_stop();
   foreground_timing_info_t timing; foreground_timing_read(&timing);
-  console_printf("Resumable compute/context/recovery: %s; console recoveries %u\n",
+  console_printf("%s: %s; console recoveries %u\n",
+      sleeping_demo ? "Timed sleep/context/recovery" : "Resumable compute/context/recovery",
       valid ? "PASS" : "FAIL",recoveries);
   for (unsigned int n=0;n<2;n++)
     console_printf("  peer %u instance %llu: progress %llu preemptions %llu execution ticks %llu\n",

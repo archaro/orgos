@@ -37,7 +37,12 @@ static bool native_irq_enabled = true, native_rx_empty = true;
 static bool native_mappings_available = true, native_entry_enabled;
 static bool native_translation_available = true, native_diagnostic_active;
 static uint64_t native_now, native_entries;
+static uint64_t native_boot_time;
 static uint64_t native_syscall_operation = SYSCALL_NOP, native_syscall_argument;
+static bool native_arguments_override;
+static uint64_t native_arguments_tail[5];
+static bool native_midi_backend;
+static unsigned int native_midi_references;
 static uint64_t native_user_tp_seen, native_user_tp_written;
 static uint64_t native_counter, native_deadline, native_control=2;
 static uint64_t native_frequency=1000000, native_entry_ticks;
@@ -74,10 +79,16 @@ bool mmu_kernel_valid(void) {
 }
 bool uart_rx_discard_pending(void) { return native_rx_empty; }
 uint64_t timer_now_us(void) { return native_now; }
+uint64_t timer_uptime_us(void) { return native_now-native_boot_time; }
 bool midi_port_definition_release(unsigned int id,uint32_t serial) {
+  if (native_midi_backend) {
+    assert(id==0 && serial==1 && native_midi_references);
+    native_midi_references--; return true;
+  }
   (void)id;(void)serial;assert(!"unexpected definition retention");return false;
 }
 midi_status_t midi_port_close(midi_port_handle_t *h) {
+  if (native_midi_backend && h->active) { h->active=false; return MIDI_STATUS_OK; }
   (void)h; return MIDI_STATUS_NOT_OPEN;
 }
 bool midi_output_get_info(uint32_t g, midi_output_info_t *i) {
@@ -123,6 +134,8 @@ uint64_t el0_context_switch(void) {
   } else {
     frame.vector=8; frame.esr=(0x15ULL<<26)|(1ULL<<25)|SYSCALL_SVC;
     frame.x[8]=native_syscall_operation; frame.x[0]=native_syscall_argument;
+    if (native_arguments_override)
+      for (unsigned int n=1;n<6;n++) frame.x[n]=native_arguments_tail[n-1];
     native_trap_frame=frame;
     assert(el0_context_handle_exception(&frame,native_user_tp_written));
   }

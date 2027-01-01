@@ -48,6 +48,11 @@ A timely qualifying trap replenishes SUPERVISED; a syscall reaching only the
 quantum deadline can return normally. A late synchronous timeout retains its
 real vector/ESR/PC, with `irq_at=0`, rather than inventing an IRQ.
 
+Voluntary yield (NOP) and timed sleep qualify under this same trap rule.
+Time spent BLOCKED consumes no quantum, fatal budget or accumulated execution
+ticks. Deadline reconciliation uses monotonic uptime, not the execution counter,
+and does not arm the physical timer.
+
 Arming/disarming, one-event consumption and accounting are exact instance/entry
 aware. IRQ acceptance still requires a lower-EL frame, enabled/unmasked comparator
 condition and elapsed current deadline. Early/stale tokens preserve a fresh

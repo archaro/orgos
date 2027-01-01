@@ -28,7 +28,7 @@ orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint,uint64_t operation,
   if (malformed_state && !r.status &&
       (operation==IPC_SYSTEM_PROCESS || operation==IPC_SYSTEM_PROCESS_SLOT)) {
     unsigned char *p=reply;
-    memset(p+24,0,8);p[24]=IPC_SYSTEM_PROCESS_STAGED+1;
+    memset(p+24,0,8);p[24]=IPC_SYSTEM_PROCESS_BLOCKED+1;
   }
   if (malformed_entries && !r.status && operation==IPC_SYSTEM_PROCESS) {
     unsigned char *p=reply;

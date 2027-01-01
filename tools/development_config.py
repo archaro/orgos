@@ -13,12 +13,12 @@ NAMES = ('none page page-run el1-svc el0-serial contexts context-fault '
          'dma-completion ep0-match ep0-late ep0-recovery out-stop cancellation '
          'route-fault disable-fault noops midi-out midi-wrap raw-out raw-in '
          'midi-in-stress midi-backpressure exact-dma-in exact-dma-out '
-         'foreground-profile console-peers preemption console-fault console-watchdog console-completion').split()
+         'foreground-profile console-peers preemption timed-sleep console-fault console-watchdog console-completion').split()
 PHYSICAL = {'midi-out', 'midi-wrap', 'raw-out', 'raw-in', 'midi-in-stress',
             'exact-dma-in', 'exact-dma-out'}
 CONSOLE = {'foreground-profile', 'console-fault', 'console-watchdog',
-           'console-completion', 'console-peers', 'preemption'}
-MIXED = {'multiprocess', 'console-peers', 'preemption'}
+           'console-completion', 'console-peers', 'preemption', 'timed-sleep'}
+MIXED = {'multiprocess', 'console-peers', 'preemption', 'timed-sleep'}
 
 
 def defaults(name):

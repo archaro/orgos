@@ -11,6 +11,10 @@
 #define SYSCALL_IPC_CALL 2
 // APPLICATION only: x0 canonical signed int32; x1..x5 zero. No return.
 #define SYSCALL_EXIT 3
+// APPLICATION only: x0 absolute timer_uptime_us(); x1..x5 zero.
+#define SYSCALL_SLEEP_UNTIL 4
+// Serial clock ordering: maximum supported future interval, microseconds.
+#define SYSCALL_SLEEP_MAX_US 0x7fffffffffffffffULL
 #define SYSCALL_OK 0
 #define SYSCALL_ENOSYS (-1)
 #define SYSCALL_EINVAL (-2)

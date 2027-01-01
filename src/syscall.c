@@ -4,12 +4,13 @@
 #include "ipc.h"
 #include "foreground_timing.h"
 
-typedef enum { SYSCALL_RETURN, SYSCALL_TERMINATE } syscall_action_t;
+typedef enum { SYSCALL_RETURN, SYSCALL_TERMINATE, SYSCALL_BLOCK } syscall_action_t;
 typedef struct {
   syscall_action_t action;
   union {
     struct { int64_t status; uint64_t result; } returning;
     int32_t exit_status;
+    uint64_t deadline_us;
   } value;
 } syscall_outcome_t;
 
@@ -22,6 +23,15 @@ static syscall_outcome_t returning(int64_t status, uint64_t result) {
 static syscall_outcome_t dispatch(unsigned int caller,
     const el0_syscall_request_t *call) {
   switch (call->operation) {
+    case SYSCALL_SLEEP_UNTIL: {
+      el0_context_info_t info;
+      if (!el0_context_get_info(caller,&info))
+        exception_panic(4,0,(uintptr_t)dispatch,0,5);
+      if (info.workload!=EL0_WORKLOAD_APPLICATION) return returning(SYSCALL_EACCES,0);
+      for (unsigned int n=1;n<6;n++)
+        if (call->arguments[n]) return returning(SYSCALL_EINVAL,0);
+      return (syscall_outcome_t){.action=SYSCALL_BLOCK,.value.deadline_us=call->arguments[0]};
+    }
     case SYSCALL_EXIT: {
       el0_context_info_t info;
       if (!el0_context_get_info(caller, &info))
@@ -71,7 +81,9 @@ bool syscall_service(process_ref_t reference) {
   foreground_timing_token_t sample = foreground_timing_begin();
   syscall_outcome_t outcome = dispatch(id, &call);
   foreground_timing_end(FOREGROUND_DISPATCH, sample);
-  bool completed = outcome.action == SYSCALL_TERMINATE ?
+  bool completed = outcome.action == SYSCALL_BLOCK ?
+      el0_context_syscall_sleep(reference,outcome.value.deadline_us) :
+      outcome.action == SYSCALL_TERMINATE ?
       el0_context_syscall_exit(id, outcome.value.exit_status) :
       el0_context_syscall_complete(id, outcome.value.returning.status,
           outcome.value.returning.result);

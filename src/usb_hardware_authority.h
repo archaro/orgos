@@ -6,8 +6,8 @@
 #include <stdint.h>
 
 // Kernel-private, core-0 foreground USB hardware-request permission.
-// Grant reads trusted instance identity; requires quiescent READY/YIELDED
-// APPLICATION admission. An existing live association cannot be replaced.
+// Grant requires trusted STAGED/READY/YIELDED preparation. A held association
+// remains live while BLOCKED; an existing live association cannot be replaced.
 bool usb_hardware_authority_grant(process_ref_t reference);
 // Matching cleanup only; stale cleanup cannot revoke a replacement instance.
 void usb_hardware_authority_revoke(unsigned int id, uint64_t instance);

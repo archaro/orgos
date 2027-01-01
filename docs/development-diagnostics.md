@@ -15,7 +15,8 @@ validates the image and publishes `kernel8.img`. Copy that file to the Pi and
 reboot. The `contexts` procedure runs automatically; no console commands apply.
 All non-console selectors default to diagnostic membership and BOOT=none;
 `multiprocess` defaults to both images. Console selectors default to console
-membership and BOOT=console; `console-peers` and `preemption` default to both images.
+membership and BOOT=console; `console-peers`, `preemption` and `timed-sleep`
+default to both images.
 Use the ordinary commands for `foreground-profile` and `console-peers`;
 the automatic fault/watchdog/completion probes have no interactive prompt.
 
@@ -30,6 +31,7 @@ the automatic fault/watchdog/completion probes have no interactive prompt.
 | Process ownership | space-factory, processes, staged, multiprocess, watchdog |
 | Console | foreground-profile, console-peers |
 | Resumable compute | preemption |
+| Timed blocking | timed-sleep |
 | Recovery | console-fault, console-watchdog, console-completion |
 | PCIe/MSI | pcie-dma, msi-software, msi-physical, noops |
 | DMA | dma-owner, dma-cache, dma-edge, dma-completion |
@@ -40,7 +42,7 @@ the automatic fault/watchdog/completion probes have no interactive prompt.
 | Exact DMA | exact-dma-in, exact-dma-out |
 
 `DIAG=none` runs no procedure. `processes` and `staged` require diagnostic membership;
-`multiprocess`, `console-peers` and `preemption` require both images. Non-supervisor
+`multiprocess`, `console-peers`, `preemption` and `timed-sleep` require both images. Non-supervisor
 fixtures select diagnostic when present, otherwise console. Architectural
 serial runs use scoped factory spaces; they do not reserve permanent roots.
 Fixed non-console procedures retain exclusive trusted dispatch, even after
@@ -193,3 +195,37 @@ last exact instance/entry and fatal deadline across replacement. `watchdog`
 retains the separate single-entry FATAL DIAGNOSTIC procedure and its complete
 architectural/IRQ/ownership checks. Ordinary preemptions must not increase fatal
 timeout counters. These physical results cannot be inferred from host checks.
+
+## Timed sleep acceptance
+
+```sh
+make -j4 DIAG=timed-sleep
+```
+
+Copy `kernel8.img` to the Pi and reboot. This selects both catalogue images,
+console boot and at least three process slots. Expect an interactive prompt,
+a SUPERVISED periodic sleeper in slot 0 and an ORDINARY compute peer in
+`PROCESS_CAPACITY-1`. The sleeper requests deadlines 200000 uptime microseconds
+ahead, validates its continuation, then explicitly yields through NOP. It checks
+returned uptime against each deadline without imposing a maximum wake latency.
+Its stack canaries, register patterns, NZCV, thread pointer, start cookie and
+redundant cycle/checksum values detect corruption or unintended restart.
+
+Use `process list`, `process status 0`, `process status 3` (for default capacity),
+`irq` and `supervisor status`, and exercise normal console/MIDI commands.
+The sleeper should normally appear BLOCKED with a deadline, retain its exact
+identity and have no fatal timeouts. The compute peer must continue accumulating
+preemptions and execution ticks; the console must stay usable. Existing
+synchronous EL1 work can still cause visible stalls and late sleep returns.
+
+After several sleep periods, use `restart` twice, allowing at least two seconds
+before each restart. At a kernel-owned terminal interval expect
+`Timed sleep/context/recovery: PASS` and two retained peer identities. The slot-0
+`progress` count represents completed sleeps (at least three for PASS); the
+compute peer has more than ten preemptions and execution beyond the fatal-budget
+duration without a fatal timeout. The coordinator waits for sufficient progress
+rather than failing on a latency bound. Both peers keep running after the verdict.
+The selected host `processes` group separately verifies exact no-early wake,
+coincident deadlines, claim release, retained ownership/resources, frame/accounting
+preservation, supervisor health and termination/reuse. Build and host results do
+not establish the physical timer, context-switch or console/MIDI outcomes.

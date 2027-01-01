@@ -38,10 +38,11 @@ requirements belong to the caller's policy, not this mechanism.
 `syscall_resume(process)` enters an eligible exact process and dispatches
 its applicable copied syscall after return. Root selection checks the
 process/factory association and hardware root. Stack probes verify the real
-owner and occupied peers. The saved x0-x30, SP, PSTATE and trusted kernel
-continuation are independent for each instance.
+owner and occupied peers. Saved x0-x30, SP and PSTATE are independent for
+each instance. The trusted EL1 continuation belongs only to the current
+entry and expires before syscall servicing.
 
-STAGED, READY/YIELDED, RUNNING, pending SYSCALL, EXITED/FAULTED and quarantined states
+STAGED, READY/YIELDED, RUNNING, pending SYSCALL, BLOCKED, EXITED/FAULTED and quarantined states
 are distinct. A retained syscall claim prevents conflicting entry or
 management. The context owner preserves original trap/watchdog evidence and
 restores the idle kernel root before ordinary foreground policy resumes.
@@ -69,7 +70,28 @@ control. Image selection or slot selection supplies none of those grants.
 Ordinary console commands observe processes; they do not launch or control
 other processes. `application list`, `application status NAME`,
 `process list` and `process status SLOT` expose copied current observations.
-STAGED uses explicit wire value 9; existing process wire values are unchanged.
+STAGED uses explicit wire value 9 and BLOCKED value 10; earlier state encodings
+are unchanged. Process observations include wait kind and absolute uptime
+deadline; `process status SLOT` shows the sleeping deadline.
+
+## Claim-free timed waits
+
+A future SLEEP_UNTIL publishes BLOCKED under the actual synchronous claim,
+then releases that claim. The existing private process record retains only a
+wait kind, deadline and non-wrapping per-instance wait serial alongside its
+saved architectural continuation. It retains no application pointer, IPC buffer,
+exception-stack pointer or suspended kernel stack. BLOCKED is healthy live
+ownership: terminal, grants, USB requests and MIDI resources remain associated.
+It is excluded from execution-space selection and ordinary user-copy admission.
+
+Before normal scheduler selection, a bounded foreground scan reconciles every
+due sleeper. It defers under conflicting claims/transitions/borrows and checks
+idle mappings, exact process/space identity and the active wait identity.
+Private completion changes only x0/x1, clears the active wait and publishes
+YIELDED; PC, SP, x2-x30, PSTATE and TPIDR_EL0 remain intact. No claim or entry
+is fabricated. Ordinary scheduling selects the resumed process. Trusted
+termination invalidates its wait before revocation and normal reclamation;
+old waits cannot act on later waits or replacement instances.
 
 ## Reusing the interfaces
 
@@ -101,7 +123,7 @@ cumulatively supervised execution and single-entry fatal diagnostics.
 The scheduler stores only its cursor. Process/factory metadata supplies a
 lightweight eligibility/association check; the existing entry boundary retains
 the full ownership, mapping and stack audits. STAGED, terminated, quarantined,
-pending-syscall and architectural DIAGNOSTIC contexts are skipped. Global
+pending-syscall, BLOCKED and architectural DIAGNOSTIC contexts are skipped. Global
 claims, scoped borrows or unavailable IRQ/execution-timer prerequisites defer selection.
 No entry occurs from IRQs or recursive foreground servicing.
 
@@ -118,8 +140,10 @@ including after they finish: their deliberately retained intermediate states
 remain under exclusive trusted control. Console procedures use normal scheduling.
 Idle pacing depends on dispatch results and known immediate foreground work,
 rather than terminal ownership. No delay is imposed after an execution or
-failed selection; an idle/deferred population retains the one-millisecond poll
-when USB notification/catch-up, deferred control and supervision have no work.
+failed selection; when USB notification/catch-up, deferred control and
+supervision have no work, idle delay is capped by the earlier of one millisecond
+and the nearest pending sleep deadline. A fresh uptime sample avoids delaying
+an already due wait. There is no new interrupt/timer owner or WFI idle path.
 
 ## Architectural execution contract (Cortex-A72)
 

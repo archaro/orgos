@@ -28,6 +28,7 @@ static uint64_t state(el0_context_state_t n) {
     case EL0_CONTEXT_INTERRUPTED: return 7;
     case EL0_CONTEXT_QUARANTINED: return 8;
     case EL0_CONTEXT_STAGED: return IPC_SYSTEM_PROCESS_STAGED;
+    case EL0_CONTEXT_BLOCKED: return IPC_SYSTEM_PROCESS_BLOCKED;
   }
   return UINT64_MAX;
 }
@@ -158,6 +159,12 @@ static uint32_t observe(uint64_t operation,uint32_t index,
       }
       v[24]=i->execution.preemptions; v[25]=i->execution.ticks;
       v[26]=i->execution.remaining; v[27]=i->execution.timeouts;
+      switch (i->wait_kind) {
+        case EL0_WAIT_NONE: v[28]=IPC_SYSTEM_WAIT_NONE; break;
+        case EL0_WAIT_DEADLINE: v[28]=IPC_SYSTEM_WAIT_DEADLINE; break;
+        default: return IPC_SYSTEM_UNAVAILABLE;
+      }
+      v[29]=i->wait_deadline;
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_PROCESS_MAPPING: {
@@ -294,7 +301,7 @@ ipc_result_t ipc_process_observation(unsigned int sender,uint64_t operation,
     if (!el0_context_get_info(index,&info)) result=IPC_SYSTEM_UNAVAILABLE;
     else if (info.instance!=obs_get64(request+8)) result=IPC_SYSTEM_STALE;
   }
-  uint64_t values[29]={0};
+  uint64_t values[(IPC_MAX_REPLY-8)/8]={0};
   if (result==IPC_SYSTEM_AVAILABLE) result=observe(operation,index,&info,values);
   obs_publish(reply,size,result,values);
   return (ipc_result_t){SYSCALL_OK,size};

@@ -16,6 +16,8 @@
 #include "foreground_timing.h"
 #include "el0_arch_diag.h"
 #include "execution_preemption_diag.h"
+#include "sleep_deadline.h"
+#include "timer.h"
 
 extern uint64_t el0_context_switch(void);
 
@@ -26,6 +28,7 @@ typedef struct {
   exception_frame_t saved;
   uint64_t tpidr_el0; // Opaque per-instance value; never a kernel pointer.
   el0_context_info_t info;
+  uint64_t wait_serial; // Per-instance, never wraps; active kind is in info.
   // The termination kind selects the detail. The original trap/IRQ frame
   // remains in saved; it cannot change after termination.
   execution_evidence_t evidence;
@@ -79,6 +82,9 @@ static struct {
 } creation;
 
 static void terminate(el0_slot_t *ctx, el0_termination_t reason) {
+  // Invalidate the active wait before revocation/reclamation can observe death.
+  ctx->info.wait_kind=EL0_WAIT_NONE;
+  ctx->info.wait_deadline=0;
   ctx->info.lifetime = EL0_INSTANCE_TERMINATED;
   ctx->info.termination = reason;
   unsigned int id = (unsigned int)(ctx - contexts);
@@ -99,7 +105,8 @@ bool el0_context_instance_live(unsigned int id, uint64_t instance) {
       !info->kernel_failures && !info->space_corrupt &&
       (info->state == EL0_CONTEXT_STAGED ||
        info->state == EL0_CONTEXT_READY || info->state == EL0_CONTEXT_RUNNING ||
-       info->state == EL0_CONTEXT_YIELDED || info->state == EL0_CONTEXT_SYSCALL);
+       info->state == EL0_CONTEXT_YIELDED || info->state == EL0_CONTEXT_SYSCALL ||
+       info->state == EL0_CONTEXT_BLOCKED);
 }
 
 void el0_context_reclaim_step(void) {
@@ -252,16 +259,96 @@ bool el0_context_application_claim(unsigned int id,process_ref_t *process) {
   return true;
 }
 
-bool el0_context_syscall_complete(unsigned int id, int64_t status,
-    uint64_t result) {
-  if (!el0_context_syscall_owned(id) || !mmu_user_mappings_ready())
-    return false;
-  el0_slot_t *ctx = &contexts[id];
+static void syscall_complete(el0_slot_t *ctx, int64_t status, uint64_t result) {
   ctx->saved.x[0] = (uint64_t)status;
   ctx->saved.x[1] = status ? 0 : result;
   ctx->info.state = EL0_CONTEXT_YIELDED;
   servicing = NULL;
+}
+bool el0_context_syscall_complete(unsigned int id, int64_t status,
+    uint64_t result) {
+  if (!el0_context_syscall_owned(id) || !mmu_user_mappings_ready()) return false;
+  syscall_complete(&contexts[id],status,result);
   return true;
+}
+
+bool el0_context_syscall_sleep(process_ref_t p, uint64_t deadline) {
+  if (!el0_context_associated(p) || !el0_context_syscall_owned(p.slot) ||
+      contexts[p.slot].info.workload!=EL0_WORKLOAD_APPLICATION ||
+      !mmu_user_mappings_ready()) return false;
+  el0_slot_t *ctx=&contexts[p.slot];
+  sleep_deadline_t relation=sleep_deadline(timer_uptime_us(),deadline);
+  if (relation!=SLEEP_FUTURE) {
+    syscall_complete(ctx,relation==SLEEP_REACHED ? SYSCALL_OK : SYSCALL_EINVAL,0);
+    return true;
+  }
+  if (ctx->wait_serial==UINT64_MAX) {
+    syscall_complete(ctx,SYSCALL_ENOBUFS,0); return true;
+  }
+  // No transient pointer, IPC buffer or kernel continuation survives this
+  // publication. x0/x1 remain suspended arguments until the owner wakes it.
+  ctx->wait_serial++;
+  ctx->info.wait_kind=EL0_WAIT_DEADLINE;
+  ctx->info.wait_deadline=deadline;
+  ctx->info.state=EL0_CONTEXT_BLOCKED;
+  servicing=NULL;
+  return true;
+}
+
+// Private completion, called only after this foreground pass has validated
+// idle mappings. A later wait/replacement cannot satisfy this exact identity.
+static bool deadline_complete(process_ref_t p, uint64_t serial,
+    uint64_t deadline, uint64_t now) {
+  if (!el0_context_associated(p) || !el0_context_live(p)) return false;
+  el0_slot_t *ctx=&contexts[p.slot];
+  if (ctx->info.workload!=EL0_WORKLOAD_APPLICATION ||
+      ctx->info.state!=EL0_CONTEXT_BLOCKED || ctx->info.wait_kind!=EL0_WAIT_DEADLINE ||
+      !serial || ctx->wait_serial!=serial || ctx->info.wait_deadline!=deadline ||
+      sleep_deadline(now,deadline)!=SLEEP_REACHED || !ownership_valid(p.slot)) return false;
+  ctx->saved.x[0]=SYSCALL_OK; ctx->saved.x[1]=0;
+  ctx->info.wait_kind=EL0_WAIT_NONE; ctx->info.wait_deadline=0;
+  ctx->info.state=EL0_CONTEXT_YIELDED;
+  return true;
+}
+bool el0_context_deadlines_step(void) {
+  if (!el0_context_dispatch_quiescent()) return true;
+  const mmu_address_space_t *idle=mmu_kernel_address_space();
+  if (!idle || mmu_current_root()!=idle->root_physical) return false;
+  uint64_t now=timer_uptime_us();
+  bool audited=false;
+  for (unsigned int slot=0;slot<PROCESS_CAPACITY;slot++) {
+    el0_slot_t *ctx=&contexts[slot];
+    if (ctx->info.state!=EL0_CONTEXT_BLOCKED) continue;
+    if (ctx->info.wait_kind!=EL0_WAIT_DEADLINE || !ctx->wait_serial) return false;
+    sleep_deadline_t relation=sleep_deadline(now,ctx->info.wait_deadline);
+    if (relation==SLEEP_AMBIGUOUS) return false;
+    if (relation!=SLEEP_REACHED) continue;
+    if (!audited && !mmu_user_mappings_ready()) return false;
+    audited=true;
+    if (!deadline_complete((process_ref_t){slot,ctx->info.instance},
+        ctx->wait_serial,ctx->info.wait_deadline,now)) return false;
+  }
+  return true;
+}
+uint64_t el0_context_idle_delay_us(uint64_t cap_us) {
+  uint64_t now=timer_uptime_us(), nearest=0, distance=0;
+  bool found=false;
+  for (unsigned int slot=0;slot<PROCESS_CAPACITY;slot++) {
+    const el0_slot_t *ctx=&contexts[slot];
+    if (ctx->info.state!=EL0_CONTEXT_BLOCKED || ctx->info.wait_kind!=EL0_WAIT_DEADLINE)
+      continue;
+    uint64_t deadline=ctx->info.wait_deadline;
+    if (sleep_deadline(now,deadline)!=SLEEP_FUTURE) return 0;
+    uint64_t ahead=deadline-now;
+    if (!found || ahead<distance) { nearest=deadline; distance=ahead; found=true; }
+  }
+  if (!found) return cap_us;
+  // Recheck after the scan: foreground work must not turn a due deadline
+  // into another full service-interval delay.
+  now=timer_uptime_us();
+  if (sleep_deadline(now,nearest)!=SLEEP_FUTURE) return 0;
+  uint64_t ahead=nearest-now;
+  return ahead<cap_us ? ahead : cap_us;
 }
 
 bool el0_context_syscall_exit(unsigned int id, int32_t status) {
@@ -297,7 +384,7 @@ static process_result_t create(unsigned int id, const application_t *application
       !el0_context_foreground_quiescent() ||
       (!ORGOS_DEVELOPMENT &&
        (workload != EL0_WORKLOAD_APPLICATION || fixture)) ||
-      fixture > 5 + EL0_ARCH_FAULT_COUNT ||
+      fixture > 6 + EL0_ARCH_FAULT_COUNT ||
       (workload == EL0_WORKLOAD_DIAGNOSTIC && !initial))
     return PROCESS_REJECTED;
   if (last_instance == UINT64_MAX || !mmu_enabled() ||
@@ -336,11 +423,13 @@ static process_result_t create(unsigned int id, const application_t *application
       extern const char console_completion_fixture[];
       extern const char el0_arch_thread[], el0_arch_faults[];
       extern const char execution_preemption_compute[];
+      extern const char execution_sleep_program[];
       prepared.elr = (uintptr_t)(fixture == 1 ? execution_watchdog_spin :
           fixture == 2 ? syscall_diag_bad_fault :
           fixture == 3 ? console_completion_fixture :
           fixture == 4 ? el0_arch_thread :
           fixture == 5+EL0_ARCH_FAULT_COUNT ? execution_preemption_compute :
+          fixture == 6+EL0_ARCH_FAULT_COUNT ? execution_sleep_program :
           el0_arch_faults + (fixture-5)*16);
     }
 #endif
@@ -462,6 +551,11 @@ process_result_t el0_context_create_preemption_fixture(unsigned int slot,
     const application_t *application, process_ref_t *created) {
   return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,5+EL0_ARCH_FAULT_COUNT,
       EXECUTION_ORDINARY,created);
+}
+process_result_t el0_context_create_sleep_fixture(unsigned int slot,
+    const application_t *application, process_ref_t *created) {
+  return create(slot,application,NULL,EL0_WORKLOAD_APPLICATION,6+EL0_ARCH_FAULT_COUNT,
+      EXECUTION_SUPERVISED,created);
 }
 process_result_t el0_context_create_arch_fixture(unsigned int slot,
     const application_t *application, unsigned int test, process_ref_t *created) {

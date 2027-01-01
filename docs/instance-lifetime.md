@@ -5,6 +5,10 @@ or trusted termination. Termination records the reason and immediately
 revokes matching administrative grants, resource use and terminal authority.
 It does not itself free the address space or establish hardware quiescence.
 
+BLOCKED is a live execution state, independent of reclamation status BLOCKED.
+Sleeping retains exact ownership and resources. Terminating a sleeper clears
+its active wait before revocation; destruction/reuse cannot inherit that wait.
+
 Trusted termination also accepts a never-entered STAGED application. Its
 initial frame is retained, matching grants are revoked immediately and a
 pending terminal receive epoch still blocks destruction. No trap, completion,

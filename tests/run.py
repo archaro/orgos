@@ -97,7 +97,7 @@ def main():
                 ["tests/console_admission_test.c", *process_sources,
                  "src/console_session.c", "src/scheduler.c", "src/syscall.c",
                  "common/format.c"], process_flags)
-            for case in ["success", "handover", "late-handover", "launch-failure", "resume-failure",
+            for case in ["success", "sleep", "handover", "late-handover", "launch-failure", "resume-failure",
                          "short-loop", "unexpected-loop", "cleanup-timeout",
                          *("occupied-" + str(n) for n in range(8)),
                          *("revoked-" + str(n) for n in range(6))]:
@@ -110,6 +110,9 @@ def main():
                     process_flags + ["-DPROCESS_CAPACITY=" + str(capacity)])
             native("execution-policy", ["tests/execution_policy_test.c", *process_sources,
                 "src/scheduler.c", "src/syscall.c"], process_flags)
+            native("sleep", ["tests/sleep_test.c", *process_sources,
+                "src/scheduler.c", "src/syscall.c", "src/ipc_process.c",
+                "userspace/runtime/system.c", "userspace/runtime/observation.c"], process_flags)
             native("launch-workloads", ["tests/launch_workloads_test.c", *process_sources,
                 "src/development/foreground_timing.c"],
                 process_flags + ["-UORGOS_DEVELOPMENT", "-DORGOS_DEVELOPMENT=1",
@@ -118,7 +121,8 @@ def main():
                     "-Wl,--defsym,console_completion_fixture=0x90008",
                     "-Wl,--defsym,el0_arch_thread=0x9000c",
                     "-Wl,--defsym,el0_arch_faults=0x90010",
-                    "-Wl,--defsym,execution_preemption_compute=0x90014"])
+                    "-Wl,--defsym,execution_preemption_compute=0x90014",
+                    "-Wl,--defsym,execution_sleep_program=0x90018"])
         if "usb" in groups:
             for name, sources in {
                 "xhci-command": ["tests/xhci_command_async_test.c",

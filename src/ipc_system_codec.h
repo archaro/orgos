@@ -97,6 +97,7 @@ static inline uint64_t ipc_supervisor_context_code(el0_context_state_t value) {
     case EL0_CONTEXT_QUARANTINED: return 7;
     case EL0_CONTEXT_INTERRUPTED: return 8;
     case EL0_CONTEXT_STAGED: return 9;
+    case EL0_CONTEXT_BLOCKED: return IPC_SYSTEM_PROCESS_BLOCKED;
   }
   return UINT64_MAX;
 }

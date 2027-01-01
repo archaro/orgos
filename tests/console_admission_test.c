@@ -161,6 +161,29 @@ int main(int argc,char **argv) {
     native_rx_empty=true;el0_context_reclaim_step();console_session_step();
     assert(status().phase==CONSOLE_PHASE_DEGRADED && status().attempts==1 &&
         el0_context_associated(process()));
+  } else if (!strcmp(argv[1],"sleep")) {
+    terminal_step();
+    uint64_t entered_at=native_now, due=timer_uptime_us()+CONSOLE_RECOVERY_TIMEOUT_US+1000000;
+    native_syscall_operation=SYSCALL_SLEEP_UNTIL; native_syscall_argument=due;
+    turn();
+    execution_account_t before=info().execution;
+    assert(info().state==EL0_CONTEXT_BLOCKED && status().phase==CONSOLE_PHASE_EXECUTE &&
+        status().running_at==entered_at && native_entries==1);
+    native_now=due-1; native_counter+=20000000;
+    el0_context_reclaim_step(); console_session_step();
+    assert(el0_context_deadlines_step() && scheduler_step().state==SCHEDULER_IDLE &&
+        status().phase==CONSOLE_PHASE_EXECUTE && info().state==EL0_CONTEXT_BLOCKED &&
+        terminal_get_info().state==TERMINAL_APPLICATION &&
+        application_authority_held(APPLICATION_GRANT_OBSERVATION,process()) &&
+        usb_hardware_authority_live(process().slot,process().instance));
+    native_now=due;
+    assert(el0_context_deadlines_step());
+    el0_context_info_t woke=info();
+    assert(woke.state==EL0_CONTEXT_YIELDED && !memcmp(&before,&woke.execution,sizeof(before)));
+    native_syscall_operation=SYSCALL_NOP; native_syscall_argument=0;
+    turn();
+    assert(native_entries==2 && status().phase==CONSOLE_PHASE_EXECUTE &&
+        status().running_at==entered_at && !info().execution.timeouts);
   } else if (!strcmp(argv[1],"success")) {
     terminal_step(); staged();
     console_session_step();

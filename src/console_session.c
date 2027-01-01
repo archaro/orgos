@@ -410,7 +410,8 @@ void console_session_step(void) {
     session.phase = CONSOLE_PHASE_EXECUTE;
   }
   if (terminal.state != TERMINAL_APPLICATION ||
-      (info.state != EL0_CONTEXT_READY && info.state != EL0_CONTEXT_YIELDED)) {
+      (info.state != EL0_CONTEXT_READY && info.state != EL0_CONTEXT_YIELDED &&
+       info.state != EL0_CONTEXT_BLOCKED)) {
     execution_failed(CONSOLE_OUTCOME_EXECUTION,
         CONSOLE_DEGRADED_EXECUTION); return;
   }

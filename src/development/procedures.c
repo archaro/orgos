@@ -149,6 +149,7 @@ void development_prepare(void) {
   prepared = true;
   if (DEVELOPMENT_PROCEDURE==DEV_CONSOLE_PEERS) development_console_peers_prepare();
   if (DEVELOPMENT_PROCEDURE==DEV_PREEMPTION) development_preemption_prepare();
+  if (DEVELOPMENT_PROCEDURE==DEV_TIMED_SLEEP) development_sleep_prepare();
   began = timer_now_us();
   // Reserve physical test endpoints from their first enumeration. This is
   // explicit trusted boot policy, never a forced takeover of existing I/O.
@@ -395,6 +396,7 @@ void development_step(void) {
     development_console_peers_step();return;
   }
   if (DEVELOPMENT_PROCEDURE==DEV_PREEMPTION) { development_preemption_step(); return; }
+  if (DEVELOPMENT_PROCEDURE==DEV_TIMED_SLEEP) { development_preemption_step(); return; }
   if (supervisor_probe()) return;
   if (DEVELOPMENT_PROCEDURE == DEV_MULTIPROCESS) {
     if (development_multiprocess_step()) finish("FINISHED (mixed-image procedure)");

@@ -423,6 +423,15 @@ orgos_system_process_result_t orgos_system_get_process(uint32_t id, uint64_t ins
   r.info.policy=get64(reply+192); r.info.preemptions=get64(reply+200);
   r.info.execution_ticks=get64(reply+208); r.info.remaining_ticks=get64(reply+216);
   r.info.timeouts=get64(reply+224);
+  r.info.wait_kind=get64(reply+232); r.info.wait_deadline=get64(reply+240);
+  if (r.info.wait_kind>IPC_SYSTEM_WAIT_DEADLINE ||
+      (r.info.state==IPC_SYSTEM_PROCESS_BLOCKED ?
+       (r.info.wait_kind!=IPC_SYSTEM_WAIT_DEADLINE ||
+        r.info.workload!=IPC_SYSTEM_WORKLOAD_APPLICATION ||
+        r.info.lifetime!=IPC_SYSTEM_LIFETIME_LIVE || !r.info.live_application ||
+        r.info.termination || r.info.completion || !r.info.resumptions) :
+       (r.info.wait_kind || r.info.wait_deadline)))
+    return (orgos_system_process_result_t){.call=bad()};
   if (r.info.policy>IPC_SYSTEM_POLICY_FATAL_DIAGNOSTIC ||
       r.info.preemptions>r.info.resumptions || r.info.timeouts>1 ||
       (r.info.policy==IPC_SYSTEM_POLICY_ORDINARY && r.info.remaining_ticks))
@@ -435,7 +444,7 @@ orgos_system_process_result_t orgos_system_get_process(uint32_t id, uint64_t ins
        (r.info.application_selector || !zero(r.info.image,32))))
     return (orgos_system_process_result_t){.call=bad()};
   if (r.info.id > UINT32_MAX ||
-      r.info.state > IPC_SYSTEM_PROCESS_STAGED ||
+      r.info.state > IPC_SYSTEM_PROCESS_BLOCKED ||
       r.info.workload > 2U ||
       r.info.lifetime > 2U ||
       r.info.reclamation > 3U ||
@@ -1547,7 +1556,7 @@ orgos_system_supervisor_previous_result_t orgos_system_get_supervisor_previous(u
       get64(reply+120)>255 ||
       get64(reply+128)>1 ||
       get64(reply+136)>1 ||
-      get64(reply+144)>9 ||
+      get64(reply+144)>IPC_SYSTEM_PROCESS_BLOCKED ||
       get64(reply+16)!=instance)
     return (orgos_system_supervisor_previous_result_t){.call=bad()};
   r.info.context=get64(reply+8);
@@ -1724,7 +1733,7 @@ orgos_system_process_slot_result_t orgos_system_get_process_slot(uint32_t slot) 
   if (r.result) return r;
   r.state=get64(reply+24); r.space_allocated=get64(reply+32); r.space_corrupt=get64(reply+40);
   if (get64(reply+8)!=slot || r.state==IPC_SYSTEM_PROCESS_EMPTY ||
-      r.state>IPC_SYSTEM_PROCESS_STAGED ||
+      r.state>IPC_SYSTEM_PROCESS_BLOCKED ||
       r.space_allocated>1 || r.space_corrupt>1 ||
       (!get64(reply+16) && (r.state!=IPC_SYSTEM_PROCESS_QUARANTINED ||
        !r.space_allocated || !r.space_corrupt)))

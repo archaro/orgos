@@ -28,7 +28,7 @@ static display_t unavailable(console_command_output_t output,
 }
 static const char *execution_state(uint64_t n) {
   static const char *const names[] = {"EMPTY", "READY", "RUNNING", "YIELDED",
-    "EXITED", "FAULTED", "SYSCALL", "INTERRUPTED", "QUARANTINED", "STAGED"};
+    "EXITED", "FAULTED", "SYSCALL", "INTERRUPTED", "QUARANTINED", "STAGED", "BLOCKED"};
   return n < sizeof(names)/sizeof(names[0]) ? names[n] : "invalid";
 }
 static const char *reclamation(uint64_t n) {
@@ -399,6 +399,8 @@ static display_t show_context(console_command_output_t output,
           (unsigned long long)r.info.resumptions)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"yields",
           (unsigned long long)r.info.yields)) return DISPLAY_OUTPUT_ERROR;
+  if (r.info.wait_kind==IPC_SYSTEM_WAIT_DEADLINE &&
+      !number(output,"deadline",(unsigned long long)r.info.wait_deadline)) return DISPLAY_OUTPUT_ERROR;
   static const char *const policies[]={"ORDINARY","SUPERVISED","FATAL DIAGNOSTIC"};
   if (!formatted(output,"  Policy %s; preemptions %llu; ticks/remaining %llu/%llu; timeouts %llu\r\n",policies[r.info.policy],
       (unsigned long long)r.info.preemptions,(unsigned long long)r.info.execution_ticks,

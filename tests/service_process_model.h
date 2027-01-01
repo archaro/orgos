@@ -31,7 +31,8 @@ bool el0_context_owned_live(process_ref_t reference) {
   return el0_context_live(reference) && el0_context_get_info(reference.slot,&info) &&
       !info.space_corrupt && (info.state==EL0_CONTEXT_STAGED ||
        info.state==EL0_CONTEXT_READY || info.state==EL0_CONTEXT_RUNNING ||
-       info.state==EL0_CONTEXT_YIELDED || info.state==EL0_CONTEXT_SYSCALL);
+       info.state==EL0_CONTEXT_YIELDED || info.state==EL0_CONTEXT_SYSCALL ||
+       info.state==EL0_CONTEXT_BLOCKED);
 }
 bool el0_context_preparation_ready(process_ref_t reference) {
   el0_context_info_t info;

@@ -3,8 +3,14 @@
 AArch64 applications invoke `svc #0` with operation in x8 and arguments
 in x0-x5. Return x0 is signed status, x1 is unsigned result, zero on error.
 x2-x30, SP_EL0 and saved PSTATE are preserved. Operations are NOP,
-GET_CONTEXT_ID, IPC_CALL and EXIT. EXIT takes canonical signed int32 status
+GET_CONTEXT_ID, IPC_CALL, EXIT and SLEEP_UNTIL. EXIT takes canonical signed int32 status
 in x0 with remaining arguments zero and never returns normally.
+
+SLEEP_UNTIL (operation 4) takes an absolute uptime deadline in x0 and requires
+x1-x5 zero. It is APPLICATION-only. The process owner either completes it
+immediately or publishes a scalar timed wait and releases the synchronous
+claim. Later foreground wakeup supplies x0=OK/x1=0 without creating a claim
+or entering EL0. See [runtime deadline rules](application-runtime.md).
 
 The exact ABI is [syscall_abi.h](../src/syscall_abi.h).
 `syscall.c` dispatches under a live exact APPLICATION claim after restoring
