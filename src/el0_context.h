@@ -45,7 +45,7 @@ typedef enum {
   EL0_CONTEXT_BLOCKED // Live APPLICATION with a claim-free process-owned wait.
 } el0_context_state_t;
 
-typedef enum { EL0_WAIT_NONE, EL0_WAIT_DEADLINE } el0_wait_kind_t;
+typedef enum { EL0_WAIT_NONE, EL0_WAIT_DEADLINE, EL0_WAIT_EVENTS } el0_wait_kind_t;
 
 typedef enum {
   EL0_WORKLOAD_NONE,
@@ -72,7 +72,8 @@ typedef struct {
   uint64_t yields;
   execution_account_t execution; // Exact-instance policy and counter ticks.
   el0_wait_kind_t wait_kind;
-  uint64_t wait_deadline; // timer_uptime_us(), meaningful only for DEADLINE.
+  uint64_t wait_deadline; // Uptime, meaningful when wait_events selects deadline.
+  uint64_t wait_events, wait_blocks; // Active selections; saturating actual blocks.
   uint64_t result;
   uint64_t kernel_failures;
   uint64_t expected_daif;
@@ -231,10 +232,12 @@ bool el0_context_syscall_exit(unsigned int id, int32_t status);
 // Under the exact existing claim: complete an expired/invalid request or
 // install a scalar deadline wait and release the claim coherently.
 bool el0_context_syscall_sleep(process_ref_t reference, uint64_t deadline_us);
-// Foreground only; all due waits, no EL0 entry and no manufactured claim.
+bool el0_context_syscall_wait(process_ref_t reference,uint64_t events,
+    uint64_t midi_resource,uint64_t deadline_us);
+// Foreground only; all actionable deadline/event waits, no EL0 entry or claim.
 // False indicates an invariant failure. Busy execution/claims defer the pass.
 bool el0_context_deadlines_step(void);
-// Fresh-clock idle hint, bounded by cap_us. Zero if a deadline is already due.
+// Fresh-clock idle hint, bounded by cap_us. Zero for observed actionable waits.
 uint64_t el0_context_idle_delay_us(uint64_t cap_us);
 // user_tp is opaque lower-vector state, never a trusted pointer.
 bool el0_context_handle_exception(exception_frame_t *frame, uint64_t user_tp);

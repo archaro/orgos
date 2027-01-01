@@ -3,7 +3,7 @@
 AArch64 applications invoke `svc #0` with operation in x8 and arguments
 in x0-x5. Return x0 is signed status, x1 is unsigned result, zero on error.
 x2-x30, SP_EL0 and saved PSTATE are preserved. Operations are NOP,
-GET_CONTEXT_ID, IPC_CALL, EXIT and SLEEP_UNTIL. EXIT takes canonical signed int32 status
+GET_CONTEXT_ID, IPC_CALL, EXIT, SLEEP_UNTIL and WAIT. EXIT takes canonical signed int32 status
 in x0 with remaining arguments zero and never returns normally.
 
 SLEEP_UNTIL (operation 4) takes an absolute uptime deadline in x0 and requires
@@ -11,6 +11,14 @@ x1-x5 zero. It is APPLICATION-only. The process owner either completes it
 immediately or publishes a scalar timed wait and releases the synchronous
 claim. Later foreground wakeup supplies x0=OK/x1=0 without creating a claim
 or entering EL0. See [runtime deadline rules](application-runtime.md).
+
+WAIT (operation 5), also APPLICATION-only, takes selected flags in x0, one exact
+MIDI resource in x1 and optional absolute uptime deadline in x2; x3-x5 must be
+zero. It uses the same claim-free blocking/completion path. x1 returns the
+readiness/failure mask on success. Enrolment validates current authority under
+the real claim; trusted reconciliation checks retained exact association without
+impersonating the application. No pointer to the public wait structure crosses
+the syscall boundary. Copied IPC itself remains synchronous.
 
 The exact ABI is [syscall_abi.h](../src/syscall_abi.h).
 `syscall.c` dispatches under a live exact APPLICATION claim after restoring

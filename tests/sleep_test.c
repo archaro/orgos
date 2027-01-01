@@ -52,6 +52,65 @@ static void arguments(uint64_t op,uint64_t arg) {
 static void request(process_ref_t p,uint64_t op,uint64_t arg) {
   arguments(op,arg); assert(syscall_resume(p) && el0_context_foreground_quiescent());
 }
+static void wait_request(process_ref_t p,uint64_t events,uint64_t resource,uint64_t deadline) {
+  arguments(SYSCALL_WAIT,events);
+  native_arguments_tail[0]=resource; native_arguments_tail[1]=deadline;
+  assert(syscall_resume(p) && el0_context_foreground_quiescent());
+}
+static void event_waits(process_ref_t p,uint64_t resource) {
+  uint64_t now=timer_uptime_us(), blocks=info(p).wait_blocks;
+  wait_request(p,0,0,0); assert(frame(p).x[0]==(uint64_t)SYSCALL_EINVAL);
+  wait_request(p,SYSCALL_WAIT_DEADLINE,0,0);
+  assert(!frame(p).x[0] && frame(p).x[1]==SYSCALL_WAIT_DEADLINE && !info(p).wait_blocks);
+  wait_request(p,8,0,0); assert(frame(p).x[0]==(uint64_t)SYSCALL_EINVAL);
+  wait_request(p,SYSCALL_WAIT_TERMINAL,resource,0);
+  assert(frame(p).x[0]==(uint64_t)SYSCALL_EINVAL);
+  wait_request(p,SYSCALL_WAIT_TERMINAL,0,1);
+  assert(frame(p).x[0]==(uint64_t)SYSCALL_EINVAL);
+  wait_request(p,SYSCALL_WAIT_MIDI,UINT64_MAX,0);
+  assert(frame(p).x[0]==(uint64_t)SYSCALL_EINVAL);
+  wait_request(p,SYSCALL_WAIT_DEADLINE,0,now+SYSCALL_SLEEP_MAX_US+1ULL);
+  assert(frame(p).x[0]==(uint64_t)SYSCALL_EINVAL);
+  arguments(SYSCALL_WAIT,SYSCALL_WAIT_DEADLINE);
+  native_arguments_tail[2]=1;
+  assert(syscall_resume(p) && frame(p).x[0]==(uint64_t)SYSCALL_EINVAL);
+  native_rx_ready=true;
+  wait_request(p,SYSCALL_WAIT_TERMINAL|SYSCALL_WAIT_DEADLINE,0,now);
+  assert(!frame(p).x[0] && frame(p).x[1]==(SYSCALL_WAIT_TERMINAL|SYSCALL_WAIT_DEADLINE) &&
+      native_rx_ready && info(p).wait_blocks==blocks);
+  native_rx_ready=false; native_rx_checks=0; native_rx_arrival_check=2;
+  wait_request(p,SYSCALL_WAIT_TERMINAL,0,0); // IRQ publication during enrolment.
+  assert(info(p).state==EL0_CONTEXT_YIELDED && frame(p).x[1]==SYSCALL_WAIT_TERMINAL &&
+      info(p).wait_blocks==blocks+1 && native_rx_ready);
+  native_rx_arrival_check=0; native_rx_ready=false;
+  wait_request(p,SYSCALL_WAIT_TERMINAL|SYSCALL_WAIT_MIDI,resource,0);
+  exception_frame_t expected=frame(p);
+  execution_account_t before=info(p).execution;
+  assert(info(p).state==EL0_CONTEXT_BLOCKED && !el0_context_syscall_owned(p.slot) &&
+      info(p).wait_kind==EL0_WAIT_EVENTS && el0_context_idle_delay_us(1000)==1000);
+  uptime(now+10000000); native_counter+=1000000;
+  assert(el0_context_deadlines_step() && info(p).state==EL0_CONTEXT_BLOCKED);
+  native_rx_ready=true; native_midi_readable=MIDI_STATUS_OK;
+  assert(!el0_context_idle_delay_us(1000) && el0_context_deadlines_step());
+  expected.x[0]=SYSCALL_OK; expected.x[1]=SYSCALL_WAIT_TERMINAL|SYSCALL_WAIT_MIDI;
+  exception_frame_t returned=frame(p); el0_context_info_t woke=info(p);
+  assert(!memcmp(&expected,&returned,sizeof(expected)) &&
+      !memcmp(&before,&woke.execution,sizeof(before)) && native_rx_ready);
+  native_rx_ready=false; native_midi_readable=MIDI_STATUS_EMPTY;
+  wait_request(p,SYSCALL_WAIT_MIDI|SYSCALL_WAIT_DEADLINE,resource,timer_uptime_us()+10);
+  uptime(timer_uptime_us()+10); native_midi_readable=MIDI_STATUS_DISCONNECTED;
+  assert(el0_context_deadlines_step() && frame(p).x[1]==
+      (SYSCALL_WAIT_MIDI_FAILED|SYSCALL_WAIT_DEADLINE));
+  native_midi_readable=MIDI_STATUS_EMPTY;
+  wait_request(p,SYSCALL_WAIT_TERMINAL,0,0);
+  terminal_instance_revoke(p.slot,p.instance);
+  assert(el0_context_deadlines_step() && frame(p).x[1]==SYSCALL_WAIT_TERMINAL_LOST);
+  wait_request(p,SYSCALL_WAIT_TERMINAL,0,0);
+  assert(frame(p).x[0]==(uint64_t)SYSCALL_EACCES);
+  terminal_step(); assert(terminal_get_info().state==TERMINAL_KERNEL);
+  assert(terminal_request_grant(p)); terminal_step();
+  uptime(now);
+}
 static void blocked(process_ref_t p,uint64_t deadline) {
   el0_context_info_t i=info(p);
   assert(i.state==EL0_CONTEXT_BLOCKED && i.lifetime==EL0_INSTANCE_LIVE &&
@@ -85,6 +144,7 @@ int main(void) {
   midi_resource_result_t resource;
   assert(midi_resources_open(0,0,1,7,&resource)==MIDI_RESOURCE_OK && resource.id &&
       native_midi_references==1 && el0_context_syscall_complete(0,0,0));
+  event_waits(p,resource.id);
   native_preempt_entry=true; native_entry_ticks=1000;
   assert(scheduler_step().state==SCHEDULER_DISPATCHED);
   native_user_tp_written=UINT64_C(0xfedcba9876543210);
@@ -98,6 +158,10 @@ int main(void) {
   assert(el0_context_create_application(1,test_application(),&peer)==PROCESS_OK &&
       application_authority_grant(APPLICATION_GRANT_OBSERVATION,peer) &&
       el0_context_launch(peer)==PROCESS_OK);
+  wait_request(peer,SYSCALL_WAIT_MIDI,resource.id,0);
+  assert(frame(peer).x[0]==(uint64_t)SYSCALL_EACCES);
+  wait_request(peer,SYSCALL_WAIT_TERMINAL,0,0);
+  assert(frame(peer).x[0]==(uint64_t)SYSCALL_EACCES);
   uptime(due-1); native_counter+=1000000;
   assert(el0_context_deadlines_step()); blocked(p,due);
   assert(el0_context_idle_delay_us(1000)==1);
@@ -143,6 +207,9 @@ int main(void) {
   uptime(due+100); assert(el0_context_deadlines_step());
   request(p,SYSCALL_SLEEP_UNTIL,due+200);
   uptime(due+100); assert(el0_context_deadlines_step()); blocked(p,due+200);
+  uptime(due+200); assert(el0_context_deadlines_step());
+  wait_request(p,SYSCALL_WAIT_MIDI,resource.id,0);
+  assert(info(p).state==EL0_CONTEXT_BLOCKED && info(p).wait_kind==EL0_WAIT_EVENTS);
   // Termination clears the active wait before normal resource reclamation.
   process_ref_t old=p;
   assert(el0_context_terminate(p) && !info(p).wait_kind && !info(p).wait_deadline &&
@@ -174,6 +241,15 @@ int main(void) {
   uptime(UINT64_MAX); assert(el0_context_deadlines_step()); blocked(p,0);
   assert(el0_context_idle_delay_us(1000)==1);
   uptime(0); assert(el0_context_deadlines_step() && info(p).state==EL0_CONTEXT_YIELDED);
+  wait_request(p,SYSCALL_WAIT_DEADLINE,0,1);
+  arguments(SYSCALL_NOP,0);
+  assert(el0_context_resume(peer) && el0_context_syscall_begin(1,&call));
+  observed=orgos_system_get_process(0,p.instance);
+  assert(!observed.call.status && observed.info.wait_kind==IPC_SYSTEM_WAIT_EVENTS &&
+      observed.info.wait_events==SYSCALL_WAIT_DEADLINE && observed.info.wait_deadline==1 &&
+      observed.info.wait_blocks);
+  assert(el0_context_syscall_complete(1,0,0));
+  uptime(1); assert(el0_context_deadlines_step() && frame(p).x[1]==SYSCALL_WAIT_DEADLINE);
   request(p,SYSCALL_SLEEP_UNTIL,SYSCALL_SLEEP_MAX_US);
   blocked(p,SYSCALL_SLEEP_MAX_US); assert(el0_context_idle_delay_us(1000)==1000);
   assert(native_retire(p) && native_retire(peer));

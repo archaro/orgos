@@ -13,6 +13,16 @@
 #define SYSCALL_EXIT 3
 // APPLICATION only: x0 absolute timer_uptime_us(); x1..x5 zero.
 #define SYSCALL_SLEEP_UNTIL 4
+// APPLICATION only: x0 selection, x1 exact MIDI resource, x2 uptime deadline;
+// x3..x5 zero. Result is a mask; failure bits are results, not request flags.
+#define SYSCALL_WAIT 5
+#define SYSCALL_WAIT_TERMINAL 1
+#define SYSCALL_WAIT_MIDI 2
+#define SYSCALL_WAIT_DEADLINE 4
+#define SYSCALL_WAIT_SELECTION 7
+#define SYSCALL_WAIT_TERMINAL_LOST 8
+#define SYSCALL_WAIT_MIDI_FAILED 16
+#define SYSCALL_WAIT_RESULTS 31
 // Serial clock ordering: maximum supported future interval, microseconds.
 #define SYSCALL_SLEEP_MAX_US 0x7fffffffffffffffULL
 #define SYSCALL_OK 0

@@ -34,6 +34,17 @@ static const user_space_t *mapping_space(unsigned int n) {
 static mmu_address_space_t idle = {.root_physical = 0x210000};
 static paddr_t current_root = 0x210000;
 static bool native_irq_enabled = true, native_rx_empty = true;
+static bool native_rx_ready;
+static unsigned int native_rx_checks, native_rx_arrival_check;
+bool uart_rx_ready(void) {
+  native_rx_checks++;
+  if (native_rx_arrival_check && native_rx_checks>=native_rx_arrival_check) native_rx_ready=true;
+  return native_rx_ready;
+}
+static midi_status_t native_midi_readable=MIDI_STATUS_EMPTY;
+midi_status_t midi_port_readable(const midi_port_handle_t *handle) {
+  assert(handle->active); return native_midi_readable;
+}
 static bool native_mappings_available = true, native_entry_enabled;
 static bool native_translation_available = true, native_diagnostic_active;
 static uint64_t native_now, native_entries;

@@ -94,3 +94,14 @@ bool terminal_syscall_authorized(unsigned int caller) {
       application_info(caller, &info) && info.instance == owner.instance &&
       info.state == EL0_CONTEXT_SYSCALL && el0_context_syscall_owned(caller);
 }
+bool terminal_wait_enrol(process_ref_t process,uint64_t *epoch) {
+  if (!el0_context_associated(process) || !terminal_syscall_authorized(process.slot)) return false;
+  *epoch=owner.transitions; return true;
+}
+bool terminal_wait_ready(process_ref_t process,uint64_t epoch,bool *ready) {
+  *ready=false;
+  if (owner.state!=TERMINAL_APPLICATION || owner.context_id!=process.slot ||
+      owner.instance!=process.instance || owner.transitions!=epoch ||
+      !el0_context_owned_live(process)) return false;
+  *ready=uart_rx_ready(); return true;
+}

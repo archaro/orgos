@@ -67,6 +67,8 @@ bool midi_input_read_cable(uint32_t generation,
     unsigned int cable, midi_input_event_t *event);
 
 void midi_input_service(void);
+// Cable-local, non-consuming read predicate: queued input/ABORT precede errors.
+midi_status_t midi_input_readable(uint32_t generation, unsigned int cable);
 
 // Exercise cable-local overflow, ordering and atomic packet acceptance
 // without USB hardware or modification of live input records.

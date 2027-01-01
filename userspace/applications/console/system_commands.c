@@ -399,7 +399,10 @@ static display_t show_context(console_command_output_t output,
           (unsigned long long)r.info.resumptions)) return DISPLAY_OUTPUT_ERROR;
   if (!number(output,"yields",
           (unsigned long long)r.info.yields)) return DISPLAY_OUTPUT_ERROR;
-  if (r.info.wait_kind==IPC_SYSTEM_WAIT_DEADLINE &&
+  if (!number(output,"wait kind",r.info.wait_kind) ||
+      !number(output,"flags",r.info.wait_events) ||
+      !number(output,"blocks",r.info.wait_blocks)) return DISPLAY_OUTPUT_ERROR;
+  if ((r.info.wait_events & SYSCALL_WAIT_DEADLINE) &&
       !number(output,"deadline",(unsigned long long)r.info.wait_deadline)) return DISPLAY_OUTPUT_ERROR;
   static const char *const policies[]={"ORDINARY","SUPERVISED","FATAL DIAGNOSTIC"};
   if (!formatted(output,"  Policy %s; preemptions %llu; ticks/remaining %llu/%llu; timeouts %llu\r\n",policies[r.info.policy],

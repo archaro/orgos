@@ -7,6 +7,7 @@
 #include "usb_midi_rx.h"
 #include "timer.h"
 #include "mmu.h"
+#include "syscall_abi.h"
 #include <stddef.h>
 
 typedef struct {
@@ -60,6 +61,32 @@ static bool caller(unsigned int sender, uint64_t *instance) {
 static bool owned(const midi_resource_t *r, unsigned int context,
     uint64_t instance) {
   return r->id && r->context == context && r->instance == instance;
+}
+int64_t midi_resources_wait_enrol(process_ref_t process,uint64_t id) {
+  process_ref_t claim;
+  if (!el0_context_application_claim(process.slot,&claim) || claim.instance!=process.instance)
+    return SYSCALL_EACCES;
+  for (unsigned int n=0;n<MIDI_RESOURCE_CAPACITY;n++) {
+    const midi_resource_t *r=&resources[n];
+    if (!id || r->id!=id) continue;
+    if (!owned(r,process.slot,process.instance)) return SYSCALL_EACCES;
+    return r->state==MIDI_RESOURCE_STATE_ACTIVE && r->handle.direction==MIDI_PORT_IN ?
+        SYSCALL_OK : SYSCALL_EINVAL;
+  }
+  return SYSCALL_EINVAL;
+}
+void midi_resources_wait_ready(process_ref_t process,uint64_t id,bool *ready,bool *failed) {
+  *ready=false; *failed=true;
+  if (!el0_context_live(process)) return;
+  for (unsigned int n=0;n<MIDI_RESOURCE_CAPACITY;n++) {
+    const midi_resource_t *r=&resources[n];
+    if (!id || r->id!=id || !owned(r,process.slot,process.instance)) continue;
+    if (r->state!=MIDI_RESOURCE_STATE_ACTIVE || r->handle.direction!=MIDI_PORT_IN) return;
+    midi_status_t status=midi_port_readable(&r->handle);
+    *ready=status==MIDI_STATUS_OK;
+    *failed=status!=MIDI_STATUS_OK && status!=MIDI_STATUS_EMPTY;
+    return;
+  }
 }
 midi_resource_status_t midi_resources_open(unsigned int sender, uint32_t port,
     uint32_t serial, uint32_t generation, midi_resource_result_t *result) {

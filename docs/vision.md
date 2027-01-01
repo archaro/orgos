@@ -268,6 +268,8 @@ The current implementation provides:
   freestanding runtime clients, including signed normal completion via EXIT.
 - Voluntary yield and claim-free absolute-uptime sleep, with process-owned
   waits and bounded foreground wakeup before ordinary round-robin selection.
+- Bounded terminal/MIDI input readiness waits with optional deadlines; the
+  console blocks between input/presentation and independent local MIDI work.
 - Bounded copied IPC to static EL1 echo, console, time, USB, memory, system
   and MIDI endpoints, with independent instance-bound administrative grants.
 - A protected EL0 console with editing, parsing, operational commands,
@@ -299,8 +301,6 @@ communicate between independently executing protected services.
 
 Remaining work includes:
 
-- Event-readiness waits beyond timed sleep, including the complete console
-  input, presentation and MIDI readiness contract.
 - Protected service-to-service IPC, discovery and service bootstrap.
 - Controlled device-memory access, interrupt delivery and resource-authority
   delegation across protection boundaries.

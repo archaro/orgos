@@ -108,6 +108,13 @@ static void invalid_requests(uint64_t input,uint64_t output,uint64_t session) {
   assert(ipc_midi_io(0,(1ULL<<32)|18,q,8,reply,128).status==SYSCALL_ENOSYS);
   end();assert(inputs[0].info.queue_depth==old_depth && outputs[0].info.accepted==old_accepted && resource_serial==old_ids);
 }
+static void wait_probe(uint64_t id,bool expected_ready,bool expected_failed) {
+  bool ready=false,failed=false;
+  unsigned int depth=inputs[0].info.queue_depth, aborts=inputs[0].info.pending_aborts;
+  midi_resources_wait_ready(test_reference(sender),id,&ready,&failed);
+  assert(ready==expected_ready && failed==expected_failed && claim<0 &&
+      inputs[0].info.queue_depth==depth && inputs[0].info.pending_aborts==aborts);
+}
 int main(void) {
   for (unsigned int n=0;n<PROCESS_CAPACITY;n++) contexts[n]=(el0_context_info_t){.instance=10+n,
     .state=EL0_CONTEXT_READY,.workload=EL0_WORKLOAD_APPLICATION,.lifetime=EL0_INSTANCE_LIVE};
@@ -117,7 +124,16 @@ int main(void) {
   second_device=true;assert(orgos_midi_bind(5,0,1000,0,1).valid);
   uint64_t in=open_port(1),out=open_port(2),other=open_port(3),cable1=open_port(4);
   sender=1;uint64_t independent=open_port(5);sender=0;
+  begin(0);
+  assert(midi_resources_wait_enrol(test_reference(0),in)==SYSCALL_OK &&
+      midi_resources_wait_enrol(test_reference(0),out)==SYSCALL_EINVAL &&
+      midi_resources_wait_enrol(test_reference(0),independent)==SYSCALL_EACCES &&
+      midi_resources_wait_enrol(test_reference(0),UINT64_MAX)==SYSCALL_EINVAL);
+  end();
+  assert(midi_resources_wait_enrol(test_reference(0),in)==SYSCALL_EACCES);
+  wait_probe(in,false,false);
   packet(0,42);
+  wait_probe(in,true,false); wait_probe(in,true,false); wait_probe(cable1,false,false);
   uint64_t s=begin_session(out);assert(orgos_midi_session_get(out).result==IPC_MIDI_STALE);
   assert(orgos_midi_resource_get(s).result==IPC_MIDI_STALE);
   invalid_requests(in,out,s);
@@ -204,6 +220,8 @@ int main(void) {
   orgos_midi_event_result_t event=orgos_midi_read(in);
   assert(event.result==IPC_MIDI_OK && event.info.type==IPC_MIDI_EVENT_SHORT && event.info.data1==42);
   assert(orgos_midi_read(in).result==IPC_MIDI_EMPTY);
+  packet(1,11); wait_probe(in,false,false); wait_probe(cable1,true,false);
+  assert(orgos_midi_read(cable1).info.data1==11);
   packet(0,44);staged_read(in);
   assert(orgos_midi_read(in).result==IPC_MIDI_EMPTY);
   packet(0,43);lost_reply=true;assert(orgos_midi_read(in).call.status==SYSCALL_EFAULT);lost_reply=false;
@@ -215,6 +233,8 @@ int main(void) {
   for (unsigned int n=0;n<25;n++) assert(input_accept(generation,&raw,&inputs[0]));
   packet(1,99);bool abort_seen=false;unsigned int events=0;
   for (;;) {
+    bool available=inputs[0].info.cable[0].queue_depth || inputs[0].info.cable[0].pending_abort;
+    wait_probe(in,available,!available);
     event=orgos_midi_read(in);
     if (event.result==IPC_MIDI_DATA_LOST) break;
     assert(event.result==IPC_MIDI_OK && !abort_seen);events++;
@@ -223,10 +243,14 @@ int main(void) {
   assert(events>0 && abort_seen && orgos_midi_read(cable1).info.data1==99);
   close_resource(in);in=open_port(1);assert(orgos_midi_read(in).result==IPC_MIDI_EMPTY);
   packet(0,55);connected=false;midi_ports_usb_service();
+  wait_probe(in,true,false);
   assert(orgos_midi_read(in).info.retired && orgos_midi_read(in).result==IPC_MIDI_DISCONNECTED);
+  wait_probe(in,false,true);
   connected=true;generation++;rx_running=false;subscription=false;midi_ports_usb_service();
   uint64_t new_in=open_port(1);assert(orgos_midi_read(new_in).result==IPC_MIDI_EMPTY);
+  wait_probe(new_in,false,false); wait_probe(in,false,true);
   close_resource(in);assert(orgos_midi_read(new_in).result==IPC_MIDI_EMPTY);
+  wait_probe(in,false,true);
   // Console parses all arguments before mutation and requires exact identities.
   close_resource(out);out=open_port(2);
   uint64_t before_ui=outputs[0].info.accepted;char line[160];

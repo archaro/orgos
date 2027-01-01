@@ -423,14 +423,18 @@ orgos_system_process_result_t orgos_system_get_process(uint32_t id, uint64_t ins
   r.info.policy=get64(reply+192); r.info.preemptions=get64(reply+200);
   r.info.execution_ticks=get64(reply+208); r.info.remaining_ticks=get64(reply+216);
   r.info.timeouts=get64(reply+224);
-  r.info.wait_kind=get64(reply+232); r.info.wait_deadline=get64(reply+240);
-  if (r.info.wait_kind>IPC_SYSTEM_WAIT_DEADLINE ||
+  r.info.wait_kind=get64(reply+232)&UINT32_MAX; r.info.wait_events=get64(reply+232)>>32;
+  r.info.wait_deadline=get64(reply+240); r.info.wait_blocks=get64(reply+248);
+  if (r.info.wait_kind>IPC_SYSTEM_WAIT_EVENTS ||
+      (r.info.wait_events & ~SYSCALL_WAIT_SELECTION) ||
+      (!(r.info.wait_events & SYSCALL_WAIT_DEADLINE) && r.info.wait_deadline) ||
+      (r.info.wait_kind==IPC_SYSTEM_WAIT_DEADLINE && r.info.wait_events!=SYSCALL_WAIT_DEADLINE) ||
       (r.info.state==IPC_SYSTEM_PROCESS_BLOCKED ?
-       (r.info.wait_kind!=IPC_SYSTEM_WAIT_DEADLINE ||
+       (!r.info.wait_kind || !r.info.wait_events || !r.info.wait_blocks ||
         r.info.workload!=IPC_SYSTEM_WORKLOAD_APPLICATION ||
         r.info.lifetime!=IPC_SYSTEM_LIFETIME_LIVE || !r.info.live_application ||
         r.info.termination || r.info.completion || !r.info.resumptions) :
-       (r.info.wait_kind || r.info.wait_deadline)))
+       (r.info.wait_kind || r.info.wait_events || r.info.wait_deadline)))
     return (orgos_system_process_result_t){.call=bad()};
   if (r.info.policy>IPC_SYSTEM_POLICY_FATAL_DIAGNOSTIC ||
       r.info.preemptions>r.info.resumptions || r.info.timeouts>1 ||

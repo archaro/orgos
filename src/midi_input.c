@@ -328,6 +328,17 @@ bool midi_input_read_cable(uint32_t generation,
   return input_read_cable_record(input, cable, event);
 }
 
+midi_status_t midi_input_readable(uint32_t generation,unsigned int cable) {
+  const midi_input_record_t *input=input_find(generation);
+  if (!input || cable>=input->bridge.cables) return MIDI_STATUS_FAILED;
+  const midi_input_cable_info_t *i=&input->info.cable[cable];
+  if (i->queue_depth || i->pending_abort) return MIDI_STATUS_OK;
+  if (input->info.lost) return MIDI_STATUS_DISCONNECTED;
+  if (!input->info.attached || !(input->info.open_cables & (uint16_t)(1U<<cable)))
+    return MIDI_STATUS_NOT_OPEN;
+  return i->data_lost ? MIDI_STATUS_DATA_LOST : MIDI_STATUS_EMPTY;
+}
+
 bool midi_input_get_info(uint32_t generation, midi_input_info_t *info) {
 
   if (!info)

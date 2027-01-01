@@ -11,6 +11,13 @@ returns zero and `restart` returns 64; fresh instances start at the prompt
 without another Enter. Wait at least two seconds between intentional rapid
 replacements to avoid the supervisor's short-run cutoff.
 
+After each input batch and completed presentation, the console blocks on
+terminal readiness, with independent automatic MIDI input/generation conditions
+when active. An idle prompt does not continuously issue empty reads.
+`process status SLOT` shows retained `blocks`; the active wait is normally cleared
+while the console observes itself. After leaving the prompt idle, that count
+confirms prior blocking. See [MIDI work](midi-work.md) for independent activities.
+
 ## Command groups
 
 | Command | Purpose |

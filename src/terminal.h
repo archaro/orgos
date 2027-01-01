@@ -36,3 +36,6 @@ terminal_info_t terminal_get_info(void);
 // APPLICATION workload, SYSCALL state and valid owned claim are required.
 // Denial performs no cleanup, input discard or ownership mutation.
 bool terminal_syscall_authorized(unsigned int caller);
+// Enrol under the actual claim; subsequent observation is exact and claim-free.
+bool terminal_wait_enrol(process_ref_t process, uint64_t *epoch);
+bool terminal_wait_ready(process_ref_t process, uint64_t epoch, bool *ready);

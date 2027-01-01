@@ -25,6 +25,12 @@ static uint64_t clock_us=1000;
 static uint64_t lose_operation=UINT64_MAX;
 static unsigned int time_budget=UINT32_MAX, writes, reads, uart_calls, zero_uart;
 static size_t uart_bytes;
+static orgos_wait_t waited;
+static orgos_wait_result_t wait_reply={0,SYSCALL_WAIT_TERMINAL};
+orgos_wait_result_t orgos_wait(const orgos_wait_t *w) {
+  waited=*w;
+  return wait_reply;
+}
 uint64_t timer_uptime_us(void) {return clock_us;}
 orgos_ipc_result_t orgos_ipc_call(uint64_t endpoint,uint64_t op,
     const void *q,size_t n,void *reply,size_t capacity) {
@@ -106,6 +112,9 @@ int main(void) {
   assert(!orgos_midi_resource_readiness(in).info.ready);inputs[0].info.cable[1].pending_abort=false;inputs[0].info.pending_aborts=0;
   // Manual pattern crosses cyclic boundaries, default 64 and exact drain limits.
   verify_begin(256,false);
+  unsigned int quiet_reads=reads;
+  assert(!console_midi_wait() && waited.events==SYSCALL_WAIT_TERMINAL &&
+      !waited.midi_resource && !waited.deadline_us && reads==quiet_reads);
   for (unsigned int batch=0;batch<4;batch++) {
     for (unsigned int n=0;n<64;n++) pattern((batch*64+n)&127);
     policy("port verify drain");assert(verifier.observed==(batch+1)*64);
@@ -121,6 +130,9 @@ int main(void) {
   verify_begin(64,true);
   for (unsigned int n=0;n<64;n++) pattern(n);
   unsigned int before=reads;steps(1);assert(reads-before==32 && verifier.observed==32);
+  before=reads;
+  assert(!console_midi_wait() && waited.midi_resource==in &&
+      waited.events==(SYSCALL_WAIT_TERMINAL|SYSCALL_WAIT_MIDI) && reads==before);
   policy("port verify drain");assert(verifier.observed==32);
   steps(1);policy("port verify status");assert(strstr(output_text,"RUNNING") && !strstr(output_text,"PASS"));
   pattern(64);steps(1);assert(!verifier.mismatches && verifier.observed==65);
@@ -168,12 +180,18 @@ int main(void) {
   generate_begin(2,1000);
   for (unsigned int n=0;n<64;n++) assert(orgos_midi_write(out,0xf8,1,0,0).accepted);
   clock_us=generator.due;steps(1);assert(!generator.accepted && generator.backpressure==1);
-  drain_output();steps(1);assert(generator.accepted==1);
+  assert(generator.due>clock_us);
+  before=writes;steps(3);assert(writes==before && generator.backpressure==1);
+  assert(!console_midi_wait() && waited.events==(SYSCALL_WAIT_TERMINAL|SYSCALL_WAIT_DEADLINE) &&
+      waited.deadline_us==generator.due);
+  drain_output();clock_us=generator.due;steps(1);assert(generator.accepted==1);
   before=writes;steps(1);assert(writes==before);
   policy("port generate stop");assert(generator.state==CANCELLED);drain_output();
   policy("port generate reset");assert(generator.state==IDLE);
   // Simultaneous real native IN and OUT with exact public resource pins.
   captured[1]=0;verify_begin(300,true);generate_begin(300,1000);
+  assert(!console_midi_wait() && waited.events==SYSCALL_WAIT_SELECTION &&
+      waited.midi_resource==in && waited.deadline_us==generator.due);
   application_authority_revoke(APPLICATION_GRANT_OBSERVATION,0,10); // Ongoing work needs only owner rights.
   for (unsigned int n=0;n<300;n++) {
     pattern(n&127);clock_us=generator.due;steps(1);drain_output();
@@ -222,14 +240,15 @@ int main(void) {
   assert(generator.state==FAILED && generator.failure==STALE);out=open_port(2);
   generate_begin(2,1);
   verify_begin(1,true);packet(0,55);connected=false;midi_ports_usb_service();steps(1);
-  assert(!verifier.running && verifier.failure==DISCONNECTED);freeze_checks();
+  assert(!verifier.running && verifier.failure==DISCONNECTED && verifier.observed==1);
+  freeze_checks();
   assert(generator.state==FAILED && generator.failure==DISCONNECTED);
   connected=true;generation++;rx_running=false;subscription=false;midi_ports_usb_service();
   uint64_t replacement=open_port(1);
   saved=verifier;policy("port verify start 1 1 auto");
   assert(strstr(output_text,"ambiguous") && !memcmp(&saved,&verifier,sizeof(saved)));
   assert(!orgos_midi_resource_get(replacement).info.retired_depth);
-  assert(!orgos_midi_resource_readiness(replacement).info.ready); // whole-definition old-token evidence
+  assert(orgos_midi_resource_readiness(replacement).info.ready); // Accepted old input was drained before disconnect.
   close_resource(in);assert(orgos_midi_resource_readiness(replacement).info.ready);
   char exact[128];snprintf(exact,sizeof(exact),"port verify start resource %llu 1 auto",
       (unsigned long long)replacement);
@@ -237,7 +256,12 @@ int main(void) {
   policy("port verify stop");
   // Multiple retained resources require explicit selection even across generations.
   close_resource(out);out=open_port(2);in=replacement;
-  verify_begin(1,true);assert(orgos_midi_close(in).valid);steps(1);
+  verify_begin(1,true);generate_begin(2,1);
+  assert(orgos_midi_close(in).valid);
+  wait_reply=(orgos_wait_result_t){SYSCALL_EINVAL,0};
+  assert(!console_midi_wait() && !verifier.running && generator.state==RUNNING);
+  wait_reply=(orgos_wait_result_t){0,SYSCALL_WAIT_TERMINAL};
+  policy("port generate stop");
   assert(verifier.failure==STALE && !verifier.running);in=open_port(1);
   verify_begin(1,true);
   inputs[0].info.cable[0].data_lost=true;steps(1);

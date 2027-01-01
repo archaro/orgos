@@ -1,6 +1,7 @@
 #pragma once
 #include "midi.h"
 #include "instance_resources.h"
+#include "process_ref.h"
 typedef enum {
   MIDI_RESOURCE_OK,
   MIDI_RESOURCE_EMPTY,
@@ -128,3 +129,7 @@ typedef struct {
 } midi_readiness_info_t;
 midi_resource_status_t midi_resources_readiness(unsigned int sender, uint64_t id,
     midi_readiness_info_t *info, bool *denied, bool *valid);
+// Trusted bounded wait boundary. IDs never reuse; each resource's native handle
+// is immutable until release. Neither operation exposes a token or advances I/O.
+int64_t midi_resources_wait_enrol(process_ref_t process,uint64_t id);
+void midi_resources_wait_ready(process_ref_t process,uint64_t id,bool *ready,bool *failed);

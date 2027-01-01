@@ -34,7 +34,8 @@ failure/degradation terminates the exact owned instance so it cannot keep runnin
 Other eligible applications progress through console absence and recovery.
 BLOCKED is also healthy in EXECUTE: a sleeping instance keeps its terminal and
 grants and is not subject to the preparation/handover timeout. Waking does not
-reset its first-entry time. Production console input remains nonblocking polling.
+reset its first-entry time. Production console reads remain nonblocking; between
+input/presentation cycles it uses claim-free readiness waits.
 Reclamation must complete before destruction;
 replacement waits at least 250 ms after safe destruction. No instance-owned
 MIDI opens, sessions, verifier or generator state is inherited. Global

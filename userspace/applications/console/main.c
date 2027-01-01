@@ -112,5 +112,6 @@ int main(void) {
     }
     if (!flush()) // Never wait for more input with unflushed typed output.
       return 1;
+    if (console_midi_wait()!=SYSCALL_OK) return 2;
   }
 }

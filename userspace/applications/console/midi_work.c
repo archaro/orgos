@@ -4,6 +4,7 @@
 #include "args.h"
 #include <orgos/midi.h>
 #include <orgos/time.h>
+#include <orgos/syscall.h>
 
 // These are application policy records, never native ownership objects.
 typedef struct { uint64_t id, port, serial, generation, cable, direction; } pin_t;
@@ -73,7 +74,7 @@ static bool verify_permission(void) {
   verify_failure(f,why); return false;
 }
 static unsigned int verify_drain(unsigned int limit) {
-  if (!verifier.running || !verify_permission()) return 0;
+  if (!verifier.running) return 0;
   unsigned int drained=0;
   while (drained<limit) {
     if (verifier.observed==UINT64_MAX) {
@@ -142,7 +143,17 @@ static void __attribute__((noinline)) generate_step(void) {
   if (failed(f)) {generate_failure(f,TRANSPORT);return;}
   if (r.valid && r.result==IPC_MIDI_QUEUE_FULL && !r.accepted) {
     if (generator.backpressure==UINT64_MAX) generate_failure(f,COUNTER_FULL);
-    else generator.backpressure++;
+    else {
+      generator.backpressure++;
+      // Definite rejection only. Defer another attempt; never spin on an
+      // expired generation deadline and never replay an indeterminate write.
+      if (generate_time(&now)) {
+        if (now>UINT64_MAX-1000) {
+          generator.timing_valid=false; generate_failure((fault_t){0},TIME_FAILED);
+        }
+        else generator.due=now+1000;
+      }
+    }
     return;
   }
   if (!r.valid || r.result!=IPC_MIDI_OK || !r.accepted) {
@@ -177,6 +188,25 @@ void console_midi_work(void) {
       if (duration>work.max_duration) work.max_duration=duration;
     } else work.timing_valid=false;
   }
+}
+int64_t console_midi_wait(void) {
+  orgos_wait_t wait={.events=SYSCALL_WAIT_TERMINAL};
+  if (verifier.running && verifier.automatic) {
+    wait.events|=SYSCALL_WAIT_MIDI; wait.midi_resource=verifier.pin.id;
+  }
+  if (generator.state==RUNNING) {
+    wait.events|=SYSCALL_WAIT_DEADLINE; wait.deadline_us=generator.due;
+  }
+  orgos_wait_result_t r=orgos_wait(&wait);
+  if (r.status==SYSCALL_EINVAL && wait.midi_resource) {
+    // Initial closure/staleness: confirm through the existing public read,
+    // stop only this activity, then let the next cycle wait on remaining work.
+    (void)verify_drain(32);
+    if (!verifier.running) return SYSCALL_OK;
+  }
+  if (r.events & SYSCALL_WAIT_MIDI_FAILED) (void)verify_drain(32);
+  if (r.events & SYSCALL_WAIT_TERMINAL_LOST) return SYSCALL_EACCES;
+  return r.status;
 }
 bool console_midi_work_conflict(uint64_t resource, bool input) {
   return input ? verifier.running && verifier.pin.id==resource :

@@ -307,6 +307,11 @@ int main(void) {
   uint64_t replacement=open_port(1);
   ri=inspect(input,IPC_MIDI_DISCONNECTED);assert(ri.retired_depth==1 && ri.generation==1);
   assert(inspect(replacement,IPC_MIDI_OK).retired_depth==0);
+  bool ready=false, wait_failed=false;
+  midi_resources_wait_ready(test_reference(sender),input,&ready,&wait_failed);
+  assert(ready && !wait_failed && claim<0);
+  midi_resources_wait_ready(test_reference(sender),replacement,&ready,&wait_failed);
+  assert(!ready && !wait_failed); // Another open's retired input is not readable.
   command("port close 1",COMMAND_CONTINUE);
   assert(strstr(output_text,"one matching resource"));
   close_resource(input);assert(inspect(replacement,IPC_MIDI_OK).id==replacement);
@@ -399,6 +404,8 @@ int main(void) {
   // Revoke has no native side effects; root/claim boundaries gate cleanup.
   uint64_t retired_id=input;
   midi_resources_revoke(1,11);
+  midi_resources_wait_ready(test_reference(1),retired_id,&ready,&wait_failed);
+  assert(!ready && wait_failed && claim<0);
   assert(midi_resources_status(1,11)==INSTANCE_RECLAIM_PENDING);
   begin(1);midi_resources_step();end();assert(resources[0].id);
   current_root=0x2000;midi_resources_step();current_root=0x1000;

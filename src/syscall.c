@@ -11,6 +11,7 @@ typedef struct {
     struct { int64_t status; uint64_t result; } returning;
     int32_t exit_status;
     uint64_t deadline_us;
+    struct { uint64_t events, resource, deadline; } wait;
   } value;
 } syscall_outcome_t;
 
@@ -23,6 +24,16 @@ static syscall_outcome_t returning(int64_t status, uint64_t result) {
 static syscall_outcome_t dispatch(unsigned int caller,
     const el0_syscall_request_t *call) {
   switch (call->operation) {
+    case SYSCALL_WAIT: {
+      el0_context_info_t info;
+      if (!el0_context_get_info(caller,&info))
+        exception_panic(4,0,(uintptr_t)dispatch,0,5);
+      if (info.workload!=EL0_WORKLOAD_APPLICATION) return returning(SYSCALL_EACCES,0);
+      for (unsigned int n=3;n<6;n++)
+        if (call->arguments[n]) return returning(SYSCALL_EINVAL,0);
+      return (syscall_outcome_t){.action=SYSCALL_BLOCK,.value.wait={
+          call->arguments[0],call->arguments[1],call->arguments[2]}};
+    }
     case SYSCALL_SLEEP_UNTIL: {
       el0_context_info_t info;
       if (!el0_context_get_info(caller,&info))
@@ -82,7 +93,9 @@ bool syscall_service(process_ref_t reference) {
   syscall_outcome_t outcome = dispatch(id, &call);
   foreground_timing_end(FOREGROUND_DISPATCH, sample);
   bool completed = outcome.action == SYSCALL_BLOCK ?
-      el0_context_syscall_sleep(reference,outcome.value.deadline_us) :
+      (call.operation==SYSCALL_WAIT ? el0_context_syscall_wait(reference,
+          outcome.value.wait.events,outcome.value.wait.resource,outcome.value.wait.deadline) :
+       el0_context_syscall_sleep(reference,outcome.value.deadline_us)) :
       outcome.action == SYSCALL_TERMINATE ?
       el0_context_syscall_exit(id, outcome.value.exit_status) :
       el0_context_syscall_complete(id, outcome.value.returning.status,

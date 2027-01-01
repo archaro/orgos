@@ -205,7 +205,7 @@ typedef struct {
   uint64_t space_allocated, space_corrupt, space_ok, kernel_failures, result;
   unsigned char image[32];
   uint64_t policy, preemptions, execution_ticks, remaining_ticks, timeouts;
-  uint64_t wait_kind, wait_deadline; // Deadline uses orgos_get_uptime() microseconds.
+  uint64_t wait_kind, wait_events, wait_deadline, wait_blocks;
 } orgos_system_process_t;
 typedef struct {
   orgos_system_call_t call;

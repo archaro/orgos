@@ -1,5 +1,14 @@
 # Application MIDI resources
 
+An exact owned IN resource can be selected by `orgos_wait()` without consuming
+input or holding a syscall claim. Its boot-unique resource ID pins the immutable
+native definition serial, generation, cable and open token. The trusted predicate
+checks original-open retired events, then the original cable FIFO/pending ABORT,
+then loss/closure/disconnect. It constructs no device-wide diagnostic snapshot.
+Another cable/open cannot satisfy the wait. Existing
+`orgos_midi_resource_readiness()` retains its different whole-definition/device
+empty-queue meaning for verification startup; its `ready` flag is not input readiness.
+
 `orgos/midi.h` exposes protected logical definitions, owned resources and
 SysEx sessions. Typed clients stage bounded copied IPC through endpoint 7.
 The caller's exact live APPLICATION claim supplies identity; no application

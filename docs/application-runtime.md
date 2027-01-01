@@ -10,7 +10,7 @@ Public interfaces are under `userspace/include/orgos/`:
 
 | Header | Interface |
 | --- | --- |
-| runtime.h, syscall.h | Status, NOP/yield, timed sleep, context identity, EXIT |
+| runtime.h, syscall.h | Status, NOP/yield, timed sleep, bounded event wait, context identity, EXIT |
 | ipc.h | Bounded byte-buffer IPC |
 | console.h | Nonblocking raw console reads/writes |
 | time.h | Monotonic uptime |
@@ -43,8 +43,31 @@ Callers must stay within this comparison horizon, including when reusing old
 deadlines. Clock arithmetic intentionally wraps: a small future deadline can
 cross UINT64_MAX and zero is valid. Reconciliation must occur within the same
 half-cycle horizon. An exhausted per-instance wait identity returns ENOBUFS
-rather than wrapping. These calls do not provide input or MIDI readiness waits;
-the production console continues polling.
+rather than wrapping.
+
+`orgos_wait(&wait)` selects any nonempty combination of
+`SYSCALL_WAIT_TERMINAL` (1), `SYSCALL_WAIT_MIDI` (2) and
+`SYSCALL_WAIT_DEADLINE` (4) in `wait.events`. MIDI selects one original exact
+owned IN `midi_resource`; unselected resource/deadline fields must be zero.
+An explicit deadline flag makes deadline zero valid. Deadline comparison follows
+the sleep rules above. No deadline flag means an indefinite event wait.
+
+Success returns a nonzero mask containing every observed satisfied selection,
+plus `SYSCALL_WAIT_TERMINAL_LOST` (8) or `SYSCALL_WAIT_MIDI_FAILED` (16) for
+failed selected resources. Input and deadline can both be reported; valid input
+is never replaced by a timeout-only result. MIDI accepted events, including
+retired original-open input and pending ABORT, precede its error indication.
+Readiness consumes/reserves nothing. Use the existing nonblocking read/status
+operations afterward; another trusted action may have changed state meanwhile.
+Handle failures by stopping the affected local activity or explicitly selecting
+a new resource. Wait never follows a replacement open or terminal epoch.
+
+Empty/unknown selections, nonzero unselected fields, missing/stale initial MIDI
+IDs, OUT resources and ambiguous deadlines return EINVAL. Waiting on another
+owner's resource or without current terminal authority returns EACCES. A valid
+owned IN resource already disconnected can report readiness for retained input,
+then failure. Closure/revocation during an established wait reports failure,
+rather than leaving it blocked. The same non-reusing wait-identity limit applies.
 
 Shared memory, string, formatting and numeric parsing support lives in
 `common/` and the freestanding include/runtime directories. Formatting

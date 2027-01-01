@@ -162,9 +162,11 @@ static uint32_t observe(uint64_t operation,uint32_t index,
       switch (i->wait_kind) {
         case EL0_WAIT_NONE: v[28]=IPC_SYSTEM_WAIT_NONE; break;
         case EL0_WAIT_DEADLINE: v[28]=IPC_SYSTEM_WAIT_DEADLINE; break;
+        case EL0_WAIT_EVENTS: v[28]=IPC_SYSTEM_WAIT_EVENTS; break;
         default: return IPC_SYSTEM_UNAVAILABLE;
       }
       v[29]=i->wait_deadline;
+      v[28]|=i->wait_events<<32; v[30]=i->wait_blocks;
       return IPC_SYSTEM_AVAILABLE;
     }
     case IPC_SYSTEM_PROCESS_MAPPING: {

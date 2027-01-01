@@ -715,6 +715,20 @@ midi_status_t midi_port_write(const midi_port_handle_t *handle,
       MIDI_STATUS_OK : output_rejected(generation);
 }
 
+midi_status_t midi_port_readable(const midi_port_handle_t *handle) {
+  midi_port_info_t current={0};
+  midi_status_t status=handle_definition(handle,&current);
+  if (status!=MIDI_STATUS_OK) return status;
+  if (current.key.direction!=MIDI_PORT_IN) return MIDI_STATUS_INVALID_ARGUMENT;
+  const port_runtime_t *runtime=&ports[handle->port-1U].runtime;
+  for (unsigned int i=0;i<runtime->retired_depth;i++) {
+    unsigned int index=(runtime->retired_head+i)%PORT_RETIRED_CAPACITY;
+    if (runtime->retired[index].open_token==handle->open_token) return MIDI_STATUS_OK;
+  }
+  status=handle_current(handle,&current);
+  return status==MIDI_STATUS_OK ? midi_input_readable(handle->generation,handle->cable) : status;
+}
+
 midi_status_t midi_port_read(const midi_port_handle_t *handle,
     midi_port_event_t *event) {
   if (!event)

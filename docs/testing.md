@@ -42,9 +42,9 @@ make test TESTS="usb midi"
 | Group | Behavior covered |
 | --- | --- |
 | memory | FDT parsing/relocation, MMU boot and publication guards |
-| processes | Ownership, launch, scheduling, claim-free sleep/deadlines, execution policies/accounting/races, grants, supervisor and reuse |
+| processes | Ownership, launch, scheduling, claim-free sleep/event waits, execution policies/accounting/races, grants, supervisor and reuse |
 | usb | Commands, EP0, transfers, lifecycle, reset and owned requests |
-| midi | Resource ownership, event/SysEx I/O, verifier and generator |
+| midi | Resource ownership, input readiness/loss ordering, event/SysEx I/O, verifier and generator |
 | console | Console input, editor and application completion |
 
 These compile and run only the selected host fixtures in temporary storage.

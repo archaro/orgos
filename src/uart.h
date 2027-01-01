@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+// Non-consuming observation of the IRQ-published software ring only.
+bool uart_rx_ready(void);
 
 void uart_init(uint32_t clock_hz, uint32_t baud);
 // Trusted foreground only, one consumer and serialised writers on core 0.

@@ -18,6 +18,8 @@
 #include "execution_preemption_diag.h"
 #include "sleep_deadline.h"
 #include "timer.h"
+#include "terminal.h"
+#include "midi_resources.h"
 
 extern uint64_t el0_context_switch(void);
 
@@ -29,6 +31,7 @@ typedef struct {
   uint64_t tpidr_el0; // Opaque per-instance value; never a kernel pointer.
   el0_context_info_t info;
   uint64_t wait_serial; // Per-instance, never wraps; active kind is in info.
+  uint64_t wait_resource, wait_terminal_epoch;
   // The termination kind selects the detail. The original trap/IRQ frame
   // remains in saved; it cannot change after termination.
   execution_evidence_t evidence;
@@ -85,6 +88,8 @@ static void terminate(el0_slot_t *ctx, el0_termination_t reason) {
   // Invalidate the active wait before revocation/reclamation can observe death.
   ctx->info.wait_kind=EL0_WAIT_NONE;
   ctx->info.wait_deadline=0;
+  ctx->info.wait_events=0;
+  ctx->wait_resource=0; ctx->wait_terminal_epoch=0;
   ctx->info.lifetime = EL0_INSTANCE_TERMINATED;
   ctx->info.termination = reason;
   unsigned int id = (unsigned int)(ctx - contexts);
@@ -272,43 +277,85 @@ bool el0_context_syscall_complete(unsigned int id, int64_t status,
   return true;
 }
 
-bool el0_context_syscall_sleep(process_ref_t p, uint64_t deadline) {
+// Pure observations: readiness never consumes input or advances native I/O.
+static uint64_t wait_result(const el0_slot_t *ctx,process_ref_t p,uint64_t now) {
+  uint64_t selected=ctx->info.wait_events, result=0;
+  bool ready=false, failed=false;
+  if (selected & SYSCALL_WAIT_TERMINAL) {
+    if (!terminal_wait_ready(p,ctx->wait_terminal_epoch,&ready))
+      result|=SYSCALL_WAIT_TERMINAL_LOST;
+    else if (ready) result|=SYSCALL_WAIT_TERMINAL;
+  }
+  if (selected & SYSCALL_WAIT_MIDI) {
+    midi_resources_wait_ready(p,ctx->wait_resource,&ready,&failed);
+    if (ready) result|=SYSCALL_WAIT_MIDI;
+    if (failed) result|=SYSCALL_WAIT_MIDI_FAILED;
+  }
+  if ((selected & SYSCALL_WAIT_DEADLINE) &&
+      sleep_deadline(now,ctx->info.wait_deadline)==SLEEP_REACHED)
+    result|=SYSCALL_WAIT_DEADLINE;
+  return result;
+}
+static void wait_clear(el0_slot_t *ctx) {
+  ctx->info.wait_kind=EL0_WAIT_NONE;
+  ctx->info.wait_events=0; ctx->info.wait_deadline=0;
+  ctx->wait_resource=0; ctx->wait_terminal_epoch=0;
+}
+// No claim or direct entry: exact process and non-reusing wait identity only.
+static bool wait_complete(process_ref_t p,uint64_t serial,uint64_t result) {
+  if (!el0_context_associated(p) || !el0_context_live(p)) return false;
+  el0_slot_t *ctx=&contexts[p.slot];
+  if (ctx->info.workload!=EL0_WORKLOAD_APPLICATION ||
+      ctx->info.state!=EL0_CONTEXT_BLOCKED || !serial || ctx->wait_serial!=serial ||
+      !ctx->info.wait_kind || !result || !ownership_valid(p.slot)) return false;
+  ctx->saved.x[0]=SYSCALL_OK;
+  ctx->saved.x[1]=ctx->info.wait_kind==EL0_WAIT_DEADLINE ? 0 : result;
+  wait_clear(ctx); ctx->info.state=EL0_CONTEXT_YIELDED;
+  return true;
+}
+static bool syscall_wait(process_ref_t p,el0_wait_kind_t kind,uint64_t events,
+    uint64_t resource,uint64_t deadline) {
   if (!el0_context_associated(p) || !el0_context_syscall_owned(p.slot) ||
       contexts[p.slot].info.workload!=EL0_WORKLOAD_APPLICATION ||
       !mmu_user_mappings_ready()) return false;
   el0_slot_t *ctx=&contexts[p.slot];
-  sleep_deadline_t relation=sleep_deadline(timer_uptime_us(),deadline);
-  if (relation!=SLEEP_FUTURE) {
-    syscall_complete(ctx,relation==SLEEP_REACHED ? SYSCALL_OK : SYSCALL_EINVAL,0);
+  int64_t status=SYSCALL_OK;
+  uint64_t epoch=0;
+  if (!events || (events & ~SYSCALL_WAIT_SELECTION) ||
+      ((events & SYSCALL_WAIT_MIDI) ? !resource : resource!=0) ||
+      (!(events & SYSCALL_WAIT_DEADLINE) && deadline)) status=SYSCALL_EINVAL;
+  else if ((events & SYSCALL_WAIT_DEADLINE) &&
+      sleep_deadline(timer_uptime_us(),deadline)==SLEEP_AMBIGUOUS) status=SYSCALL_EINVAL;
+  else if ((events & SYSCALL_WAIT_TERMINAL) && !terminal_wait_enrol(p,&epoch))
+    status=SYSCALL_EACCES;
+  else if (events & SYSCALL_WAIT_MIDI) status=midi_resources_wait_enrol(p,resource);
+  if (status) { syscall_complete(ctx,status,0); return true; }
+  ctx->info.wait_kind=kind; ctx->info.wait_events=events;
+  ctx->info.wait_deadline=deadline;
+  ctx->wait_resource=resource; ctx->wait_terminal_epoch=epoch;
+  uint64_t result=wait_result(ctx,p,timer_uptime_us());
+  if (result) {
+    wait_clear(ctx);
+    syscall_complete(ctx,SYSCALL_OK,kind==EL0_WAIT_DEADLINE ? 0 : result);
     return true;
   }
   if (ctx->wait_serial==UINT64_MAX) {
-    syscall_complete(ctx,SYSCALL_ENOBUFS,0); return true;
+    wait_clear(ctx); syscall_complete(ctx,SYSCALL_ENOBUFS,0); return true;
   }
-  // No transient pointer, IPC buffer or kernel continuation survives this
-  // publication. x0/x1 remain suspended arguments until the owner wakes it.
   ctx->wait_serial++;
-  ctx->info.wait_kind=EL0_WAIT_DEADLINE;
-  ctx->info.wait_deadline=deadline;
   ctx->info.state=EL0_CONTEXT_BLOCKED;
+  if (ctx->info.wait_blocks!=UINT64_MAX) ctx->info.wait_blocks++;
   servicing=NULL;
-  return true;
+  // IRQs may publish UART input between the first check and publication.
+  // Recheck after release; level predicates remain true until normal reads.
+  result=wait_result(ctx,p,timer_uptime_us());
+  return !result || wait_complete(p,ctx->wait_serial,result);
 }
-
-// Private completion, called only after this foreground pass has validated
-// idle mappings. A later wait/replacement cannot satisfy this exact identity.
-static bool deadline_complete(process_ref_t p, uint64_t serial,
-    uint64_t deadline, uint64_t now) {
-  if (!el0_context_associated(p) || !el0_context_live(p)) return false;
-  el0_slot_t *ctx=&contexts[p.slot];
-  if (ctx->info.workload!=EL0_WORKLOAD_APPLICATION ||
-      ctx->info.state!=EL0_CONTEXT_BLOCKED || ctx->info.wait_kind!=EL0_WAIT_DEADLINE ||
-      !serial || ctx->wait_serial!=serial || ctx->info.wait_deadline!=deadline ||
-      sleep_deadline(now,deadline)!=SLEEP_REACHED || !ownership_valid(p.slot)) return false;
-  ctx->saved.x[0]=SYSCALL_OK; ctx->saved.x[1]=0;
-  ctx->info.wait_kind=EL0_WAIT_NONE; ctx->info.wait_deadline=0;
-  ctx->info.state=EL0_CONTEXT_YIELDED;
-  return true;
+bool el0_context_syscall_sleep(process_ref_t p,uint64_t deadline) {
+  return syscall_wait(p,EL0_WAIT_DEADLINE,SYSCALL_WAIT_DEADLINE,0,deadline);
+}
+bool el0_context_syscall_wait(process_ref_t p,uint64_t events,uint64_t resource,uint64_t deadline) {
+  return syscall_wait(p,EL0_WAIT_EVENTS,events,resource,deadline);
 }
 bool el0_context_deadlines_step(void) {
   if (!el0_context_dispatch_quiescent()) return true;
@@ -319,14 +366,16 @@ bool el0_context_deadlines_step(void) {
   for (unsigned int slot=0;slot<PROCESS_CAPACITY;slot++) {
     el0_slot_t *ctx=&contexts[slot];
     if (ctx->info.state!=EL0_CONTEXT_BLOCKED) continue;
-    if (ctx->info.wait_kind!=EL0_WAIT_DEADLINE || !ctx->wait_serial) return false;
-    sleep_deadline_t relation=sleep_deadline(now,ctx->info.wait_deadline);
-    if (relation==SLEEP_AMBIGUOUS) return false;
-    if (relation!=SLEEP_REACHED) continue;
+    if ((ctx->info.wait_kind!=EL0_WAIT_DEADLINE && ctx->info.wait_kind!=EL0_WAIT_EVENTS) ||
+        !ctx->wait_serial || !ctx->info.wait_events) return false;
+    if ((ctx->info.wait_events & SYSCALL_WAIT_DEADLINE) &&
+        sleep_deadline(now,ctx->info.wait_deadline)==SLEEP_AMBIGUOUS) return false;
+    process_ref_t p={slot,ctx->info.instance};
+    uint64_t result=wait_result(ctx,p,now);
+    if (!result) continue;
     if (!audited && !mmu_user_mappings_ready()) return false;
     audited=true;
-    if (!deadline_complete((process_ref_t){slot,ctx->info.instance},
-        ctx->wait_serial,ctx->info.wait_deadline,now)) return false;
+    if (!wait_complete(p,ctx->wait_serial,result)) return false;
   }
   return true;
 }
@@ -335,7 +384,9 @@ uint64_t el0_context_idle_delay_us(uint64_t cap_us) {
   bool found=false;
   for (unsigned int slot=0;slot<PROCESS_CAPACITY;slot++) {
     const el0_slot_t *ctx=&contexts[slot];
-    if (ctx->info.state!=EL0_CONTEXT_BLOCKED || ctx->info.wait_kind!=EL0_WAIT_DEADLINE)
+    if (ctx->info.state==EL0_CONTEXT_BLOCKED && ctx->info.wait_kind==EL0_WAIT_EVENTS &&
+        wait_result(ctx,(process_ref_t){slot,ctx->info.instance},now)) return 0;
+    if (ctx->info.state!=EL0_CONTEXT_BLOCKED || !(ctx->info.wait_events & SYSCALL_WAIT_DEADLINE))
       continue;
     uint64_t deadline=ctx->info.wait_deadline;
     if (sleep_deadline(now,deadline)!=SLEEP_FUTURE) return 0;

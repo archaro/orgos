@@ -71,23 +71,36 @@ Ordinary console commands observe processes; they do not launch or control
 other processes. `application list`, `application status NAME`,
 `process list` and `process status SLOT` expose copied current observations.
 STAGED uses explicit wire value 9 and BLOCKED value 10; earlier state encodings
-are unchanged. Process observations include wait kind and absolute uptime
-deadline; `process status SLOT` shows the sleeping deadline.
+are unchanged. Process observations include wait kind (0 none, 1 sleep, 2 event),
+selected condition flags, optional absolute uptime deadline and a saturating
+per-instance actual block count. `process status SLOT` shows these fields.
+During self-observation the console is servicing its request, so active wait
+fields are normally zero; a nonzero/increasing block count confirms prior blocking.
+The bounded 256-byte process reply packs kind/flags into the low/high 32 bits at
+offset 232, deadline at 240 and block count at 248. Native/client fields are explicit.
 
-## Claim-free timed waits
+## Claim-free bounded waits
 
 A future SLEEP_UNTIL publishes BLOCKED under the actual synchronous claim,
 then releases that claim. The existing private process record retains only a
-wait kind, deadline and non-wrapping per-instance wait serial alongside its
+wait kind, selections, optional deadline, original MIDI resource ID, terminal
+epoch and non-wrapping per-instance wait serial alongside its
 saved architectural continuation. It retains no application pointer, IPC buffer,
 exception-stack pointer or suspended kernel stack. BLOCKED is healthy live
 ownership: terminal, grants, USB requests and MIDI resources remain associated.
 It is excluded from execution-space selection and ordinary user-copy admission.
 
+WAIT uses the same machinery for terminal input, one exact MIDI IN resource
+and an optional deadline. It checks predicates before blocking and again after
+publication/claim release. UART IRQ publication between those checks cannot be
+lost: the software-ring level stays ready until the ordinary consumer reads it.
+Only foreground code changes process state. Terminal association/epoch and MIDI
+resource/native-open identity remain exact across claim-free observations.
+
 Before normal scheduler selection, a bounded foreground scan reconciles every
-due sleeper. It defers under conflicting claims/transitions/borrows and checks
+actionable waiter. It defers under conflicting claims/transitions/borrows and checks
 idle mappings, exact process/space identity and the active wait identity.
-Private completion changes only x0/x1, clears the active wait and publishes
+Private completion changes only x0/x1 (WAIT's result mask or sleep's zero), clears the active wait and publishes
 YIELDED; PC, SP, x2-x30, PSTATE and TPIDR_EL0 remain intact. No claim or entry
 is fabricated. Ordinary scheduling selects the resumed process. Trusted
 termination invalidates its wait before revocation and normal reclamation;
@@ -142,8 +155,9 @@ Idle pacing depends on dispatch results and known immediate foreground work,
 rather than terminal ownership. No delay is imposed after an execution or
 failed selection; when USB notification/catch-up, deferred control and
 supervision have no work, idle delay is capped by the earlier of one millisecond
-and the nearest pending sleep deadline. A fresh uptime sample avoids delaying
-an already due wait. There is no new interrupt/timer owner or WFI idle path.
+and the nearest selected wait deadline. Indefinite waits add no deadline; observed
+ready input/failure skips idle delay. A fresh uptime sample avoids delaying an
+already due wait. There is no new interrupt/timer owner or WFI idle path.
 
 ## Architectural execution contract (Cortex-A72)
 

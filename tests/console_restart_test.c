@@ -8,10 +8,11 @@
 #undef main
 static const unsigned char *stream;
 static size_t stream_size, consumed, batch;
-static unsigned int calls, work_calls, commands;
+static unsigned int calls, work_calls, commands, wait_calls;
 static bool read_failure;
 static char output_bytes[8192], lines[8][256];static size_t output_size;
 void console_midi_work(void) { work_calls++; }
+int64_t console_midi_wait(void) { assert(!pending); wait_calls++; return SYSCALL_OK; }
 orgos_console_result_t orgos_console_write(const void *data,size_t length) {
   assert(length<=128 && output_size+length<sizeof(output_bytes));
   memcpy(output_bytes+output_size,data,length);output_size+=length;
@@ -37,7 +38,7 @@ console_command_result_t console_command_dispatch(char *line,
 static int run(const unsigned char *bytes,size_t n,size_t split) {
   editor=(console_editor_t){0};pending=0;
   stream=bytes;stream_size=n;consumed=0;batch=split;
-  calls=work_calls=commands=0;output_size=0;
+  calls=work_calls=commands=wait_calls=0;output_size=0;
   memset(lines,0,sizeof(lines));memset(output_bytes,0,sizeof(output_bytes));
   return console_application_main();
 }
@@ -213,6 +214,7 @@ int main(void) {
     assert(run(replacement,sizeof(replacement)-1,split)==CONSOLE_EXIT_RESTART);
     assert(commands==2 && !strcmp(lines[0],"echo new") && !strcmp(lines[1],"restart"));
     assert(!strstr(output_bytes,"BAD") && work_calls>=calls);
+    assert(wait_calls==calls-1); // Includes empty batches; excludes completed EXIT.
     assert(strstr(output_bytes,"OrgOS> echo new") && !strstr(output_bytes,"Press Enter"));
   }
   const unsigned char ctrl_d[]="partial\004BAD\r\n";

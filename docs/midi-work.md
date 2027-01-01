@@ -5,6 +5,15 @@ presentation steps. Automatic verification drains up to 32 events per work
 cycle. Generation attempts at most one due write per cycle; it never spins
 on backpressure or accumulates catch-up credits.
 
+After flushing presentation, the console waits on terminal input plus the exact
+automatic verifier IN resource and/or the running generator's next deadline.
+Otherwise it waits indefinitely for terminal input. A full verifier batch with
+more input returns immediately from the level-sensitive wait; manual verification
+adds no MIDI wait and consumes nothing automatically. Definite output queue-full
+rejection retains the same value and retries no sooner than 1000 us later.
+Indeterminate writes still freeze without replay. One failed activity leaves the
+console and the other activity operational.
+
 ## Receive verifier
 
 ```text
@@ -52,6 +61,9 @@ revocation, loss or reconnect freezes the appropriate failure; nothing
 follows a replacement or recreates state after console EXIT. Foreground
 presentation checkpoints allow these activities during ordinary commands.
 Manual drain and work cycles remain bounded.
+Reads drain accepted original-open events and any terminal ABORT before reporting
+sticky loss/disconnect, preserving the native input ordering. Failure/status
+observations retain the original resource identity.
 
 ## Foreground profile
 

@@ -122,6 +122,46 @@ between replacements. Check fresh exact identities and initial application
 state, terminal input boundaries and `supervisor previous`. Ordinary commands
 remain observation-only; use the fixed staged procedure for pre-entry states.
 
+## Event-driven console acceptance
+
+Use the production image (`make -j4`); no new selector is required. Copy
+`kernel8.img` and reboot. Leave the prompt idle, then use `context` and
+`process status SLOT` for the console's slot. Retained `blocks` must be nonzero
+and increase across idle input cycles. Active wait fields are normally zero
+during self-observation; a running observation cannot show itself asleep.
+Resume counts should cease growing continuously while idle. Check prompt wakeup,
+split input/pastes, editing, ordinary commands, Ctrl-D and `restart`; output
+ordering and the fresh prompt must be unchanged. There is no maximum wake-latency
+guarantee across existing synchronous EL1 operations.
+
+Using the existing [MIDI setup](midi-resources.md), bind/open IN port 1 and OUT
+port 2 on the chosen device/cable. With the external sender silent, run
+`midi port verify start 1 256 auto`, then send exactly 256 `BF 66 VV` messages
+with VV cycling 0..127 from zero **without terminal activity**. Inspect status
+afterward and stop after the sender and queues are drained: expect 256 observed,
+zero mismatches and frozen PASS. Send an extra/mismatched event in a separate
+run and check detection. Manual mode must still leave input untouched until
+explicit `drain`.
+
+Run `midi port generate start 2 256 100` and leave the terminal idle until
+completion. Check 256 local acceptances and paced `BE 67 VV` output with external
+capture. Run verification and generation together where the external routing
+permits, keeping the two channel/controller patterns distinct. A full output
+queue should increase backpressure with bounded future retries, preserving the
+next value and never replaying an indeterminate write. Local acceptance is not
+USB completion or external receipt.
+
+Disconnect during an automatic input wait, then type a command: the console
+must wake/stay usable and retain the affected activity's failure. Reconnection
+must not retarget the old resource. Confirm generator failure independently if
+its output device is lost. Reacquire resources explicitly after replacement.
+For scheduling/recovery acceptance use the existing `DIAG=timed-sleep` build:
+leave its prompt idle, exercise input/MIDI, and restart twice at least two
+seconds apart. Expect `Timed sleep/context/recovery: PASS`, with the sleeper
+and compute peer retaining identities and forward progress. Host predicates and
+target builds do not establish UART IRQ delivery, physical context/timer behavior,
+console responsiveness or external MIDI receipt.
+
 For physical scheduler acceptance, use these three images separately:
 
 ```sh

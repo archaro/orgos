@@ -102,6 +102,12 @@ void uart_putc(char c) {
     ;
 }
 
+bool uart_rx_ready(void) {
+  uint32_t head=rx_head;
+  __asm__ volatile("dmb ish" ::: "memory");
+  return head!=rx_tail;
+}
+
 bool uart_try_getc(uint8_t *value) {
   if (!value)
     return false;
